@@ -108,3 +108,11 @@ def test_vlm_locator_downscales_before_grounding() -> None:
     assert content[0]["image_url"]["url"].startswith("data:image/png;base64,")
     assert content[1]["type"] == "text"
     assert "Save" in content[1]["text"]
+
+
+def test_generic_json_rejects_malformed_or_incomplete_coordinates() -> None:
+    for answer in ("not json at all", '{"note": "nothing"}', '{"x": 10}', '{"y": 20}'):
+        point = parse_generic_json(answer, shot(), (1000, 500))
+
+        assert not point.found
+        assert point.note == "Malformed grounding output"
