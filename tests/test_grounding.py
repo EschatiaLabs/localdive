@@ -116,3 +116,16 @@ def test_generic_json_rejects_malformed_or_incomplete_coordinates() -> None:
 
         assert not point.found
         assert point.note == "Malformed grounding output"
+
+
+def test_holo_maps_box_and_distinguishes_missing_from_malformed() -> None:
+    boxed = parse_holo('{"box": [100, 200, 300, 400]}', shot(), (1000, 500))
+    missing = parse_holo('{"not_found": true}', shot(), (1000, 500))
+    malformed = parse_holo("not a point", shot(), (1000, 500))
+
+    assert boxed.found
+    assert (boxed.x, boxed.y) == (2120, 250)
+    assert boxed.box == (2020, 200, 2220, 300)
+    assert not missing.found
+    assert not malformed.found
+    assert malformed.note == "Malformed grounding output"
