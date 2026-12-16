@@ -54,16 +54,16 @@ def test_http_accepts_loopback(address: str, host: str, monkeypatch: Any) -> Non
     calls: list[tuple[str, int, str]] = []
 
     class FakeServer:
-        def run(self, transport: str) -> None:
-            calls.append((host, 8765, transport))
+        # SDK 2.x takes host/port on run(), not on the server constructor.
+        def run(self, transport: str, *, host: str, port: int) -> None:
+            calls.append((host, port, transport))
 
-    def fake_create_server(*, allow_risky: bool, host: str, port: int) -> FakeServer:
-        calls.append((host, port, "created"))
+    def fake_create_server(*, allow_risky: bool) -> FakeServer:
         return FakeServer()
 
     monkeypatch.setattr(mcp_server, "create_server", fake_create_server)
     mcp_server.main(http=address)
-    assert calls == [(host, 8765, "created"), (host, 8765, "streamable-http")]
+    assert calls == [(host, 8765, "streamable-http")]
 
 
 class FakeScreen:
