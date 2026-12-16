@@ -17,6 +17,7 @@ from localdive import api, cli
 from localdive.config import (
     available_deciders,
     available_profiles,
+    config_path,
     load_config,
     profile_config,
     resolve_decider,
@@ -355,6 +356,44 @@ def test_up_headless_passes_listen_and_voice_flags(monkeypatch: pytest.MonkeyPat
     assert captured["config"]["listen"]["mode"] == "off"
     assert captured["config"]["reply"]["voice"] is False
     assert captured["session"] is session
+
+
+def test_up_no_voice_disables_default_voice_input(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: dict[str, Any] = {}
+    monkeypatch.setattr(api, "configure", lambda config: captured.update(config=config))
+    monkeypatch.setattr(
+        "localdive.session.duplex.create_local_session",
+        lambda config, **kwargs: captured.update(kwargs) or FakeDuplexSession(),
+    )
+    monkeypatch.setattr(cli, "run_headless", lambda session, **kwargs: None)
+
+    result = CliRunner().invoke(cli.app, ["up", "--headless", "--no-voice"])
+
+    assert result.exit_code == 0
+    assert captured["config"]["listen"]["mode"] == "off"
+    assert captured["config"]["reply"]["voice"] is False
+    assert captured["listen_mode"] == "off"
+
+
+def test_up_reports_missing_voice_models_without_blaming_qt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(cli, "_qt_application", lambda: object())
+    monkeypatch.setitem(
+        sys.modules,
+        "localdive.overlay.app",
+        SimpleNamespace(
+            run_up=lambda config: (_ for _ in ()).throw(
+                RuntimeError("voice models are missing: vad-silero")
+            )
+        ),
+    )
+
+    result = CliRunner().invoke(cli.app, ["up"])
+
+    assert result.exit_code == 1
+    assert "voice models are missing: vad-silero" in result.output
+    assert "Qt is unavailable" not in result.output
 
 
 class FakeInstanceControl:
@@ -815,3 +854,19 @@ def test_doctor_reports_missing_x11_compositor(monkeypatch: pytest.MonkeyPatch) 
     assert result.exit_code == 0
     assert "FIX X11 compositor: No compositing manager is running" in result.stdout
     assert "picom" in result.stdout
+
+
+def test_config_path_is_absolute_and_does_not_create_files(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    monkeypatch.setattr("localdive.config.user_config_dir", lambda app: str(tmp_path / app))
+
+    result = CliRunner().invoke(cli.app, ["config", "path"])
+
+    assert result.exit_code == 0
+    printed = Path("".join(result.stdout.splitlines()).strip())
+    assert printed.is_absolute()
+    assert printed.name == "config.toml"
+    assert printed == config_path()
+    assert printed.is_relative_to(tmp_path)
+    assert not printed.exists()
