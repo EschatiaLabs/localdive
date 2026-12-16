@@ -1,10 +1,13 @@
 <p align="center">
-  <img src="../brand/png/localdive-banner.png" alt="localdive: zungumza na kompyuta yako. Inasikiliza, inajibu na kutekeleza kazi." width="1280">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../brand/png/localdive-banner-dark.png">
+    <img src="../brand/png/localdive-banner.png" alt="localdive: zungumza na kompyuta yako. Inasikiliza, inajibu na kutekeleza kazi." width="1280">
+  </picture>
 </p>
 
 <h1 align="center">localdive</h1>
 
-<p align="center"><strong>Mbadala wa chanzo huria wa OpenAI Skydive.</strong></p>
+<p align="center"><strong>Mbadala wa ndani kabisa, bila malipo na wa chanzo huria wa OpenAI Skydive.</strong></p>
 
 <p align="center">Zungumza na kompyuta yako. Inasikiliza, inajibu na kutekeleza kazi kwa kutumia modeli za ndani kwenye kifaa chako.</p>
 
@@ -49,15 +52,33 @@
   <a href="../../CONTRIBUTING.md">Changia</a>
 </p>
 
+> Ungependa kutuunga mkono? Kwa maswali kuhusu udhamini: **[founders@eschatialabs.com](mailto:founders@eschatialabs.com?subject=Sponsorship%20inquiry%3A%20localdive)**. Pia tunapokea udhamini wa GPU.
+
 ## Kuanza haraka
 
 Sakinisha na uanzishe [Ollama](https://ollama.com) 0.12.11 au toleo jipya zaidi ili kutumia wasifu chaguo-msingi. Modeli ya uamuzi husoma logprobs za token ya kwanza. Kisha sakinisha localdive.
+
+Njia rahisi zaidi ya kuanza kwenye mfumo wowote ni npm. Inahitaji [Node.js](https://nodejs.org) 18 au mpya zaidi, na [uv](https://docs.astral.sh/uv/getting-started/installation/) au pipx kwenye `PATH`:
+
+```sh
+npx localdive
+```
+
+Ili kuendelea kutumia amri ya `localdive`, isakinishe kwa mfumo mzima:
+
+```sh
+npm install -g localdive
+```
+
+`npx localdive` na `npm install -g localdive` zinahitaji toleo la npm la localdive. Hadi litakapochapishwa, tumia amri za Homebrew, Scoop, uv au pipx hapa chini.
 
 ### macOS
 
 ```sh
 brew install eschatialabs/tap/localdive
 ```
+
+Ukiwa na Node.js, unaweza badala yake kuendesha `npx localdive` au `npm install -g localdive`.
 
 ### Windows
 
@@ -66,11 +87,23 @@ scoop bucket add eschatialabs https://github.com/EschatiaLabs/scoop-bucket
 scoop install localdive
 ```
 
+Ukiwa na Node.js, unaweza badala yake kuendesha `npx localdive` au `npm install -g localdive`.
+
 ### Linux
 
 ```sh
 brew install eschatialabs/tap/localdive
 ```
+
+Ukiwa na Node.js, unaweza badala yake kuendesha `npx localdive` au `npm install -g localdive`.
+
+Kwenye Debian au Ubuntu, sakinisha maktaba za sauti na Qt ikiwa hazipo:
+
+```sh
+sudo apt install libportaudio2 libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0
+```
+
+Tumia kipindi cha X11. Kwenye Wayland, ingizo na unasa wa skrini vina vikwazo katika toleo hili.
 
 ### Mfumo wowote (npm, pnpm, Bun)
 
@@ -101,13 +134,13 @@ bunx localdive
 Kwa uv:
 
 ```sh
-uv tool install git+https://github.com/EschatiaLabs/localdive
+uv tool install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 Kwa pipx:
 
 ```sh
-pipx install git+https://github.com/EschatiaLabs/localdive
+pipx install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 Kagua wasifu uliopendekezwa na uruhusu upakuaji wa modeli:
@@ -421,3 +454,7 @@ localdive hutumia [mss](https://github.com/BoboTiG/python-mss), [pynput](https:/
 Apache-2.0. Uzito wa modeli na mali za sauti zina leseni zake, zilizoorodheshwa pamoja na vyanzo vyake kwenye sajili ya modeli.
 
 Imeundwa na [Eschatia Labs](https://eschatialabs.com).
+
+---
+
+<sub>Umeupenda mradi huu? [Kuwa mfadhili](mailto:founders@eschatialabs.com?subject=Sponsorship%20inquiry%3A%20localdive) na uone kampuni au bidhaa yako hapa.</sub>

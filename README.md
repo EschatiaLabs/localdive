@@ -1,10 +1,13 @@
 <p align="center">
-  <img src="docs/brand/png/localdive-banner.png" alt="localdive: talk to your computer. It listens, answers and does the task." width="1280">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/png/localdive-banner-dark.png">
+    <img src="docs/brand/png/localdive-banner.png" alt="localdive: talk to your computer. It listens, answers and does the task." width="1280">
+  </picture>
 </p>
 
 <h1 align="center">localdive</h1>
 
-<p align="center"><strong>The open source alternative to OpenAI Skydive.</strong></p>
+<p align="center"><strong>The fully local, free and open source alternative to OpenAI Skydive.</strong></p>
 
 <p align="center">Talk to your computer. It listens, answers and does the task, with local models on your own machine.</p>
 
@@ -47,9 +50,27 @@
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
+> Want to support us? For sponsorship inquiries: **[founders@eschatialabs.com](mailto:founders@eschatialabs.com?subject=Sponsorship%20inquiry%3A%20localdive)**. We also accept GPU sponsorships.
+
+<a id="install"></a>
+
 ## Quick start
 
 Install and start [Ollama](https://ollama.com) 0.12.11 or newer for the default model profiles. The decider reads first-token logprobs. Then install localdive.
+
+The easiest start on any OS is npm. It needs [Node.js](https://nodejs.org) 18 or newer and either [uv](https://docs.astral.sh/uv/getting-started/installation/) or pipx on `PATH`:
+
+```sh
+npx localdive
+```
+
+To keep the `localdive` command, install it globally instead:
+
+```sh
+npm install -g localdive
+```
+
+`npx localdive` and `npm install -g localdive` need the localdive npm release. Until it is published, use the Homebrew, Scoop, uv, or pipx commands below.
 
 ### macOS
 
@@ -57,12 +78,18 @@ Install and start [Ollama](https://ollama.com) 0.12.11 or newer for the default 
 brew install eschatialabs/tap/localdive
 ```
 
+Homebrew installs uv for you. With Node.js, run `npx localdive` or `npm install -g localdive` instead.
+
 ### Windows
+
+In PowerShell:
 
 ```powershell
 scoop bucket add eschatialabs https://github.com/EschatiaLabs/scoop-bucket
 scoop install localdive
 ```
+
+Scoop installs uv for you. With Node.js, run `npx localdive` or `npm install -g localdive` instead.
 
 ### Linux
 
@@ -70,9 +97,17 @@ scoop install localdive
 brew install eschatialabs/tap/localdive
 ```
 
+With Node.js, run `npx localdive` or `npm install -g localdive` instead. On Debian or Ubuntu, install the audio and Qt libraries if they are missing:
+
+```sh
+sudo apt install libportaudio2 libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0
+```
+
+Use an X11 session. Wayland has input and capture limits in this release.
+
 ### Any OS (npm, pnpm, Bun)
 
-This requires Node.js 18 or newer and either uv or pipx on `PATH`. The launcher links to the uv installation page when both are missing.
+The Node.js launchers need Node.js 18 or newer and either uv or pipx on `PATH`. The launcher links to the uv installation page when both are missing.
 
 With npm, run once or install globally:
 
@@ -99,13 +134,13 @@ bunx localdive
 With uv:
 
 ```sh
-uv tool install git+https://github.com/EschatiaLabs/localdive
+uv tool install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 With pipx:
 
 ```sh
-pipx install git+https://github.com/EschatiaLabs/localdive
+pipx install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 Review the recommended profile and approve its model downloads:
@@ -419,3 +454,7 @@ localdive uses [mss](https://github.com/BoboTiG/python-mss), [pynput](https://gi
 Apache-2.0. Model weights and voice assets have their own licenses, listed with their sources in the model registry.
 
 Made by [Eschatia Labs](https://eschatialabs.com).
+
+---
+
+<sub>Like this project? [Become a sponsor](mailto:founders@eschatialabs.com?subject=Sponsorship%20inquiry%3A%20localdive) and see your company or product here.</sub>

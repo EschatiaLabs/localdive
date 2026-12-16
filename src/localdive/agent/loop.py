@@ -248,6 +248,10 @@ class AgentLoop:
                     if failures >= 3:
                         return self._finish(False, "Stopped after three failures", step, str(exc))
 
+                # Reobserve after typing, even if input failed after changing the field.
+                if call.name == "type_text":
+                    break
+
         return self._finish(False, f"Reached the {max_steps}-step limit", max_steps)
 
     def _validate_call(self, call: ToolCall, mode: str, allowed: set[str]) -> None:
@@ -263,6 +267,10 @@ class AgentLoop:
         if missing or unknown:
             detail = f"missing={missing}, unknown={unknown}"
             raise ActionParseError(f"Invalid arguments for {call.name}: {detail}")
+        if call.name == "click":
+            target = call.arguments["target"]
+            if not isinstance(target, str) or not target.strip():
+                raise ActionParseError("Provide a non-empty target for click")
 
     def _confirm(self, prompt: str) -> bool:
         if self.confirm is not None:
