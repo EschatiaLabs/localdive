@@ -7,7 +7,7 @@
 
 <h1 align="center">localdive</h1>
 
-<p align="center"><strong>La alternativa de código abierto a OpenAI Skydive.</strong></p>
+<p align="center"><strong>La alternativa totalmente local, gratuita y de código abierto a OpenAI Skydive.</strong></p>
 
 <p align="center">Habla con tu ordenador. Escucha, responde y realiza la tarea con modelos locales en tu propia máquina.</p>
 
@@ -134,13 +134,13 @@ bunx localdive
 Con uv:
 
 ```sh
-uv tool install git+https://github.com/EschatiaLabs/localdive
+uv tool install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 Con pipx:
 
 ```sh
-pipx install git+https://github.com/EschatiaLabs/localdive
+pipx install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 Revisa el perfil recomendado y aprueba las descargas de modelos:

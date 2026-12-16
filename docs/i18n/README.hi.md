@@ -7,7 +7,7 @@
 
 <h1 align="center">localdive</h1>
 
-<p align="center"><strong>OpenAI Skydive का ओपन सोर्स विकल्प।</strong></p>
+<p align="center"><strong>OpenAI Skydive का पूरी तरह स्थानीय, मुफ़्त और ओपन सोर्स विकल्प।</strong></p>
 
 <p align="center">अपने कंप्यूटर से बात करें। आपकी मशीन पर चलने वाले स्थानीय मॉडल सुनते हैं, जवाब देते हैं और काम पूरा करते हैं।</p>
 
@@ -134,13 +134,13 @@ bunx localdive
 uv के साथ:
 
 ```sh
-uv tool install git+https://github.com/EschatiaLabs/localdive
+uv tool install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 pipx के साथ:
 
 ```sh
-pipx install git+https://github.com/EschatiaLabs/localdive
+pipx install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 सुझाई गई प्रोफ़ाइल देखें और मॉडल डाउनलोड की अनुमति दें:

@@ -9,7 +9,7 @@
 
 <h1 align="center">localdive</h1>
 
-<p align="center"><strong>البديل مفتوح المصدر لـ OpenAI Skydive.</strong></p>
+<p align="center"><strong>البديل المحلي بالكامل والمجاني ومفتوح المصدر لـ OpenAI Skydive.</strong></p>
 
 <p align="center">تحدّث إلى حاسوبك. يستمع ويجيب وينفّذ المهمة باستخدام نماذج محلية على جهازك.</p>
 
@@ -136,13 +136,13 @@ bunx localdive
 باستخدام uv:
 
 ```sh
-uv tool install git+https://github.com/EschatiaLabs/localdive
+uv tool install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 باستخدام pipx:
 
 ```sh
-pipx install git+https://github.com/EschatiaLabs/localdive
+pipx install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 راجع ملف التعريف المقترح ووافق على تنزيل النماذج:

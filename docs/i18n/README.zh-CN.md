@@ -7,7 +7,7 @@
 
 <h1 align="center">localdive</h1>
 
-<p align="center"><strong>OpenAI Skydive 的开源替代方案。</strong></p>
+<p align="center"><strong>OpenAI Skydive 的完全本地、免费开源替代方案。</strong></p>
 
 <p align="center">和电脑说话。它会用本机运行的模型倾听、回答并完成任务。</p>
 
@@ -134,13 +134,13 @@ bunx localdive
 使用 uv：
 
 ```sh
-uv tool install git+https://github.com/EschatiaLabs/localdive
+uv tool install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 使用 pipx：
 
 ```sh
-pipx install git+https://github.com/EschatiaLabs/localdive
+pipx install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 查看推荐配置并批准模型下载：

@@ -7,7 +7,7 @@
 
 <h1 align="center">localdive</h1>
 
-<p align="center"><strong>OpenAI Skydive의 오픈 소스 대안입니다.</strong></p>
+<p align="center"><strong>OpenAI Skydive의 완전 로컬 무료 오픈 소스 대안입니다.</strong></p>
 
 <p align="center">컴퓨터에 말하면 내 컴퓨터에서 실행되는 로컬 모델이 듣고, 답하고, 작업을 수행합니다.</p>
 
@@ -134,13 +134,13 @@ bunx localdive
 uv 사용:
 
 ```sh
-uv tool install git+https://github.com/EschatiaLabs/localdive
+uv tool install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 pipx 사용:
 
 ```sh
-pipx install git+https://github.com/EschatiaLabs/localdive
+pipx install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 권장 프로필을 확인하고 모델 다운로드를 승인하세요.

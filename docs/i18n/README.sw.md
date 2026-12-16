@@ -7,7 +7,7 @@
 
 <h1 align="center">localdive</h1>
 
-<p align="center"><strong>Mbadala wa chanzo huria wa OpenAI Skydive.</strong></p>
+<p align="center"><strong>Mbadala wa ndani kabisa, bila malipo na wa chanzo huria wa OpenAI Skydive.</strong></p>
 
 <p align="center">Zungumza na kompyuta yako. Inasikiliza, inajibu na kutekeleza kazi kwa kutumia modeli za ndani kwenye kifaa chako.</p>
 
@@ -134,13 +134,13 @@ bunx localdive
 Kwa uv:
 
 ```sh
-uv tool install git+https://github.com/EschatiaLabs/localdive
+uv tool install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 Kwa pipx:
 
 ```sh
-pipx install git+https://github.com/EschatiaLabs/localdive
+pipx install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 Kagua wasifu uliopendekezwa na uruhusu upakuaji wa modeli:
