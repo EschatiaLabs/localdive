@@ -1,17 +1,69 @@
 import asyncio
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from mcp.shared.memory import create_connected_server_and_client_session
 from mcp.types import ElicitResult, ImageContent, TextContent
 from PIL import Image
 
-from localdive import api
+from localdive import api, mcp_server
 from localdive.a11y.types import Element, Snapshot
 from localdive.decide.types import Decision, FieldResult
 from localdive.interfaces import Point, Shot
 from localdive.mcp_server import create_server
+
+
+def test_status_tool_output_shape_without_models(monkeypatch: Any) -> None:
+    runtime = SimpleNamespace(
+        config={}, stop=SimpleNamespace(stopped=False), overlay=None, tts=None
+    )
+    monkeypatch.setattr(api, "_get_runtime", lambda: runtime)
+    server = create_server()
+
+    async def scenario() -> dict[str, Any]:
+        async with create_connected_server_and_client_session(server) as session:
+            await session.initialize()
+            return structured(await session.call_tool("status", {}))
+
+    result = asyncio.run(scenario())
+    assert set(result) == {"ok", "version", "profile", "stopped", "overlay", "voice"}
+    assert isinstance(result["ok"], bool) and result["ok"]
+    assert isinstance(result["version"], str)
+    assert result["profile"] is None or isinstance(result["profile"], str)
+    for field in ("stopped", "overlay", "voice"):
+        assert isinstance(result[field], bool)
+
+
+@pytest.mark.parametrize(
+    "address",
+    ["0.0.0.0:8765", "192.168.1.5:8765", "127.0.0.1:0", "127.0.0.1:99999"],
+)
+def test_http_rejects_non_loopback_and_invalid_ports(address: str) -> None:
+    with pytest.raises(ValueError):
+        mcp_server.main(http=address)
+
+
+@pytest.mark.parametrize(
+    "address,host",
+    [("127.0.0.1:8765", "127.0.0.1"), ("localhost:8765", "localhost")],
+)
+def test_http_accepts_loopback(address: str, host: str, monkeypatch: Any) -> None:
+    calls: list[tuple[str, int, str]] = []
+
+    class FakeServer:
+        def run(self, transport: str) -> None:
+            calls.append((host, 8765, transport))
+
+    def fake_create_server(*, allow_risky: bool, host: str, port: int) -> FakeServer:
+        calls.append((host, port, "created"))
+        return FakeServer()
+
+    monkeypatch.setattr(mcp_server, "create_server", fake_create_server)
+    mcp_server.main(http=address)
+    assert calls == [(host, 8765, "created"), (host, 8765, "streamable-http")]
 
 
 class FakeScreen:
