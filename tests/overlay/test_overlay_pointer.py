@@ -106,4 +106,4 @@ def test_shaped_layer_masks_to_the_ring_and_callout(qapp, backdrop, screens) -> 
     assert mask.boundingRect().width() < layer.width()
 
     layer.clear()
-    assert layer.mask().isEmpty()
+    assert layer.isHidden()

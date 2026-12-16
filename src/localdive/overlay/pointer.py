@@ -337,6 +337,10 @@ class PointerLayer(QWidget):
                 region += QRegion(callout_box.toAlignedRect())
         if self._ghost is not None and self._ghost_alpha > 0.0:
             region += QRegion(QRect(round(self._ghost.x()) - 2, round(self._ghost.y()) - 2, 18, 24))
+        if region.isEmpty():
+            # X11 reads an empty mask as no mask, which would show the whole black window.
+            self.hide()
+            return
         self.setMask(region)
 
     def _draw_callout(self, painter: QPainter, anchor: QPoint) -> None:
