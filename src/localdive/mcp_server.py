@@ -1,10 +1,9 @@
 import asyncio
-import ipaddress
 import json
 from collections.abc import Callable
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver import Context, Elicit, ElicitationResult, MCPServer, Resolve
 from mcp.types import ImageContent, TextContent
 from pydantic import BaseModel
 
@@ -18,39 +17,54 @@ class RiskConfirmation(BaseModel):
     approved: bool
 
 
-async def _elicit(ctx: Context, prompt: str) -> bool:
+# Plain resolver outcome for "the client cannot be asked" (no form elicitation
+# capability). It is not schema-validated, unlike an elicited RiskConfirmation,
+# and lets run_task keep its ConfirmationUnavailable behaviour instead of
+# treating an unaskable client as a decline.
+_UNAVAILABLE = "confirmation-unavailable"
+
+Confirmation = ElicitationResult[RiskConfirmation]
+ConfirmationOutcome = RiskConfirmation | Elicit[RiskConfirmation] | str
+
+
+def _can_elicit(ctx: Context) -> bool:
     try:
-        result = await ctx.elicit(prompt, RiskConfirmation)
+        capabilities = ctx.client_capabilities
     except Exception:
         return False
-    return result.action == "accept" and bool(result.data and result.data.approved)
+    elicitation = capabilities.elicitation if capabilities is not None else None
+    # A bare elicitation capability counts as form support; url-only does not.
+    return elicitation is not None and (elicitation.form is not None or elicitation.url is None)
 
 
-async def _task_elicit(ctx: Context, prompt: str) -> bool:
-    try:
-        result = await ctx.elicit(prompt, RiskConfirmation)
-    except Exception as exc:
-        raise ConfirmationUnavailable from exc
-    return result.action == "accept" and bool(result.data and result.data.approved)
+def _approved(confirmation: Confirmation) -> bool:
+    return (
+        confirmation.action == "accept"
+        and isinstance(confirmation.data, RiskConfirmation)
+        and confirmation.data.approved
+    )
+
+
+def _policy(allow_risky: bool) -> SafetyPolicy:
+    runtime = api._get_runtime()
+    return SafetyPolicy(
+        yolo=allow_risky or bool(runtime.config.get("allow_risky") or runtime.config.get("yolo")),
+        dry_run=bool(runtime.config.get("dry_run")),
+    )
 
 
 async def _run_action(
-    ctx: Context,
+    confirmation: Confirmation,
     allow_risky: bool,
     action: str,
     arguments: dict[str, Any],
     call: Callable[[], dict[str, Any]],
 ) -> dict[str, Any]:
     runtime = api._get_runtime()
-    policy = SafetyPolicy(
-        yolo=allow_risky or bool(runtime.config.get("allow_risky") or runtime.config.get("yolo")),
-        dry_run=bool(runtime.config.get("dry_run")),
-    )
-    decision = policy.evaluate(action, arguments, active_window().title)
+    decision = _policy(allow_risky).evaluate(action, arguments, active_window().title)
     if not decision.confirmation_required or runtime.overlay is not None:
         return call()
-    approved = await _elicit(ctx, f"Allow {action}? {decision.reason}")
-    if not approved:
+    if not _approved(confirmation):
         return {
             "ok": False,
             "error": (
@@ -70,6 +84,73 @@ def create_server(
     if config is not None:
         api.configure(config)
     server = MCPServer("localdive")
+
+    # Confirmation goes through Resolve so it works on the 2026-07-28
+    # protocol, where elicitation rides InputRequiredResult instead of a
+    # server-to-client back-channel. A resolver that returns a plain
+    # RiskConfirmation(approved=False) did not ask (no confirmation needed,
+    # or the overlay will ask); the tool body re-checks the policy before
+    # treating anything as approved.
+    def _action_confirmation(
+        ctx: Context, action: str, arguments: dict[str, Any]
+    ) -> ConfirmationOutcome:
+        runtime = api._get_runtime()
+        decision = _policy(allow_risky).evaluate(action, arguments, active_window().title)
+        if not decision.confirmation_required or runtime.overlay is not None:
+            return RiskConfirmation(approved=False)
+        if not _can_elicit(ctx):
+            return _UNAVAILABLE
+        return Elicit(f"Allow {action}? {decision.reason}", RiskConfirmation)
+
+    def _click_confirmation(
+        ctx: Context,
+        target: str | None = None,
+        x: int | None = None,
+        y: int | None = None,
+        button: str = "left",
+        double: bool = False,
+    ) -> ConfirmationOutcome:
+        arguments = {"target": target, "x": x, "y": y, "button": button, "double": double}
+        return _action_confirmation(ctx, "click", arguments)
+
+    def _type_text_confirmation(
+        ctx: Context, text: str, target: str | None = None, enter: bool = False
+    ) -> ConfirmationOutcome:
+        arguments = {"text": text, "target": target, "enter": enter}
+        return _action_confirmation(ctx, "type_text", arguments)
+
+    def _press_keys_confirmation(ctx: Context, keys: list[str]) -> ConfirmationOutcome:
+        return _action_confirmation(ctx, "press_keys", {"keys": keys})
+
+    def _scroll_confirmation(
+        ctx: Context, direction: str, amount: int = 5, target: str | None = None
+    ) -> ConfirmationOutcome:
+        arguments = {"direction": direction, "amount": amount, "target": target}
+        return _action_confirmation(ctx, "scroll", arguments)
+
+    def _open_confirmation(ctx: Context, what: str) -> ConfirmationOutcome:
+        return _action_confirmation(ctx, "open", {"what": what})
+
+    def _run_task_confirmation(
+        ctx: Context,
+        goal: str,
+        mode: Literal["do", "show", "auto"] = "do",
+        max_steps: int = 25,
+    ) -> ConfirmationOutcome:
+        # Confirmations arise mid-task, after Resolve has run, so run_task
+        # asks once up front: approving covers the risky and low-confidence
+        # confirmations for this goal, declining runs the task with those
+        # confirmations refused.
+        runtime = api._get_runtime()
+        if allow_risky or runtime.overlay is not None:
+            return RiskConfirmation(approved=False)
+        if not _can_elicit(ctx):
+            return _UNAVAILABLE
+        return Elicit(
+            "Approve the confirmations that arise during this run_task goal "
+            f"(risky or low-confidence actions) without being asked again? Goal: {goal}",
+            RiskConfirmation,
+        )
 
     @server.tool()
     def screenshot(
@@ -96,7 +177,7 @@ def create_server(
 
     @server.tool()
     async def click(
-        ctx: Context,
+        confirmation: Annotated[Confirmation, Resolve(_click_confirmation)],
         target: str | None = None,
         x: int | None = None,
         y: int | None = None,
@@ -105,7 +186,7 @@ def create_server(
     ) -> dict[str, Any]:
         arguments = {"target": target, "x": x, "y": y, "button": button, "double": double}
         return await _run_action(
-            ctx,
+            confirmation,
             allow_risky,
             "click",
             arguments,
@@ -114,14 +195,14 @@ def create_server(
 
     @server.tool()
     async def type_text(
-        ctx: Context,
+        confirmation: Annotated[Confirmation, Resolve(_type_text_confirmation)],
         text: str,
         target: str | None = None,
         enter: bool = False,
     ) -> dict[str, Any]:
         arguments = {"text": text, "target": target, "enter": enter}
         return await _run_action(
-            ctx,
+            confirmation,
             allow_risky,
             "type_text",
             arguments,
@@ -129,9 +210,12 @@ def create_server(
         )
 
     @server.tool()
-    async def press_keys(ctx: Context, keys: list[str]) -> dict[str, Any]:
+    async def press_keys(
+        confirmation: Annotated[Confirmation, Resolve(_press_keys_confirmation)],
+        keys: list[str],
+    ) -> dict[str, Any]:
         return await _run_action(
-            ctx,
+            confirmation,
             allow_risky,
             "press_keys",
             {"keys": keys},
@@ -140,14 +224,14 @@ def create_server(
 
     @server.tool()
     async def scroll(
-        ctx: Context,
+        confirmation: Annotated[Confirmation, Resolve(_scroll_confirmation)],
         direction: str,
         amount: int = 5,
         target: str | None = None,
     ) -> dict[str, Any]:
         arguments = {"direction": direction, "amount": amount, "target": target}
         return await _run_action(
-            ctx,
+            confirmation,
             allow_risky,
             "scroll",
             arguments,
@@ -155,9 +239,12 @@ def create_server(
         )
 
     @server.tool()
-    async def open(ctx: Context, what: str) -> dict[str, Any]:
+    async def open(
+        confirmation: Annotated[Confirmation, Resolve(_open_confirmation)],
+        what: str,
+    ) -> dict[str, Any]:
         return await _run_action(
-            ctx,
+            confirmation,
             allow_risky,
             "open",
             {"what": what},
@@ -178,7 +265,7 @@ def create_server(
 
     @server.tool()
     async def run_task(
-        ctx: Context,
+        confirmation: Annotated[Confirmation, Resolve(_run_task_confirmation)],
         goal: str,
         mode: Literal["do", "show", "auto"] = "do",
         max_steps: int = 25,
@@ -190,11 +277,10 @@ def create_server(
         if runtime.overlay is not None:
             return await asyncio.to_thread(api.run_task, goal, mode, max_steps)
 
-        event_loop = asyncio.get_running_loop()
-
         def confirm(prompt: str) -> bool:
-            future = asyncio.run_coroutine_threadsafe(_task_elicit(ctx, prompt), event_loop)
-            return future.result()
+            if confirmation.action == "accept" and confirmation.data == _UNAVAILABLE:
+                raise ConfirmationUnavailable
+            return _approved(confirmation)
 
         with api._with_task_confirmer(confirm):
             return await asyncio.to_thread(api.run_task, goal, mode, max_steps)
@@ -206,18 +292,28 @@ def create_server(
     return server
 
 
+# Only the hosts the SDK's DNS-rebinding protection covers; other loopback
+# addresses (the rest of 127.0.0.0/8) would bind without that protection.
+_HTTP_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+def _http_bind(http: str) -> tuple[str, int]:
+    host, separator, port_text = http.rpartition(":")
+    if host.startswith("[") and host.endswith("]"):
+        host = host[1:-1]
+    if not separator or host not in _HTTP_HOSTS:
+        raise ValueError("MCP HTTP only binds 127.0.0.1, localhost or ::1")
+    port = int(port_text)
+    if not 1 <= port <= 65535:
+        raise ValueError("Port must be between 1 and 65535")
+    return host, port
+
+
 def main(http: str | None = None, allow_risky: bool = False) -> None:
     if http is None:
         create_server(allow_risky=allow_risky).run()
         return
-    host, separator, port_text = http.rpartition(":")
-    if not separator or host in {"", "0.0.0.0", "::", "[::]"}:
-        raise ValueError("HTTP must use 127.0.0.1:PORT")
-    if host != "localhost" and not ipaddress.ip_address(host).is_loopback:
-        raise ValueError("MCP HTTP only binds a loopback address")
-    port = int(port_text)
-    if not 1 <= port <= 65535:
-        raise ValueError("Port must be between 1 and 65535")
+    host, port = _http_bind(http)
     create_server(allow_risky=allow_risky).run("streamable-http", host=host, port=port)
 
 
