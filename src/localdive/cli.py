@@ -791,8 +791,8 @@ def doctor_checks(voice: bool = False) -> list[Check]:
                     Check(
                         "X11 compositor",
                         False,
-                        "No compositing manager is running; the overlay falls back to "
-                        "shaped windows",
+                        "No compositing manager is running; the pointer overlay falls "
+                        "back to a shaped window",
                         "Install and start a compositing manager such as picom "
                         "(or xcompmgr) for translucent overlay windows.",
                     )
