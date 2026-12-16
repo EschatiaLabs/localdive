@@ -357,6 +357,23 @@ def test_up_headless_passes_listen_and_voice_flags(monkeypatch: pytest.MonkeyPat
     assert captured["session"] is session
 
 
+def test_up_no_voice_disables_default_voice_input(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: dict[str, Any] = {}
+    monkeypatch.setattr(api, "configure", lambda config: captured.update(config=config))
+    monkeypatch.setattr(
+        "localdive.session.duplex.create_local_session",
+        lambda config, **kwargs: captured.update(kwargs) or FakeDuplexSession(),
+    )
+    monkeypatch.setattr(cli, "run_headless", lambda session, **kwargs: None)
+
+    result = CliRunner().invoke(cli.app, ["up", "--headless", "--no-voice"])
+
+    assert result.exit_code == 0
+    assert captured["config"]["listen"]["mode"] == "off"
+    assert captured["config"]["reply"]["voice"] is False
+    assert captured["listen_mode"] == "off"
+
+
 class FakeInstanceControl:
     def __init__(self, owned: bool = True) -> None:
         self.owned = owned

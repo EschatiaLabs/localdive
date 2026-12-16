@@ -124,6 +124,8 @@ def up(
             config["listen"]["mode"] = listen
         if voice is not None:
             config["reply"]["voice"] = voice
+            if not voice and listen is None:
+                config["listen"]["mode"] = "off"
         api.configure(config)
 
         if headless:
