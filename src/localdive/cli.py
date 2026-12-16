@@ -24,6 +24,7 @@ from localdive.config import (
     save_config,
 )
 from localdive.interfaces import Point
+from localdive.overlay.compositor import x11_compositor_running
 from localdive.providers.detect import detect_runtimes
 from localdive.session.autostart import AutostartManager
 from localdive.session.instance import InstanceControl, notify_instance
@@ -762,6 +763,29 @@ def doctor_checks(voice: bool = False) -> list[Check]:
                 "Use an X11 session or XWayland, and set DISPLAY.",
             )
         )
+        if x11 and not wayland:
+            compositor = x11_compositor_running()
+            if compositor is None:
+                checks.append(
+                    Check(
+                        "X11 compositor",
+                        True,
+                        "Could not determine whether a compositing manager is running",
+                    )
+                )
+            elif compositor:
+                checks.append(Check("X11 compositor", True, "Compositing manager is running"))
+            else:
+                checks.append(
+                    Check(
+                        "X11 compositor",
+                        False,
+                        "No compositing manager is running; the overlay falls back to "
+                        "shaped windows",
+                        "Install and start a compositing manager such as picom "
+                        "(or xcompmgr) for translucent overlay windows.",
+                    )
+                )
     checks.extend(_permission_checks())
     runtimes = detect_runtimes()
     if runtimes:

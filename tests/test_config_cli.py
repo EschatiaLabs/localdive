@@ -779,3 +779,24 @@ def test_config_path_show_and_version(monkeypatch: pytest.MonkeyPatch, tmp_path:
     assert str(tmp_path / "settings.toml") in path_result.stdout
     assert 'model = "qwen3.5:2b"' in show_result.stdout
     assert version_result.stdout.strip() == "0.1.0"
+
+
+def test_doctor_reports_missing_x11_compositor(monkeypatch: pytest.MonkeyPatch) -> None:
+    config = profile_config("balanced")
+    models = [config["brain"]["model"], config["eyes"]["model"]]
+    monkeypatch.setattr(
+        cli,
+        "detect_runtimes",
+        lambda: [RuntimeInfo("ollama", "http://127.0.0.1:11434/v1", models)],
+    )
+    monkeypatch.setattr(cli, "load_config", lambda: config)
+    monkeypatch.setattr(cli.sys, "platform", "linux")
+    monkeypatch.setattr(cli, "x11_compositor_running", lambda: False)
+    monkeypatch.setenv("DISPLAY", ":99")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+
+    result = CliRunner().invoke(cli.app, ["doctor"])
+
+    assert result.exit_code == 0
+    assert "FIX X11 compositor: No compositing manager is running" in result.stdout
+    assert "picom" in result.stdout

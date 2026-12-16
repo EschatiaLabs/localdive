@@ -16,10 +16,21 @@ from PySide6.QtCore import (
     QVariantAnimation,
     Signal,
 )
-from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QPen, QPolygonF, QScreen
+from PySide6.QtGui import (
+    QColor,
+    QCursor,
+    QFontMetrics,
+    QGuiApplication,
+    QPainter,
+    QPen,
+    QPolygonF,
+    QRegion,
+    QScreen,
+)
 from PySide6.QtWidgets import QWidget
 
 from localdive.overlay import theme
+from localdive.overlay.compositor import x11_compositor_running
 from localdive.overlay.theme import (
     GHOST_FADE_MS,
     GHOST_LINGER_MS,
@@ -50,8 +61,18 @@ class PointerLayer(QWidget):
         palette: Palette | None = None,
         *,
         parent: QWidget | None = None,
+        shaped: bool | None = None,
     ) -> None:
         super().__init__(parent)
+        # Without an X11 compositor a full-screen translucent layer paints opaque
+        # black, so fall back to a shaped window masked to the drawn marks.
+        self._shaped = (
+            shaped
+            if shaped is not None
+            else parent is None
+            and QGuiApplication.platformName() == "xcb"
+            and x11_compositor_running() is False
+        )
         self._p = palette if palette is not None else Palette()
         geometry = screen.geometry()
         try:
@@ -73,7 +94,10 @@ class PointerLayer(QWidget):
                 | Qt.WindowType.WindowStaysOnTopHint
                 | Qt.WindowType.WindowTransparentForInput
             )
-            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+            if self._shaped:
+                self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+            else:
+                self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
             self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
             self.setWindowTitle("localdive-pointer")
             self.setGeometry(geometry)
@@ -98,6 +122,7 @@ class PointerLayer(QWidget):
         self._linger.timeout.connect(self._fade_ghost)
         self._excluded = False
         self.visible_before_hide = False
+        self._update_mask()
 
     @property
     def screen_name(self) -> str:
@@ -133,6 +158,7 @@ class PointerLayer(QWidget):
     def show_point(self, x: int, y: int, label: str = "") -> None:
         self._ring = self.to_local(x, y)
         self._label = label
+        self._update_mask()
         self._start_pulse()
         self.show()
         self.update()
@@ -141,6 +167,7 @@ class PointerLayer(QWidget):
         self._box = self.to_local_rect(box)
         if label:
             self._label = label
+        self._update_mask()
         self.show()
         self.update()
 
@@ -153,11 +180,13 @@ class PointerLayer(QWidget):
         self._ghost_alpha = 1.0
         if duration_ms <= 0 or motion_duration() == 0:
             self._ghost = target
+            self._update_mask()
             self.update()
             self._linger_then_fade()
             self.glide_finished.emit()
             return
         self._ghost = start
+        self._update_mask()
         anim = QVariantAnimation(self)
         anim.setDuration(duration_ms)
         anim.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -178,6 +207,7 @@ class PointerLayer(QWidget):
             self._stop_anim(name)
         self._stop_pulse()
         self._linger.stop()
+        self._update_mask()
         self.hide()
         self.update()
 
@@ -198,6 +228,7 @@ class PointerLayer(QWidget):
 
     def _on_glide(self, start: QPointF, target: QPointF, progress: float) -> None:
         self._ghost = start + (target - start) * progress
+        self._update_mask()
         self.update()
 
     def _linger_then_fade(self) -> None:
@@ -216,6 +247,8 @@ class PointerLayer(QWidget):
 
     def _set_ghost_alpha(self, alpha: float) -> None:
         self._ghost_alpha = alpha
+        if alpha <= 0.0:
+            self._update_mask()
         self.update()
 
     def _start_pulse(self) -> None:
@@ -278,8 +311,8 @@ class PointerLayer(QWidget):
             painter.drawPolygon(QPolygonF([self._ghost + offset for offset in _GHOST_ARROW]))
             painter.setOpacity(1.0)
 
-    def _draw_callout(self, painter: QPainter, anchor: QPoint) -> None:
-        metrics = painter.fontMetrics()
+    def _callout_layout(self, anchor: QPoint) -> tuple[QRectF, str]:
+        metrics = QFontMetrics(self.font())
         margin = 8
         available = max(self.width() - 2 * margin, 1)
         label = self._label
@@ -301,7 +334,37 @@ class PointerLayer(QWidget):
         y = anchor.y() - height - 8
         if y < 8:
             y = anchor.y() + RING_RADIUS + 8
-        box = QRectF(x, y, width, height)
+        return QRectF(x, y, width, height), label
+
+    def _update_mask(self) -> None:
+        """Shaped-window fallback: clip the window to the marks being drawn."""
+        if not self._shaped:
+            return
+        region = QRegion()
+        if self._box is not None and not self._box.isEmpty():
+            # Border only; the translucent fill has no alpha to blend with here.
+            region += QRegion(self._box.adjusted(-2, -2, 2, 2)) - QRegion(
+                self._box.adjusted(2, 2, -2, -2)
+            )
+        if self._ring is not None:
+            extent = RING_RADIUS + 18
+            region += QRegion(
+                QRect(
+                    self._ring.x() - extent,
+                    self._ring.y() - extent,
+                    extent * 2,
+                    extent * 2,
+                ),
+                QRegion.RegionType.Ellipse,
+            )
+            if self._label:
+                region += QRegion(self._callout_layout(self._ring)[0].toAlignedRect())
+        if self._ghost is not None and self._ghost_alpha > 0.0:
+            region += QRegion(QRect(round(self._ghost.x()) - 2, round(self._ghost.y()) - 2, 18, 24))
+        self.setMask(region)
+
+    def _draw_callout(self, painter: QPainter, anchor: QPoint) -> None:
+        box, label = self._callout_layout(anchor)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(self._p.callout_bg)
         painter.drawRoundedRect(box, LABEL_RADIUS, LABEL_RADIUS)

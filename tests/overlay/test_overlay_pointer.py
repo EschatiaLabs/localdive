@@ -82,3 +82,16 @@ def test_hide_for_capture_restores_only_visible_layers(overlay: PointerOverlay) 
 
     assert visible is not None and visible.isVisible()
     assert not overlay.layers[0].isVisible()
+
+
+def test_shaped_layer_masks_to_the_ring_and_callout(qapp, backdrop, screens) -> None:
+    layer = PointerLayer(screens[0], parent=backdrop, shaped=True)
+    layer.show_point(100, 100, "Send")
+
+    mask = layer.mask()
+    assert mask.contains(QPoint(100, 100))
+    assert not mask.contains(QPoint(5, 200))
+    assert mask.boundingRect().width() < layer.width()
+
+    layer.clear()
+    assert layer.mask().isEmpty()
