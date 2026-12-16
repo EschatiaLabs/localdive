@@ -17,7 +17,7 @@ from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from localdive.hotkeys import DOUBLE_TAP_SECONDS, GlobalHotkeys
-from localdive.overlay import theme
+from localdive.overlay import strings, theme
 from localdive.overlay.pill import Pill
 from localdive.overlay.pointer import PointerOverlay
 
@@ -121,6 +121,7 @@ class TrayController(QObject):
         self,
         palette: theme.Palette,
         *,
+        locale: str,
         show_bar: Callable[[], None],
         set_mic_muted: Callable[[bool], None],
         set_reply_voice: Callable[[bool], None],
@@ -131,20 +132,26 @@ class TrayController(QObject):
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
+        self.locale = strings.resolve_locale(locale)
         self.icon: QSystemTrayIcon | None = None
         self.menu = QMenu()
-        self.show_action = self.menu.addAction("Show bar")
-        self.mute_action = self.menu.addAction("Mute mic")
+        self.menu.setLayoutDirection(strings.layout_direction(self.locale))
+        self.show_action = self.menu.addAction(strings.text(self.locale, "show_bar"))
+        self.mute_action = self.menu.addAction(
+            strings.text(self.locale, "mute_microphone")
+        )
         self.mute_action.setCheckable(True)
-        self.voice_action = self.menu.addAction("Voice replies")
+        self.voice_action = self.menu.addAction(strings.text(self.locale, "voice_replies"))
         self.voice_action.setCheckable(True)
         self.voice_action.setChecked(True)
-        self.autostart_action = self.menu.addAction("Start at login")
+        self.autostart_action = self.menu.addAction(
+            strings.text(self.locale, "start_at_login")
+        )
         self.autostart_action.setCheckable(True)
         self.autostart_action.setChecked(autostart_enabled)
         self.autostart_action.setEnabled(autostart_available)
         self.menu.addSeparator()
-        self.quit_action = self.menu.addAction("Quit")
+        self.quit_action = self.menu.addAction(strings.text(self.locale, "quit"))
 
         self.show_action.triggered.connect(show_bar)
         self.mute_action.triggered.connect(set_mic_muted)
@@ -153,7 +160,7 @@ class TrayController(QObject):
         self.quit_action.triggered.connect(quit_app)
         if QSystemTrayIcon.isSystemTrayAvailable():
             self.icon = QSystemTrayIcon(_tray_icon(palette), self)
-            self.icon.setToolTip("localdive")
+            self.icon.setToolTip(strings.PRODUCT_NAME)
             self.icon.setContextMenu(self.menu)
             self.icon.activated.connect(
                 lambda reason: show_bar()
@@ -209,8 +216,11 @@ class OverlayApp(QObject):
     ) -> None:
         super().__init__()
         self.session = session
+        self.locale = strings.system_locale()
         self.pill = pill or Pill(palette=palette)
+        self.pill.set_locale(self.locale)
         self.pointer = pointer or PointerOverlay(palette=palette)
+        self.pointer.set_layout_direction(strings.layout_direction(self.locale))
         self._autostart = autostart
         self._application_bus = application_bus
         self._unsubscribers: list[Callable[[], None]] = []
@@ -233,9 +243,10 @@ class OverlayApp(QObject):
         self._idle_timer = QTimer(self)
         self._idle_timer.setSingleShot(True)
         self._idle_timer.setInterval(IDLE_COLLAPSE_MS)
-        self._idle_timer.timeout.connect(self.pill.collapse_to_orb)
+        self._idle_timer.timeout.connect(self._fold_when_unused)
         self.tray = TrayController(
             self.pill._p,
+            locale=self.locale,
             show_bar=self.show_bar,
             set_mic_muted=self._set_mic_muted,
             set_reply_voice=self._set_reply_voice,
@@ -253,6 +264,7 @@ class OverlayApp(QObject):
 
     def _connect_controls(self) -> None:
         self.pill.text_submitted.connect(self._submit_text)
+        self.pill.text_edited.connect(self._schedule_idle)
         self.pill.cancel_requested.connect(self.session.cancel)
         self.pill.mic_muted_changed.connect(self._set_mic_muted)
         self.pill.reply_voice_changed.connect(self._set_reply_voice)
@@ -275,10 +287,7 @@ class OverlayApp(QObject):
             ]
         if not self.pointer.layers:
             self.pointer.sync_screens()
-        if self.pill._window:
-            screen = QGuiApplication.primaryScreen()
-            if screen is not None:
-                self.pill.place(screen)
+        self.pill.place(QGuiApplication.primaryScreen())
         self.pill.show_pill()
         self.tray.show()
         self._poll.start()
@@ -367,8 +376,6 @@ class OverlayApp(QObject):
             self.tray.autostart_action.setChecked(not enabled)
 
     def _start_hotkeys(self) -> None:
-        if self._hotkeys_factory is None and not self.pill._window:
-            return
         if self._hotkeys_factory is not None:
             hotkeys = self._hotkeys_factory(
                 self._toggle_requested.emit,
@@ -421,6 +428,12 @@ class OverlayApp(QObject):
     def _schedule_idle(self) -> None:
         if self.pill.isVisible():
             self._idle_timer.start()
+
+    def _fold_when_unused(self) -> None:
+        if self.pill.in_use:
+            self._idle_timer.start()
+        else:
+            self.pill.collapse_to_orb()
 
     @Slot()
     def _drain_events(self) -> None:
@@ -492,7 +505,7 @@ class OverlayApp(QObject):
             self.pill.show_confirm(
                 str(data.get("response_id", "")),
                 str(data.get("prompt", "")),
-                [str(option) for option in data.get("options") or ["Allow", "Deny"]],
+                [str(option) for option in data.get("options") or []],
             )
         elif event_type == "response.done":
             status = str(data.get("status", "completed"))
@@ -505,7 +518,9 @@ class OverlayApp(QObject):
             self.pill.set_state("error")
             if not self.pill.reply.isVisible():
                 self.pill.begin_response("error", "error")
-            self.pill.finish_response_text(str(data.get("message", "Unknown error")))
+            self.pill.finish_response_text(
+                str(data.get("message", strings.text(self.locale, "unknown_error")))
+            )
             self.pill.finish_response("failed")
 
     def _restore_state(self) -> None:

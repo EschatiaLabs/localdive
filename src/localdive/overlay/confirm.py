@@ -8,7 +8,7 @@ from PySide6.QtCore import QEventLoop, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QCursor, QGuiApplication, QPainter
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from localdive.overlay import theme
+from localdive.overlay import strings, theme
 from localdive.overlay.theme import CARD_RADIUS, FONT_PX, Palette, font
 
 DEFAULT_TIMEOUT = 15.0
@@ -45,9 +45,13 @@ class InlineConfirm(QWidget):
         options: list[str],
         *,
         palette: Palette | None = None,
+        locale: str = strings.DEFAULT_LOCALE,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
+        self._locale = strings.resolve_locale(locale)
+        direction = strings.layout_direction(self._locale)
+        self.setLayoutDirection(direction)
         self.response_id = response_id
         self.prompt = prompt
         self.options = options or ["Allow", "Deny"]
@@ -55,21 +59,25 @@ class InlineConfirm(QWidget):
         self.resolved = False
         self._p = palette or Palette.system()
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setAccessibleName("Confirmation request")
+        self.setAccessibleName(strings.text(self._locale, "confirm_request_accessible"))
 
         label = QLabel(prompt, self)
         label.setObjectName("confirmPrompt")
         label.setWordWrap(True)
         label.setMaximumWidth(MAX_PROMPT_WIDTH)
-        label.setAccessibleName("Confirmation prompt")
+        label.setAlignment(
+            Qt.AlignmentFlag.AlignLeading | Qt.AlignmentFlag.AlignVCenter
+        )
+        label.setAccessibleName(strings.text(self._locale, "confirm_prompt_accessible"))
 
         buttons = QHBoxLayout()
         buttons.setContentsMargins(0, 0, 0, 0)
         buttons.setSpacing(8)
         for index, option in enumerate(self.options):
-            button = QPushButton(option, self)
+            display_option = self._display_option(option)
+            button = QPushButton(display_option, self)
             button.setObjectName("confirmPrimary" if index == 0 else "confirmSecondary")
-            button.setAccessibleName(option)
+            button.setAccessibleName(display_option)
             button.clicked.connect(lambda checked=False, value=option: self.choose(value))
             self.buttons.append(button)
             buttons.addWidget(button)
@@ -81,6 +89,10 @@ class InlineConfirm(QWidget):
         layout.addWidget(label)
         layout.addLayout(buttons)
         self._apply_styles()
+
+    def _display_option(self, option: str) -> str:
+        key = {"allow": "allow", "deny": "deny"}.get(option.casefold())
+        return strings.text(self._locale, key) if key is not None else option
 
     def choose(self, choice: str) -> None:
         if self.resolved:
@@ -132,10 +144,13 @@ class ConfirmCard(QWidget):
         *,
         timeout: float = DEFAULT_TIMEOUT,
         palette: Palette | None = None,
+        locale: str | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._p = palette or Palette.system()
+        self._locale = strings.resolve_locale(locale or strings.system_locale())
+        self.setLayoutDirection(strings.layout_direction(self._locale))
         self.prompt = prompt
         self.timeout = timeout
         self.result: bool | None = None
@@ -148,12 +163,17 @@ class ConfirmCard(QWidget):
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
-        self.setWindowTitle("localdive-confirm")
+        self.setWindowTitle(strings.PRODUCT_NAME)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setFont(font(FONT_PX))
 
         self._inline = InlineConfirm(
-            "standalone", prompt, ["Allow", "Deny"], palette=self._p, parent=self
+            "standalone",
+            prompt,
+            ["Allow", "Deny"],
+            palette=self._p,
+            locale=self._locale,
+            parent=self,
         )
         self._inline.answered.connect(self._answered)
         self._allow, self._deny = self._inline.buttons
@@ -240,7 +260,11 @@ class ConfirmCard(QWidget):
         theme.draw_glass(painter, body, CARD_RADIUS, self._p.panel, self._p.border)
         if self.timeout > 0:
             ratio = max(0.0, min(1.0, self._remaining / self.timeout))
-            bar = QRectF(body.left() + 8.0, body.bottom() - 5.0, (body.width() - 16.0) * ratio, 3.0)
+            width = (body.width() - 16.0) * ratio
+            x = body.left() + 8.0
+            if self.layoutDirection() is Qt.LayoutDirection.RightToLeft:
+                x = body.right() - 8.0 - width
+            bar = QRectF(x, body.bottom() - 5.0, width, 3.0)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(self._p.accent if ratio > 0.25 else self._p.error)
             painter.drawRoundedRect(bar, 1.5, 1.5)

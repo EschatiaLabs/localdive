@@ -1,6 +1,7 @@
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QLabel, QStyle
 
 from localdive.overlay.confirm import ConfirmCard, InlineConfirm, spoken_answer
 
@@ -27,6 +28,31 @@ def test_inline_confirm_supports_arbitrary_options(qapp) -> None:
     widget.buttons[1].click()
 
     assert answers == [("r1", "Documents")]
+
+
+def test_inline_confirm_localizes_standard_options_and_keeps_canonical_values(qapp) -> None:
+    widget = InlineConfirm("r1", "Gönderilsin mi?", ["Allow", "Deny"], locale="tr")
+    answers: list[tuple[str, str]] = []
+    widget.answered.connect(lambda response_id, choice: answers.append((response_id, choice)))
+
+    assert [button.text() for button in widget.buttons] == ["İzin ver", "Reddet"]
+    assert widget.accessibleName() == "Onay isteği"
+    assert widget.buttons[0].accessibleName() == "İzin ver"
+    widget.buttons[0].click()
+
+    assert answers == [("r1", "Allow")]
+
+
+def test_arabic_confirm_mirrors_prompt_and_standard_options(qapp) -> None:
+    widget = InlineConfirm("r1", "هل تريد المتابعة؟", ["Allow", "Deny"], locale="ar")
+    prompt = widget.findChild(QLabel, "confirmPrompt")
+
+    assert widget.layoutDirection() is Qt.LayoutDirection.RightToLeft
+    assert prompt is not None
+    assert QStyle.visualAlignment(
+        prompt.layoutDirection(), prompt.alignment()
+    ) & Qt.AlignmentFlag.AlignRight
+    assert [button.text() for button in widget.buttons] == ["السماح", "رفض"]
 
 
 def test_inline_confirm_keyboard_defaults_to_first_and_last_option(qapp) -> None:

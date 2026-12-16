@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 from collections.abc import Sequence
 
 from PySide6.QtCore import (
@@ -19,7 +18,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QPen, QPolygonF, QScreen
 from PySide6.QtWidgets import QWidget
 
-from localdive.overlay import theme
+from localdive.overlay import strings, theme
 from localdive.overlay.theme import (
     GHOST_FADE_MS,
     GHOST_LINGER_MS,
@@ -67,15 +66,19 @@ class PointerLayer(QWidget):
         self._origin = self._physical_geometry.topLeft()
         self._screen_name = screen.name()
         if parent is None:
-            self.setWindowFlags(
+            flags = (
                 Qt.WindowType.Tool
                 | Qt.WindowType.FramelessWindowHint
                 | Qt.WindowType.WindowStaysOnTopHint
                 | Qt.WindowType.WindowTransparentForInput
             )
+            if QGuiApplication.platformName() == "xcb":
+                # openbox and xfwm4 would wrap the layer in a frame that takes every click.
+                flags |= Qt.WindowType.BypassWindowManagerHint
+            self.setWindowFlags(flags)
             self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
             self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
-            self.setWindowTitle("localdive-pointer")
+            self.setWindowTitle(strings.PRODUCT_NAME)
             self.setGeometry(geometry)
         else:
             # Embedded (screenshots, tests): transparent over the parent, clicks pass through.
@@ -134,15 +137,13 @@ class PointerLayer(QWidget):
         self._ring = self.to_local(x, y)
         self._label = label
         self._start_pulse()
-        self.show()
-        self.update()
+        self._appear()
 
     def show_box(self, box: tuple[int, int, int, int], label: str = "") -> None:
         self._box = self.to_local_rect(box)
         if label:
             self._label = label
-        self.show()
-        self.update()
+        self._appear()
 
     def glide_to(self, x: int, y: int, duration_ms: int) -> None:
         """Move the ghost cursor to a point over ``duration_ms``."""
@@ -165,7 +166,7 @@ class PointerLayer(QWidget):
         anim.finished.connect(self.glide_finished)
         anim.finished.connect(self._linger_then_fade)
         self._glide = anim
-        self.show()
+        self._appear()
         anim.start()
 
     def clear(self) -> None:
@@ -188,6 +189,12 @@ class PointerLayer(QWidget):
             self._excluded = exclude_from_capture(self)
 
     # ---------------------------------------------------------------- internals
+
+    def _appear(self) -> None:
+        self.show()
+        if self.windowFlags() & Qt.WindowType.BypassWindowManagerHint:
+            self.raise_()
+        self.update()
 
     def _cursor_start(self) -> QPointF:
         local = QPointF(self.mapFromGlobal(QCursor.pos()))
@@ -254,6 +261,7 @@ class PointerLayer(QWidget):
     def paintEvent(self, event) -> None:  # noqa: N802
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setLayoutDirection(self.layoutDirection())
         ring_color = self._p.ring
         if self._box is not None and not self._box.isEmpty():
             painter.setBrush(rgba(ring_color, 36))
@@ -279,34 +287,48 @@ class PointerLayer(QWidget):
             painter.setOpacity(1.0)
 
     def _draw_callout(self, painter: QPainter, anchor: QPoint) -> None:
-        metrics = painter.fontMetrics()
-        margin = 8
-        available = max(self.width() - 2 * margin, 1)
-        label = self._label
-        text_rect = metrics.boundingRect(label)
-        if text_rect.width() + 20 > available:
-            # The label does not fit even with the margins; elide it to the measured space.
-            label = metrics.elidedText(label, Qt.TextElideMode.ElideRight, available - 20)
-            text_rect = metrics.boundingRect(label)
-        width = text_rect.width() + 20
-        height = text_rect.height() + 12
-        # Right of the anchor first, then left of it, always clamped inside the layer.
-        x = anchor.x() + RING_RADIUS + 10
-        if x + width > self.width() - margin:
-            x = anchor.x() - RING_RADIUS - 10 - width
-        if x + width > self.width() - margin:
-            x = self.width() - margin - width
-        if x < margin:
-            x = margin
-        y = anchor.y() - height - 8
-        if y < 8:
-            y = anchor.y() + RING_RADIUS + 8
-        box = QRectF(x, y, width, height)
+        box, label = self._callout_geometry(anchor, self._label)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(self._p.callout_bg)
         painter.drawRoundedRect(box, LABEL_RADIUS, LABEL_RADIUS)
         painter.setPen(self._p.text)
         painter.drawText(box, Qt.AlignmentFlag.AlignCenter, label)
+
+    def _callout_geometry(self, anchor: QPoint, label: str) -> tuple[QRectF, str]:
+        metrics = self.fontMetrics()
+        margin = 8
+        available = max(self.width() - 2 * margin, 1)
+        text_rect = metrics.boundingRect(label)
+        if text_rect.width() + 20 > available:
+            # The label does not fit even with the margins; elide it to the measured space.
+            elide = (
+                Qt.TextElideMode.ElideLeft
+                if self.layoutDirection() is Qt.LayoutDirection.RightToLeft
+                else Qt.TextElideMode.ElideRight
+            )
+            label = metrics.elidedText(label, elide, available - 20)
+            text_rect = metrics.boundingRect(label)
+        width = text_rect.width() + 20
+        height = text_rect.height() + 12
+        right = anchor.x() + RING_RADIUS + 10
+        left = anchor.x() - RING_RADIUS - 10 - width
+        candidates = (
+            (left, right)
+            if self.layoutDirection() is Qt.LayoutDirection.RightToLeft
+            else (right, left)
+        )
+        x = next(
+            (
+                candidate
+                for candidate in candidates
+                if margin <= candidate and candidate + width <= self.width() - margin
+            ),
+            min(max(candidates[0], margin), self.width() - margin - width),
+        )
+        y = anchor.y() - height - 8
+        if y < 8:
+            y = anchor.y() + RING_RADIUS + 8
+        return QRectF(x, y, width, height), label
 
 
 _GHOST_ARROW = [
@@ -329,9 +351,12 @@ def exclude_from_capture(widget: QWidget) -> bool:
     Windows: SetWindowDisplayAffinity. macOS: NSWindow sharingType through pyobjc. Linux has
     no such API; the overlay hides for the capture frame instead.
     """
-    if sys.platform == "win32":
+    # winId() is a real window only here. The offscreen platform of the tests counts 1, 2, 3, and
+    # macOS ends the process when such a number is used as an address.
+    native = QGuiApplication.platformName()
+    if native == "windows":
         return _exclude_windows(widget)
-    if sys.platform == "darwin":
+    if native == "cocoa":
         return _exclude_macos(widget)
     return False
 
@@ -395,6 +420,7 @@ class PointerOverlay:
         self.cursor_speed = cursor_speed
         self._palette = palette
         self._parent = parent
+        self._layout_direction = Qt.LayoutDirection.LeftToRight
         self._layers: list[PointerLayer] = []
         self._hidden = False
         for screen in screens or ():
@@ -422,7 +448,14 @@ class PointerOverlay:
         self._layers = keep
 
     def _make_layer(self, screen: QScreen) -> PointerLayer:
-        return PointerLayer(screen, self._palette, parent=self._parent)
+        layer = PointerLayer(screen, self._palette, parent=self._parent)
+        layer.setLayoutDirection(self._layout_direction)
+        return layer
+
+    def set_layout_direction(self, direction: Qt.LayoutDirection) -> None:
+        self._layout_direction = direction
+        for layer in self._layers:
+            layer.setLayoutDirection(direction)
 
     def layer_for(self, x: int, y: int) -> PointerLayer | None:
         for layer in self._layers:
