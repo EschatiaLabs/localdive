@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from mcp.shared.memory import create_connected_server_and_client_session
+from mcp import Client
 from mcp.types import ElicitResult, ImageContent, TextContent
 from PIL import Image
 
@@ -33,8 +33,8 @@ class FakeActuator:
 
 
 def structured(result: Any) -> dict[str, Any]:
-    assert result.structuredContent is not None
-    return dict(result.structuredContent)
+    assert result.structured_content is not None
+    return dict(result.structured_content)
 
 
 def test_mcp_tools_screenshot_and_risk_refusal(tmp_path: Path) -> None:
@@ -50,8 +50,7 @@ def test_mcp_tools_screenshot_and_risk_refusal(tmp_path: Path) -> None:
     server = create_server()
 
     async def scenario() -> None:
-        async with create_connected_server_and_client_session(server) as session:
-            await session.initialize()
+        async with Client(server, mode="legacy") as session:
             tools = await session.list_tools()
             names = {tool.name for tool in tools.tools}
             assert {
@@ -104,11 +103,7 @@ def test_mcp_elicitation_allow_and_decline(tmp_path: Path) -> None:
         return next(responses)
 
     async def scenario() -> None:
-        async with create_connected_server_and_client_session(
-            server,
-            elicitation_callback=respond,
-        ) as session:
-            await session.initialize()
+        async with Client(server, mode="legacy", elicitation_callback=respond) as session:
             approved = await session.call_tool("click", {"target": "Send"})
             declined = await session.call_tool("click", {"target": "Send"})
             assert structured(approved)["ok"], structured(approved)
@@ -129,11 +124,10 @@ def test_mcp_run_task_accepts_auto(monkeypatch: Any) -> None:
     server = create_server()
 
     async def scenario() -> None:
-        async with create_connected_server_and_client_session(server) as session:
-            await session.initialize()
+        async with Client(server, mode="legacy") as session:
             tools = await session.list_tools()
             run_task = next(tool for tool in tools.tools if tool.name == "run_task")
-            assert "auto" in run_task.inputSchema["properties"]["mode"]["enum"]
+            assert "auto" in run_task.input_schema["properties"]["mode"]["enum"]
             result = await session.call_tool(
                 "run_task",
                 {"goal": "What is open?", "mode": "auto"},
@@ -171,8 +165,7 @@ def test_mcp_low_confidence_without_elicitation_lists_options(tmp_path: Path) ->
     server = create_server()
 
     async def scenario() -> None:
-        async with create_connected_server_and_client_session(server) as session:
-            await session.initialize()
+        async with Client(server, mode="legacy") as session:
             result = await session.call_tool("run_task", {"goal": "Save the document"})
             payload = structured(result)
             assert not payload["ok"]

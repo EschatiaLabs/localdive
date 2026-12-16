@@ -4,7 +4,7 @@ import json
 from collections.abc import Callable
 from typing import Any, Literal
 
-from mcp.server.fastmcp import Context, FastMCP
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.types import ImageContent, TextContent
 from pydantic import BaseModel
 
@@ -66,12 +66,10 @@ def create_server(
     *,
     allow_risky: bool = False,
     config: dict[str, Any] | None = None,
-    host: str = "127.0.0.1",
-    port: int = 8000,
-) -> FastMCP:
+) -> MCPServer:
     if config is not None:
         api.configure(config)
-    server = FastMCP("localdive", host=host, port=port)
+    server = MCPServer("localdive")
 
     @server.tool()
     def screenshot(
@@ -220,7 +218,7 @@ def main(http: str | None = None, allow_risky: bool = False) -> None:
     port = int(port_text)
     if not 1 <= port <= 65535:
         raise ValueError("Port must be between 1 and 65535")
-    create_server(allow_risky=allow_risky, host=host, port=port).run("streamable-http")
+    create_server(allow_risky=allow_risky).run("streamable-http", host=host, port=port)
 
 
 if __name__ == "__main__":
