@@ -19,7 +19,6 @@ from PySide6.QtCore import (
 from PySide6.QtGui import (
     QColor,
     QCursor,
-    QFontMetrics,
     QGuiApplication,
     QPainter,
     QPen,
@@ -29,7 +28,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QWidget
 
-from localdive.overlay import theme
+from localdive.overlay import strings, theme
 from localdive.overlay.compositor import x11_compositor_running
 from localdive.overlay.theme import (
     GHOST_FADE_MS,
@@ -99,7 +98,7 @@ class PointerLayer(QWidget):
             else:
                 self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
             self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
-            self.setWindowTitle("localdive-pointer")
+            self.setWindowTitle(strings.PRODUCT_NAME)
             self.setGeometry(geometry)
         else:
             # Embedded (screenshots, tests): transparent over the parent, clicks pass through.
@@ -287,6 +286,7 @@ class PointerLayer(QWidget):
     def paintEvent(self, event) -> None:  # noqa: N802
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setLayoutDirection(self.layoutDirection())
         ring_color = self._p.ring
         if self._box is not None and not self._box.isEmpty():
             painter.setBrush(rgba(ring_color, 36))
@@ -311,31 +311,6 @@ class PointerLayer(QWidget):
             painter.drawPolygon(QPolygonF([self._ghost + offset for offset in _GHOST_ARROW]))
             painter.setOpacity(1.0)
 
-    def _callout_layout(self, anchor: QPoint) -> tuple[QRectF, str]:
-        metrics = QFontMetrics(self.font())
-        margin = 8
-        available = max(self.width() - 2 * margin, 1)
-        label = self._label
-        text_rect = metrics.boundingRect(label)
-        if text_rect.width() + 20 > available:
-            # The label does not fit even with the margins; elide it to the measured space.
-            label = metrics.elidedText(label, Qt.TextElideMode.ElideRight, available - 20)
-            text_rect = metrics.boundingRect(label)
-        width = text_rect.width() + 20
-        height = text_rect.height() + 12
-        # Right of the anchor first, then left of it, always clamped inside the layer.
-        x = anchor.x() + RING_RADIUS + 10
-        if x + width > self.width() - margin:
-            x = anchor.x() - RING_RADIUS - 10 - width
-        if x + width > self.width() - margin:
-            x = self.width() - margin - width
-        if x < margin:
-            x = margin
-        y = anchor.y() - height - 8
-        if y < 8:
-            y = anchor.y() + RING_RADIUS + 8
-        return QRectF(x, y, width, height), label
-
     def _update_mask(self) -> None:
         """Shaped-window fallback: clip the window to the marks being drawn."""
         if not self._shaped:
@@ -358,18 +333,54 @@ class PointerLayer(QWidget):
                 QRegion.RegionType.Ellipse,
             )
             if self._label:
-                region += QRegion(self._callout_layout(self._ring)[0].toAlignedRect())
+                region += QRegion(self._callout_geometry(self._ring, self._label)[0].toAlignedRect())
         if self._ghost is not None and self._ghost_alpha > 0.0:
             region += QRegion(QRect(round(self._ghost.x()) - 2, round(self._ghost.y()) - 2, 18, 24))
         self.setMask(region)
 
     def _draw_callout(self, painter: QPainter, anchor: QPoint) -> None:
-        box, label = self._callout_layout(anchor)
+        box, label = self._callout_geometry(anchor, self._label)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(self._p.callout_bg)
         painter.drawRoundedRect(box, LABEL_RADIUS, LABEL_RADIUS)
         painter.setPen(self._p.text)
         painter.drawText(box, Qt.AlignmentFlag.AlignCenter, label)
+
+    def _callout_geometry(self, anchor: QPoint, label: str) -> tuple[QRectF, str]:
+        metrics = self.fontMetrics()
+        margin = 8
+        available = max(self.width() - 2 * margin, 1)
+        text_rect = metrics.boundingRect(label)
+        if text_rect.width() + 20 > available:
+            # The label does not fit even with the margins; elide it to the measured space.
+            elide = (
+                Qt.TextElideMode.ElideLeft
+                if self.layoutDirection() is Qt.LayoutDirection.RightToLeft
+                else Qt.TextElideMode.ElideRight
+            )
+            label = metrics.elidedText(label, elide, available - 20)
+            text_rect = metrics.boundingRect(label)
+        width = text_rect.width() + 20
+        height = text_rect.height() + 12
+        right = anchor.x() + RING_RADIUS + 10
+        left = anchor.x() - RING_RADIUS - 10 - width
+        candidates = (
+            (left, right)
+            if self.layoutDirection() is Qt.LayoutDirection.RightToLeft
+            else (right, left)
+        )
+        x = next(
+            (
+                candidate
+                for candidate in candidates
+                if margin <= candidate and candidate + width <= self.width() - margin
+            ),
+            min(max(candidates[0], margin), self.width() - margin - width),
+        )
+        y = anchor.y() - height - 8
+        if y < 8:
+            y = anchor.y() + RING_RADIUS + 8
+        return QRectF(x, y, width, height), label
 
 
 _GHOST_ARROW = [
@@ -458,6 +469,7 @@ class PointerOverlay:
         self.cursor_speed = cursor_speed
         self._palette = palette
         self._parent = parent
+        self._layout_direction = Qt.LayoutDirection.LeftToRight
         self._layers: list[PointerLayer] = []
         self._hidden = False
         for screen in screens or ():
@@ -485,7 +497,14 @@ class PointerOverlay:
         self._layers = keep
 
     def _make_layer(self, screen: QScreen) -> PointerLayer:
-        return PointerLayer(screen, self._palette, parent=self._parent)
+        layer = PointerLayer(screen, self._palette, parent=self._parent)
+        layer.setLayoutDirection(self._layout_direction)
+        return layer
+
+    def set_layout_direction(self, direction: Qt.LayoutDirection) -> None:
+        self._layout_direction = direction
+        for layer in self._layers:
+            layer.setLayoutDirection(direction)
 
     def layer_for(self, x: int, y: int) -> PointerLayer | None:
         for layer in self._layers:
