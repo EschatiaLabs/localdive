@@ -1,10 +1,13 @@
 <p align="center">
-  <img src="../brand/png/localdive-banner.png" alt="localdive：コンピューターに話しかけると、聞き取り、応答し、タスクを実行します。" width="1280">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../brand/png/localdive-banner-dark.png">
+    <img src="../brand/png/localdive-banner.png" alt="localdive：コンピューターに話しかけると、聞き取り、応答し、タスクを実行します。" width="1280">
+  </picture>
 </p>
 
 <h1 align="center">localdive</h1>
 
-<p align="center"><strong>OpenAI Skydiveに代わるオープンソースの選択肢です。</strong></p>
+<p align="center"><strong>OpenAI Skydiveに代わる、完全ローカルで無料のオープンソースの選択肢です。</strong></p>
 
 <p align="center">コンピューターに話しかけると、手元のマシンで動くローカルモデルが聞き取り、応答し、タスクを実行します。</p>
 
@@ -49,15 +52,33 @@
   <a href="../../CONTRIBUTING.md">コントリビュート</a>
 </p>
 
+> 私たちを応援しませんか？スポンサーに関するお問い合わせ： **[founders@eschatialabs.com](mailto:founders@eschatialabs.com?subject=Sponsorship%20inquiry%3A%20localdive)**。GPU によるご支援も歓迎しています。
+
 ## クイックスタート
 
 デフォルトのモデルプロファイルを使うには、[Ollama](https://ollama.com) 0.12.11以降をインストールして起動します。意思決定モデルは最初のtokenのlogprobsを読み取ります。その後、localdiveをインストールします。
+
+どのOSでも、最も簡単な始め方はnpmです。[Node.js](https://nodejs.org) 18以降と、`PATH`上の[uv](https://docs.astral.sh/uv/getting-started/installation/)またはpipxが必要です：
+
+```sh
+npx localdive
+```
+
+`localdive`コマンドを引き続き使うには、グローバルにインストールします：
+
+```sh
+npm install -g localdive
+```
+
+`npx localdive`と`npm install -g localdive`にはlocaldiveのnpmリリースが必要です。公開されるまでは、以下のHomebrew、Scoop、uv、pipxのコマンドを使ってください。
 
 ### macOS
 
 ```sh
 brew install eschatialabs/tap/localdive
 ```
+
+Node.jsがある場合は、代わりに`npx localdive`または`npm install -g localdive`を実行できます。
 
 ### Windows
 
@@ -66,11 +87,23 @@ scoop bucket add eschatialabs https://github.com/EschatiaLabs/scoop-bucket
 scoop install localdive
 ```
 
+Node.jsがある場合は、代わりに`npx localdive`または`npm install -g localdive`を実行できます。
+
 ### Linux
 
 ```sh
 brew install eschatialabs/tap/localdive
 ```
+
+Node.jsがある場合は、代わりに`npx localdive`または`npm install -g localdive`を実行できます。
+
+DebianまたはUbuntuで音声とQtのライブラリがない場合は、インストールします：
+
+```sh
+sudo apt install libportaudio2 libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0
+```
+
+X11セッションを使ってください。このリリースでは、Waylandでの入力と画面キャプチャに制限があります。
 
 ### すべてのOS（npm、pnpm、Bun）
 
@@ -101,13 +134,13 @@ bunx localdive
 uvを使う場合：
 
 ```sh
-uv tool install git+https://github.com/EschatiaLabs/localdive
+uv tool install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 pipxを使う場合：
 
 ```sh
-pipx install git+https://github.com/EschatiaLabs/localdive
+pipx install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 推奨プロファイルを確認し、モデルのダウンロードを承認します：
@@ -421,3 +454,7 @@ localdiveは[mss](https://github.com/BoboTiG/python-mss)、[pynput](https://gith
 Apache-2.0です。モデルの重みと音声アセットには個別のライセンスがあり、出典とともにモデルレジストリに記載されています。
 
 [Eschatia Labs](https://eschatialabs.com)が開発しています。
+
+---
+
+<sub>このプロジェクトが気に入りましたか？[スポンサーになる](mailto:founders@eschatialabs.com?subject=Sponsorship%20inquiry%3A%20localdive)と、ここに貴社や製品を掲載できます。</sub>

@@ -1,10 +1,13 @@
 <p align="center">
-  <img src="../brand/png/localdive-banner.png" alt="localdive: अपने कंप्यूटर से बात करें। यह सुनता है, जवाब देता है और काम पूरा करता है।" width="1280">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../brand/png/localdive-banner-dark.png">
+    <img src="../brand/png/localdive-banner.png" alt="localdive: अपने कंप्यूटर से बात करें। यह सुनता है, जवाब देता है और काम पूरा करता है।" width="1280">
+  </picture>
 </p>
 
 <h1 align="center">localdive</h1>
 
-<p align="center"><strong>OpenAI Skydive का ओपन सोर्स विकल्प।</strong></p>
+<p align="center"><strong>OpenAI Skydive का पूरी तरह स्थानीय, मुफ़्त और ओपन सोर्स विकल्प।</strong></p>
 
 <p align="center">अपने कंप्यूटर से बात करें। आपकी मशीन पर चलने वाले स्थानीय मॉडल सुनते हैं, जवाब देते हैं और काम पूरा करते हैं।</p>
 
@@ -49,15 +52,33 @@
   <a href="../../CONTRIBUTING.md">योगदान</a>
 </p>
 
+> हमारा साथ देना चाहते हैं? प्रायोजन से जुड़ी पूछताछ के लिए: **[founders@eschatialabs.com](mailto:founders@eschatialabs.com?subject=Sponsorship%20inquiry%3A%20localdive)**। हम GPU प्रायोजन भी स्वीकार करते हैं।
+
 ## तुरंत शुरू करें
 
 डिफ़ॉल्ट मॉडल प्रोफ़ाइल के लिए [Ollama](https://ollama.com) 0.12.11 या नया संस्करण इंस्टॉल करके चलाएँ। निर्णय मॉडल पहले token के logprobs पढ़ता है। इसके बाद localdive इंस्टॉल करें।
+
+किसी भी ऑपरेटिंग सिस्टम पर शुरू करने का सबसे आसान तरीका npm है। इसके लिए [Node.js](https://nodejs.org) 18 या नया और `PATH` में [uv](https://docs.astral.sh/uv/getting-started/installation/) या pipx चाहिए:
+
+```sh
+npx localdive
+```
+
+`localdive` कमांड हमेशा के लिए रखने के लिए इसे पूरे सिस्टम में इंस्टॉल करें:
+
+```sh
+npm install -g localdive
+```
+
+`npx localdive` और `npm install -g localdive` के लिए localdive का npm रिलीज़ चाहिए। इसके प्रकाशित होने तक नीचे दिए गए Homebrew, Scoop, uv या pipx कमांड इस्तेमाल करें।
 
 ### macOS
 
 ```sh
 brew install eschatialabs/tap/localdive
 ```
+
+Node.js होने पर इसके बजाय `npx localdive` या `npm install -g localdive` चला सकते हैं।
 
 ### Windows
 
@@ -66,11 +87,23 @@ scoop bucket add eschatialabs https://github.com/EschatiaLabs/scoop-bucket
 scoop install localdive
 ```
 
+Node.js होने पर इसके बजाय `npx localdive` या `npm install -g localdive` चला सकते हैं।
+
 ### Linux
 
 ```sh
 brew install eschatialabs/tap/localdive
 ```
+
+Node.js होने पर इसके बजाय `npx localdive` या `npm install -g localdive` चला सकते हैं।
+
+Debian या Ubuntu पर ऑडियो और Qt लाइब्रेरी न हों तो उन्हें इंस्टॉल करें:
+
+```sh
+sudo apt install libportaudio2 libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0
+```
+
+X11 सेशन इस्तेमाल करें। Wayland पर इस रिलीज़ में इनपुट और स्क्रीन कैप्चर सीमित हैं।
 
 ### कोई भी ऑपरेटिंग सिस्टम (npm, pnpm, Bun)
 
@@ -101,13 +134,13 @@ bunx localdive
 uv के साथ:
 
 ```sh
-uv tool install git+https://github.com/EschatiaLabs/localdive
+uv tool install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 pipx के साथ:
 
 ```sh
-pipx install git+https://github.com/EschatiaLabs/localdive
+pipx install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 सुझाई गई प्रोफ़ाइल देखें और मॉडल डाउनलोड की अनुमति दें:
@@ -421,3 +454,7 @@ localdive [mss](https://github.com/BoboTiG/python-mss), [pynput](https://github.
 Apache-2.0. मॉडल वेट और वॉइस एसेट के अपने लाइसेंस हैं, जो उनके स्रोतों के साथ मॉडल रजिस्ट्री में दिए गए हैं।
 
 [Eschatia Labs](https://eschatialabs.com) द्वारा निर्मित।
+
+---
+
+<sub>यह प्रोजेक्ट पसंद आया? [प्रायोजक बनें](mailto:founders@eschatialabs.com?subject=Sponsorship%20inquiry%3A%20localdive) और अपनी कंपनी या प्रोडक्ट को यहाँ दिखाएँ।</sub>

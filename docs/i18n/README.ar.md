@@ -1,12 +1,15 @@
 <div dir="rtl">
 
 <p align="center">
-  <img src="../brand/png/localdive-banner.png" alt="localdive: تحدّث إلى حاسوبك. يستمع ويجيب وينفّذ المهمة." width="1280">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../brand/png/localdive-banner-dark.png">
+    <img src="../brand/png/localdive-banner.png" alt="localdive: تحدّث إلى حاسوبك. يستمع ويجيب وينفّذ المهمة." width="1280">
+  </picture>
 </p>
 
 <h1 align="center">localdive</h1>
 
-<p align="center"><strong>البديل مفتوح المصدر لـ OpenAI Skydive.</strong></p>
+<p align="center"><strong>البديل المحلي بالكامل والمجاني ومفتوح المصدر لـ OpenAI Skydive.</strong></p>
 
 <p align="center">تحدّث إلى حاسوبك. يستمع ويجيب وينفّذ المهمة باستخدام نماذج محلية على جهازك.</p>
 
@@ -51,15 +54,33 @@
   <a href="../../CONTRIBUTING.md">المساهمة</a>
 </p>
 
+> هل تريد دعمنا؟ لاستفسارات الرعاية: **[founders@eschatialabs.com](mailto:founders@eschatialabs.com?subject=Sponsorship%20inquiry%3A%20localdive)**. نقبل أيضًا الرعاية بوحدات معالجة الرسومات (GPU).
+
 ## البدء السريع
 
 ثبّت [Ollama](https://ollama.com) 0.12.11 أو إصداراً أحدث وشغّله لاستخدام ملفات تعريف النماذج الافتراضية. يقرأ نموذج القرار قيم logprobs لأول token. بعد ذلك ثبّت localdive.
+
+أسهل طريقة للبدء على أي نظام تشغيل هي npm. يتطلب ذلك [Node.js](https://nodejs.org) 18 أو أحدث، و[uv](https://docs.astral.sh/uv/getting-started/installation/) أو pipx في `PATH`:
+
+```sh
+npx localdive
+```
+
+للاحتفاظ بالأمر `localdive`، ثبّته على مستوى النظام:
+
+```sh
+npm install -g localdive
+```
+
+يتطلب `npx localdive` و`npm install -g localdive` إصدار npm من localdive. وحتى نشره، استخدم أوامر Homebrew أو Scoop أو uv أو pipx أدناه.
 
 ### macOS
 
 ```sh
 brew install eschatialabs/tap/localdive
 ```
+
+إذا كان Node.js مثبتًا، يمكنك بدلًا من ذلك تشغيل `npx localdive` أو `npm install -g localdive`.
 
 ### Windows
 
@@ -68,11 +89,23 @@ scoop bucket add eschatialabs https://github.com/EschatiaLabs/scoop-bucket
 scoop install localdive
 ```
 
+إذا كان Node.js مثبتًا، يمكنك بدلًا من ذلك تشغيل `npx localdive` أو `npm install -g localdive`.
+
 ### Linux
 
 ```sh
 brew install eschatialabs/tap/localdive
 ```
+
+إذا كان Node.js مثبتًا، يمكنك بدلًا من ذلك تشغيل `npx localdive` أو `npm install -g localdive`.
+
+على Debian أو Ubuntu، ثبّت مكتبات الصوت وQt إذا كانت غير موجودة:
+
+```sh
+sudo apt install libportaudio2 libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0
+```
+
+استخدم جلسة X11. في Wayland توجد قيود على الإدخال والتقاط الشاشة في هذا الإصدار.
 
 ### أي نظام تشغيل (npm وpnpm وBun)
 
@@ -103,13 +136,13 @@ bunx localdive
 باستخدام uv:
 
 ```sh
-uv tool install git+https://github.com/EschatiaLabs/localdive
+uv tool install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 باستخدام pipx:
 
 ```sh
-pipx install git+https://github.com/EschatiaLabs/localdive
+pipx install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 راجع ملف التعريف المقترح ووافق على تنزيل النماذج:
@@ -425,3 +458,7 @@ Apache-2.0. لأوزان النماذج وموارد الصوت رخصها ال�
 صنعته [Eschatia Labs](https://eschatialabs.com).
 
 </div>
+
+---
+
+<sub>هل أعجبك هذا المشروع؟ [كن راعيًا](mailto:founders@eschatialabs.com?subject=Sponsorship%20inquiry%3A%20localdive) واعرض شركتك أو منتجك هنا.</sub>

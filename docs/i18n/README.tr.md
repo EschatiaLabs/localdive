@@ -1,10 +1,13 @@
 <p align="center">
-  <img src="../brand/png/localdive-banner.png" alt="localdive: bilgisayarınızla konuşun. Sizi dinler, yanıtlar ve işi yapar." width="1280">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../brand/png/localdive-banner-dark.png">
+    <img src="../brand/png/localdive-banner.png" alt="localdive: bilgisayarınızla konuşun. Sizi dinler, yanıtlar ve işi yapar." width="1280">
+  </picture>
 </p>
 
 <h1 align="center">localdive</h1>
 
-<p align="center"><strong>OpenAI Skydive'ın açık kaynak alternatifi.</strong></p>
+<p align="center"><strong>OpenAI Skydive'ın tamamen yerel, ücretsiz ve açık kaynak alternatifi.</strong></p>
 
 <p align="center">Bilgisayarınızla konuşun. Kendi makinenizde çalışan yerel modellerle sizi dinler, yanıtlar ve işi yapar.</p>
 
@@ -47,15 +50,33 @@
   <a href="../../CONTRIBUTING.md">Katkıda bulunun</a>
 </p>
 
+> Bize destek olmak ister misiniz? Sponsorluk için: **[founders@eschatialabs.com](mailto:founders@eschatialabs.com?subject=Sponsorship%20inquiry%3A%20localdive)**. GPU sponsorluklarını da kabul ediyoruz.
+
 ## Hızlı başlangıç
 
 Varsayılan model profilleri için [Ollama](https://ollama.com) 0.12.11 veya daha yeni bir sürümü kurup başlatın. Karar modeli ilk token logproblarını okur. Ardından localdive'ı kurun.
+
+Her işletim sisteminde en kolay başlangıç npm'dir. [Node.js](https://nodejs.org) 18 veya üzeri ve `PATH` üzerinde [uv](https://docs.astral.sh/uv/getting-started/installation/) ya da pipx gerekir:
+
+```sh
+npx localdive
+```
+
+`localdive` komutunu kalıcı olarak kullanmak için sistem genelinde kurun:
+
+```sh
+npm install -g localdive
+```
+
+`npx localdive` ve `npm install -g localdive`, localdive'ın npm sürümünü gerektirir. Yayımlanana kadar aşağıdaki Homebrew, Scoop, uv veya pipx komutlarını kullanın.
 
 ### macOS
 
 ```sh
 brew install eschatialabs/tap/localdive
 ```
+
+Node.js varsa bunun yerine `npx localdive` ya da `npm install -g localdive` çalıştırın.
 
 ### Windows
 
@@ -64,11 +85,23 @@ scoop bucket add eschatialabs https://github.com/EschatiaLabs/scoop-bucket
 scoop install localdive
 ```
 
+Node.js varsa bunun yerine `npx localdive` ya da `npm install -g localdive` çalıştırın.
+
 ### Linux
 
 ```sh
 brew install eschatialabs/tap/localdive
 ```
+
+Node.js varsa bunun yerine `npx localdive` ya da `npm install -g localdive` çalıştırın.
+
+Debian veya Ubuntu'da ses ve Qt kitaplıkları eksikse kurun:
+
+```sh
+sudo apt install libportaudio2 libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0
+```
+
+X11 oturumu kullanın. Wayland'de bu sürümde giriş ve ekran yakalama sınırlıdır.
 
 ### Her işletim sistemi (npm, pnpm, Bun)
 
@@ -99,13 +132,13 @@ bunx localdive
 uv ile:
 
 ```sh
-uv tool install git+https://github.com/EschatiaLabs/localdive
+uv tool install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 pipx ile:
 
 ```sh
-pipx install git+https://github.com/EschatiaLabs/localdive
+pipx install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 Önerilen profili inceleyin ve model indirmelerini onaylayın:
@@ -419,3 +452,7 @@ localdive; [mss](https://github.com/BoboTiG/python-mss), [pynput](https://github
 Apache-2.0. Model ağırlıkları ile ses varlıklarının kendi lisansları vardır ve kaynakları model kayıt defterinde listelenir.
 
 [Eschatia Labs](https://eschatialabs.com) tarafından geliştirildi.
+
+---
+
+<sub>Bu projeyi beğendiniz mi? [Sponsor olun](mailto:founders@eschatialabs.com?subject=Sponsorship%20inquiry%3A%20localdive), şirketiniz ya da ürününüz burada yer alsın.</sub>
