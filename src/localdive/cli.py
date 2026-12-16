@@ -154,6 +154,9 @@ def up(
         try:
             run_up(config)
         except Exception as error:
+            if isinstance(error, RuntimeError) and "voice models are missing:" in str(error):
+                typer.echo(str(error))
+                raise typer.Exit(1) from None
             _warn_qt(error)
             raise typer.Exit(1) from None
     except typer.Exit:

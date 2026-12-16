@@ -374,6 +374,27 @@ def test_up_no_voice_disables_default_voice_input(monkeypatch: pytest.MonkeyPatc
     assert captured["listen_mode"] == "off"
 
 
+def test_up_reports_missing_voice_models_without_blaming_qt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(cli, "_qt_application", lambda: object())
+    monkeypatch.setitem(
+        sys.modules,
+        "localdive.overlay.app",
+        SimpleNamespace(
+            run_up=lambda config: (_ for _ in ()).throw(
+                RuntimeError("voice models are missing: vad-silero")
+            )
+        ),
+    )
+
+    result = CliRunner().invoke(cli.app, ["up"])
+
+    assert result.exit_code == 1
+    assert "voice models are missing: vad-silero" in result.output
+    assert "Qt is unavailable" not in result.output
+
+
 class FakeInstanceControl:
     def __init__(self, owned: bool = True) -> None:
         self.owned = owned
