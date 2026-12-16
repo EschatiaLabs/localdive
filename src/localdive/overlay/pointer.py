@@ -333,7 +333,8 @@ class PointerLayer(QWidget):
                 QRegion.RegionType.Ellipse,
             )
             if self._label:
-                region += QRegion(self._callout_geometry(self._ring, self._label)[0].toAlignedRect())
+                callout_box = self._callout_geometry(self._ring, self._label)[0]
+                region += QRegion(callout_box.toAlignedRect())
         if self._ghost is not None and self._ghost_alpha > 0.0:
             region += QRegion(QRect(round(self._ghost.x()) - 2, round(self._ghost.y()) - 2, 18, 24))
         self.setMask(region)
