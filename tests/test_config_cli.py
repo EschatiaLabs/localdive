@@ -17,6 +17,7 @@ from localdive import api, cli
 from localdive.config import (
     available_deciders,
     available_profiles,
+    config_path,
     load_config,
     profile_config,
     resolve_decider,
@@ -794,3 +795,21 @@ def test_config_path_show_and_version(monkeypatch: pytest.MonkeyPatch, tmp_path:
     assert str(tmp_path / "settings.toml") in path_result.stdout
     assert 'model = "qwen3.5:2b"' in show_result.stdout
     assert version_result.stdout.strip() == "0.1.0"
+
+
+def test_config_path_is_absolute_and_does_not_create_files(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("APPDATA", str(tmp_path / "AppData"))
+
+    result = CliRunner().invoke(cli.app, ["config", "path"])
+
+    assert result.exit_code == 0
+    printed = Path(result.stdout.strip())
+    assert printed.is_absolute()
+    assert printed.name == "config.toml"
+    assert printed == config_path()
+    assert printed.is_relative_to(tmp_path)
+    assert not printed.exists()
