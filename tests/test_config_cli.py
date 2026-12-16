@@ -800,14 +800,12 @@ def test_config_path_show_and_version(monkeypatch: pytest.MonkeyPatch, tmp_path:
 def test_config_path_is_absolute_and_does_not_create_files(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("APPDATA", str(tmp_path / "AppData"))
+    monkeypatch.setattr("localdive.config.user_config_dir", lambda app: str(tmp_path / app))
 
     result = CliRunner().invoke(cli.app, ["config", "path"])
 
     assert result.exit_code == 0
-    printed = Path(result.stdout.strip())
+    printed = Path("".join(result.stdout.splitlines()).strip())
     assert printed.is_absolute()
     assert printed.name == "config.toml"
     assert printed == config_path()
