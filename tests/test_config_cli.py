@@ -51,6 +51,28 @@ def test_profiles_are_complete_and_verified() -> None:
     assert "one model active" in profiles["tiny"]["description"]
 
 
+def test_models_list_prints_profiles_and_detected_runtime(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        cli,
+        "detect_runtimes",
+        lambda: [RuntimeInfo("ollama", "http://127.0.0.1:11434/v1", ["model-a", "model-b"])],
+    )
+
+    result = CliRunner().invoke(cli.app, ["models", "list"])
+
+    assert result.exit_code == 0
+    for name, brain, eyes in (
+        ("tiny", "qwen3.5:2b", "mertkayacs/deixis-0.8b:q4_k_m"),
+        ("balanced", "qwen3.5:4b", "mertkayacs/deixis-4b:q4_k_m"),
+        ("max", "qwen3.5:27b", "mertkayacs/deixis-4b:q4_k_m"),
+        ("hermes", "hermes3:8b", "mertkayacs/deixis-4b:q4_k_m"),
+    ):
+        assert f"{name}: brain={brain} eyes={eyes} verified=true" in result.stdout
+    assert "Installed at ollama: model-a, model-b" in result.stdout
+
+
 def test_decider_catalog_lookup_and_raw_tag() -> None:
     catalog = available_deciders()
 
