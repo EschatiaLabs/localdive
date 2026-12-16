@@ -16,7 +16,9 @@ from localdive.mcp_server import create_server
 
 
 def test_status_tool_output_shape_without_models(monkeypatch: Any) -> None:
-    runtime = SimpleNamespace(config={}, stop=SimpleNamespace(stopped=False), overlay=None, tts=None)
+    runtime = SimpleNamespace(
+        config={}, stop=SimpleNamespace(stopped=False), overlay=None, tts=None
+    )
     monkeypatch.setattr(api, "_get_runtime", lambda: runtime)
     server = create_server()
 
