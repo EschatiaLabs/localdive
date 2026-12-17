@@ -33,9 +33,9 @@ def test_an_unknown_command_is_still_reported() -> None:
 def test_command_lists_match_the_typer_app() -> None:
     cli = get_command(app)
 
-    assert check_docs.TOP_LEVEL == set(cli.commands)
-    assert check_docs.SUBCOMMANDS == {
+    assert set(cli.commands) == check_docs.TOP_LEVEL
+    assert {
         name: set(command.commands)
         for name, command in cli.commands.items()
         if isinstance(command, TyperGroup)
-    }
+    } == check_docs.SUBCOMMANDS
