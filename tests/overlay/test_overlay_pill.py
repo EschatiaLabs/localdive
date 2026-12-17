@@ -202,6 +202,7 @@ def test_confirm_is_inline_and_returns_the_selected_option(pill: Pill, qapp) -> 
 def test_the_bar_paints_nothing_while_nothing_changes(pill: Pill) -> None:
     pill.begin_response("r1", "answer")
     pill.finish_response_text("Ankara is the capital of Turkey. " * 40)
+    pill._arrange()
     watch = Watch(pill)
     pill.reply.update()
     wait_for(lambda: pill.reply in watch.painted, "reply card did not paint")
