@@ -513,10 +513,14 @@ class FakeTemporaryOverlay:
     def __init__(self) -> None:
         self.failed = False
         self.points: list[Point] = []
+        self.glides: list[tuple[int, int]] = []
         self.closed: list[bool] = []
 
     def show_point(self, point: Point, label: str = "") -> None:
         self.points.append(point)
+
+    def glide_to(self, point: Point) -> None:
+        self.glides.append((point.x, point.y))
 
     def close(self, linger: bool = True) -> None:
         self.closed.append(linger)
