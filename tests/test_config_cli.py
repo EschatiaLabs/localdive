@@ -72,6 +72,29 @@ def test_profiles_are_complete_and_verified() -> None:
     assert "one model active" in profiles["tiny"]["description"]
 
 
+def test_models_list_prints_profiles_and_installed_runtime_models(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime = SimpleNamespace(
+        runtime="fake-runtime",
+        models=["fake-model-a", "fake-model-b"],
+    )
+    monkeypatch.setattr(cli, "detect_runtimes", lambda: [runtime])
+
+    result = CliRunner().invoke(cli.app, ["models", "list"])
+
+    assert result.exit_code == 0, result.output
+    expected_profiles = [
+        "tiny: brain=qwen3.5:2b eyes=mertkayacs/deixis-0.8b:q4_k_m verified=true",
+        "balanced: brain=qwen3.5:4b eyes=mertkayacs/deixis-4b:q4_k_m verified=true",
+        "max: brain=qwen3.5:27b eyes=mertkayacs/deixis-4b:q4_k_m verified=true",
+        "hermes: brain=hermes3:8b eyes=mertkayacs/deixis-4b:q4_k_m verified=true",
+    ]
+    for line in expected_profiles:
+        assert line in result.stdout
+    assert "Installed at fake-runtime: fake-model-a, fake-model-b" in result.stdout
+
+
 def test_decider_catalog_lookup_and_raw_tag() -> None:
     catalog = available_deciders()
 
