@@ -1,3 +1,4 @@
+import os
 from typing import Any
 
 import httpx
@@ -19,6 +20,7 @@ RUNTIME_URLS = {
     "llama.cpp": "http://127.0.0.1:8080/v1",
     "mlx-vlm": "http://127.0.0.1:8080/v1",
     "vllm": "http://127.0.0.1:8000/v1",
+    "opendesign": "https://amr-link.open-design.ai/v1",
 }
 
 
@@ -56,7 +58,10 @@ def make_brain(
     }
     if runtime == "ollama":
         return OllamaBrain(base_url, str(model), **options)
-    return OpenAICompatBrain(base_url, str(model), api_key=settings.get("api_key"), **options)
+    api_key = settings.get("api_key")
+    if not api_key and runtime == "opendesign":
+        api_key = os.environ.get("OPENDESIGN_API_KEY")
+    return OpenAICompatBrain(base_url, str(model), api_key=api_key, **options)
 
 
 __all__ = [

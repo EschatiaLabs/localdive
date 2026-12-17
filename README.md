@@ -283,7 +283,7 @@ localdive models list
 localdive models pull balanced
 ```
 
-You can also point the brain and eyes at any OpenAI-compatible server. A custom decider endpoint must return first-token logprobs. See [models](docs/models.md) and [configuration](docs/configuration.md) for endpoint, decider and adapter settings.
+You can also point the brain and eyes at any OpenAI-compatible server, or use the built-in [OpenDesign Go](https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_052&ref=6c59104630464d40994fdd6bc19ec64f) cloud gateway runtime (`runtime = "opendesign"`, see the [OpenDesign Go preset](integrations/presets/opendesign.md)). A custom decider endpoint must return first-token logprobs. See [models](docs/models.md) and [configuration](docs/configuration.md) for endpoint, decider and adapter settings.
 
 ## Use it from your agent
 

@@ -83,6 +83,7 @@ localdive detects these loopback servers:
 | llama.cpp | `http://127.0.0.1:8080/v1` |
 | mlx-vlm | `http://127.0.0.1:8080/v1` |
 | vLLM | `http://127.0.0.1:8000/v1` |
+| [OpenDesign Go](https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_052&ref=6c59104630464d40994fdd6bc19ec64f) (`runtime = "opendesign"`, cloud) | `https://amr-link.open-design.ai/v1` (see [preset](../integrations/presets/opendesign.md)) |
 
 For another server, open the configuration with `localdive config edit` and set `base_url` explicitly. The model value must match the identifier served by that endpoint.
 
