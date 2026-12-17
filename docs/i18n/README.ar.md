@@ -63,7 +63,7 @@
 
 <p align="center">
   <a href="https://localdive.mertkayacs.com/">
-    <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v2/ar.webp" alt="عرض لواجهة localdive الحقيقية يتضمن مقاطعة الرد وتغيير السمة وكتابة طلب وكتم الميكروفون" width="1200">
+    <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v5/ar.webp" alt="عرض لواجهة localdive الحقيقية يتضمن مقاطعة الرد وتغيير السمة وكتابة طلب وكتم الميكروفون" width="1200">
   </a>
 </p>
 <p align="center"><sub>واجهة حقيقية، جلسة مكتوبة مسبقًا. <a href="https://localdive.mertkayacs.com/">شاهد العرض التوضيحي المصحوب بالسرد.</a></sub></p>
@@ -83,8 +83,6 @@ npx localdive
 ```sh
 npm install -g localdive
 ```
-
-يتطلب `npx localdive` و`npm install -g localdive` إصدار npm من localdive. وحتى نشره، استخدم أوامر Homebrew أو Scoop أو uv أو pipx أدناه.
 
 ### macOS
 
@@ -439,7 +437,7 @@ localdive مجاني ومرخّص وفق Apache-2.0. يستخدم نماذج ع�
 
 ### هل يستطيع Claude أو Hermes استخدامه؟
 
-نعم. يمكن لـ Claude Desktop وClaude Code وHermes Agent الاتصال عبر MCP. لدى Hermes Agent أيضاً إضافة أصلية تضم 12 أداة. راجع [MCP](../mcp.md) و[Hermes](../hermes.md).
+نعم. يمكن لـ Claude Desktop وClaude Code وHermes Agent الاتصال عبر MCP. لدى Hermes Agent أيضاً إضافة تضم 12 أداة. راجع [MCP](../mcp.md) و[Hermes](../hermes.md).
 
 ### كيف يختلف عن Clicky؟
 

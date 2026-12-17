@@ -61,7 +61,7 @@
 
 <p align="center">
   <a href="https://localdive.mertkayacs.com/">
-    <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v2/ja.webp" alt="応答の中断、テーマ変更、文字入力、ミュートを行うlocaldiveの実際のインターフェース" width="1200">
+    <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v5/ja.webp" alt="応答の中断、テーマ変更、文字入力、ミュートを行うlocaldiveの実際のインターフェース" width="1200">
   </a>
 </p>
 <p align="center"><sub>実際のインターフェース、台本に沿ったセッション。<a href="https://localdive.mertkayacs.com/">ナレーション付きデモを見る。</a></sub></p>
@@ -81,8 +81,6 @@ npx localdive
 ```sh
 npm install -g localdive
 ```
-
-`npx localdive`と`npm install -g localdive`にはlocaldiveのnpmリリースが必要です。公開されるまでは、以下のHomebrew、Scoop、uv、pipxのコマンドを使ってください。
 
 ### macOS
 
@@ -437,7 +435,7 @@ localdiveは一度起動するとバックグラウンドで待機します。�
 
 ### ClaudeやHermesから使えますか？
 
-はい。Claude Desktop、Claude Code、Hermes AgentはMCP経由で接続できます。Hermes Agentには12個のツールを持つネイティブプラグインもあります。[MCP](../mcp.md)と[Hermes](../hermes.md)を参照してください。
+はい。Claude Desktop、Claude Code、Hermes AgentはMCP経由で接続できます。Hermes Agentには12個のツールを持つプラグインもあります。[MCP](../mcp.md)と[Hermes](../hermes.md)を参照してください。
 
 ### Clickyとの違いは何ですか？
 

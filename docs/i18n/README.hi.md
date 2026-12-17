@@ -61,7 +61,7 @@
 
 <p align="center">
   <a href="https://localdive.mertkayacs.com/">
-    <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v2/hi.webp" alt="localdive के असली इंटरफ़ेस में जवाब रोकने, थीम बदलने, अनुरोध टाइप करने और म्यूट करने का डेमो" width="1200">
+    <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v5/hi.webp" alt="localdive के असली इंटरफ़ेस में जवाब रोकने, थीम बदलने, अनुरोध टाइप करने और म्यूट करने का डेमो" width="1200">
   </a>
 </p>
 <p align="center"><sub>असली इंटरफ़ेस, पहले से तय सत्र। <a href="https://localdive.mertkayacs.com/">वर्णन वाला डेमो देखें।</a></sub></p>
@@ -81,8 +81,6 @@ npx localdive
 ```sh
 npm install -g localdive
 ```
-
-`npx localdive` और `npm install -g localdive` के लिए localdive का npm रिलीज़ चाहिए। इसके प्रकाशित होने तक नीचे दिए गए Homebrew, Scoop, uv या pipx कमांड इस्तेमाल करें।
 
 ### macOS
 
@@ -437,7 +435,7 @@ localdive एक बार शुरू होकर बैकग्राउं
 
 ### क्या Claude या Hermes इसे इस्तेमाल कर सकते हैं?
 
-हाँ। Claude Desktop, Claude Code और Hermes Agent MCP से जुड़ सकते हैं। Hermes Agent में 12 टूल वाला नेटिव प्लगइन भी है। [MCP](../mcp.md) और [Hermes](../hermes.md) देखें।
+हाँ। Claude Desktop, Claude Code और Hermes Agent MCP से जुड़ सकते हैं। Hermes Agent में 12 टूल वाला प्लगइन भी है। [MCP](../mcp.md) और [Hermes](../hermes.md) देखें।
 
 ### यह Clicky से कैसे अलग है?
 

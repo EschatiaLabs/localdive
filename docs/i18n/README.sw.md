@@ -61,7 +61,7 @@
 
 <p align="center">
   <a href="https://localdive.mertkayacs.com/">
-    <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v2/sw.webp" alt="Kiolesura halisi cha localdive kikionyesha jibu kukatizwa, mandhari kubadilishwa, ombi kuandikwa na maikrofoni kunyamazishwa" width="1200">
+    <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v5/sw.webp" alt="Kiolesura halisi cha localdive kikionyesha jibu kukatizwa, mandhari kubadilishwa, ombi kuandikwa na maikrofoni kunyamazishwa" width="1200">
   </a>
 </p>
 <p align="center"><sub>Kiolesura halisi, kipindi chenye hatua zilizopangwa. <a href="https://localdive.mertkayacs.com/">Tazama onyesho lenye simulizi.</a></sub></p>
@@ -81,8 +81,6 @@ Ili kuendelea kutumia amri ya `localdive`, isakinishe kwa mfumo mzima:
 ```sh
 npm install -g localdive
 ```
-
-`npx localdive` na `npm install -g localdive` zinahitaji toleo la npm la localdive. Hadi litakapochapishwa, tumia amri za Homebrew, Scoop, uv au pipx hapa chini.
 
 ### macOS
 
@@ -437,7 +435,7 @@ Ukitumia endpoints za ndani, picha za skrini, sauti na prompts hubaki kwenye kom
 
 ### Claude au Hermes wanaweza kuitumia?
 
-Ndiyo. Claude Desktop, Claude Code na Hermes Agent wanaweza kuunganisha kupitia MCP. Hermes Agent pia ina plugin asili yenye zana 12. Soma [MCP](../mcp.md) na [Hermes](../hermes.md).
+Ndiyo. Claude Desktop, Claude Code na Hermes Agent wanaweza kuunganisha kupitia MCP. Hermes Agent pia ina plugin yenye zana 12. Soma [MCP](../mcp.md) na [Hermes](../hermes.md).
 
 ### Inatofautianaje na Clicky?
 

@@ -61,7 +61,7 @@
 
 <p align="center">
   <a href="https://localdive.mertkayacs.com/">
-    <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v2/bn.webp" alt="localdive-এর আসল ইন্টারফেসে উত্তর থামানো, থিম বদলানো, অনুরোধ টাইপ করা এবং মিউট করার ডেমো" width="1200">
+    <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v5/bn.webp" alt="localdive-এর আসল ইন্টারফেসে উত্তর থামানো, থিম বদলানো, অনুরোধ টাইপ করা এবং মিউট করার ডেমো" width="1200">
   </a>
 </p>
 <p align="center"><sub>আসল ইন্টারফেস, পূর্বনির্ধারিত সেশন। <a href="https://localdive.mertkayacs.com/">বর্ণনাসহ ডেমো দেখুন।</a></sub></p>
@@ -81,8 +81,6 @@ npx localdive
 ```sh
 npm install -g localdive
 ```
-
-`npx localdive` ও `npm install -g localdive`-এর জন্য localdive-এর npm রিলিজ দরকার। সেটি প্রকাশিত না হওয়া পর্যন্ত নিচের Homebrew, Scoop, uv বা pipx কমান্ড ব্যবহার করুন।
 
 ### macOS
 
@@ -437,7 +435,7 @@ localdive একবার চালু হয়ে ব্যাকগ্রা�
 
 ### Claude বা Hermes কি এটি ব্যবহার করতে পারে?
 
-হ্যাঁ। Claude Desktop, Claude Code এবং Hermes Agent MCP দিয়ে যুক্ত হতে পারে। Hermes Agent-এর 12টি টুলসহ নেটিভ প্লাগইনও আছে। [MCP](../mcp.md) ও [Hermes](../hermes.md) দেখুন।
+হ্যাঁ। Claude Desktop, Claude Code এবং Hermes Agent MCP দিয়ে যুক্ত হতে পারে। Hermes Agent-এর 12টি টুলসহ প্লাগইনও আছে। [MCP](../mcp.md) ও [Hermes](../hermes.md) দেখুন।
 
 ### Clicky থেকে কীভাবে আলাদা?
 
