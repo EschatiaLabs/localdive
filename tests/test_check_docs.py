@@ -1,8 +1,8 @@
 import importlib.util
 from pathlib import Path
 
-import click
 import pytest
+from typer.core import TyperGroup
 from typer.main import get_command
 
 from localdive.cli import app
@@ -37,5 +37,5 @@ def test_command_lists_match_the_typer_app() -> None:
     assert check_docs.SUBCOMMANDS == {
         name: set(command.commands)
         for name, command in cli.commands.items()
-        if isinstance(command, click.Group)
+        if isinstance(command, TyperGroup)
     }
