@@ -68,6 +68,7 @@ class FakeSession:
         self.reply_voice: list[bool] = []
         self.confirm_answers: list[tuple[str, str]] = []
         self.stop_count = 0
+        self.shortcuts: list[tuple[dict[str, Any], list[Any]]] = []
 
     def start(self) -> None:
         self.started = True
@@ -82,6 +83,10 @@ class FakeSession:
 
     def cancel(self) -> None:
         self.cancel_count += 1
+
+    def set_shortcuts(self, shortcuts: dict[str, Any], problems: list[Any]) -> None:
+        self.shortcuts.append((dict(shortcuts), list(problems)))
+        self.emit("shortcuts", **shortcuts)
 
     def set_mic_muted(self, muted: bool) -> None:
         self.mic_muted.append(muted)
@@ -193,6 +198,15 @@ class TrayController(QObject):
         self.mute_action.setChecked(mic_muted)
         self.voice_action.setChecked(reply_voice)
 
+    def set_show_shortcut(self, shortcut: str) -> str:
+        label = strings.text(self.locale, "show_localdive")
+        if shortcut:
+            label = f"{label} ({'+'.join(part.title() for part in shortcut.split('+'))})"
+        self.show_action.setToolTip(label)
+        if self.icon is not None:
+            self.icon.setToolTip(label)
+        return label
+
 
 class OverlayApp(QObject):
     """Drive the overlay from DuplexSession events on the Qt main thread."""
@@ -227,6 +241,10 @@ class OverlayApp(QObject):
         self._hotkey_settings = dict(hotkey_settings or {})
         self._hotkeys_factory = hotkeys_factory
         self.hotkeys: Any | None = None
+        self._hotkey_stop: threading.Event | None = None
+        self._hotkey_results: queue.SimpleQueue[tuple[Any, Any, Any, Exception | None]] = (
+            queue.SimpleQueue()
+        )
         self._events = session.bus.subscribe()
         self._started = False
         self._closing = False
@@ -309,6 +327,8 @@ class OverlayApp(QObject):
         self.pointer.hide()
         self.pill.hide()
         self.tray.close()
+        if self._hotkey_stop is not None:
+            self._hotkey_stop.set()
         if self.hotkeys is not None:
             self.hotkeys.stop()
             self.hotkeys = None
@@ -333,7 +353,7 @@ class OverlayApp(QObject):
 
     @Slot()
     def toggle_bar(self) -> None:
-        if self.pill.isVisible():
+        if self.pill.isVisible() and not self.pill.is_collapsed:
             self.hide_bar()
         else:
             self.show_bar()
@@ -406,16 +426,21 @@ class OverlayApp(QObject):
                 on_stop=self._cancel_requested.emit,
             )
         self.hotkeys = hotkeys
+        stop_requested = threading.Event()
+        self._hotkey_stop = stop_requested
+        results = self._hotkey_results
 
         def start() -> None:
-            if self._closing:
-                return
             try:
-                hotkeys.start()
-                if self._closing:
+                news = hotkeys.start()
+                active = hotkeys.active
+                if stop_requested.is_set():
                     hotkeys.stop()
+                else:
+                    results.put((hotkeys, active, news, None))
             except Exception as exc:
-                log.error("global hotkeys are unavailable: %s", exc)
+                if not stop_requested.is_set():
+                    results.put((hotkeys, None, None, exc))
 
         threading.Thread(target=start, name="localdive-hotkeys", daemon=True).start()
 
@@ -437,12 +462,26 @@ class OverlayApp(QObject):
 
     @Slot()
     def _drain_events(self) -> None:
+        self._drain_hotkey_results()
         while True:
             try:
                 event = self._events.get_nowait()
             except queue.Empty:
                 return
             self._dispatch(str(event.type), dict(event.data))
+
+    def _drain_hotkey_results(self) -> None:
+        while True:
+            try:
+                hotkeys, active, news, error = self._hotkey_results.get_nowait()
+            except queue.Empty:
+                return
+            if self._closing or hotkeys is not self.hotkeys:
+                continue
+            if error is not None:
+                log.error("global hotkeys are unavailable: %s", error)
+                continue
+            self.session.set_shortcuts(active, news)
 
     def _dispatch(self, event_type: str, data: dict[str, Any]) -> None:
         if event_type == "session.state":
@@ -460,6 +499,9 @@ class OverlayApp(QObject):
                 self._schedule_idle()
         elif event_type == "input_audio.level":
             self.pill.set_audio_level(float(data.get("rms", 0.0)))
+        elif event_type == "shortcuts":
+            label = self.tray.set_show_shortcut(str(data.get("text_box", "")))
+            self.pill._orb.setToolTip(label)
         elif event_type == "input_audio.speech_started":
             self._wake()
             self.pill.set_state("listening")

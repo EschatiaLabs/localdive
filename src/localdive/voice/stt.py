@@ -1,8 +1,10 @@
-"""Offline speech recognition through sherpa-onnx."""
+"""Speech recognition through sherpa-onnx."""
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
+from typing import Protocol
 
 import httpx
 import numpy as np
@@ -11,6 +13,7 @@ import sherpa_onnx
 from localdive.voice.models import DEFAULT_STT, ModelInfo, Progress, ensure_model, get
 
 SAMPLE_RATE = 16_000
+PARTIAL_INTERVAL = 0.6
 
 
 class STTError(RuntimeError):
@@ -27,9 +30,20 @@ def _pick(model_dir: Path, pattern: str) -> Path:
 
 def build_recognizer(info: ModelInfo, model_dir: Path, *, num_threads: int = 1) -> object:
     """Create the sherpa-onnx recognizer for a registry entry."""
-    if info.engine not in ("moonshine_v2", "moonshine", "sense_voice"):
+    if info.engine not in ("moonshine_v2", "moonshine", "sense_voice", "gigaam_v4"):
         raise STTError(f"{info.key}: unknown STT engine {info.engine!r}")
     tokens = str(_pick(model_dir, "tokens.txt"))
+    if info.engine == "gigaam_v4":
+        return sherpa_onnx.OfflineRecognizer.from_transducer(
+            encoder=str(_pick(model_dir, "encoder.int8.onnx")),
+            decoder=str(_pick(model_dir, "decoder.onnx")),
+            joiner=str(_pick(model_dir, "joiner.onnx")),
+            tokens=tokens,
+            model_type="nemo_transducer",
+            feature_dim=64,
+            sample_rate=SAMPLE_RATE,
+            num_threads=num_threads,
+        )
     if info.engine == "moonshine_v2":
         loader = getattr(sherpa_onnx.OfflineRecognizer, "from_moonshine_v2", None)
         if loader is None:
@@ -60,12 +74,36 @@ def build_recognizer(info: ModelInfo, model_dir: Path, *, num_threads: int = 1) 
     )
 
 
-class SherpaSTT:
-    """Implements the STT protocol on top of a sherpa-onnx OfflineRecognizer."""
+class Utterance(Protocol):
+    """One sentence of the user while it is spoken."""
 
-    def __init__(self, recognizer: object, sample_rate: int = SAMPLE_RATE) -> None:
+    def feed(self, samples: np.ndarray) -> str:
+        """Add 16 kHz audio and return the text so far, which may lag behind."""
+        ...
+
+    def text(self) -> str:
+        """The text of all audio so far. More audio may follow."""
+        ...
+
+
+class SherpaSTT:
+    """Implements the STT protocol on top of a sherpa-onnx OfflineRecognizer.
+
+    partial_interval is the new audio in seconds between two texts of an unfinished sentence.
+    """
+
+    def __init__(
+        self,
+        recognizer: object,
+        sample_rate: int = SAMPLE_RATE,
+        partial_interval: float = PARTIAL_INTERVAL,
+    ) -> None:
         self._recognizer = recognizer
         self.sample_rate = sample_rate
+        self.partial_interval = partial_interval
+
+    def begin(self) -> Utterance:
+        return _WholeUtterance(self)
 
     def transcribe(self, audio: np.ndarray, sample_rate: int) -> str:
         samples = np.asarray(audio, dtype=np.float32).reshape(-1)
@@ -80,11 +118,42 @@ class SherpaSTT:
             raise STTError(f"transcription failed: {exc}") from exc
 
 
+class _WholeUtterance:
+    """Decodes all audio again for every new text, for models that cannot stream."""
+
+    def __init__(self, recognizer: SherpaSTT) -> None:
+        self._recognizer = recognizer
+        self._audio: list[np.ndarray] = []
+        self._new = 0
+        self._text = ""
+        self._cost = 0.0
+
+    def feed(self, samples: np.ndarray) -> str:
+        self._audio.append(samples)
+        self._new += samples.size
+        # A slow computer shows fewer partial texts and spends at most a third of its time here.
+        if self._new >= SAMPLE_RATE * max(self._recognizer.partial_interval, 2 * self._cost):
+            self._decode()
+        return self._text
+
+    def text(self) -> str:
+        if self._new:
+            self._decode()
+        return self._text
+
+    def _decode(self) -> None:
+        self._new = 0
+        started = time.monotonic()
+        self._text = self._recognizer.transcribe(np.concatenate(self._audio), SAMPLE_RATE)
+        self._cost = time.monotonic() - started
+
+
 def load_stt(
     key: str = DEFAULT_STT,
     *,
     cache: Path | None = None,
     num_threads: int = 1,
+    partial_interval: float = PARTIAL_INTERVAL,
     progress: Progress | None = None,
     client: httpx.Client | None = None,
 ) -> SherpaSTT:
@@ -93,4 +162,5 @@ def load_stt(
     if info.kind != "stt":
         raise STTError(f"{key} is a {info.kind} model, expected stt")
     model_dir = ensure_model(key, cache=cache, progress=progress, client=client)
-    return SherpaSTT(build_recognizer(info, model_dir, num_threads=num_threads))
+    recognizer = build_recognizer(info, model_dir, num_threads=num_threads)
+    return SherpaSTT(recognizer, partial_interval=partial_interval)

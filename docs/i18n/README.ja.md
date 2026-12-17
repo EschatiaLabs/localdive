@@ -61,7 +61,7 @@
 
 <p align="center">
   <a href="https://localdive.mertkayacs.com/">
-    <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v2/ja.webp" alt="応答の中断、テーマ変更、文字入力、ミュートを行うlocaldiveの実際のインターフェース" width="1200">
+    <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v5/ja.webp" alt="応答の中断、テーマ変更、文字入力、ミュートを行うlocaldiveの実際のインターフェース" width="1200">
   </a>
 </p>
 <p align="center"><sub>実際のインターフェース、台本に沿ったセッション。<a href="https://localdive.mertkayacs.com/">ナレーション付きデモを見る。</a></sub></p>
@@ -82,24 +82,24 @@ npx localdive
 npm install -g localdive
 ```
 
-`npx localdive`と`npm install -g localdive`にはlocaldiveのnpmリリースが必要です。公開されるまでは、以下のHomebrew、Scoop、uv、pipxのコマンドを使ってください。
-
 ### macOS
 
 ```sh
 brew install eschatialabs/tap/localdive
 ```
 
-Node.jsがある場合は、代わりに`npx localdive`または`npm install -g localdive`を実行できます。
+Homebrewがuvも一緒にインストールします。Node.jsがある場合は、代わりに`npx localdive`または`npm install -g localdive`を実行できます。
 
 ### Windows
+
+PowerShellで実行します：
 
 ```powershell
 scoop bucket add eschatialabs https://github.com/EschatiaLabs/scoop-bucket
 scoop install localdive
 ```
 
-Node.jsがある場合は、代わりに`npx localdive`または`npm install -g localdive`を実行できます。
+Scoopがuvも一緒にインストールします。Node.jsがある場合は、代わりに`npx localdive`または`npm install -g localdive`を実行できます。
 
 ### Linux
 
@@ -119,7 +119,7 @@ X11セッションを使ってください。このリリースでは、Wayland�
 
 ### すべてのOS（npm、pnpm、Bun）
 
-Node.js 18以降と、`PATH`上のuvまたはpipxが必要です。どちらもない場合、ランチャーにuvのインストールページへのリンクが表示されます。
+Node.jsのランチャーには、Node.js 18以降と、`PATH`上のuvまたはpipxが必要です。どちらもない場合、ランチャーにuvのインストールページへのリンクが表示されます。
 
 npmで一度だけ実行するか、グローバルにインストールします：
 
@@ -215,7 +215,7 @@ OSの権限、X11とWaylandに関する注意点、インストーラーのオ�
 - **案内モード**は正しいコントロールを指し、円または枠を描いて次の手順を説明します。このモードではクリックしません。
 - **音声**は聞き取りを続け、文字起こしと応答を画面に表示し、必要なときだけ読み上げます。
 - **MCP**は他のエージェントにローカルの画面、入力、音声ツールを提供します。
-- **Hermes Agentプラグイン**は同じツールをネイティブプラグインとして公開します。
+- **Hermes Agentプラグイン**は、Hermes Agent向けに同じMCPサーバーを起動します。
 
 常駐するオーバーレイ、音声入力、グローバルホットキーを表示するには：
 
@@ -308,7 +308,7 @@ mcp_servers:
     args: ["--from", "localdive @ git+https://github.com/EschatiaLabs/localdive", "localdive", "mcp"]
 ```
 
-ネイティブプラグインはこのリポジトリのクローンから利用できます：
+または、このリポジトリのクローンからプラグインを使います：
 
 ```sh
 cp -r integrations/hermes ~/.hermes/plugins/localdive
@@ -437,7 +437,7 @@ localdiveは一度起動するとバックグラウンドで待機します。�
 
 ### ClaudeやHermesから使えますか？
 
-はい。Claude Desktop、Claude Code、Hermes AgentはMCP経由で接続できます。Hermes Agentには12個のツールを持つネイティブプラグインもあります。[MCP](../mcp.md)と[Hermes](../hermes.md)を参照してください。
+はい。Claude Desktop、Claude Code、Hermes AgentはMCP経由で接続できます。Hermes Agentには12個のツールを持つプラグインもあります。[MCP](../mcp.md)と[Hermes](../hermes.md)を参照してください。
 
 ### Clickyとの違いは何ですか？
 

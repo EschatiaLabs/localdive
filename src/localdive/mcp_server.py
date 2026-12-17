@@ -1,27 +1,61 @@
 import asyncio
 import json
+import socket
+import sys
 from collections.abc import Callable
 from typing import Annotated, Any, Literal
 
+import anyio
 from mcp.server.mcpserver import Context, Elicit, ElicitationResult, MCPServer, Resolve
-from mcp.types import ImageContent, TextContent
-from pydantic import BaseModel
+from mcp.types import ImageContent, TextContent, ToolAnnotations
+from pydantic import BaseModel, Field
 
 from localdive import api
-from localdive.agent.decision import ConfirmationUnavailable
+from localdive.agent.result import ConfirmationUnavailable
+from localdive.linux_session import NO_DESKTOP, adopt_desktop
 from localdive.perception.screen import active_window
+from localdive.report import NO_REASON, fix_for, print_events
 from localdive.safety.policy import SafetyPolicy
+
+INSTRUCTIONS = (
+    "localdive sees and controls the desktop of the person who runs it, with local models only. "
+    "For anything with more than one step, give run_task the whole goal in the person's words. "
+    "Use the single tools for one exact action, and screenshot to check what happened. "
+    "Every result has ok. When ok is false, error says why and fix says what to do: tell the "
+    "person, and do not repeat the same call unchanged."
+)
+_ASK_FIX = (
+    "Use an MCP client with elicitation, or start the server with 'localdive mcp --allow-risky' "
+    "to allow risky actions without a question."
+)
+_LOOK = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
+_SHOW = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
+_ACT = ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=True)
+
+Target = Annotated[
+    str,
+    Field(
+        description='What to look for, in the words on the screen: "Save button", "Search field".'
+    ),
+]
+OptionalTarget = Annotated[
+    str | None,
+    Field(description="Click this control first. Leave it out to use what has the focus."),
+]
 
 
 class RiskConfirmation(BaseModel):
-    approved: bool
+    # Without a default, so a client never offers yes as the answer of an empty form.
+    approved: bool = Field(title="Allow", description="Allow this action once.")
 
 
-# Plain resolver outcome for "the client cannot be asked" (no form elicitation
-# capability). It is not schema-validated, unlike an elicited RiskConfirmation,
-# and lets run_task keep its ConfirmationUnavailable behaviour instead of
-# treating an unaskable client as a decline.
+# Plain resolver outcomes, neither of them schema-validated like an elicited
+# RiskConfirmation: the client cannot be asked (no form elicitation), or no
+# question was needed before the call started (the action looked safe, the
+# overlay will ask, or risky actions are allowed). Keeping them apart lets a
+# mid-call question say which happened instead of reading as a decline.
 _UNAVAILABLE = "confirmation-unavailable"
+_NOT_REQUIRED = "confirmation-not-required"
 
 Confirmation = ElicitationResult[RiskConfirmation]
 ConfirmationOutcome = RiskConfirmation | Elicit[RiskConfirmation] | str
@@ -38,42 +72,25 @@ def _can_elicit(ctx: Context) -> bool:
 
 
 def _approved(confirmation: Confirmation) -> bool:
-    return (
-        confirmation.action == "accept"
-        and isinstance(confirmation.data, RiskConfirmation)
-        and confirmation.data.approved
-    )
+    data = getattr(confirmation, "data", None)
+    return confirmation.action == "accept" and isinstance(data, RiskConfirmation) and data.approved
 
 
 def _policy(allow_risky: bool) -> SafetyPolicy:
-    runtime = api._get_runtime()
-    return SafetyPolicy(
-        yolo=allow_risky or bool(runtime.config.get("allow_risky") or runtime.config.get("yolo")),
-        dry_run=bool(runtime.config.get("dry_run")),
-    )
+    base = api._policy(api._get_runtime())
+    return SafetyPolicy(yolo=allow_risky or base.yolo, dry_run=base.dry_run)
 
 
-async def _run_action(
-    confirmation: Confirmation,
-    allow_risky: bool,
-    action: str,
-    arguments: dict[str, Any],
-    call: Callable[[], dict[str, Any]],
-) -> dict[str, Any]:
-    runtime = api._get_runtime()
-    decision = _policy(allow_risky).evaluate(action, arguments, active_window().title)
-    if not decision.confirmation_required or runtime.overlay is not None:
-        return call()
-    if not _approved(confirmation):
-        return {
-            "ok": False,
-            "error": (
-                "Risky action refused. The client must support elicitation and approve "
-                "the action, or the server must allow risky actions."
-            ),
-        }
-    with api._approved_risk():
-        return call()
+def _checked(result: dict[str, Any]) -> dict[str, Any]:
+    """Every failure says why and, when it is known, what to do."""
+    if result.get("ok"):
+        return result
+    fix = _ASK_FIX if result.get("code") == "needs_user" else fix_for(result)
+    return {
+        **result,
+        "error": result.get("error") or result.get("reason") or NO_REASON,
+        **({"fix": fix} if fix else {}),
+    }
 
 
 def create_server(
@@ -83,24 +100,31 @@ def create_server(
 ) -> MCPServer:
     if config is not None:
         api.configure(config)
-    server = MCPServer("localdive")
+    server = MCPServer("localdive", instructions=INSTRUCTIONS, log_level="WARNING")
+    # There is one mouse and one keyboard, so calls that use them wait for each other.
+    desktop = anyio.Lock()
 
     # Confirmation goes through Resolve so it works on the 2026-07-28
     # protocol, where elicitation rides InputRequiredResult instead of a
-    # server-to-client back-channel. A resolver that returns a plain
-    # RiskConfirmation(approved=False) did not ask (no confirmation needed,
-    # or the overlay will ask); the tool body re-checks the policy before
-    # treating anything as approved.
+    # server-to-client back-channel. The resolver judges the call the way
+    # the executor will and asks before the tool body runs; the answer is
+    # then handed to use_desktop, whose confirm callback replays it when
+    # the executor asks mid-call. A question the resolver did not foresee
+    # (it judges the named target, the executor the control it finds)
+    # cannot be asked mid-call on the new protocol, so it is refused as
+    # needs_user rather than guessed.
     def _action_confirmation(
-        ctx: Context, action: str, arguments: dict[str, Any]
+        ctx: Context, action: str, what: str, arguments: dict[str, Any]
     ) -> ConfirmationOutcome:
         runtime = api._get_runtime()
-        decision = _policy(allow_risky).evaluate(action, arguments, active_window().title)
+        window = active_window()
+        decision = _policy(allow_risky).evaluate(action, arguments, window.title)
         if not decision.confirmation_required or runtime.overlay is not None:
-            return RiskConfirmation(approved=False)
+            return _NOT_REQUIRED
         if not _can_elicit(ctx):
             return _UNAVAILABLE
-        return Elicit(f"Allow {action}? {decision.reason}", RiskConfirmation)
+        where = f" in {window.title}" if window.title else ""
+        return Elicit(f"{what}{where}? {decision.reason}", RiskConfirmation)
 
     def _click_confirmation(
         ctx: Context,
@@ -111,25 +135,22 @@ def create_server(
         double: bool = False,
     ) -> ConfirmationOutcome:
         arguments = {"target": target, "x": x, "y": y, "button": button, "double": double}
-        return _action_confirmation(ctx, "click", arguments)
+        what = f'Click "{target}"' if target else f"Click at ({x}, {y})"
+        return _action_confirmation(ctx, "click", what, arguments)
 
     def _type_text_confirmation(
         ctx: Context, text: str, target: str | None = None, enter: bool = False
     ) -> ConfirmationOutcome:
         arguments = {"text": text, "target": target, "enter": enter}
-        return _action_confirmation(ctx, "type_text", arguments)
+        what = f'Type into "{target}"' if target else "Type text"
+        return _action_confirmation(ctx, "type_text", what, arguments)
 
     def _press_keys_confirmation(ctx: Context, keys: list[str]) -> ConfirmationOutcome:
-        return _action_confirmation(ctx, "press_keys", {"keys": keys})
-
-    def _scroll_confirmation(
-        ctx: Context, direction: str, amount: int = 5, target: str | None = None
-    ) -> ConfirmationOutcome:
-        arguments = {"direction": direction, "amount": amount, "target": target}
-        return _action_confirmation(ctx, "scroll", arguments)
+        what = f"Press {'+'.join(keys)}"
+        return _action_confirmation(ctx, "press_keys", what, {"keys": keys})
 
     def _open_confirmation(ctx: Context, what: str) -> ConfirmationOutcome:
-        return _action_confirmation(ctx, "open", {"what": what})
+        return _action_confirmation(ctx, "open", f"Open {what}", {"what": what})
 
     def _run_task_confirmation(
         ctx: Context,
@@ -143,7 +164,7 @@ def create_server(
         # confirmations refused.
         runtime = api._get_runtime()
         if allow_risky or runtime.overlay is not None:
-            return RiskConfirmation(approved=False)
+            return _NOT_REQUIRED
         if not _can_elicit(ctx):
             return _UNAVAILABLE
         return Elicit(
@@ -152,168 +173,240 @@ def create_server(
             RiskConfirmation,
         )
 
-    @server.tool()
-    def screenshot(
-        monitor: int | None = None,
-        max_side: int = 1280,
-    ) -> list[TextContent | ImageContent] | dict[str, Any]:
-        result = api.screenshot(monitor, max_side)
-        if not result.get("ok"):
-            return result
-        metadata = {
-            "ok": True,
-            "width": result["width"],
-            "height": result["height"],
-            "monitor": result["monitor"],
-        }
-        return [
-            TextContent(type="text", text=json.dumps(metadata)),
-            ImageContent(type="image", data=result["png_base64"], mimeType="image/png"),
-        ]
-
-    @server.tool()
-    def locate(target: str) -> dict[str, Any]:
-        return api.locate(target)
-
-    @server.tool()
-    async def click(
-        confirmation: Annotated[Confirmation, Resolve(_click_confirmation)],
-        target: str | None = None,
-        x: int | None = None,
-        y: int | None = None,
-        button: str = "left",
-        double: bool = False,
+    async def use_desktop(
+        ctx: Context,
+        call: Callable[[], dict[str, Any]],
+        confirmation: Confirmation | None = None,
     ) -> dict[str, Any]:
-        arguments = {"target": target, "x": x, "y": y, "button": button, "double": double}
-        return await _run_action(
-            confirmation,
-            allow_risky,
-            "click",
-            arguments,
-            lambda: api.click(target, x, y, button, double),
-        )
-
-    @server.tool()
-    async def type_text(
-        confirmation: Annotated[Confirmation, Resolve(_type_text_confirmation)],
-        text: str,
-        target: str | None = None,
-        enter: bool = False,
-    ) -> dict[str, Any]:
-        arguments = {"text": text, "target": target, "enter": enter}
-        return await _run_action(
-            confirmation,
-            allow_risky,
-            "type_text",
-            arguments,
-            lambda: api.type_text(text, target, enter),
-        )
-
-    @server.tool()
-    async def press_keys(
-        confirmation: Annotated[Confirmation, Resolve(_press_keys_confirmation)],
-        keys: list[str],
-    ) -> dict[str, Any]:
-        return await _run_action(
-            confirmation,
-            allow_risky,
-            "press_keys",
-            {"keys": keys},
-            lambda: api.press_keys(keys),
-        )
-
-    @server.tool()
-    async def scroll(
-        confirmation: Annotated[Confirmation, Resolve(_scroll_confirmation)],
-        direction: str,
-        amount: int = 5,
-        target: str | None = None,
-    ) -> dict[str, Any]:
-        arguments = {"direction": direction, "amount": amount, "target": target}
-        return await _run_action(
-            confirmation,
-            allow_risky,
-            "scroll",
-            arguments,
-            lambda: api.scroll(direction, amount, target),
-        )
-
-    @server.tool()
-    async def open(
-        confirmation: Annotated[Confirmation, Resolve(_open_confirmation)],
-        what: str,
-    ) -> dict[str, Any]:
-        return await _run_action(
-            confirmation,
-            allow_risky,
-            "open",
-            {"what": what},
-            lambda: api.open(what),
-        )
-
-    @server.tool()
-    def point(target: str, note: str = "") -> dict[str, Any]:
-        return api.point(target, note)
-
-    @server.tool()
-    def say(text: str) -> dict[str, Any]:
-        return api.say(text)
-
-    @server.tool()
-    def listen(seconds: float = 8.0) -> dict[str, Any]:
-        return api.listen(seconds)
-
-    @server.tool()
-    async def run_task(
-        confirmation: Annotated[Confirmation, Resolve(_run_task_confirmation)],
-        goal: str,
-        mode: Literal["do", "show", "auto"] = "do",
-        max_steps: int = 25,
-    ) -> dict[str, Any]:
+        """Run blocking work in a thread, with progress, questions and cancellation."""
         runtime = api._get_runtime()
-        if allow_risky:
-            with api._approved_risk():
-                return await asyncio.to_thread(api.run_task, goal, mode, max_steps)
-        if runtime.overlay is not None:
-            return await asyncio.to_thread(api.run_task, goal, mode, max_steps)
+        loop = asyncio.get_running_loop()
+        reported = 0
+
+        def report(line: str) -> None:
+            nonlocal reported
+            reported += 1
+            message = ctx.report_progress(reported, message=line.strip())
+            asyncio.run_coroutine_threadsafe(message, loop)
 
         def confirm(prompt: str) -> bool:
-            if confirmation.action == "accept" and confirmation.data == _UNAVAILABLE:
-                raise ConfirmationUnavailable
+            if runtime.overlay is not None:
+                return runtime.overlay.ask_confirm(prompt)
+            if confirmation is None or getattr(confirmation, "data", None) == _UNAVAILABLE:
+                raise ConfirmationUnavailable(
+                    f"{prompt} The person has to decide, and this MCP client cannot ask questions."
+                )
+            if getattr(confirmation, "data", None) == _NOT_REQUIRED:
+                raise ConfirmationUnavailable(
+                    f"{prompt} The person has to decide, and this question only came "
+                    "up while the call was already running, so it could not be asked "
+                    "beforehand."
+                )
             return _approved(confirmation)
 
-        with api._with_task_confirmer(confirm):
-            return await asyncio.to_thread(api.run_task, goal, mode, max_steps)
+        def work() -> dict[str, Any]:
+            with api._with_task_confirmer(confirm):
+                if not allow_risky:
+                    return call()
+                with api._approved_risk():
+                    return call()
 
-    @server.tool()
-    def status() -> dict[str, Any]:
-        return api.status()
+        async with desktop:
+            runtime.stop.reset()
+            end_report = print_events(runtime.bus, report)
+            task = asyncio.ensure_future(asyncio.to_thread(work))
+            try:
+                return _checked(await asyncio.shield(task))
+            except asyncio.CancelledError:
+                # The thread cannot be killed. It stops at its next check, and only then may
+                # another call use the mouse.
+                runtime.stop.stop()
+                with anyio.CancelScope(shield=True):
+                    await asyncio.wait({task})
+                raise
+            finally:
+                end_report()
+
+    @server.tool(annotations=_LOOK, structured_output=False)
+    async def screenshot(
+        monitor: Annotated[
+            int | None, Field(description="Monitor number, 1 is the first. Leave out for all.")
+        ] = None,
+        max_side: Annotated[
+            int, Field(description="Longest side of the returned image in pixels.", ge=64, le=4096)
+        ] = 1280,
+    ) -> list[TextContent | ImageContent]:
+        """Take a picture of the screen. Use it to see the current state or to check a result."""
+        result = _checked(await asyncio.to_thread(api.screenshot, monitor, max_side))
+        image = result.pop("png_base64", None)
+        content: list[TextContent | ImageContent] = [
+            TextContent(type="text", text=json.dumps(result))
+        ]
+        if image is not None:
+            content.append(ImageContent(type="image", data=image, mimeType="image/png"))
+        return content
+
+    @server.tool(annotations=_LOOK)
+    async def locate(ctx: Context, target: Target) -> dict[str, Any]:
+        """Find one control on the screen and return its position. Does not click."""
+        return await use_desktop(ctx, lambda: api.locate(target))
+
+    @server.tool(annotations=_ACT)
+    async def click(
+        ctx: Context,
+        confirmation: Annotated[Confirmation, Resolve(_click_confirmation)],
+        target: Annotated[
+            str | None,
+            Field(description='What to click, in the words on the screen: "Save button".'),
+        ] = None,
+        x: Annotated[
+            int | None, Field(description="Horizontal position, when there is no target.")
+        ] = None,
+        y: Annotated[
+            int | None, Field(description="Vertical position, when there is no target.")
+        ] = None,
+        button: Annotated[
+            Literal["left", "right", "middle"], Field(description="Mouse button.")
+        ] = "left",
+        double: Annotated[bool, Field(description="Double click.")] = False,
+    ) -> dict[str, Any]:
+        """Click one control. Give a target, or x and y from locate."""
+        return await use_desktop(ctx, lambda: api.click(target, x, y, button, double), confirmation)
+
+    @server.tool(annotations=_ACT)
+    async def type_text(
+        ctx: Context,
+        confirmation: Annotated[Confirmation, Resolve(_type_text_confirmation)],
+        text: Annotated[str, Field(description="The exact text to type.")],
+        target: OptionalTarget = None,
+        enter: Annotated[bool, Field(description="Press Enter after the text.")] = False,
+    ) -> dict[str, Any]:
+        """Type text into a field. For shortcuts use press_keys."""
+        return await use_desktop(ctx, lambda: api.type_text(text, target, enter), confirmation)
+
+    @server.tool(annotations=_ACT)
+    async def press_keys(
+        ctx: Context,
+        confirmation: Annotated[Confirmation, Resolve(_press_keys_confirmation)],
+        keys: Annotated[
+            list[str],
+            Field(
+                description='Keys to hold together, in order: ["ctrl", "s"], ["cmd", "c"], '
+                '["enter"].',
+                min_length=1,
+            ),
+        ],
+    ) -> dict[str, Any]:
+        """Press one key or one shortcut in the window that has the focus."""
+        return await use_desktop(ctx, lambda: api.press_keys(keys), confirmation)
+
+    @server.tool(annotations=_SHOW)
+    async def scroll(
+        ctx: Context,
+        direction: Annotated[
+            Literal["up", "down", "left", "right"], Field(description="Where to scroll.")
+        ],
+        amount: Annotated[int, Field(description="Wheel steps.", ge=1, le=100)] = 5,
+        target: Annotated[
+            str | None, Field(description="Scroll over this. Leave out for the mouse position.")
+        ] = None,
+    ) -> dict[str, Any]:
+        """Scroll at the mouse position or over a target."""
+        return await use_desktop(ctx, lambda: api.scroll(direction, amount, target))
+
+    @server.tool(annotations=_ACT)
+    async def open(
+        ctx: Context,
+        confirmation: Annotated[Confirmation, Resolve(_open_confirmation)],
+        what: Annotated[
+            str, Field(description='App name, web address or file path: "Safari", "report.pdf".')
+        ],
+    ) -> dict[str, Any]:
+        """Open an app, a web address or a file."""
+        return await use_desktop(ctx, lambda: api.open(what), confirmation)
+
+    @server.tool(annotations=_SHOW)
+    async def point(
+        ctx: Context,
+        target: Target,
+        note: Annotated[str, Field(description="Short text to show beside the ring.")] = "",
+    ) -> dict[str, Any]:
+        """Draw a ring around a control without clicking it. Needs the localdive overlay."""
+        return await use_desktop(ctx, lambda: api.point(target, note))
+
+    @server.tool(annotations=_SHOW)
+    async def say(
+        ctx: Context, text: Annotated[str, Field(description="What to say.")]
+    ) -> dict[str, Any]:
+        """Speak a text aloud with the local voice."""
+        return await use_desktop(ctx, lambda: api.say(text))
+
+    @server.tool(annotations=_LOOK)
+    async def listen(
+        ctx: Context,
+        seconds: Annotated[float, Field(description="How long to record.", ge=0.5, le=120)] = 8.0,
+    ) -> dict[str, Any]:
+        """Record the microphone and return what was said."""
+        return await use_desktop(ctx, lambda: api.listen(seconds))
+
+    @server.tool(annotations=_ACT)
+    async def run_task(
+        ctx: Context,
+        confirmation: Annotated[Confirmation, Resolve(_run_task_confirmation)],
+        goal: Annotated[str, Field(description="The whole task in the person's words.")],
+        mode: Annotated[
+            Literal["do", "show", "auto"],
+            Field(
+                description="do clicks and types, show points without clicking, auto also answers "
+                "questions about the screen."
+            ),
+        ] = "do",
+        max_steps: Annotated[
+            int, Field(description="Stop after this many steps.", ge=1, le=200)
+        ] = 25,
+    ) -> dict[str, Any]:
+        """Carry out a whole task on the desktop and check each result.
+
+        Reports progress for every step. Cancel the request to stop it.
+        """
+        return await use_desktop(ctx, lambda: api.run_task(goal, mode, max_steps), confirmation)
+
+    @server.tool(annotations=_LOOK)
+    async def status() -> dict[str, Any]:
+        """Return the version, the model profile, and whether the overlay and voice are on."""
+        return _checked(api.status())
 
     return server
 
 
-# Only the hosts the SDK's DNS-rebinding protection covers; other loopback
-# addresses (the rest of 127.0.0.0/8) would bind without that protection.
-_HTTP_HOSTS = {"127.0.0.1", "localhost", "::1"}
-
-
-def _http_bind(http: str) -> tuple[str, int]:
-    host, separator, port_text = http.rpartition(":")
-    if host.startswith("[") and host.endswith("]"):
-        host = host[1:-1]
-    if not separator or host not in _HTTP_HOSTS:
-        raise ValueError("MCP HTTP only binds 127.0.0.1, localhost or ::1")
-    port = int(port_text)
-    if not 1 <= port <= 65535:
-        raise ValueError("Port must be between 1 and 65535")
-    return host, port
+def parse_address(http: str) -> tuple[str, int]:
+    """Read HOST:PORT or PORT. Only this computer may connect, so the host must be loopback."""
+    host, separator, port_text = http.strip().rpartition(":")
+    host = host.strip("[]") if separator else "127.0.0.1"
+    if not port_text.isdigit() or not 1 <= int(port_text) <= 65535:
+        raise ValueError(f"{http!r} has no valid port. Use 127.0.0.1:8765.")
+    # Only for these three does the SDK check the Host header, which keeps web pages out.
+    if host not in {"127.0.0.1", "localhost", "::1"}:
+        raise ValueError(
+            f"localdive controls this computer, so it only accepts connections from it, and "
+            f"{host or 'an empty host'!r} may be open to others. Use 127.0.0.1:{port_text}."
+        )
+    return host, int(port_text)
 
 
 def main(http: str | None = None, allow_risky: bool = False) -> None:
+    if sys.platform == "linux" and not adopt_desktop():
+        print(NO_DESKTOP, file=sys.stderr)
     if http is None:
         create_server(allow_risky=allow_risky).run()
         return
-    host, port = _http_bind(http)
+    host, port = parse_address(http)
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    with socket.socket(family) as probe:
+        if probe.connect_ex((host, port)) == 0:
+            raise ValueError(f"Port {port} is in use by another program. Choose another port.")
+    shown = f"[{host}]" if ":" in host else host
+    print(f"localdive MCP server: http://{shown}:{port}/mcp", file=sys.stderr)
     create_server(allow_risky=allow_risky).run("streamable-http", host=host, port=port)
 
 

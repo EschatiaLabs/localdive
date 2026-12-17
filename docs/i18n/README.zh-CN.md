@@ -61,7 +61,7 @@
 
 <p align="center">
   <a href="https://localdive.mertkayacs.com/">
-    <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v2/zh-CN.webp" alt="localdive 真实界面演示：打断回答、更改主题、输入请求并将麦克风静音" width="1200">
+    <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v5/zh-CN.webp" alt="localdive 真实界面演示：打断回答、更改主题、输入请求并将麦克风静音" width="1200">
   </a>
 </p>
 <p align="center"><sub>真实界面，脚本化演示会话。<a href="https://localdive.mertkayacs.com/">观看配有旁白的演示。</a></sub></p>
@@ -81,8 +81,6 @@ npx localdive
 ```sh
 npm install -g localdive
 ```
-
-`npx localdive` 和 `npm install -g localdive` 需要 localdive 的 npm 版本。在它发布之前，请使用下面的 Homebrew、Scoop、uv 或 pipx 命令。
 
 ### macOS
 
@@ -437,7 +435,7 @@ localdive 启动一次后会常驻后台。语音开启且麦克风未静音时�
 
 ### Claude 或 Hermes 可以使用它吗？
 
-可以。Claude Desktop、Claude Code 和 Hermes Agent 都能通过 MCP 连接。Hermes Agent 还提供包含 12 个工具的原生插件。请参阅 [MCP](../mcp.md) 和 [Hermes](../hermes.md)。
+可以。Claude Desktop、Claude Code 和 Hermes Agent 都能通过 MCP 连接。Hermes Agent 还提供包含 12 个工具的插件。请参阅 [MCP](../mcp.md) 和 [Hermes](../hermes.md)。
 
 ### 它与 Clicky 有何区别？
 

@@ -59,7 +59,7 @@
 
 <p align="center">
   <a href="https://localdive.mertkayacs.com/tr/">
-    <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v2/tr.webp" alt="Yanıtı kesme, temayı değiştirme, istek yazma ve sessize alma adımlarını gösteren gerçek localdive arayüzü" width="1200">
+    <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v5/tr.webp" alt="Yanıtı kesme, temayı değiştirme, istek yazma ve sessize alma adımlarını gösteren gerçek localdive arayüzü" width="1200">
   </a>
 </p>
 <p align="center"><sub>Gerçek arayüz, senaryolu oturum. <a href="https://localdive.mertkayacs.com/tr/">Anlatımlı demoyu izleyin.</a></sub></p>
@@ -79,8 +79,6 @@ npx localdive
 ```sh
 npm install -g localdive
 ```
-
-`npx localdive` ve `npm install -g localdive`, localdive'ın npm sürümünü gerektirir. Yayımlanana kadar aşağıdaki Homebrew, Scoop, uv veya pipx komutlarını kullanın.
 
 ### macOS
 
@@ -435,7 +433,7 @@ Yerel uç noktalar kullanıldığında ekran görüntüleri, ses ve istemler bil
 
 ### Claude veya Hermes kullanabilir mi?
 
-Evet. Claude Desktop, Claude Code ve Hermes Agent MCP üzerinden bağlanabilir. Hermes Agent ayrıca 12 araçlı yerel bir eklentiye sahiptir. [MCP](../mcp.md) ve [Hermes](../hermes.md) belgelerine bakın.
+Evet. Claude Desktop, Claude Code ve Hermes Agent MCP üzerinden bağlanabilir. Hermes Agent ayrıca 12 araçlı bir eklentiye sahiptir. [MCP](../mcp.md) ve [Hermes](../hermes.md) belgelerine bakın.
 
 ### Clicky'den farkı nedir?
 
