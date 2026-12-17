@@ -574,6 +574,36 @@ def test_point_without_running_overlay_uses_temporary_overlay(
     assert "Run `localdive up`" not in result.stdout
 
 
+def test_point_glides_the_ghost_to_the_target(monkeypatch: pytest.MonkeyPatch) -> None:
+    runtime = SimpleNamespace(bus=EventBus(), overlay=None)
+    overlay = FakeTemporaryOverlay()
+    monkeypatch.setattr(api, "configure", lambda config: None)
+    monkeypatch.setattr(api, "_get_runtime", lambda: runtime)
+
+    def attach(current: SimpleNamespace) -> FakeTemporaryOverlay:
+        current.overlay = overlay
+        return overlay
+
+    monkeypatch.setattr(cli, "_attach_temporary_overlay", attach)
+    monkeypatch.setattr(
+        api,
+        "locate",
+        lambda what: {
+            "ok": True,
+            "x": 20,
+            "y": 30,
+            "box": (10, 20, 30, 40),
+            "note": "Save button",
+        },
+    )
+
+    result = CliRunner().invoke(cli.app, ["point", "Save"])
+
+    assert result.exit_code == 0
+    assert overlay.glides == [(20, 30)]
+    assert overlay.closed == [True]
+
+
 def test_point_headless_prints_coordinates_box_and_up_hint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

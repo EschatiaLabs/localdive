@@ -8,6 +8,8 @@ from PySide6.QtCore import QAbstractAnimation, QPoint, QPointF, QRect, Qt, QVari
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtTest import QTest
 
+from localdive import cli
+from localdive.interfaces import Point
 from localdive.overlay import theme
 from localdive.overlay.pointer import PointerLayer, PointerOverlay, exclude_from_capture
 
@@ -317,6 +319,33 @@ def test_the_overlay_glide_jumps_at_once_under_reduced_motion(
     assert layer is not None
     assert layer._glide is None
     assert layer._ghost == QPointF(100, 100)
+
+
+def test_temporary_overlay_returns_once_the_ghost_arrived(
+    qapp, backdrop, screens, motion, monkeypatch
+) -> None:
+    monkeypatch.setattr(theme, "GHOST_GLIDE_MS", 20)
+    pointer = PointerOverlay(screens=screens, parent=backdrop)
+    overlay = cli._TemporaryOverlay(qapp, pointer)
+
+    overlay.glide_to(Point(100, 100))
+
+    assert pointer.layers[0]._ghost == QPointF(100, 100)
+    assert not overlay.failed
+
+
+def test_temporary_overlay_glide_jumps_at_once_under_reduced_motion(
+    qapp, backdrop, screens, reduced_motion
+) -> None:
+    pointer = PointerOverlay(screens=screens, parent=backdrop)
+    overlay = cli._TemporaryOverlay(qapp, pointer)
+
+    overlay.glide_to(Point(100, 100))
+
+    layer = pointer.layers[0]
+    assert layer._glide is None
+    assert layer._ghost == QPointF(100, 100)
+    assert not overlay.failed
 
 
 def test_hide_for_capture_restores_only_visible_layers(overlay: PointerOverlay) -> None:
