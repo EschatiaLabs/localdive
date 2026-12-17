@@ -424,7 +424,11 @@ class DecisionLoop:
         snapshot: Snapshot,
         options: list[ActionOption],
     ) -> Command | None:
-        """Ask the language model for one command when the decider is genuinely unsure."""
+        """Ask the language model for one command when the decider is genuinely unsure.
+
+        The language model cannot see. When it repeats the vision choice in its own words, the
+        command is the click on what the vision model finds for the goal.
+        """
         assert self.brain is not None
         visible = "\n".join(f"- {option.text}" for option in options if option.kind != "done")
         system = with_wishes(
@@ -452,9 +456,14 @@ class DecisionLoop:
             values = {name: value for name, value in raw.items() if name in fields}
             if "keys" in values:
                 values["keys"] = tuple(str(key) for key in values["keys"] or ())
-            return Command(action, **values)
+            command = Command(action, **values)
         except (KeyError, TypeError, ValueError):
             return None
+        vision = next((option for option in options if option.kind == "eyes"), None)
+        repeated = str(command.target or "").strip().lower()
+        if vision is not None and command.action == "click" and repeated in vision.text.lower():
+            return Command("click", goal)
+        return command
 
     def _execute_proven(
         self,

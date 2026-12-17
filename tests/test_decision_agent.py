@@ -8,6 +8,7 @@ from typing import Any
 from PIL import Image
 
 from localdive.a11y.types import Element, Snapshot
+from localdive.agent.commands import Command
 from localdive.agent.decision import DecisionLoop
 from localdive.agent.executor import StepResult
 from localdive.decide.types import Decision, FieldResult
@@ -479,3 +480,45 @@ def test_pause_during_completion_never_repeats_the_action() -> None:
     assert result.ok
     assert executor.calls == 1
     assert loop.decider.completion_calls == 2  # type: ignore[attr-defined]
+
+
+def test_repeated_vision_choice_clicks_for_the_goal() -> None:
+    """The language model cannot see, so its words for the vision choice name no control.
+
+    The M81 probe: the decider chose the vision choice at 41 %, and qwen3.5:4b answered the
+    request for a command with the words of that choice as the name of a control.
+    """
+    shares = {"eyes": 0.41, "wait": 0.35, "unknown": 0.17, "ask": 0.06, "enter": 0.01}
+
+    class UnsureOfVision(FakeDecider):
+        def decide(
+            self, state: dict[str, object], questions: dict[str, Any], *, image: Any = None
+        ) -> Decision:
+            field = next(iter(questions))
+            if field == "goal_complete":
+                result = FieldResult("yes", {"yes": 1.0, "no": 0.0}, 1.0)
+            else:
+                result = FieldResult("eyes", shares, shares["eyes"])
+            return Decision({field: result}, "fake", 0.0, False)
+
+    class ProvenExecutor:
+        step = 0
+        commands: list[Command] = []
+
+        def run(self, command: Command) -> StepResult:
+            self.commands.append(command)
+            return StepResult(True, "Clicked settings.", changed=True)
+
+    source = FakeElements(Snapshot("Tk", "Probe Notes", (), "none"))
+    brain = FakeBrain(
+        ["NONE", '{\n  "action": "click",\n  "target": "the vision model points to"\n}']
+    )
+    loop, _, _ = make_loop(source, ["eyes"], brain=brain)
+    executor = ProvenExecutor()
+    loop.decider = UnsureOfVision(["eyes"], 0.41)
+    loop.executor = executor  # type: ignore[assignment]
+
+    result = loop.run("find the settings button and click it")
+
+    assert result.ok
+    assert executor.commands == [Command("click", "find the settings button and click it")]
