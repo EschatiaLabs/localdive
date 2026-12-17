@@ -580,6 +580,42 @@ def test_pause_during_completion_never_repeats_the_action() -> None:
     assert loop.decider.completion_calls == 2  # type: ignore[attr-defined]
 
 
+def test_proposed_named_click_is_not_rewritten_as_vision_choice() -> None:
+    goal = "find the settings button and click it"
+    commands: list[Command | None] = []
+
+    for target in ("Go", "To", "Vision Model"):
+        snapshot = snapshot_with(Element(0, "button", target, None, (0, 0, 10, 10)))
+        brain = FakeBrain([f'{{"action": "click", "target": "{target}"}}'])
+        loop, _, _ = make_loop(FakeElements(snapshot), ["eyes"], brain=brain)
+
+        commands.append(
+            loop._propose_command(goal, snapshot, build_options(snapshot, goal, ""), {"eyes": 0.5})
+        )
+
+    assert commands == [
+        Command("click", "Go"),
+        Command("click", "To"),
+        Command("click", "Vision Model"),
+    ]
+
+
+def test_proposed_click_without_target_is_not_rewritten_as_vision_choice() -> None:
+    goal = "find the settings button and click it"
+    snapshot = Snapshot("Tk", "Probe Notes", (), "none")
+    brain = FakeBrain(['{"action": "click"}'])
+    loop, _, _ = make_loop(FakeElements(snapshot), ["eyes"], brain=brain)
+
+    command = loop._propose_command(
+        goal,
+        snapshot,
+        build_options(snapshot, goal, ""),
+        {"eyes": 0.5},
+    )
+
+    assert command == Command("click")
+
+
 def test_repeated_vision_choice_clicks_for_the_goal() -> None:
     """The language model cannot see, so its words for the vision choice name no control.
 

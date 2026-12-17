@@ -477,8 +477,19 @@ class DecisionLoop:
         except (KeyError, TypeError, ValueError):
             return None
         vision = next((option for option in options if option.kind == "eyes"), None)
-        repeated = str(command.target or "").strip().lower()
-        if vision is not None and command.action == "click" and repeated in vision.text.lower():
+        target = str(command.target or "").strip()
+        target_name = normal(target)
+        named = bool(target_name) and any(
+            normal(element.name or "") == target_name for element in snapshot.elements
+        )
+        words = _WORDS.findall(target.lower())
+        if (
+            vision is not None
+            and command.action == "click"
+            and not named
+            and len(words) >= 2
+            and all(word in _tokens(vision.text) for word in words)
+        ):
             return Command("click", goal)
         return command
 
