@@ -1,6 +1,7 @@
 """Read a position from whatever a vision model answered and map it to the desktop."""
 
 import json
+import math
 import re
 from typing import Any
 
@@ -38,7 +39,9 @@ def read_answer(text: str) -> list[float] | None:
                 return found
         start = text.find("{", start + length)
     if pairs := _X_AND_Y.findall(text):
-        return [float(value) for value in pairs[-1]]
+        values = [float(value) for value in pairs[-1]]
+        if all(math.isfinite(value) for value in values):
+            return values
     if groups := [group for group in _GROUP.findall(text) if group != "0, 1000"]:
         return _numbers(groups[-1])
     if match := _TAGGED.fullmatch(text):
@@ -48,7 +51,9 @@ def read_answer(text: str) -> list[float] | None:
 
 def _numbers(text: str) -> list[float] | None:
     values = [float(value) for value in re.findall(_NUMBER, text)]
-    return values if len(values) in {2, 4} else None
+    if len(values) not in {2, 4} or not all(math.isfinite(value) for value in values):
+        return None
+    return values
 
 
 def _read(value: Any) -> list[float] | None:
@@ -78,10 +83,12 @@ def _read(value: Any) -> list[float] | None:
 
 def _number(value: Any) -> float | None:
     if isinstance(value, str) and re.fullmatch(_NUMBER, value.strip()):
-        return float(value)
-    if isinstance(value, bool) or not isinstance(value, int | float):
+        parsed = float(value)
+    elif isinstance(value, bool) or not isinstance(value, int | float):
         return None
-    return float(value)
+    else:
+        parsed = float(value)
+    return parsed if math.isfinite(parsed) else None
 
 
 def point_from(text: str, shot: Shot, model_size: tuple[int, int]) -> Point:
