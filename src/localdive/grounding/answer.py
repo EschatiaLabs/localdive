@@ -61,8 +61,10 @@ def _read(value: Any) -> list[float] | None:
         match = _TAGGED.fullmatch(value)
         return _numbers(match[1]) if match else None
     if isinstance(value, list):
-        if len(value) in {2, 4} and all(_number(item) is not None for item in value):
-            return [float(item) for item in value]
+        if len(value) in {2, 4}:
+            parsed_items = [_number(item) for item in value]
+            if all(item is not None for item in parsed_items):
+                return [item for item in parsed_items if item is not None]
         return next((found for item in value if (found := _read(item)) is not None), None)
     if not isinstance(value, dict):
         return None
@@ -104,6 +106,8 @@ def point_from(text: str, shot: Shot, model_size: tuple[int, int]) -> Point:
         unit = (1000.0, 1000.0)
     else:
         unit = (float(model_size[0]), float(model_size[1]))
+    if not all(math.isfinite(size) for size in unit):
+        return no_position(text, shot)
     shares = [value / unit[index % 2] for index, value in enumerate(values)]
     return place(shares, shot) if max(shares) <= 1 else no_position(text, shot)
 
