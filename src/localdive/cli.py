@@ -840,7 +840,7 @@ def _system_checks() -> Iterator[Check]:
             else:
                 yield Check(
                     "X11 compositor",
-                    "fix",
+                    "note",
                     "No compositing manager is running; the pointer overlay falls "
                     "back to a shaped window",
                     "Install and start a compositing manager such as picom "

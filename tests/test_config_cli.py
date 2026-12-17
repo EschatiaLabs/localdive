@@ -760,7 +760,8 @@ def test_doctor_reports_missing_x11_compositor(monkeypatch: pytest.MonkeyPatch) 
     checks = {check.name: check for check in cli._system_checks()}
 
     compositor = checks["X11 compositor"]
-    assert compositor.status == "fix"
+    # The shaped fallback keeps the overlay working, so this must not fail doctor.
+    assert compositor.status == "note"
     assert "No compositing manager is running" in compositor.detail
     assert "picom" in compositor.fix
 
