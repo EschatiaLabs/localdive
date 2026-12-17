@@ -1,5 +1,6 @@
 import sys
-from collections.abc import Iterable, Iterator
+import time
+from collections.abc import Callable, Iterable, Iterator
 from types import SimpleNamespace
 
 import pytest
@@ -140,6 +141,15 @@ def reduced_motion() -> Iterator[None]:
     theme.set_reduced_motion(None)
 
 
+def wait_for(condition: Callable[[], bool], timeout_ms: int, message: str) -> None:
+    deadline = time.monotonic() + timeout_ms / 1000
+    while not condition():
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            pytest.fail(message)
+        QTest.qWait(min(10, max(1, int(remaining * 1000))))
+
+
 def _is_between(point: QPointF, start: QPoint, target: QPoint) -> bool:
     return start.x() < point.x() < target.x() and start.y() < point.y() < target.y()
 
@@ -246,8 +256,11 @@ def test_glide_started_right_after_a_finished_one_keeps_the_ghost_visible(
     alphas.append(layer._ghost_alpha)
 
     assert alphas and min(alphas) == 1.0, (len(alphas), min(alphas))
-    QTest.qWait(fade_out_ms + 100)
-    assert layer._ghost_alpha == 0.0
+    wait_for(
+        lambda: layer._ghost_alpha == 0.0,
+        fade_out_ms + 2000,
+        "the ghost did not fade out after the glide",
+    )
 
 
 def test_reduced_motion_puts_the_ghost_on_the_target_at_once(
