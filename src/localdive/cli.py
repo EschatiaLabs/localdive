@@ -387,7 +387,6 @@ class _TemporaryOverlay:
                     self._application.processEvents()
                     time.sleep(0.02)
             self._pointer.clear()
-            self._application.processEvents()
         except Exception as error:
             self._fail(error)
 
