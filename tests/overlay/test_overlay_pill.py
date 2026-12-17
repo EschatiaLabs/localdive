@@ -205,7 +205,16 @@ def test_the_bar_paints_nothing_while_nothing_changes(pill: Pill) -> None:
     pill._arrange()
     watch = Watch(pill)
     pill.reply.update()
-    wait_for(lambda: pill.reply in watch.painted, "reply card did not paint")
+    quiet_window = 0.06
+    deadline = time.monotonic() + 1
+    while True:
+        now = time.monotonic()
+        last_paint = watch.last_painted.get(pill.reply)
+        if last_paint is not None and now - last_paint >= quiet_window:
+            break
+        if now >= deadline:
+            pytest.fail("reply card did not stop repainting")
+        QTest.qWait(5)
     watch.painted.clear()
     QTest.qWait(60)
 
@@ -254,6 +263,7 @@ class Watch(QObject):
         self.geometry_changes = 0
         self.unfinished_cards = 0
         self.painted: dict[QWidget, set[tuple[int, int, int, int]]] = {}
+        self.last_painted: dict[QWidget, float] = {}
         for widget in (pill, pill.reply, pill._bar, pill._orb):
             widget.installEventFilter(self)
 
@@ -263,6 +273,7 @@ class Watch(QObject):
         if widget is not self.pill and event.type() == QEvent.Type.Paint:
             place = QRect(widget.mapToGlobal(QPoint(0, 0)), widget.size())
             self.painted.setdefault(widget, set()).add(place.getRect())
+            self.last_painted[widget] = time.monotonic()
             if widget is self.pill.reply and place.height() != wanted_height(widget):
                 self.unfinished_cards += 1
         return False
