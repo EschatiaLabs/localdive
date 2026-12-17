@@ -354,7 +354,7 @@ class DecisionLoop:
                 ):
                     unsure = self._low_confidence(options, field)
                     if self.executor is not None and self.brain is not None:
-                        proposed = self._propose_command(goal, snapshot, options)
+                        proposed = self._propose_command(goal, snapshot, options, field.probs)
                     if proposed is None:
                         if not self._has_confirmer():
                             return self._finish(False, unsure, step, code="needs_user")
@@ -432,14 +432,21 @@ class DecisionLoop:
         goal: str,
         snapshot: Snapshot,
         options: list[ActionOption],
+        shares: dict[str, float],
     ) -> Command | None:
         """Ask the language model for one command when the decider is genuinely unsure.
 
-        The language model cannot see. When it repeats the vision choice in its own words, the
-        command is the click on what the vision model finds for the goal.
+        The language model cannot see, so it gets the choices in the order of the decider with the
+        share of each. When it repeats the vision choice in its own words, the command is the
+        click on what the vision model finds for the goal.
         """
         assert self.brain is not None
-        visible = "\n".join(f"- {option.text}" for option in options if option.kind != "done")
+        likely = sorted(options, key=lambda option: shares.get(option.value, 0.0), reverse=True)
+        visible = "\n".join(
+            f"- {option.text} ({shares.get(option.value, 0.0):.0%})"
+            for option in likely
+            if option.kind != "done"
+        )
         system = with_wishes(
             "Choose exactly one safe next screen command as JSON. Use a visible control name. "
             "Do not claim completion and do not ask the user.",
@@ -447,7 +454,8 @@ class DecisionLoop:
         )
         prompt = (
             f"Goal: {with_context(goal, self._context)}\n"
-            f"App: {snapshot.app}\nWindow: {snapshot.window}\nVisible choices:\n{visible}"
+            f"App: {snapshot.app}\nWindow: {snapshot.window}\n"
+            f"Visible choices, with the share of the decision model:\n{visible}"
         )
         reply = _brain_step(
             self.brain,

@@ -287,6 +287,65 @@ def test_low_confidence_without_confirmer_lists_top_three_options() -> None:
     assert "the goal is complete (12%)" in result.summary
 
 
+def test_unsure_decider_shares_its_choices_with_the_language_model() -> None:
+    """The M81 probe on an Intel Mac: the decider chose the vision choice at 59 %, and the
+    language model, which cannot see and knew nothing of that, picked a window button with 5 %.
+    """
+    shares = {"eyes": 0.59, "wait": 0.14, "enter": 0.08, "e1": 0.06, "e2": 0.05}
+
+    class PrefersVision(FakeDecider):
+        def decide(
+            self, state: dict[str, object], questions: dict[str, Any], *, image: Any = None
+        ) -> Decision:
+            field = next(iter(questions))
+            if field == "goal_complete":
+                result = FieldResult("yes", {"yes": 1.0, "no": 0.0}, 1.0)
+            else:
+                result = FieldResult("eyes", shares, shares["eyes"])
+            return Decision({field: result}, "fake", 0.0, False)
+
+    class ProvenExecutor:
+        step = 0
+        commands: list[Command] = []
+
+        def run(self, command: Command) -> StepResult:
+            self.commands.append(command)
+            return StepResult(True, "Clicked settings.", changed=True)
+
+    buttons = (
+        Element(1, "button", "close button", None, (128, 128, 16, 16)),
+        Element(
+            2,
+            "button",
+            "this button also has an action to zoom the window",
+            None,
+            (174, 128, 16, 16),
+        ),
+    )
+    answer = '{"action": "click", "target": "this button also has an action to zoom the window"}'
+    brain = FakeBrain(["NONE", answer])
+    loop, _, _ = make_loop(FakeElements(Snapshot("Python", "Probe Notes", buttons, "ax")), ["eyes"])
+    executor = ProvenExecutor()
+    loop.brain = brain
+    loop.decider = PrefersVision(["eyes"], shares["eyes"])
+    loop.executor = executor  # type: ignore[assignment]
+
+    loop.run("find the settings button and click it")
+
+    prompt = brain.calls[-1][0][1]["content"]
+    assert prompt.endswith(
+        "Visible choices, with the share of the decision model:\n"
+        "- click what the vision model points to for the goal (59%)\n"
+        "- wait for the screen to update (14%)\n"
+        "- press enter (8%)\n"
+        '- click button "close button" (6%)\n'
+        '- click button "this button also has an action to zoom the window" (5%)\n'
+        "- scroll down (0%)\n"
+        "- scroll up (0%)\n"
+        "- ask the user a question first (0%)"
+    )
+
+
 def test_vision_choice_when_only_the_window_buttons_are_accessible() -> None:
     """The M81 probe on macOS: a Tk window shows its three window buttons and nothing else.
 
