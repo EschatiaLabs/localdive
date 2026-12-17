@@ -17,7 +17,7 @@ from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from localdive.hotkeys import DOUBLE_TAP_SECONDS, GlobalHotkeys
-from localdive.overlay import theme
+from localdive.overlay import strings, theme
 from localdive.overlay.pill import Pill
 from localdive.overlay.pointer import PointerOverlay
 
@@ -68,6 +68,7 @@ class FakeSession:
         self.reply_voice: list[bool] = []
         self.confirm_answers: list[tuple[str, str]] = []
         self.stop_count = 0
+        self.shortcuts: list[tuple[dict[str, Any], list[Any]]] = []
 
     def start(self) -> None:
         self.started = True
@@ -82,6 +83,10 @@ class FakeSession:
 
     def cancel(self) -> None:
         self.cancel_count += 1
+
+    def set_shortcuts(self, shortcuts: dict[str, Any], problems: list[Any]) -> None:
+        self.shortcuts.append((dict(shortcuts), list(problems)))
+        self.emit("shortcuts", **shortcuts)
 
     def set_mic_muted(self, muted: bool) -> None:
         self.mic_muted.append(muted)
@@ -121,6 +126,7 @@ class TrayController(QObject):
         self,
         palette: theme.Palette,
         *,
+        locale: str,
         show_bar: Callable[[], None],
         set_mic_muted: Callable[[bool], None],
         set_reply_voice: Callable[[bool], None],
@@ -131,20 +137,26 @@ class TrayController(QObject):
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
+        self.locale = strings.resolve_locale(locale)
         self.icon: QSystemTrayIcon | None = None
         self.menu = QMenu()
-        self.show_action = self.menu.addAction("Show bar")
-        self.mute_action = self.menu.addAction("Mute mic")
+        self.menu.setLayoutDirection(strings.layout_direction(self.locale))
+        self.show_action = self.menu.addAction(strings.text(self.locale, "show_bar"))
+        self.mute_action = self.menu.addAction(
+            strings.text(self.locale, "mute_microphone")
+        )
         self.mute_action.setCheckable(True)
-        self.voice_action = self.menu.addAction("Voice replies")
+        self.voice_action = self.menu.addAction(strings.text(self.locale, "voice_replies"))
         self.voice_action.setCheckable(True)
         self.voice_action.setChecked(True)
-        self.autostart_action = self.menu.addAction("Start at login")
+        self.autostart_action = self.menu.addAction(
+            strings.text(self.locale, "start_at_login")
+        )
         self.autostart_action.setCheckable(True)
         self.autostart_action.setChecked(autostart_enabled)
         self.autostart_action.setEnabled(autostart_available)
         self.menu.addSeparator()
-        self.quit_action = self.menu.addAction("Quit")
+        self.quit_action = self.menu.addAction(strings.text(self.locale, "quit"))
 
         self.show_action.triggered.connect(show_bar)
         self.mute_action.triggered.connect(set_mic_muted)
@@ -153,7 +165,7 @@ class TrayController(QObject):
         self.quit_action.triggered.connect(quit_app)
         if QSystemTrayIcon.isSystemTrayAvailable():
             self.icon = QSystemTrayIcon(_tray_icon(palette), self)
-            self.icon.setToolTip("localdive")
+            self.icon.setToolTip(strings.PRODUCT_NAME)
             self.icon.setContextMenu(self.menu)
             self.icon.activated.connect(
                 lambda reason: show_bar()
@@ -186,6 +198,15 @@ class TrayController(QObject):
         self.mute_action.setChecked(mic_muted)
         self.voice_action.setChecked(reply_voice)
 
+    def set_show_shortcut(self, shortcut: str) -> str:
+        label = strings.text(self.locale, "show_localdive")
+        if shortcut:
+            label = f"{label} ({'+'.join(part.title() for part in shortcut.split('+'))})"
+        self.show_action.setToolTip(label)
+        if self.icon is not None:
+            self.icon.setToolTip(label)
+        return label
+
 
 class OverlayApp(QObject):
     """Drive the overlay from DuplexSession events on the Qt main thread."""
@@ -209,14 +230,21 @@ class OverlayApp(QObject):
     ) -> None:
         super().__init__()
         self.session = session
+        self.locale = strings.system_locale()
         self.pill = pill or Pill(palette=palette)
+        self.pill.set_locale(self.locale)
         self.pointer = pointer or PointerOverlay(palette=palette)
+        self.pointer.set_layout_direction(strings.layout_direction(self.locale))
         self._autostart = autostart
         self._application_bus = application_bus
         self._unsubscribers: list[Callable[[], None]] = []
         self._hotkey_settings = dict(hotkey_settings or {})
         self._hotkeys_factory = hotkeys_factory
         self.hotkeys: Any | None = None
+        self._hotkey_stop: threading.Event | None = None
+        self._hotkey_results: queue.SimpleQueue[tuple[Any, Any, Any, Exception | None]] = (
+            queue.SimpleQueue()
+        )
         self._events = session.bus.subscribe()
         self._started = False
         self._closing = False
@@ -233,9 +261,10 @@ class OverlayApp(QObject):
         self._idle_timer = QTimer(self)
         self._idle_timer.setSingleShot(True)
         self._idle_timer.setInterval(IDLE_COLLAPSE_MS)
-        self._idle_timer.timeout.connect(self.pill.collapse_to_orb)
+        self._idle_timer.timeout.connect(self._fold_when_unused)
         self.tray = TrayController(
             self.pill._p,
+            locale=self.locale,
             show_bar=self.show_bar,
             set_mic_muted=self._set_mic_muted,
             set_reply_voice=self._set_reply_voice,
@@ -253,6 +282,7 @@ class OverlayApp(QObject):
 
     def _connect_controls(self) -> None:
         self.pill.text_submitted.connect(self._submit_text)
+        self.pill.text_edited.connect(self._schedule_idle)
         self.pill.cancel_requested.connect(self.session.cancel)
         self.pill.mic_muted_changed.connect(self._set_mic_muted)
         self.pill.reply_voice_changed.connect(self._set_reply_voice)
@@ -275,10 +305,7 @@ class OverlayApp(QObject):
             ]
         if not self.pointer.layers:
             self.pointer.sync_screens()
-        if self.pill._window:
-            screen = QGuiApplication.primaryScreen()
-            if screen is not None:
-                self.pill.place(screen)
+        self.pill.place(QGuiApplication.primaryScreen())
         self.pill.show_pill()
         self.tray.show()
         self._poll.start()
@@ -300,6 +327,8 @@ class OverlayApp(QObject):
         self.pointer.hide()
         self.pill.hide()
         self.tray.close()
+        if self._hotkey_stop is not None:
+            self._hotkey_stop.set()
         if self.hotkeys is not None:
             self.hotkeys.stop()
             self.hotkeys = None
@@ -324,7 +353,7 @@ class OverlayApp(QObject):
 
     @Slot()
     def toggle_bar(self) -> None:
-        if self.pill.isVisible():
+        if self.pill.isVisible() and not self.pill.is_collapsed:
             self.hide_bar()
         else:
             self.show_bar()
@@ -367,8 +396,6 @@ class OverlayApp(QObject):
             self.tray.autostart_action.setChecked(not enabled)
 
     def _start_hotkeys(self) -> None:
-        if self._hotkeys_factory is None and not self.pill._window:
-            return
         if self._hotkeys_factory is not None:
             hotkeys = self._hotkeys_factory(
                 self._toggle_requested.emit,
@@ -399,16 +426,21 @@ class OverlayApp(QObject):
                 on_stop=self._cancel_requested.emit,
             )
         self.hotkeys = hotkeys
+        stop_requested = threading.Event()
+        self._hotkey_stop = stop_requested
+        results = self._hotkey_results
 
         def start() -> None:
-            if self._closing:
-                return
             try:
-                hotkeys.start()
-                if self._closing:
+                news = hotkeys.start()
+                active = hotkeys.active
+                if stop_requested.is_set():
                     hotkeys.stop()
+                else:
+                    results.put((hotkeys, active, news, None))
             except Exception as exc:
-                log.error("global hotkeys are unavailable: %s", exc)
+                if not stop_requested.is_set():
+                    results.put((hotkeys, None, None, exc))
 
         threading.Thread(target=start, name="localdive-hotkeys", daemon=True).start()
 
@@ -422,14 +454,34 @@ class OverlayApp(QObject):
         if self.pill.isVisible():
             self._idle_timer.start()
 
+    def _fold_when_unused(self) -> None:
+        if self.pill.in_use:
+            self._idle_timer.start()
+        else:
+            self.pill.collapse_to_orb()
+
     @Slot()
     def _drain_events(self) -> None:
+        self._drain_hotkey_results()
         while True:
             try:
                 event = self._events.get_nowait()
             except queue.Empty:
                 return
             self._dispatch(str(event.type), dict(event.data))
+
+    def _drain_hotkey_results(self) -> None:
+        while True:
+            try:
+                hotkeys, active, news, error = self._hotkey_results.get_nowait()
+            except queue.Empty:
+                return
+            if self._closing or hotkeys is not self.hotkeys:
+                continue
+            if error is not None:
+                log.error("global hotkeys are unavailable: %s", error)
+                continue
+            self.session.set_shortcuts(active, news)
 
     def _dispatch(self, event_type: str, data: dict[str, Any]) -> None:
         if event_type == "session.state":
@@ -447,6 +499,9 @@ class OverlayApp(QObject):
                 self._schedule_idle()
         elif event_type == "input_audio.level":
             self.pill.set_audio_level(float(data.get("rms", 0.0)))
+        elif event_type == "shortcuts":
+            label = self.tray.set_show_shortcut(str(data.get("text_box", "")))
+            self.pill._orb.setToolTip(label)
         elif event_type == "input_audio.speech_started":
             self._wake()
             self.pill.set_state("listening")
@@ -492,7 +547,7 @@ class OverlayApp(QObject):
             self.pill.show_confirm(
                 str(data.get("response_id", "")),
                 str(data.get("prompt", "")),
-                [str(option) for option in data.get("options") or ["Allow", "Deny"]],
+                [str(option) for option in data.get("options") or []],
             )
         elif event_type == "response.done":
             status = str(data.get("status", "completed"))
@@ -505,7 +560,9 @@ class OverlayApp(QObject):
             self.pill.set_state("error")
             if not self.pill.reply.isVisible():
                 self.pill.begin_response("error", "error")
-            self.pill.finish_response_text(str(data.get("message", "Unknown error")))
+            self.pill.finish_response_text(
+                str(data.get("message", strings.text(self.locale, "unknown_error")))
+            )
             self.pill.finish_response("failed")
 
     def _restore_state(self) -> None:

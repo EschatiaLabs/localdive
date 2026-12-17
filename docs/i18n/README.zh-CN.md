@@ -1,10 +1,13 @@
 <p align="center">
-  <img src="../brand/png/localdive-banner.png" alt="localdive：和电脑说话。它会倾听、回答并完成任务。" width="1280">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../brand/png/localdive-banner-dark.png">
+    <img src="../brand/png/localdive-banner.png" alt="localdive：和电脑说话。它会倾听、回答并完成任务。" width="1280">
+  </picture>
 </p>
 
 <h1 align="center">localdive</h1>
 
-<p align="center"><strong>OpenAI Skydive 的开源替代方案。</strong></p>
+<p align="center"><strong>OpenAI Skydive 的完全本地、免费开源替代方案。</strong></p>
 
 <p align="center">和电脑说话。它会用本机运行的模型倾听、回答并完成任务。</p>
 
@@ -41,6 +44,7 @@
 
 <p align="center">
   <a href="#快速开始">安装</a>&nbsp;&nbsp;
+  <a href="#demo">演示</a>&nbsp;&nbsp;
   <a href="../duplex.md">全双工语音</a>&nbsp;&nbsp;
   <a href="#工作原理">工作原理</a>&nbsp;&nbsp;
   <a href="#模型">模型</a>&nbsp;&nbsp;
@@ -49,15 +53,42 @@
   <a href="../../CONTRIBUTING.md">参与贡献</a>
 </p>
 
+> 想支持我们？赞助合作请联系： **[founders@eschatialabs.com](mailto:founders@eschatialabs.com?subject=Sponsorship%20inquiry%3A%20localdive)**。我们也接受 GPU 赞助。
+
+<a id="demo"></a>
+
+## 演示
+
+<p align="center">
+  <a href="https://localdive.mertkayacs.com/">
+    <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v5/zh-CN.webp" alt="localdive 真实界面演示：打断回答、更改主题、输入请求并将麦克风静音" width="1200">
+  </a>
+</p>
+<p align="center"><sub>真实界面，脚本化演示会话。<a href="https://localdive.mertkayacs.com/">观看配有旁白的演示。</a></sub></p>
+
 ## 快速开始
 
 使用默认模型配置前，请安装并启动 [Ollama](https://ollama.com) 0.12.11 或更高版本。决策模型会读取首个 token 的 logprobs。然后安装 localdive。
+
+在任何操作系统上，最简单的开始方式是 npm。它需要 [Node.js](https://nodejs.org) 18 或更高版本，以及 `PATH` 中的 [uv](https://docs.astral.sh/uv/getting-started/installation/) 或 pipx：
+
+```sh
+npx localdive
+```
+
+要保留 `localdive` 命令，请全局安装：
+
+```sh
+npm install -g localdive
+```
 
 ### macOS
 
 ```sh
 brew install eschatialabs/tap/localdive
 ```
+
+如果已安装 Node.js，也可以运行 `npx localdive` 或 `npm install -g localdive`。
 
 ### Windows
 
@@ -66,11 +97,23 @@ scoop bucket add eschatialabs https://github.com/EschatiaLabs/scoop-bucket
 scoop install localdive
 ```
 
+如果已安装 Node.js，也可以运行 `npx localdive` 或 `npm install -g localdive`。
+
 ### Linux
 
 ```sh
 brew install eschatialabs/tap/localdive
 ```
+
+如果已安装 Node.js，也可以运行 `npx localdive` 或 `npm install -g localdive`。
+
+在 Debian 或 Ubuntu 上，如果缺少音频和 Qt 库，请安装：
+
+```sh
+sudo apt install libportaudio2 libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0
+```
+
+请使用 X11 会话。在此版本中，Wayland 的输入和屏幕捕获存在限制。
 
 ### 任意操作系统（npm、pnpm、Bun）
 
@@ -101,13 +144,13 @@ bunx localdive
 使用 uv：
 
 ```sh
-uv tool install git+https://github.com/EschatiaLabs/localdive
+uv tool install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 使用 pipx：
 
 ```sh
-pipx install git+https://github.com/EschatiaLabs/localdive
+pipx install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 查看推荐配置并批准模型下载：
@@ -392,7 +435,7 @@ localdive 启动一次后会常驻后台。语音开启且麦克风未静音时�
 
 ### Claude 或 Hermes 可以使用它吗？
 
-可以。Claude Desktop、Claude Code 和 Hermes Agent 都能通过 MCP 连接。Hermes Agent 还提供包含 12 个工具的原生插件。请参阅 [MCP](../mcp.md) 和 [Hermes](../hermes.md)。
+可以。Claude Desktop、Claude Code 和 Hermes Agent 都能通过 MCP 连接。Hermes Agent 还提供包含 12 个工具的插件。请参阅 [MCP](../mcp.md) 和 [Hermes](../hermes.md)。
 
 ### 它与 Clicky 有何区别？
 
@@ -421,3 +464,7 @@ localdive 使用 [mss](https://github.com/BoboTiG/python-mss)、[pynput](https:/
 Apache-2.0。模型权重和语音资源各自采用独立许可证，其来源列在模型注册表中。
 
 由 [Eschatia Labs](https://eschatialabs.com) 制作。
+
+---
+
+<sub>喜欢这个项目？[成为赞助商](mailto:founders@eschatialabs.com?subject=Sponsorship%20inquiry%3A%20localdive)，让您的公司或产品出现在这里。</sub>

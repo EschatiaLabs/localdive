@@ -1,10 +1,13 @@
 <p align="center">
-  <img src="../brand/png/localdive-banner.png" alt="localdive：コンピューターに話しかけると、聞き取り、応答し、タスクを実行します。" width="1280">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../brand/png/localdive-banner-dark.png">
+    <img src="../brand/png/localdive-banner.png" alt="localdive：コンピューターに話しかけると、聞き取り、応答し、タスクを実行します。" width="1280">
+  </picture>
 </p>
 
 <h1 align="center">localdive</h1>
 
-<p align="center"><strong>OpenAI Skydiveに代わるオープンソースの選択肢です。</strong></p>
+<p align="center"><strong>OpenAI Skydiveに代わる、完全ローカルで無料のオープンソースの選択肢です。</strong></p>
 
 <p align="center">コンピューターに話しかけると、手元のマシンで動くローカルモデルが聞き取り、応答し、タスクを実行します。</p>
 
@@ -41,6 +44,7 @@
 
 <p align="center">
   <a href="#クイックスタート">インストール</a>&nbsp;&nbsp;
+  <a href="#demo">デモ</a>&nbsp;&nbsp;
   <a href="../duplex.md">双方向音声</a>&nbsp;&nbsp;
   <a href="#仕組み">仕組み</a>&nbsp;&nbsp;
   <a href="#モデル">モデル</a>&nbsp;&nbsp;
@@ -49,9 +53,34 @@
   <a href="../../CONTRIBUTING.md">コントリビュート</a>
 </p>
 
+> 私たちを応援しませんか？スポンサーに関するお問い合わせ： **[founders@eschatialabs.com](mailto:founders@eschatialabs.com?subject=Sponsorship%20inquiry%3A%20localdive)**。GPU によるご支援も歓迎しています。
+
+<a id="demo"></a>
+
+## デモ
+
+<p align="center">
+  <a href="https://localdive.mertkayacs.com/">
+    <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v5/ja.webp" alt="応答の中断、テーマ変更、文字入力、ミュートを行うlocaldiveの実際のインターフェース" width="1200">
+  </a>
+</p>
+<p align="center"><sub>実際のインターフェース、台本に沿ったセッション。<a href="https://localdive.mertkayacs.com/">ナレーション付きデモを見る。</a></sub></p>
+
 ## クイックスタート
 
 デフォルトのモデルプロファイルを使うには、[Ollama](https://ollama.com) 0.12.11以降をインストールして起動します。意思決定モデルは最初のtokenのlogprobsを読み取ります。その後、localdiveをインストールします。
+
+どのOSでも、最も簡単な始め方はnpmです。[Node.js](https://nodejs.org) 18以降と、`PATH`上の[uv](https://docs.astral.sh/uv/getting-started/installation/)またはpipxが必要です：
+
+```sh
+npx localdive
+```
+
+`localdive`コマンドを引き続き使うには、グローバルにインストールします：
+
+```sh
+npm install -g localdive
+```
 
 ### macOS
 
@@ -59,12 +88,18 @@
 brew install eschatialabs/tap/localdive
 ```
 
+Homebrewがuvも一緒にインストールします。Node.jsがある場合は、代わりに`npx localdive`または`npm install -g localdive`を実行できます。
+
 ### Windows
+
+PowerShellで実行します：
 
 ```powershell
 scoop bucket add eschatialabs https://github.com/EschatiaLabs/scoop-bucket
 scoop install localdive
 ```
+
+Scoopがuvも一緒にインストールします。Node.jsがある場合は、代わりに`npx localdive`または`npm install -g localdive`を実行できます。
 
 ### Linux
 
@@ -72,9 +107,19 @@ scoop install localdive
 brew install eschatialabs/tap/localdive
 ```
 
+Node.jsがある場合は、代わりに`npx localdive`または`npm install -g localdive`を実行できます。
+
+DebianまたはUbuntuで音声とQtのライブラリがない場合は、インストールします：
+
+```sh
+sudo apt install libportaudio2 libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0
+```
+
+X11セッションを使ってください。このリリースでは、Waylandでの入力と画面キャプチャに制限があります。
+
 ### すべてのOS（npm、pnpm、Bun）
 
-Node.js 18以降と、`PATH`上のuvまたはpipxが必要です。どちらもない場合、ランチャーにuvのインストールページへのリンクが表示されます。
+Node.jsのランチャーには、Node.js 18以降と、`PATH`上のuvまたはpipxが必要です。どちらもない場合、ランチャーにuvのインストールページへのリンクが表示されます。
 
 npmで一度だけ実行するか、グローバルにインストールします：
 
@@ -101,13 +146,13 @@ bunx localdive
 uvを使う場合：
 
 ```sh
-uv tool install git+https://github.com/EschatiaLabs/localdive
+uv tool install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 pipxを使う場合：
 
 ```sh
-pipx install git+https://github.com/EschatiaLabs/localdive
+pipx install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 推奨プロファイルを確認し、モデルのダウンロードを承認します：
@@ -144,9 +189,9 @@ OSの権限、X11とWaylandに関する注意点、インストーラーのオ�
 
 - **常に待機します。** システムトレイまたはメニューバーのアイコンから、すぐlocaldiveを呼び出せます。ログイン後に自動で待機させる場合は、ログイン時に起動を有効にします。
 - **聞き取りを続けます。** マイクが開いている間、フローティングバーに発話がリアルタイムで表示され、応答が画面に書き出されます。
-- **応答は画面に表示され、音声は任意です。** バーで応答を読むか、スピーカーを有効にして文ごとに聞けます。
+- **応答は画面に表示されます。読み上げは任意です。** バーで応答を読むか、読み上げをオンにして文ごとに聞けます。
 - **途中で割り込めます。** localdiveが話している間や操作中に話しかけると停止します。タスクを中止するには「stop」と言います。
-- **指示を修正できます。** タスク中に新しい指示を出すと、古いタスクを取り消し、修正内容をコンテキストとして使います。
+- **指示を修正できます。** タスクの途中で新しい指示を出すと、前の指示は取り消されます。修正した内容がそのままコンテキストになります。
 - **文字でも入力できます。** 同じ入力欄にテキストの依頼を入力できます。
 
 スピーカーを使うと、localdiveが自分の音声を拾うことがあります。ヘッドホンの使用を推奨します。設定は[双方向セッション](../duplex.md)と[音声ドキュメント](../voice.md)を参照してください。
@@ -170,7 +215,7 @@ OSの権限、X11とWaylandに関する注意点、インストーラーのオ�
 - **案内モード**は正しいコントロールを指し、円または枠を描いて次の手順を説明します。このモードではクリックしません。
 - **音声**は聞き取りを続け、文字起こしと応答を画面に表示し、必要なときだけ読み上げます。
 - **MCP**は他のエージェントにローカルの画面、入力、音声ツールを提供します。
-- **Hermes Agentプラグイン**は同じツールをネイティブプラグインとして公開します。
+- **Hermes Agentプラグイン**は、Hermes Agent向けに同じMCPサーバーを起動します。
 
 常駐するオーバーレイ、音声入力、グローバルホットキーを表示するには：
 
@@ -218,7 +263,7 @@ localdiveは4つのローカルコンポーネントで構成されます。各�
 | 価格 | 無料、Apache-2.0 | 月額$100または$500のProプラン。Business Premiumユーザーも対象 |
 | 地域 | 地域制限なし | リリース時のPro提供地域からEEA、英国、スイスを除外 |
 | モデル | ローカルの意思決定モデルが操作を選択し、言語モデルとgroundingモデルが言葉と対象を処理 | クラウド上のOpenAI GPT-6ファミリー |
-| 画面と音声 | ローカルendpoints利用時は手元のマシン内に保持 | 画面画像と音声をOpenAIへストリーミング |
+| 画面と音声 | ローカルのエンドポイント利用時は手元のマシン内に保持 | 画面画像と音声をOpenAIへストリーミング |
 | オープンソース | Apache-2.0 | 引用したリリース情報にはソース公開の記載なし |
 | MCP | ローカルMCPサーバーとHermes Agentプラグイン | 引用したリリース情報にはMCPインターフェースの記載なし |
 
@@ -263,7 +308,7 @@ mcp_servers:
     args: ["--from", "localdive @ git+https://github.com/EschatiaLabs/localdive", "localdive", "mcp"]
 ```
 
-ネイティブプラグインはこのリポジトリのクローンから利用できます：
+または、このリポジトリのクローンからプラグインを使います：
 
 ```sh
 cp -r integrations/hermes ~/.hermes/plugins/localdive
@@ -342,7 +387,7 @@ args = ["--from", "localdive @ git+https://github.com/EschatiaLabs/localdive", "
 
 ## プライバシー
 
-テレメトリもアカウントもありません。ローカルendpointsを使うと、スクリーンショット、音声、モデルpromptsはコンピューター内に残ります。マイク音声はローカル音声モデルが手元のマシンで処理します。インストールと初回のモデルダウンロードにはネットワーク接続が必要です。リモートのモデルendpointを選ぶとこの境界が変わります。詳細は[設定](../configuration.md)を参照してください。MCPクライアントはツール結果を受け取るため、ホスト型エージェントにはスクリーンショットと文字起こし用の独自データ経路があります。
+テレメトリもアカウントもありません。ローカルのエンドポイントを使うと、スクリーンショット、音声、モデルへのプロンプトはコンピューター内に残ります。マイク音声はローカル音声モデルが手元のマシンで処理します。インストールと初回のモデルダウンロードにはネットワーク接続が必要です。リモートのモデルのエンドポイントを選ぶとこの境界が変わります。詳細は[設定](../configuration.md)を参照してください。MCPクライアントはツール結果を受け取るため、ホスト型エージェントにはスクリーンショットと文字起こし用の独自データ経路があります。
 
 ## ドキュメント
 
@@ -380,19 +425,19 @@ localdiveは無料で、Apache-2.0ライセンスです。サブスクリプシ�
 
 ### 常に聞き取っていますか？
 
-localdiveは一度起動するとバックグラウンドで待機します。音声が有効でマイクがミュートされていない間は、ホットキーなしで話せるようマイクを開いたままにします。トレイまたはミュート用ホットキーでミュートするか、プッシュ・トゥ・トークに切り替えるか、聞き取りを無効にしてください。ローカルendpointsでは、音声モデルが手元のマシンで音声を処理します。
+localdiveは一度起動するとバックグラウンドで待機します。音声が有効でマイクがミュートされていない間は、ホットキーなしで話せるようマイクを開いたままにします。トレイまたはミュート用ホットキーでミュートするか、プッシュ・トゥ・トークに切り替えるか、聞き取りを無効にしてください。ローカルのエンドポイントを使っている場合、音声は端末上の音声モデルで処理され、端末の外には送られません。
 
 ### どのモデルが必要ですか？
 
-デフォルトプロファイルは、メインモデルと意思決定モデルにQwenまたはHermes、視覚モデルにOllama経由のDeixisを使います。意思決定モデルはメインモデルを再利用するため、追加ダウンロードはありません。音声にはsherpa-onnxモデルを使います。OpenAI互換endpointで提供される別のモデルも設定できます。
+デフォルトプロファイルは、メインモデルと意思決定モデルにQwenまたはHermes、視覚モデルにOllama経由のDeixisを使います。意思決定モデルはメインモデルを再利用するため、追加ダウンロードはありません。音声にはsherpa-onnxモデルを使います。OpenAI互換のエンドポイントで提供される別のモデルも設定できます。
 
 ### コンピューター外にデータが送られますか？
 
-ローカルendpointsでは、画面画像、音声、promptsはコンピューター内に残ります。localdiveにテレメトリはなく、アカウントも不要です。インストーラーと初回のモデルダウンロードはネットワークを使います。localdiveが開くアプリは、それぞれ固有のネットワーク動作を維持します。MCPクライアントはツール結果を受け取り、ホスト型クライアントは結果を自身のプロバイダーへ送信する場合があります。
+ローカルのエンドポイントでは、画面画像、音声、プロンプトはコンピューター内に残ります。localdiveにテレメトリはなく、アカウントも不要です。インストーラーと初回のモデルダウンロードはネットワークを使います。localdiveが開くアプリは、それぞれ固有のネットワーク動作を維持します。MCPクライアントはツール結果を受け取り、ホスト型クライアントは結果を自身のプロバイダーへ送信する場合があります。
 
 ### ClaudeやHermesから使えますか？
 
-はい。Claude Desktop、Claude Code、Hermes AgentはMCP経由で接続できます。Hermes Agentには12個のツールを持つネイティブプラグインもあります。[MCP](../mcp.md)と[Hermes](../hermes.md)を参照してください。
+はい。Claude Desktop、Claude Code、Hermes AgentはMCP経由で接続できます。Hermes Agentには12個のツールを持つプラグインもあります。[MCP](../mcp.md)と[Hermes](../hermes.md)を参照してください。
 
 ### Clickyとの違いは何ですか？
 
@@ -421,3 +466,7 @@ localdiveは[mss](https://github.com/BoboTiG/python-mss)、[pynput](https://gith
 Apache-2.0です。モデルの重みと音声アセットには個別のライセンスがあり、出典とともにモデルレジストリに記載されています。
 
 [Eschatia Labs](https://eschatialabs.com)が開発しています。
+
+---
+
+<sub>このプロジェクトが気に入りましたか？[スポンサーになる](mailto:founders@eschatialabs.com?subject=Sponsorship%20inquiry%3A%20localdive)と、ここに貴社や製品を掲載できます。</sub>

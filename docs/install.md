@@ -4,6 +4,15 @@ localdive supports Windows, macOS and Linux. Python 3.11 or newer is required. T
 
 ## Install
 
+### Any OS with npm
+
+The easiest start on any OS. It needs Node.js 18 or newer and either uv or pipx on `PATH`.
+
+```sh
+npx localdive
+npm install -g localdive
+```
+
 ### macOS and Linux
 
 ```sh
@@ -29,19 +38,41 @@ uv tool install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 pipx install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
-PyPI and npm packages are coming.
+The npm launcher runs the pinned GitHub release wheel with the `all` extra.
 
 The `all` extra includes the PySide6 overlay, sherpa-onnx voice support, sounddevice and the platform frameworks. The base package includes the CLI, MCP server, local runtime clients, screen capture, actions and agent loop.
 
+## Uninstall
+
+If you installed localdive with uv, remove the tool with:
+
+```sh
+uv tool uninstall localdive
+```
+
+Uninstalling the tool may leave your local files behind. If you want to remove them too, check the user config directory for `config.toml`, the user data directory for `actions.jsonl` (the default action log), and the platformdirs cache under `localdive/models` for downloaded voice models. Run `localdive config path` **before uninstalling** to find the exact config location on your system. See [Local files](architecture.md#local-files) for what each directory contains. Delete only the files you no longer need.
+
 ## Set up models
 
-Start Ollama before using a default profile. Review the profile and exact `ollama pull` commands that localdive recommends:
+Start Ollama. Then let localdive look at your computer and choose a profile:
 
 ```sh
 localdive setup
 ```
 
-`setup` downloads only the brain and eyes models from Ollama. The default decider reuses the brain model, so the decision loop needs no extra download. Voice assets download through the sherpa-onnx registry when the voice code first needs them. You can also choose a profile yourself:
+This changes nothing. It prints the profile that fits your memory and the models that are missing. The next command downloads them, saves the profile and checks every part of localdive:
+
+```sh
+localdive setup --yes
+```
+
+An interrupted download goes on where it stopped when you run the command again. Your hotkeys and other settings are kept. The speech models are separate, because you can also type:
+
+```sh
+localdive models pull voice
+```
+
+You can choose another profile yourself:
 
 ```sh
 localdive models list
@@ -57,25 +88,25 @@ localdive autostart enable
 
 ## macOS permissions
 
-Grant permissions to the app that starts localdive, such as Terminal, iTerm or your agent host. Use these System Settings paths:
+macOS gives permissions to the app that starts localdive: Terminal or iTerm when you type the command, your agent or MCP client when it starts the server. `localdive doctor` names that app. Each app needs its own permissions, so a green doctor in Terminal does not cover an MCP client.
 
-1. **System Settings > Privacy & Security > Screen Recording** lets localdive capture the screen.
+1. **System Settings > Privacy & Security > Screen & System Audio Recording** lets localdive see the screen. macOS 13 and older call it **Screen Recording**.
 2. **System Settings > Privacy & Security > Accessibility** lets localdive control the pointer, keyboard and global hotkeys.
 3. **System Settings > Privacy & Security > Microphone** lets localdive record spoken requests. You can skip this permission for text-only use.
 
-Quit and reopen the host app after changing a permission. Run `localdive doctor` to check Screen Recording and Accessibility, and `localdive doctor --voice` to check microphone devices.
+Quit and reopen that app after a change. Then run `localdive doctor`, and `localdive doctor --voice` for the microphone.
 
 ## Windows permissions and elevated apps
 
 Use a standard PowerShell window for ordinary work. Windows blocks input to an elevated app from a process with standard permissions. If the target app runs as administrator, start localdive from an elevated PowerShell window too.
 
-`localdive doctor` reports `Running elevated` or `Standard process permissions` under `Windows input`. Run localdive elevated only when the target requires it.
+`localdive doctor` shows a `Windows input` note when localdive runs with standard permissions. Run it elevated only when the target app needs it.
 
 ## Linux display sessions
 
 X11 is fully supported. Make sure `DISPLAY` is set and run localdive inside the graphical session.
 
-Wayland has input and capture limits in this release. Use an X11 session or XWayland. When `WAYLAND_DISPLAY` is set, `localdive doctor` reports `Wayland with X11 input limits` and suggests an X11 session or XWayland. Native portal and ydotool backends are planned in [ROADMAP.md](../ROADMAP.md).
+Wayland has input and capture limits in this release. Use an X11 session or XWayland. `localdive doctor` shows a `Display` note in a Wayland session. Native portal and ydotool backends are planned in [ROADMAP.md](../ROADMAP.md).
 
 On a headless machine, the doctor reports `No display detected`. Install and configure a desktop session before using screen or input tools.
 

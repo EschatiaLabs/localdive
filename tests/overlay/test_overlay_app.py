@@ -1,7 +1,13 @@
-from PySide6.QtCore import QRect
+import gc
+import threading
+import time
+
+from PySide6.QtCore import QRect, Qt
+from PySide6.QtGui import QCursor
+from PySide6.QtTest import QTest
 
 from localdive.events import EventBus as ApplicationEventBus
-from localdive.overlay import theme
+from localdive.overlay import strings, theme
 from localdive.overlay.app import FakeSession, OverlayApp
 from localdive.overlay.pill import ActionState, Pill
 from localdive.overlay.pointer import PointerOverlay
@@ -35,15 +41,32 @@ class FakeAutostart:
         self.calls.append("disable")
 
 
+REPLACED = "ctrl+alt+l is not free on this computer, so localdive uses ctrl+shift+space"
+
+
+def wait_for(condition, pump, message: str) -> None:
+    deadline = time.monotonic() + 1
+    while not condition():
+        if time.monotonic() >= deadline:
+            raise AssertionError(message)
+        pump(0.01)
+
+
 class FakeHotkeys:
     def __init__(self, toggle, cancel) -> None:
         self.toggle = toggle
         self.cancel = cancel
         self.started = False
         self.stopped = False
+        self.active = {
+            "push_to_talk": "ctrl+alt+shift+space",
+            "text_box": "ctrl+shift+space",
+            "stop": "escape",
+        }
 
-    def start(self) -> None:
+    def start(self) -> list[str]:
         self.started = True
+        return [REPLACED]
 
     def stop(self) -> None:
         self.stopped = True
@@ -51,9 +74,9 @@ class FakeHotkeys:
 
 def make_app(backdrop) -> tuple[OverlayApp, FakeSession]:
     session = FakeSession()
-    pill = Pill(backdrop, window=False, palette=theme.Palette.for_mode("dark"))
+    pill = Pill(palette=theme.Palette.for_mode("dark"))
     pointer = PointerOverlay(screens=[FakeScreen()], parent=backdrop)
-    app = OverlayApp(session, pill=pill, pointer=pointer)
+    app = OverlayApp(session, pill=pill, pointer=pointer, hotkeys_factory=FakeHotkeys)
     app.start()
     return app, session
 
@@ -86,7 +109,17 @@ def test_scripted_events_drive_every_overlay_surface(qapp, backdrop, pump) -> No
     )
     session.emit("response.text.done", response_id="r1", text="Clicked Send.")
     session.emit("response.done", response_id="r1", status="completed")
-    pump(0.1)
+    wait_for(
+        lambda: app.pill.state == "listening"
+        and app.pill._mic.level == 0.42
+        and app.pill._transcript.text() == "click the Send button"
+        and app.pill.reply.current_text == "Clicked Send."
+        and app.pill.reply.action_chips.get("c1") is not None
+        and app.pill.reply.action_chips["c1"].state is ActionState.DONE
+        and app.pointer.layers[0]._ring is not None,
+        pump,
+        "scripted events were not handled",
+    )
 
     assert app.pill.state == "listening"
     assert app.pill._mic.level == 0.42
@@ -96,8 +129,10 @@ def test_scripted_events_drive_every_overlay_surface(qapp, backdrop, pump) -> No
     assert app.pointer.layers[0]._ring is not None
 
     session.emit("pointer.hide")
-    pump(0.05)
-    assert app.pointer.layers[0]._ring is None
+    deadline = time.monotonic() + 1
+    while app.pointer.layers[0]._ring is not None and time.monotonic() < deadline:
+        pump(0.01)
+    assert app.pointer.layers[0]._ring is None, "pointer hide event was not handled"
     app.close()
     theme.set_reduced_motion(None)
 
@@ -140,14 +175,20 @@ def test_fake_session_replays_a_script_in_order(qapp, backdrop, pump) -> None:
             (10, "transcript.final", {"item_id": "i1", "text": "hello world"}),
         ]
     )
-    pill = Pill(backdrop, window=False)
+    pill = Pill()
     app = OverlayApp(
         session,
         pill=pill,
         pointer=PointerOverlay(screens=[FakeScreen()], parent=backdrop),
+        hotkeys_factory=FakeHotkeys,
     )
     app.start()
-    pump(0.08)
+    wait_for(
+        lambda: pill._transcript.text() == "hello world"
+        and pill._transcript.property("partial") is False,
+        pump,
+        "scripted transcript was not replayed",
+    )
 
     assert pill._transcript.text() == "hello world"
     assert pill._transcript.property("partial") is False
@@ -164,7 +205,7 @@ def test_tray_controls_resident_session_lifecycle(qapp, backdrop, pump) -> None:
         hotkeys.append(instance)
         return instance
 
-    pill = Pill(backdrop, window=False)
+    pill = Pill()
     app = OverlayApp(
         session,
         pill=pill,
@@ -176,9 +217,21 @@ def test_tray_controls_resident_session_lifecycle(qapp, backdrop, pump) -> None:
     pump(0.05)
 
     assert hotkeys[0].started is True
-    assert app.tray.show_action.text() == "Show bar"
+    assert app.tray.show_action.text() == strings.text(app.locale, "show_bar")
     assert app.tray.mute_action.isCheckable()
     assert app.tray.voice_action.isChecked()
+    for _ in range(100):
+        if session.shortcuts:
+            break
+        pump(0.01)
+    assert session.shortcuts == [(hotkeys[0].active, [REPLACED])]
+    session.emit("shortcuts", text_box="ctrl+shift+space")
+    pump(0.01)
+    shortcut_tip = f'{strings.text(app.locale, "show_localdive")} (Ctrl+Shift+Space)'
+    assert pill._orb.toolTip() == shortcut_tip
+    assert app.tray.show_action.toolTip() == shortcut_tip
+    if app.tray.icon is not None:
+        assert app.tray.icon.toolTip() == shortcut_tip
 
     app.tray.mute_action.trigger()
     app.tray.voice_action.trigger()
@@ -206,6 +259,93 @@ def test_tray_controls_resident_session_lifecycle(qapp, backdrop, pump) -> None:
     assert hotkeys[0].stopped is True
 
 
+def test_late_hotkey_start_does_not_touch_a_closed_overlay(
+    qapp, backdrop, monkeypatch
+) -> None:
+    start_entered = threading.Event()
+    release_start = threading.Event()
+    delivery_entered = threading.Event()
+    release_delivery = threading.Event()
+    threads: list[threading.Thread] = []
+
+    class BlockingHotkeys(FakeHotkeys):
+        @property
+        def active(self):
+            delivery_entered.set()
+            assert release_delivery.wait(5), "hotkey result was never released"
+            return self._active
+
+        @active.setter
+        def active(self, value) -> None:
+            self._active = value
+
+        def start(self) -> list[str]:
+            start_entered.set()
+            assert release_start.wait(5), "hotkey start was never released"
+            return [REPLACED]
+
+    real_thread = threading.Thread
+
+    def capture_thread(*args, **kwargs):
+        thread = real_thread(*args, **kwargs)
+        threads.append(thread)
+        return thread
+
+    monkeypatch.setattr("localdive.overlay.app.threading.Thread", capture_thread)
+    session = FakeSession()
+    app = OverlayApp(
+        session,
+        pill=Pill(),
+        pointer=PointerOverlay(screens=[FakeScreen()], parent=backdrop),
+        hotkeys_factory=BlockingHotkeys,
+    )
+    app.start()
+    assert start_entered.wait(5), "hotkey start never began"
+    release_start.set()
+    assert delivery_entered.wait(5), "hotkey result delivery never began"
+
+    app.close()
+    del app
+    gc.collect()
+    release_delivery.set()
+    threads[0].join(5)
+
+    assert not threads[0].is_alive(), "hotkey worker did not stop"
+    assert session.shortcuts == []
+
+
+def test_the_key_of_the_bar_opens_a_folded_bar_at_once(qapp, backdrop, pump) -> None:
+    """A folded bar is shown, so the key used to hide it first (#84)."""
+    app, _session = idle_app(backdrop)
+    pump(0.1)
+    assert app.pill.isVisible() and app.pill.is_collapsed
+
+    app._toggle_requested.emit()
+    pump(0.05)
+    assert app.pill.isVisible() and not app.pill.is_collapsed
+
+    app._toggle_requested.emit()
+    pump(0.05)
+    assert not app.pill.isVisible()
+    app.close()
+
+
+def test_arabic_startup_applies_rtl_to_every_overlay_surface(
+    qapp, backdrop, monkeypatch
+) -> None:
+    monkeypatch.setattr(strings, "system_locale", lambda: "ar")
+    app, _session = make_app(backdrop)
+
+    assert app.pill.layoutDirection() is Qt.LayoutDirection.RightToLeft
+    assert app.tray.menu.layoutDirection() is Qt.LayoutDirection.RightToLeft
+    assert all(
+        layer.layoutDirection() is Qt.LayoutDirection.RightToLeft
+        for layer in app.pointer.layers
+    )
+
+    app.close()
+
+
 def test_idle_session_collapses_then_speech_expands(qapp, backdrop, pump) -> None:
     app, session = make_app(backdrop)
     app._idle_timer.setInterval(10)
@@ -218,24 +358,121 @@ def test_idle_session_collapses_then_speech_expands(qapp, backdrop, pump) -> Non
         mic_muted=False,
         reply_voice=True,
     )
-    pump(0.05)
+    for _ in range(100):
+        if app.pill.is_collapsed:
+            break
+        pump(0.01)
     assert app.pill.is_collapsed is True
 
     session.emit("input_audio.speech_started", item_id="i1")
-    pump(0.05)
+    for _ in range(100):
+        if not app.pill.is_collapsed:
+            break
+        pump(0.01)
     assert app.pill.is_collapsed is False
+    app.close()
+
+
+def idle_app(backdrop) -> tuple[OverlayApp, FakeSession]:
+    """An app whose bar folds 10 ms after the session goes idle."""
+    app, session = make_app(backdrop)
+    app._idle_timer.setInterval(10)
+    session.emit(
+        "session.state",
+        listening=False,
+        speaking=False,
+        acting=False,
+        mic_muted=False,
+        reply_voice=False,
+    )
+    return app, session
+
+
+def test_typing_past_the_idle_limit_still_submits_the_request(qapp, backdrop, pump) -> None:
+    app, session = idle_app(backdrop)
+    app.show_bar()
+
+    for character in "open the settings":
+        QTest.keyClicks(app.pill._field, character)
+        pump(0.02)
+        assert app.pill.is_collapsed is False
+    QTest.keyClick(app.pill._field, Qt.Key.Key_Return)
+
+    assert session.submitted_text == ["open the settings"]
+    app.close()
+
+
+def test_unsent_text_keeps_the_bar_open_after_the_focus_left(qapp, backdrop, pump) -> None:
+    app, _session = idle_app(backdrop)
+    app.pill._field.setText("open the")
+    app.pill._field.clearFocus()
+    pump(0.1)
+    assert app.pill.is_collapsed is False
+
+    app.pill._field.clear()
+    pump(0.1)
+    assert app.pill.is_collapsed is True
+    app.close()
+
+
+def test_the_bar_stays_open_under_the_mouse(qapp, backdrop, pump) -> None:
+    app, _session = make_app(backdrop)
+    pump(0.05)
+    QCursor.setPos(app.pill._bar.mapToGlobal(app.pill._bar.rect().center()))
+    pump(0.05)
+    app._idle_timer.setInterval(10)
+    pump(0.1)
+    assert app.pill.is_collapsed is False
+
+    QCursor.setPos(0, 239)
+    pump(0.1)
+    assert app.pill.is_collapsed is True
+    app.close()
+
+
+def test_an_open_question_keeps_the_bar_open(qapp, backdrop, pump) -> None:
+    app, session = idle_app(backdrop)
+    session.emit(
+        "confirm.request", response_id="r1", prompt="Send it?", options=["Allow", "Deny"]
+    )
+    session.emit("input_audio.speech_stopped", item_id="i1")
+    wait_for(
+        lambda: app.pill.reply.confirm is not None
+        and app.pill.is_collapsed is False,
+        pump,
+        "open question was not shown",
+    )
+
+    assert app.pill.is_collapsed is False
+    assert app.pill.reply.confirm is not None
+    app.close()
+
+
+def test_an_answer_stays_until_its_own_time_is_over(qapp, backdrop, pump) -> None:
+    app, session = idle_app(backdrop)
+    session.emit("response.created", response_id="r1", item_id="i1", route="answer")
+    session.emit("response.text.done", response_id="r1", text="Four.")
+    session.emit("response.done", response_id="r1", status="completed")
+    pump(0.1)
+    assert app.pill.reply.isVisible()
+
+    app.pill.reply.retention_timer.setInterval(1)
+    app.pill.reply.retention_timer.start()
+    pump(0.6)
+    assert app.pill.is_collapsed is True
     app.close()
 
 
 def test_instance_show_brings_the_pill_forward(qapp, backdrop, pump) -> None:
     bus = ApplicationEventBus()
     session = FakeSession()
-    pill = Pill(backdrop, window=False)
+    pill = Pill()
     app = OverlayApp(
         session,
         pill=pill,
         pointer=PointerOverlay(screens=[FakeScreen()], parent=backdrop),
         application_bus=bus,
+        hotkeys_factory=FakeHotkeys,
     )
     app.start()
     pill.hide()

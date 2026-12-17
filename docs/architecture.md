@@ -1,14 +1,14 @@
 # Architecture
 
-localdive separates screen capture, accessibility snapshots, action decisions, visual grounding, language generation, policy and input. The Python API connects those parts to the CLI, MCP server and Hermes plugin.
+localdive separates screen capture, accessibility snapshots, action decisions, visual grounding, language generation, policy and input. The Python API connects those parts to the CLI and the MCP server.
 
 ```mermaid
 flowchart LR
     User[User] --> CLI[Typer CLI]
     User --> Desktop[Overlay and hotkeys]
     OtherAgent[MCP client] --> MCP[FastMCP server]
-    Hermes[Hermes Agent plugin] --> API[Python API]
-    CLI --> API
+    Hermes[Hermes Agent plugin] --> MCP
+    CLI --> API[Python API]
     Desktop --> API
     MCP --> API
     API --> Runtime[Shared runtime]
@@ -42,7 +42,7 @@ flowchart LR
 
 | Path | Responsibility |
 |---|---|
-| `src/localdive/api.py` | Shared Python facade for the CLI, MCP server and Hermes plugin |
+| `src/localdive/api.py` | Shared Python facade for the CLI and the MCP server |
 | `src/localdive/agent/` | Decision-loop orchestration and the older language-model planner |
 | `src/localdive/decide/` | Labeled option decisions, first-token probabilities and calibration |
 | `src/localdive/a11y/` | UI Automation, AX and AT-SPI element snapshots |
@@ -59,7 +59,7 @@ flowchart LR
 
 ## Request path
 
-1. The CLI, overlay, MCP server or Hermes plugin calls the Python API with a goal. The runtime creates the screen, accessibility source, decider, language client, grounder, actuator and policy from the effective configuration.
+1. The CLI, overlay or MCP server calls the Python API with a goal. The runtime creates the screen, accessibility source, decider, language client, grounder, actuator and policy from the effective configuration.
 2. The agent captures a monitor and takes an accessibility snapshot of the active window. The snapshot contains element names, roles, values and boxes from UI Automation, AX or AT-SPI. Screenshots are downscaled to `max_side`, whose default longest side is 1280 pixels.
 3. The goal, short history, active window and current elements become a short list of labeled options.
 4. The decision model scores the options in one forward pass. localdive reads the probabilities from the first answer token's logprobs and selects an option. A fitted temperature is applied when calibration is configured.
@@ -92,6 +92,15 @@ The older capture-and-tool-call loop remains available with `planner = "llm"` or
 
 Each grounding adapter parses its model's output, including missing-target and malformed responses. It then reverses image downscaling, adds the monitor origin and applies the display scale. This keeps model-specific formats out of the agent loop and actuators. Accessibility element boxes use the same global input coordinates as the actuators. The shared `Screen`, `Grounder`, `Brain`, `Actuator`, `STT`, `TTS` and `Overlay` protocols live in `src/localdive/interfaces.py`. Decision and accessibility protocols live in `src/localdive/decide/types.py` and `src/localdive/a11y/types.py`.
 
+For example, take a Retina shot of 2000 by 1000 physical pixels on a monitor whose origin is `(3840, 0)`, with a display scale of `2.0`. The image is downscaled by half before the model sees it, so the model answers in the 1000 by 500 image it saw: say `(250, 100)`. Model coordinates are always relative to that downscaled image, never to the full shot or the global desktop. The adapter first undoes the downscale, then adds the origin, then divides by the scale:
+
+```text
+x: round((3840 + 250 * 2000 / 1000) / 2.0) = round(4340 / 2.0) = 2170
+y: round((0 + 100 * 1000 / 500) / 2.0) = round(200 / 2.0) = 100
+```
+
+The actuator therefore receives the global input point `(2170, 100)`. [`tests/test_grounding.py`](../tests/test_grounding.py) is the reference implementation of this mapping, including the normalized-coordinate adapters that first rescale their 0-to-1000 answers into the downscaled image size.
+
 ## Providers and model profiles
 
 Provider discovery checks loopback services for Ollama, LM Studio, llama.cpp, vLLM and mlx-vlm. The decision runtime needs first-token logprobs and requires Ollama 0.12.11 or newer with the shipped Ollama configuration. The OpenAI-compatible provider handles language generation, image data and the older planner's tool schemas. Ollama model downloads happen only through the explicit model-pull command.
@@ -118,19 +127,19 @@ Dry-run mode draws proposed actions without sending input. Escape twice, the Sto
 
 ## Integration boundary
 
-The MCP server and Hermes plugin call the same API as the CLI. Risk checks are shared across those entry points. MCP adds client elicitation when no overlay is available and refuses risky actions when the client cannot confirm them, unless the server has an explicit risky-action override. Hermes forwards validated arguments to the API. [MCP](mcp.md) documents the exposed tools and transports.
+The MCP server calls the same API as the CLI. Risk checks are shared across those entry points. MCP adds client elicitation when no overlay is available and refuses risky actions when the client cannot confirm them, unless the server has an explicit risky-action override. The Hermes plugin starts the MCP server. [MCP](mcp.md) documents the exposed tools and transports.
 
 ## Platform constraints
 
 Windows enables per-monitor DPI awareness at startup. Interacting with an elevated application requires an elevated localdive process.
 
-macOS needs Screen Recording, Accessibility and Microphone permissions for the host application. The doctor command checks these permissions and opens the relevant settings.
+macOS needs Screen Recording, Accessibility and Microphone permissions for the application that starts localdive. The doctor names that application and the settings pane.
 
 Linux supports X11. Wayland capture and global input have session-dependent limits, so the doctor command explains the X11 or XWayland options.
 
 ## Local files
 
-The user config directory holds `config.toml`. The user data directory holds `actions.jsonl` by default. The platformdirs cache holds downloaded voice models below `localdive/models`. Run `localdive config path` for the exact config location on your system.
+The user config directory holds `config.toml`. The user data directory holds `actions.jsonl` by default, and `last-run.log` for `localdive logs`. The platformdirs cache holds downloaded voice models below `localdive/models`. Run `localdive config path` for the exact config location on your system.
 
 ## Tests
 

@@ -4,13 +4,13 @@ localdive runs a local [Model Context Protocol](https://modelcontextprotocol.io/
 
 ## Start the server
 
-Until the first PyPI release:
+Run the source package directly:
 
 ```sh
 uvx --from "localdive @ git+https://github.com/EschatiaLabs/localdive" localdive mcp
 ```
 
-After that release, use `uvx localdive mcp`. If localdive is already installed, run:
+If localdive is already installed, run:
 
 ```sh
 localdive mcp
@@ -39,7 +39,7 @@ localdive doctor
 | `say` | `text` | Speak through the attached local voice |
 | `listen` | `seconds=8` | Record and transcribe the microphone |
 | `run_task` | `goal`, `mode="do"`, `max_steps=25` | Run the decision loop; modes are `do`, `show` and `auto` |
-| `status` | None | Version, profile, stop state, overlay and voice state |
+| `status` | None | `ok` (bool), `version` (str), `profile` (str or null), `stopped` (bool), `overlay` (bool), `voice` (bool) |
 
 Give `click` either a target or both coordinates. Use `mode="show"` to remove input actions from the decision options. Use `mode="auto"` to make one routing decision among `act`, `show`, `answer` and `ask` before localdive follows that route.
 
@@ -73,7 +73,7 @@ OpenCode takes one command array:
 }
 ```
 
-Ready-to-paste files and client-specific locations are indexed in [docs/integrations](integrations/README.md). Hermes also has a [native plugin](hermes.md).
+Ready-to-paste files and client-specific locations are indexed in [docs/integrations](integrations/README.md). For Hermes there is also a [plugin](hermes.md) that does this.
 
 ## Risk confirmation
 

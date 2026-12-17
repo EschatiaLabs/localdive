@@ -1,10 +1,13 @@
 <p align="center">
-  <img src="../brand/png/localdive-banner.png" alt="localdive: 컴퓨터에 말하면 듣고, 답하고, 작업을 수행합니다." width="1280">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../brand/png/localdive-banner-dark.png">
+    <img src="../brand/png/localdive-banner.png" alt="localdive: 컴퓨터에 말하면 듣고, 답하고, 작업을 수행합니다." width="1280">
+  </picture>
 </p>
 
 <h1 align="center">localdive</h1>
 
-<p align="center"><strong>OpenAI Skydive의 오픈 소스 대안입니다.</strong></p>
+<p align="center"><strong>OpenAI Skydive의 완전 로컬 무료 오픈 소스 대안입니다.</strong></p>
 
 <p align="center">컴퓨터에 말하면 내 컴퓨터에서 실행되는 로컬 모델이 듣고, 답하고, 작업을 수행합니다.</p>
 
@@ -41,6 +44,7 @@
 
 <p align="center">
   <a href="#빠른-시작">설치</a>&nbsp;&nbsp;
+  <a href="#demo">데모</a>&nbsp;&nbsp;
   <a href="../duplex.md">양방향 음성</a>&nbsp;&nbsp;
   <a href="#작동-방식">작동 방식</a>&nbsp;&nbsp;
   <a href="#모델">모델</a>&nbsp;&nbsp;
@@ -49,15 +53,42 @@
   <a href="../../CONTRIBUTING.md">기여</a>
 </p>
 
+> 저희를 후원하고 싶으신가요? 스폰서십 문의: **[founders@eschatialabs.com](mailto:founders@eschatialabs.com?subject=Sponsorship%20inquiry%3A%20localdive)**. GPU 후원도 받고 있습니다.
+
+<a id="demo"></a>
+
+## 데모
+
+<p align="center">
+  <a href="https://localdive.mertkayacs.com/">
+    <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v5/ko.webp" alt="답변 중단, 테마 변경, 텍스트 입력, 음소거를 보여 주는 실제 localdive 인터페이스" width="1200">
+  </a>
+</p>
+<p align="center"><sub>실제 인터페이스, 스크립트로 진행한 세션. <a href="https://localdive.mertkayacs.com/">내레이션 데모 보기.</a></sub></p>
+
 ## 빠른 시작
 
 기본 모델 프로필을 사용하려면 [Ollama](https://ollama.com) 0.12.11 이상을 설치하고 실행하세요. 의사결정 모델은 첫 token의 logprobs를 읽습니다. 그런 다음 localdive를 설치합니다.
+
+어떤 운영체제에서든 가장 쉬운 시작 방법은 npm입니다. [Node.js](https://nodejs.org) 18 이상과 `PATH`의 [uv](https://docs.astral.sh/uv/getting-started/installation/) 또는 pipx가 필요합니다.
+
+```sh
+npx localdive
+```
+
+`localdive` 명령을 계속 사용하려면 전역으로 설치하세요.
+
+```sh
+npm install -g localdive
+```
 
 ### macOS
 
 ```sh
 brew install eschatialabs/tap/localdive
 ```
+
+Node.js가 있다면 대신 `npx localdive` 또는 `npm install -g localdive`를 실행할 수 있습니다.
 
 ### Windows
 
@@ -66,11 +97,23 @@ scoop bucket add eschatialabs https://github.com/EschatiaLabs/scoop-bucket
 scoop install localdive
 ```
 
+Node.js가 있다면 대신 `npx localdive` 또는 `npm install -g localdive`를 실행할 수 있습니다.
+
 ### Linux
 
 ```sh
 brew install eschatialabs/tap/localdive
 ```
+
+Node.js가 있다면 대신 `npx localdive` 또는 `npm install -g localdive`를 실행할 수 있습니다.
+
+Debian 또는 Ubuntu에서 오디오 및 Qt 라이브러리가 없으면 설치하세요.
+
+```sh
+sudo apt install libportaudio2 libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0
+```
+
+X11 세션을 사용하세요. 이 릴리스에서는 Wayland의 입력과 화면 캡처에 제한이 있습니다.
 
 ### 모든 운영체제(npm, pnpm, Bun)
 
@@ -101,13 +144,13 @@ bunx localdive
 uv 사용:
 
 ```sh
-uv tool install git+https://github.com/EschatiaLabs/localdive
+uv tool install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 pipx 사용:
 
 ```sh
-pipx install git+https://github.com/EschatiaLabs/localdive
+pipx install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 권장 프로필을 확인하고 모델 다운로드를 승인하세요.
@@ -392,7 +435,7 @@ localdive는 한 번 시작하면 백그라운드에서 대기합니다. 음성�
 
 ### Claude나 Hermes에서 사용할 수 있나요?
 
-네. Claude Desktop, Claude Code, Hermes Agent가 MCP를 통해 연결할 수 있습니다. Hermes Agent에는 12개 도구를 제공하는 네이티브 플러그인도 있습니다. [MCP](../mcp.md)와 [Hermes](../hermes.md)를 참고하세요.
+네. Claude Desktop, Claude Code, Hermes Agent가 MCP를 통해 연결할 수 있습니다. Hermes Agent에는 12개 도구를 제공하는 플러그인도 있습니다. [MCP](../mcp.md)와 [Hermes](../hermes.md)를 참고하세요.
 
 ### Clicky와 무엇이 다른가요?
 
@@ -421,3 +464,7 @@ localdive는 [mss](https://github.com/BoboTiG/python-mss), [pynput](https://gith
 Apache-2.0. 모델 가중치와 음성 에셋에는 각각 별도 라이선스가 있으며 출처와 함께 모델 레지스트리에 기재됩니다.
 
 [Eschatia Labs](https://eschatialabs.com)에서 만들었습니다.
+
+---
+
+<sub>이 프로젝트가 마음에 드셨나요? [스폰서가 되어](mailto:founders@eschatialabs.com?subject=Sponsorship%20inquiry%3A%20localdive) 이곳에 회사나 제품을 소개하세요.</sub>

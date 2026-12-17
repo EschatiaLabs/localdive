@@ -1,16 +1,19 @@
 import base64
 import json
+import threading
 from io import BytesIO
 from pathlib import Path
 from typing import Any
 
+import pytest
 from PIL import Image
 
+from localdive.agent.executor import StepResult
 from localdive.agent.loop import AgentLoop, parse_json_calls
 from localdive.agent.tools import tool_names, tool_schemas
 from localdive.events import EventBus
 from localdive.interfaces import BrainReply, Point, Shot
-from localdive.perception.screen import WindowInfo
+from localdive.perception.windows import Window
 from localdive.safety.killswitch import KillSwitch
 from localdive.safety.policy import SafetyPolicy
 
@@ -50,11 +53,20 @@ class FakeScreen:
 class FakeGrounder:
     def __init__(self, points: list[Point] | None = None) -> None:
         self.points = points
+        self.targets: list[str] = []
+        self.windows: list[Window | None] = []
 
-    def locate(self, shot: Shot, target: str) -> Point:
+    def locate(self, shot: Shot, target: str, window: Window | None = None) -> Point:
+        self.targets.append(target)
+        self.windows.append(window)
         if self.points is not None:
             return self.points.pop(0)
         return Point(10, 20, note=target)
+
+
+class FakeWindows:
+    def target(self) -> Window | None:
+        return Window(7, title="Editor", app="TestApp", box=(0, 0, 400, 300))
 
 
 class RecordingActuator:
@@ -133,7 +145,7 @@ def make_loop(
         bus=bus,
         stop=stop,
         sleep=lambda seconds: None,
-        window_info=lambda: WindowInfo(title="Editor", app="TestApp"),
+        windows=FakeWindows(),
         log_path=log_path,
         max_side=max_side,
     )
@@ -203,7 +215,41 @@ def test_text_brain_receives_action_results_and_grounder_notes() -> None:
     assert "Grounder notes:\nOK: OK at (10, 20)" in second
 
 
-def test_risky_action_denial_reaches_done_without_clicking() -> None:
+def test_executor_receives_tolerant_arguments_and_its_result_reaches_history() -> None:
+    class RecordingExecutor:
+        step = 0
+
+        def __init__(self) -> None:
+            self.clicks: list[tuple[str, str, bool]] = []
+
+        def click_on(
+            self, target: str, button: str = "left", double: bool = False
+        ) -> StepResult:
+            self.clicks.append((target, button, double))
+            return StepResult(True, "Clicked the verified Save control.", changed=True)
+
+    brain = FakeBrain(
+        [
+            native(
+                "click",
+                {"target": "Save", "button": None, "double": "false", "extra": "ignored"},
+            ),
+            native("done", {"summary": "Saved"}),
+        ]
+    )
+    brain.vision = False
+    executor = RecordingExecutor()
+    loop, _, _ = make_loop(brain)
+    loop.executor = executor  # type: ignore[assignment]
+
+    result = loop.run("Save the document")
+
+    assert result.ok
+    assert executor.clicks == [("Save", "left", False)]
+    assert "Clicked the verified Save control." in brain.calls[1][0][-1]["content"]
+
+
+def test_a_no_ends_the_task_without_clicking() -> None:
     brain = FakeBrain(
         [
             native("click", {"target": "Send"}),
@@ -218,7 +264,8 @@ def test_risky_action_denial_reaches_done_without_clicking() -> None:
 
     result = loop.run("Reply to the message")
 
-    assert result.ok
+    assert (result.ok, result.code) == (False, "declined")
+    assert len(brain.calls) == 1
     assert actuator.events == []
     assert replies == [False]
     assert "Allow click?" in overlay.prompts[0]
@@ -244,6 +291,61 @@ def test_stop_event_mid_task() -> None:
     assert result.summary == "Task stopped"
     assert result.steps == 1
     assert len(actuator.events) == 1
+
+
+def test_stop_discards_a_late_language_model_answer() -> None:
+    returned = threading.Event()
+    release = threading.Event()
+
+    class BlockingBrain:
+        vision = False
+
+        def step(self, messages: list[dict], tools: list[dict]) -> BrainReply:
+            release.wait(1)
+            returned.set()
+            return native("done", {"summary": "Late"})
+
+    switch = KillSwitch()
+    loop, actuator, _ = make_loop(BlockingBrain(), stop=switch)
+    threading.Timer(0.05, switch.stop).start()
+
+    result = loop.run("Get the document ready")
+
+    assert (result.ok, result.code) == (False, "stopped")
+    assert actuator.events == []
+    assert not returned.is_set()
+    release.set()
+
+
+@pytest.mark.parametrize("target", ["", "   ", None])
+def test_click_requires_a_target_before_grounding(target: str | None) -> None:
+    brain = FakeBrain([native("click", {"target": target}), native("done", {"summary": "Stopped"})])
+    bus = EventBus()
+    errors: list[str] = []
+    bus.on("error", lambda **data: errors.append(data["error"]))
+    brain.vision = False
+    grounder = FakeGrounder()
+    loop, actuator, _ = make_loop(brain, grounder=grounder, bus=bus)
+
+    loop.run("Click Send")
+
+    assert len(errors) == 1
+    assert "target" in errors[0]
+    retry_messages, _ = brain.calls[1]
+    assert errors[0] in retry_messages[-1]["content"]
+    assert grounder.targets == []
+    assert actuator.events == []
+
+
+def test_confirmed_click_uses_grounded_target() -> None:
+    brain = FakeBrain([native("click", {"target": "Send"}), native("done", {"summary": "Sent"})])
+    grounder = FakeGrounder([Point(30, 40)])
+    loop, actuator, _ = make_loop(brain, grounder=grounder, overlay=FakeOverlay([True]))
+
+    assert loop.run("Click Send").ok
+    assert grounder.targets == ["Send"]
+    assert [window.id for window in grounder.windows if window] == [7]
+    assert actuator.events == [("click", 30, 40, "left", False)]
 
 
 def test_not_found_recovery() -> None:
@@ -308,3 +410,118 @@ def test_show_me_registry_and_json_fallback() -> None:
     )
     assert calls[0].name == "point"
     assert calls[0].arguments == {"target": "Save", "note": "Here"}
+
+
+@pytest.mark.parametrize("native_tools", [False, True])
+def test_repeated_type_plan_requires_a_fresh_observation(native_tools: bool) -> None:
+    actions = [
+        ("type_text", {"target": "Add a task", "text": "buy oat milk"}),
+        ("type_text", {"target": "Add a task", "text": "buy oat milk"}),
+        ("click", {"target": "Add task"}),
+        ("done", {"summary": "Added task"}),
+    ]
+    if native_tools:
+        plan = BrainReply(tool_calls=[native(name, args).tool_calls[0] for name, args in actions])
+    else:
+        plan = BrainReply(
+            content=json.dumps(
+                {
+                    "actions": [{"action": name, "arguments": args} for name, args in actions],
+                }
+            )
+        )
+    brain = FakeBrain(
+        [
+            plan,
+            native("click", {"target": "Add task"}),
+            native("done", {"summary": "Added task"}),
+        ]
+    )
+    loop, actuator, screen = make_loop(brain, policy=SafetyPolicy(yolo=True))
+
+    result = loop.run("Add 'buy oat milk' to the list")
+
+    typed = "".join(event[1] for event in actuator.events if event[0] == "type")
+    assert typed == "buy oat milk"
+    assert result.ok
+    assert result.steps == 3
+    assert screen.captures == 3
+    assert actuator.events == [
+        ("click", 10, 20, "left", False),
+        ("type", "buy oat milk"),
+        ("click", 10, 20, "left", False),
+    ]
+
+
+def test_typing_can_repeat_after_a_fresh_observation() -> None:
+    brain = FakeBrain(
+        [
+            native("type_text", {"text": "ha"}),
+            native("type_text", {"text": "ha"}),
+            native("done", {"summary": "Typed twice"}),
+        ]
+    )
+    loop, actuator, screen = make_loop(brain)
+
+    result = loop.run("Type ha twice")
+
+    assert result.ok
+    assert actuator.events == [("type", "ha"), ("type", "ha")]
+    assert screen.captures == 3
+
+
+def test_typing_failure_reobserves_before_another_planned_attempt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    brain = FakeBrain(
+        [
+            BrainReply(
+                content=json.dumps(
+                    {
+                        "actions": [
+                            {"action": "type_text", "text": "partial"},
+                            {"action": "type_text", "text": "partial"},
+                        ]
+                    }
+                )
+            ),
+            native("done", {"summary": "Checked partial input"}),
+        ]
+    )
+    loop, actuator, screen = make_loop(brain)
+
+    def partial_type(text: str) -> None:
+        actuator.events.append(("type", text))
+        raise RuntimeError("Input stopped after typing")
+
+    monkeypatch.setattr(actuator, "type_text", partial_type)
+    result = loop.run("Handle interrupted typing")
+
+    assert result.ok
+    assert actuator.events == [("type", "partial")]
+    assert screen.captures == 2
+
+
+def test_actions_without_typing_still_run_in_one_batch() -> None:
+    brain = FakeBrain(
+        [
+            BrainReply(
+                content=json.dumps(
+                    {
+                        "actions": [
+                            {"action": "click", "target": "Editor"},
+                            {"action": "press_keys", "keys": ["home"]},
+                            {"action": "done", "summary": "Ready"},
+                        ]
+                    }
+                )
+            )
+        ]
+    )
+    loop, actuator, screen = make_loop(brain)
+
+    result = loop.run("Focus the editor")
+
+    assert result.ok
+    assert actuator.events == [("click", 10, 20, "left", False), ("keys", ["home"])]
+    assert screen.captures == 1

@@ -1,10 +1,13 @@
 <p align="center">
-  <img src="../brand/png/localdive-banner.png" alt="localdive: আপনার কম্পিউটারের সঙ্গে কথা বলুন। এটি শোনে, উত্তর দেয় এবং কাজটি সম্পন্ন করে।" width="1280">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../brand/png/localdive-banner-dark.png">
+    <img src="../brand/png/localdive-banner.png" alt="localdive: আপনার কম্পিউটারের সঙ্গে কথা বলুন। এটি শোনে, উত্তর দেয় এবং কাজটি সম্পন্ন করে।" width="1280">
+  </picture>
 </p>
 
 <h1 align="center">localdive</h1>
 
-<p align="center"><strong>OpenAI Skydive-এর ওপেন সোর্স বিকল্প।</strong></p>
+<p align="center"><strong>OpenAI Skydive-এর সম্পূর্ণ লোকাল, ফ্রি ও ওপেন সোর্স বিকল্প।</strong></p>
 
 <p align="center">আপনার কম্পিউটারের সঙ্গে কথা বলুন। নিজের মেশিনে চলা স্থানীয় মডেল দিয়ে এটি শোনে, উত্তর দেয় এবং কাজটি সম্পন্ন করে।</p>
 
@@ -41,6 +44,7 @@
 
 <p align="center">
   <a href="#দ্রুত-শুরু">ইনস্টল</a>&nbsp;&nbsp;
+  <a href="#demo">ডেমো</a>&nbsp;&nbsp;
   <a href="../duplex.md">ডুপ্লেক্স ভয়েস</a>&nbsp;&nbsp;
   <a href="#কীভাবে-কাজ-করে">কীভাবে কাজ করে</a>&nbsp;&nbsp;
   <a href="#মডেল">মডেল</a>&nbsp;&nbsp;
@@ -49,15 +53,42 @@
   <a href="../../CONTRIBUTING.md">অবদান</a>
 </p>
 
+> আমাদের পাশে দাঁড়াতে চান? স্পনসরশিপ সংক্রান্ত যোগাযোগ: **[founders@eschatialabs.com](mailto:founders@eschatialabs.com?subject=Sponsorship%20inquiry%3A%20localdive)**। আমরা GPU স্পনসরশিপও গ্রহণ করি।
+
+<a id="demo"></a>
+
+## ডেমো
+
+<p align="center">
+  <a href="https://localdive.mertkayacs.com/">
+    <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v5/bn.webp" alt="localdive-এর আসল ইন্টারফেসে উত্তর থামানো, থিম বদলানো, অনুরোধ টাইপ করা এবং মিউট করার ডেমো" width="1200">
+  </a>
+</p>
+<p align="center"><sub>আসল ইন্টারফেস, পূর্বনির্ধারিত সেশন। <a href="https://localdive.mertkayacs.com/">বর্ণনাসহ ডেমো দেখুন।</a></sub></p>
+
 ## দ্রুত শুরু
 
 ডিফল্ট মডেল প্রোফাইলের জন্য [Ollama](https://ollama.com) 0.12.11 বা নতুন সংস্করণ ইনস্টল করে চালু করুন। সিদ্ধান্ত মডেল প্রথম token-এর logprobs পড়ে। এরপর localdive ইনস্টল করুন।
+
+যেকোনো অপারেটিং সিস্টেমে শুরু করার সবচেয়ে সহজ উপায় npm। এর জন্য [Node.js](https://nodejs.org) 18 বা নতুন এবং `PATH`-এ [uv](https://docs.astral.sh/uv/getting-started/installation/) বা pipx দরকার:
+
+```sh
+npx localdive
+```
+
+`localdive` কমান্ডটি স্থায়ীভাবে রাখতে সিস্টেমজুড়ে ইনস্টল করুন:
+
+```sh
+npm install -g localdive
+```
 
 ### macOS
 
 ```sh
 brew install eschatialabs/tap/localdive
 ```
+
+Node.js থাকলে এর বদলে `npx localdive` বা `npm install -g localdive` চালাতে পারেন।
 
 ### Windows
 
@@ -66,11 +97,23 @@ scoop bucket add eschatialabs https://github.com/EschatiaLabs/scoop-bucket
 scoop install localdive
 ```
 
+Node.js থাকলে এর বদলে `npx localdive` বা `npm install -g localdive` চালাতে পারেন।
+
 ### Linux
 
 ```sh
 brew install eschatialabs/tap/localdive
 ```
+
+Node.js থাকলে এর বদলে `npx localdive` বা `npm install -g localdive` চালাতে পারেন।
+
+Debian বা Ubuntu-তে অডিও ও Qt লাইব্রেরি না থাকলে ইনস্টল করুন:
+
+```sh
+sudo apt install libportaudio2 libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0
+```
+
+X11 সেশন ব্যবহার করুন। Wayland-এ এই রিলিজে ইনপুট ও স্ক্রিন ক্যাপচারে সীমাবদ্ধতা আছে।
 
 ### যেকোনো অপারেটিং সিস্টেম (npm, pnpm, Bun)
 
@@ -101,13 +144,13 @@ bunx localdive
 uv দিয়ে:
 
 ```sh
-uv tool install git+https://github.com/EschatiaLabs/localdive
+uv tool install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 pipx দিয়ে:
 
 ```sh
-pipx install git+https://github.com/EschatiaLabs/localdive
+pipx install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 প্রস্তাবিত প্রোফাইল দেখুন এবং মডেল ডাউনলোড অনুমোদন করুন:
@@ -392,7 +435,7 @@ localdive একবার চালু হয়ে ব্যাকগ্রা�
 
 ### Claude বা Hermes কি এটি ব্যবহার করতে পারে?
 
-হ্যাঁ। Claude Desktop, Claude Code এবং Hermes Agent MCP দিয়ে যুক্ত হতে পারে। Hermes Agent-এর 12টি টুলসহ নেটিভ প্লাগইনও আছে। [MCP](../mcp.md) ও [Hermes](../hermes.md) দেখুন।
+হ্যাঁ। Claude Desktop, Claude Code এবং Hermes Agent MCP দিয়ে যুক্ত হতে পারে। Hermes Agent-এর 12টি টুলসহ প্লাগইনও আছে। [MCP](../mcp.md) ও [Hermes](../hermes.md) দেখুন।
 
 ### Clicky থেকে কীভাবে আলাদা?
 
@@ -421,3 +464,7 @@ localdive [mss](https://github.com/BoboTiG/python-mss), [pynput](https://github.
 Apache-2.0. মডেল weight ও ভয়েস asset-এর নিজস্ব লাইসেন্স আছে, যা উৎসসহ মডেল রেজিস্ট্রিতে দেওয়া।
 
 [Eschatia Labs](https://eschatialabs.com) নির্মিত।
+
+---
+
+<sub>প্রকল্পটি ভালো লেগেছে? [স্পনসর হোন](mailto:founders@eschatialabs.com?subject=Sponsorship%20inquiry%3A%20localdive) এবং আপনার প্রতিষ্ঠান বা পণ্য এখানে দেখান।</sub>

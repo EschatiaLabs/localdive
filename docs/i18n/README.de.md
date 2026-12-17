@@ -1,10 +1,13 @@
 <p align="center">
-  <img src="../brand/png/localdive-banner.png" alt="localdive: Sprechen Sie mit Ihrem Computer. Er hört zu, antwortet und erledigt die Aufgabe." width="1280">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../brand/png/localdive-banner-dark.png">
+    <img src="../brand/png/localdive-banner.png" alt="localdive: Sprechen Sie mit Ihrem Computer. Er hört zu, antwortet und erledigt die Aufgabe." width="1280">
+  </picture>
 </p>
 
 <h1 align="center">localdive</h1>
 
-<p align="center"><strong>Die Open-Source-Alternative zu OpenAI Skydive.</strong></p>
+<p align="center"><strong>Die vollständig lokale, kostenlose Open-Source-Alternative zu OpenAI Skydive.</strong></p>
 
 <p align="center">Sprechen Sie mit Ihrem Computer. Lokale Modelle auf Ihrem eigenen Rechner hören zu, antworten und erledigen die Aufgabe.</p>
 
@@ -39,6 +42,7 @@
 
 <p align="center">
   <a href="#schnellstart">Installation</a>&nbsp;&nbsp;
+  <a href="#demo">Demo</a>&nbsp;&nbsp;
   <a href="../duplex.md">Duplex-Sprache</a>&nbsp;&nbsp;
   <a href="#so-funktioniert-es">Funktionsweise</a>&nbsp;&nbsp;
   <a href="#modelle">Modelle</a>&nbsp;&nbsp;
@@ -47,15 +51,42 @@
   <a href="../../CONTRIBUTING.md">Mitwirken</a>
 </p>
 
+> Sie möchten uns unterstützen? Sponsoring-Anfragen an: **[founders@eschatialabs.com](mailto:founders@eschatialabs.com?subject=Sponsorship%20inquiry%3A%20localdive)**. Wir freuen uns auch über GPU-Sponsoring.
+
+<a id="demo"></a>
+
+## Demo
+
+<p align="center">
+  <a href="https://localdive.mertkayacs.com/de/">
+    <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v5/de.webp" alt="Echte localdive-Oberfläche mit unterbrochener Antwort, Themenwechsel, Texteingabe und Stummschaltung" width="1200">
+  </a>
+</p>
+<p align="center"><sub>Echte Oberfläche, geskriptete Sitzung. <a href="https://localdive.mertkayacs.com/de/">Demo mit Sprecher ansehen.</a></sub></p>
+
 ## Schnellstart
 
 Installieren und starten Sie [Ollama](https://ollama.com) 0.12.11 oder neuer für die Standardprofile. Das Entscheidungsmodell liest die Logprobs des ersten Tokens. Installieren Sie danach localdive.
+
+Am einfachsten starten Sie auf jedem System mit npm. Dafür brauchen Sie [Node.js](https://nodejs.org) 18 oder neuer und [uv](https://docs.astral.sh/uv/getting-started/installation/) oder pipx im `PATH`:
+
+```sh
+npx localdive
+```
+
+Um den Befehl `localdive` dauerhaft zu behalten, installieren Sie es global:
+
+```sh
+npm install -g localdive
+```
 
 ### macOS
 
 ```sh
 brew install eschatialabs/tap/localdive
 ```
+
+Mit Node.js können Sie stattdessen `npx localdive` oder `npm install -g localdive` ausführen.
 
 ### Windows
 
@@ -64,11 +95,23 @@ scoop bucket add eschatialabs https://github.com/EschatiaLabs/scoop-bucket
 scoop install localdive
 ```
 
+Mit Node.js können Sie stattdessen `npx localdive` oder `npm install -g localdive` ausführen.
+
 ### Linux
 
 ```sh
 brew install eschatialabs/tap/localdive
 ```
+
+Mit Node.js können Sie stattdessen `npx localdive` oder `npm install -g localdive` ausführen.
+
+Unter Debian oder Ubuntu installieren Sie fehlende Audio- und Qt-Bibliotheken:
+
+```sh
+sudo apt install libportaudio2 libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0
+```
+
+Verwenden Sie eine X11-Sitzung. Unter Wayland sind Eingabe und Aufnahme in diesem Release eingeschränkt.
 
 ### Jedes Betriebssystem (npm, pnpm, Bun)
 
@@ -99,13 +142,13 @@ bunx localdive
 Mit uv:
 
 ```sh
-uv tool install git+https://github.com/EschatiaLabs/localdive
+uv tool install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 Mit pipx:
 
 ```sh
-pipx install git+https://github.com/EschatiaLabs/localdive
+pipx install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
 Prüfen Sie das empfohlene Profil und bestätigen Sie die Modelldownloads:
@@ -390,7 +433,7 @@ Mit lokalen Endpunkten bleiben Bildschirmbilder, Audio und Prompts auf Ihrem Com
 
 ### Können Claude oder Hermes localdive verwenden?
 
-Ja. Claude Desktop, Claude Code und Hermes Agent können sich über MCP verbinden. Hermes Agent besitzt zusätzlich ein natives Plugin mit 12 Werkzeugen. Siehe [MCP](../mcp.md) und [Hermes](../hermes.md).
+Ja. Claude Desktop, Claude Code und Hermes Agent können sich über MCP verbinden. Hermes Agent besitzt zusätzlich ein Plugin mit 12 Werkzeugen. Siehe [MCP](../mcp.md) und [Hermes](../hermes.md).
 
 ### Worin unterscheidet es sich von Clicky?
 
@@ -419,3 +462,7 @@ localdive verwendet [mss](https://github.com/BoboTiG/python-mss), [pynput](https
 Apache-2.0. Modellgewichte und Sprachressourcen besitzen eigene Lizenzen, die zusammen mit ihren Quellen in der Modellregistrierung aufgeführt sind.
 
 Erstellt von [Eschatia Labs](https://eschatialabs.com).
+
+---
+
+<sub>Gefällt Ihnen dieses Projekt? [Werden Sie Sponsor](mailto:founders@eschatialabs.com?subject=Sponsorship%20inquiry%3A%20localdive) und zeigen Sie hier Ihr Unternehmen oder Produkt.</sub>

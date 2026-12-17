@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import math
 from collections import deque
 from dataclasses import dataclass
 from enum import Enum
 
 from PySide6.QtCore import (
     QEasingCurve,
+    QEvent,
     QRect,
     QRectF,
     QSize,
@@ -16,9 +18,20 @@ from PySide6.QtCore import (
     QVariantAnimation,
     Signal,
 )
-from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPen, QScreen
+from PySide6.QtGui import (
+    QColor,
+    QCursor,
+    QGuiApplication,
+    QIcon,
+    QLinearGradient,
+    QPainter,
+    QPen,
+    QRegion,
+    QScreen,
+)
 from PySide6.QtWidgets import (
     QAbstractButton,
+    QGraphicsOpacityEffect,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -29,15 +42,34 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from localdive.overlay import theme
+from localdive.overlay import strings, theme
 from localdive.overlay.confirm import InlineConfirm
 from localdive.overlay.theme import Palette, Status, font, rgba
 
 PILL_MAX_WIDTH = 800
-PILL_MIN_WIDTH = 350
+WINDOW_HEIGHT = 640
+"""Room for the bar and the tallest card."""
+SCREEN_GAP = 12
+BOTTOM_GAP = 28
+CARD_GAP = 2
 ANSWER_RETENTION_MS = 12_000
 DEFAULT_RETENTION_MS = 6_000
 ORB_SIZE = 64
+TRANSCRIPT_MIN_WIDTH = 55
+STATUS_LABEL_MIN_WIDTH = 64
+FIELD_MIN_WIDTH = 72
+FIELD_MAX_WIDTH = 320
+FIELD_TEXT_PADDING = 28
+MIC_CHIP_HEIGHT = 38
+MIC_LABEL_MIN_WIDTH = 28
+# The painter's hinted text width can differ from the font metrics by a fraction of a pixel.
+MIC_LABEL_SLACK = 2
+MIC_LABEL_X = 10
+MIC_BARS_GAP = 6
+MIC_BARS_WIDTH = 16
+MIC_TRAILING_PAD = 12
+# Leading pad, gap, level bars and trailing pad around the label.
+MIC_CHIP_FRAME_WIDTH = MIC_LABEL_X + MIC_BARS_GAP + MIC_BARS_WIDTH + MIC_TRAILING_PAD
 
 
 def css(color: QColor) -> str:
@@ -58,7 +90,7 @@ def tinted_standard_icon(widget: QWidget, standard: QStyle.StandardPixmap, color
 
 
 class GlassPanel(QWidget):
-    """One rounded glass surface with room for its shadow."""
+    """One rounded glass surface with a clear margin."""
 
     def __init__(
         self,
@@ -69,7 +101,40 @@ class GlassPanel(QWidget):
         super().__init__(parent)
         self.palette = palette
         self.radius = radius
+        self._fade: QVariantAnimation | None = None
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+
+    def fade(self, visible: bool) -> None:
+        """Appear or disappear in place. A new fade starts at the opacity of a running one."""
+        if self._fade is not None and self._fade.endValue() == float(visible):
+            return
+        effect = self.graphicsEffect()
+        start = effect.opacity() if effect is not None else float(self.isVisibleTo(self.parent()))
+        if self._fade is not None:
+            self._fade.stop()
+            self._fade = None
+        if theme.reduced_motion() or start == float(visible):
+            self._finish_fade(visible)
+            return
+        if effect is None:
+            effect = QGraphicsOpacityEffect(self)
+            effect.setOpacity(start)
+            self.setGraphicsEffect(effect)
+        self.show()
+        fade = QVariantAnimation(self)
+        fade.setStartValue(start)
+        fade.setEndValue(float(visible))
+        fade.setDuration(theme.TRANSITION_MS)
+        fade.setEasingCurve(QEasingCurve.Type.OutCubic)
+        fade.valueChanged.connect(effect.setOpacity)
+        fade.finished.connect(lambda: self._finish_fade(visible))
+        self._fade = fade
+        fade.start(QVariantAnimation.DeletionPolicy.DeleteWhenStopped)
+
+    def _finish_fade(self, visible: bool) -> None:
+        self._fade = None
+        self.setGraphicsEffect(None)
+        self.setVisible(visible)
 
     @property
     def body_rect(self) -> QRect:
@@ -121,8 +186,8 @@ class IdleOrb(GlassPanel):
         self.setFixedSize(ORB_SIZE, ORB_SIZE)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setAccessibleName("Show localdive bar")
-        self.setToolTip("Show localdive")
+        self.setAccessibleName(strings.text(strings.DEFAULT_LOCALE, "show_localdive"))
+        self.setToolTip(strings.text(strings.DEFAULT_LOCALE, "show_localdive"))
 
     def set_state_color(self, color: QColor) -> None:
         self._state_color = QColor(color)
@@ -160,6 +225,8 @@ class IdleOrb(GlassPanel):
         for index, multiplier in enumerate((0.55, 1.0, 0.55)):
             height = 3 + 6 * level * multiplier
             x = center.x() - 15 + index * 4
+            if self.layoutDirection() is Qt.LayoutDirection.RightToLeft:
+                x = self.width() - 1 - x
             painter.drawLine(
                 int(x),
                 int(center.y() - height / 2),
@@ -187,9 +254,14 @@ class ElidedLabel(QLabel):
         self._refresh()
 
     def _refresh(self) -> None:
+        elide = (
+            Qt.TextElideMode.ElideLeft
+            if self.layoutDirection() is Qt.LayoutDirection.RightToLeft
+            else Qt.TextElideMode.ElideRight
+        )
         display = self.fontMetrics().elidedText(
             self._full_text,
-            Qt.TextElideMode.ElideRight,
+            elide,
             max(1, self.width() - 2),
         )
         QLabel.setText(self, display)
@@ -216,7 +288,11 @@ class FadingLabel(QLabel):
 
     def paintEvent(self, event) -> None:  # noqa: N802
         super().paintEvent(event)
-        if not self.fade_enabled or self.sizeHint().height() <= self.maximumHeight():
+        # heightForWidth() lays the text out again, which would ask for the next paint.
+        wrapped = self.fontMetrics().boundingRect(
+            QRect(0, 0, self.width(), 0), Qt.TextFlag.TextWordWrap, self.text()
+        )
+        if not self.fade_enabled or wrapped.height() <= self.height():
             return
         fade_height = min(18, self.height())
         gradient = QLinearGradient(0, self.height() - fade_height, 0, self.height())
@@ -233,12 +309,45 @@ class MicWaveButton(QAbstractButton):
         super().__init__(parent)
         self._p = palette
         self._level = 0.0
+        self._label = strings.mic_label(strings.DEFAULT_LOCALE)
+        self.setFont(font(theme.FONT_SMALL_PX, theme.FONT_WEIGHT))
         self.setCheckable(True)
-        self.setFixedSize(72, 38)
+        self.setFixedSize(self.width_for(self._label), MIC_CHIP_HEIGHT)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setAccessibleName("Mute microphone")
-        self.setToolTip("Mute microphone")
+        self.setAccessibleName(strings.text(strings.DEFAULT_LOCALE, "mute_microphone"))
+        self.setToolTip(strings.text(strings.DEFAULT_LOCALE, "mute_microphone"))
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+    @property
+    def label(self) -> str:
+        return self._label
+
+    def set_label(self, label: str) -> None:
+        """Show another word for the microphone. The chip widens to keep the whole label."""
+        self._label = label
+        self.setFixedSize(self.width_for(label), MIC_CHIP_HEIGHT)
+        self.update()
+
+    def width_for(self, label: str) -> int:
+        """The chip width that fits a label beside the level bars."""
+        metrics = self.fontMetrics()
+        text = max(metrics.horizontalAdvance(label), metrics.boundingRect(label).width())
+        return max(MIC_LABEL_MIN_WIDTH, math.ceil(text) + MIC_LABEL_SLACK) + MIC_CHIP_FRAME_WIDTH
+
+    def label_rect(self) -> QRect:
+        """The visual box the label is painted in beside the level bars."""
+        logical = QRect(MIC_LABEL_X, 0, self.width() - MIC_CHIP_FRAME_WIDTH, self.height())
+        return QStyle.visualRect(self.layoutDirection(), self.rect(), logical)
+
+    def bars_rect(self) -> QRect:
+        """The visual box occupied by the five level bars."""
+        logical = QRect(
+            self.width() - MIC_TRAILING_PAD - MIC_BARS_WIDTH,
+            0,
+            MIC_BARS_WIDTH,
+            self.height(),
+        )
+        return QStyle.visualRect(self.layoutDirection(), self.rect(), logical)
 
     @property
     def level(self) -> float:
@@ -251,22 +360,32 @@ class MicWaveButton(QAbstractButton):
     def paintEvent(self, event) -> None:  # noqa: N802
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setLayoutDirection(self.layoutDirection())
         background = self._p.control_active if self.isChecked() else self._p.control
         painter.setBrush(background)
         painter.setPen(QPen(self._p.border_strong, 1.0))
         painter.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 18, 18)
-        painter.setFont(font(theme.FONT_SMALL_PX, theme.FONT_WEIGHT))
+        label_rect = self.label_rect()
+        painter.setFont(self.font())
         painter.setPen(self._p.control_text if self.isChecked() else self._p.text)
-        painter.drawText(QRect(10, 0, 28, self.height()), Qt.AlignmentFlag.AlignCenter, "Mic")
+        painter.drawText(label_rect, Qt.AlignmentFlag.AlignCenter, self._label)
 
         active = self._p.control_text if self.isChecked() else self._p.listening
         painter.setPen(QPen(active, 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         baseline = self.height() / 2
         pattern = (0.45, 0.75, 1.0, 0.7, 0.4)
         visible_level = 0.08 if self.isChecked() else max(0.12, self._level)
+        logical_label = QRect(
+            MIC_LABEL_X,
+            0,
+            self.width() - MIC_CHIP_FRAME_WIDTH,
+            self.height(),
+        )
         for index, multiplier in enumerate(pattern):
             height = 3.0 + 11.0 * visible_level * multiplier
-            x = 44.0 + index * 4.0
+            x = logical_label.right() + 1 + MIC_BARS_GAP + index * 4.0
+            if self.layoutDirection() is Qt.LayoutDirection.RightToLeft:
+                x = self.width() - 1 - x
             painter.drawLine(int(x), int(baseline - height / 2), int(x), int(baseline + height / 2))
 
 
@@ -279,11 +398,17 @@ class ActionState(str, Enum):
 class ActionChip(QWidget):
     """A compact command label with spinner, check, or cross state."""
 
-    def __init__(self, command: dict, palette: Palette, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        command: dict,
+        palette: Palette,
+        locale: str,
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
         self.command_id = str(command.get("id", ""))
         self.kind = str(command.get("kind", ""))
-        self.label = str(command.get("label") or self.kind.replace("_", " ").title())
+        self.label = str(command.get("label") or strings.text(locale, "route_act"))
         self.state = ActionState.RUNNING
         self._p = palette
         self._phase = 0
@@ -293,7 +418,7 @@ class ActionChip(QWidget):
         if not theme.reduced_motion():
             self._timer.start()
         self.setFixedHeight(28)
-        self.setAccessibleName(f"Action: {self.label}")
+        self.setAccessibleName(strings.format_text(locale, "action_accessible", label=self.label))
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(min(220, self.fontMetrics().horizontalAdvance(self.label) + 42), 28)
@@ -307,19 +432,27 @@ class ActionChip(QWidget):
         self._phase = (self._phase + 24) % 360
         self.update()
 
+    def _visual_rect(self, logical: QRect) -> QRect:
+        return QStyle.visualRect(self.layoutDirection(), self.rect(), logical)
+
     def paintEvent(self, event) -> None:  # noqa: N802
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setLayoutDirection(self.layoutDirection())
         painter.setBrush(self._p.control)
         painter.setPen(QPen(self._p.border, 1.0))
         painter.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 13, 13)
-        center = self.rect().adjusted(8, 8, -self.width() + 20, -8).center()
+        state_rect = self._visual_rect(
+            self.rect().adjusted(8, 8, -self.width() + 20, -8)
+        )
+        indicator_rect = self._visual_rect(QRect(8, 7, 14, 14))
+        center = state_rect.center()
         if self.state is ActionState.RUNNING:
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.setPen(
                 QPen(self._p.acting, 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
             )
-            painter.drawArc(QRectF(8, 7, 14, 14), self._phase * 16, 230 * 16)
+            painter.drawArc(QRectF(indicator_rect), self._phase * 16, 230 * 16)
         elif self.state is ActionState.DONE:
             painter.setPen(
                 QPen(
@@ -339,11 +472,16 @@ class ActionChip(QWidget):
             painter.drawLine(center.x() + 4, center.y() - 4, center.x() - 4, center.y() + 4)
         painter.setPen(self._p.text)
         painter.setFont(font(theme.FONT_SMALL_PX, theme.FONT_WEIGHT))
+        text_rect = self._visual_rect(self.rect().adjusted(28, 0, -10, 0))
+        rtl = self.layoutDirection() is Qt.LayoutDirection.RightToLeft
         painter.drawText(
-            self.rect().adjusted(28, 0, -10, 0),
-            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            text_rect,
+            Qt.AlignmentFlag.AlignVCenter
+            | Qt.AlignmentFlag.AlignLeading,
             self.fontMetrics().elidedText(
-                self.label, Qt.TextElideMode.ElideRight, max(1, self.width() - 38)
+                self.label,
+                Qt.TextElideMode.ElideLeft if rtl else Qt.TextElideMode.ElideRight,
+                max(1, self.width() - 38),
             ),
         )
 
@@ -369,17 +507,18 @@ class ReplyCard(GlassPanel):
         self.current_response_id = ""
         self.current_route = ""
         self.current_text = ""
+        self._locale = strings.DEFAULT_LOCALE
         self.expanded = False
         self.is_streaming = False
         self.confirm: InlineConfirm | None = None
         self.retention_timer = QTimer(self)
         self.retention_timer.setSingleShot(True)
-        self.retention_timer.timeout.connect(self.hide)
+        self.retention_timer.timeout.connect(lambda: self.fade(False))
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setAccessibleName("localdive reply. Click to show recent exchanges")
+        self.setAccessibleName(strings.text(self._locale, "reply_accessible"))
 
-        self._title = QLabel("localdive", self)
+        self._title = QLabel(strings.PRODUCT_NAME, self)
         self._title.setObjectName("replyTitle")
         self._route = QLabel("", self)
         self._route.setObjectName("replyRoute")
@@ -421,18 +560,18 @@ class ReplyCard(GlassPanel):
         self.expanded = False
         self.is_streaming = True
         self.exchanges.append(Exchange(request=request, reply="", route=route))
-        self._route.setText(route.capitalize())
+        self._route.setText(self._route_label(route))
         self._clear_actions()
         self.clear_confirm()
         self._refresh_text()
-        self.show()
+        self.fade(True)
 
     def append_text(self, delta: str) -> None:
         self.current_text += delta
         if self.exchanges:
             self.exchanges[-1].reply = self.current_text
         self._refresh_text()
-        self.show()
+        self.fade(True)
 
     def finish_text(self, text: str) -> None:
         self.current_text = text
@@ -445,7 +584,7 @@ class ReplyCard(GlassPanel):
         if self.exchanges:
             self.exchanges[-1].status = status
         if status == "failed":
-            self._route.setText("Failed")
+            self._route.setText(strings.text(self._locale, "route_failed"))
         interval = ANSWER_RETENTION_MS if self.current_route == "answer" else DEFAULT_RETENTION_MS
         self.retention_timer.setInterval(interval)
         if not self.expanded and self.confirm is None:
@@ -454,11 +593,11 @@ class ReplyCard(GlassPanel):
     def set_actions(self, commands: list[dict]) -> None:
         self._clear_actions()
         for command in commands:
-            chip = ActionChip(command, self.palette, self._chips)
+            chip = ActionChip(command, self.palette, self._locale, self._chips)
             self.action_chips[chip.command_id] = chip
             self._chips_layout.insertWidget(self._chips_layout.count() - 1, chip)
         self._chips.setVisible(bool(commands))
-        self.show()
+        self.fade(True)
 
     def set_results(self, results: list[dict]) -> None:
         for result in results:
@@ -474,19 +613,21 @@ class ReplyCard(GlassPanel):
             prompt,
             options,
             palette=self.palette,
+            locale=self._locale,
             parent=self,
         )
         confirm.answered.connect(self._on_confirm_answered)
         self.confirm = confirm
         self._confirm_slot.addWidget(confirm)
         confirm.show()
-        self.show()
+        self.fade(True)
         confirm.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def clear_confirm(self) -> None:
         if self.confirm is None:
             return
         self._confirm_slot.removeWidget(self.confirm)
+        self.confirm.hide()  # deleteLater alone can leave it in the next picture
         self.confirm.deleteLater()
         self.confirm = None
 
@@ -501,6 +642,25 @@ class ReplyCard(GlassPanel):
         self._clear_actions()
         self.clear_confirm()
         self.hide()
+
+    def set_locale(self, locale: str) -> None:
+        self._locale = strings.resolve_locale(locale)
+        direction = strings.layout_direction(self._locale)
+        self.setLayoutDirection(direction)
+        start = Qt.AlignmentFlag.AlignLeading
+        self._title.setAlignment(start | Qt.AlignmentFlag.AlignVCenter)
+        self._route.setAlignment(start | Qt.AlignmentFlag.AlignVCenter)
+        self._text.setAlignment(start | Qt.AlignmentFlag.AlignVCenter)
+        self.setAccessibleName(strings.text(self._locale, "reply_accessible"))
+        if self.current_route:
+            failed = bool(self.exchanges and self.exchanges[-1].status == "failed")
+            key = "route_failed" if failed else None
+            self._route.setText(
+                strings.text(self._locale, key)
+                if key is not None
+                else self._route_label(self.current_route)
+            )
+        self._refresh_text()
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton and self.confirm is None:
@@ -533,9 +693,11 @@ class ReplyCard(GlassPanel):
             blocks = []
             for exchange in self.exchanges:
                 if exchange.request:
-                    blocks.append(f"You: {exchange.request}")
+                    blocks.append(
+                        f'{strings.text(self._locale, "history_you")}: {exchange.request}'
+                    )
                 if exchange.reply:
-                    blocks.append(f"localdive: {exchange.reply}")
+                    blocks.append(f"{strings.PRODUCT_NAME}: {exchange.reply}")
             self._text.setText("\n".join(blocks))
         else:
             self._text.setText(self.current_text)
@@ -550,9 +712,20 @@ class ReplyCard(GlassPanel):
     def _clear_actions(self) -> None:
         for chip in self.action_chips.values():
             self._chips_layout.removeWidget(chip)
+            chip.hide()
             chip.deleteLater()
         self.action_chips.clear()
         self._chips.hide()
+
+    def _route_label(self, route: str) -> str:
+        key = {
+            "act": "route_act",
+            "answer": "route_answer",
+            "ask": "route_ask",
+            "show": "route_show",
+            "error": "route_error",
+        }.get(route, "route_act")
+        return strings.text(self._locale, key)
 
     def _apply_styles(self) -> None:
         p = self.palette
@@ -579,9 +752,15 @@ class ReplyCard(GlassPanel):
 
 
 class Pill(QWidget):
-    """Bottom-centre full-duplex control surface."""
+    """The bar, the card that opens beside it and the orb it folds into.
+
+    All three share one see-through window that keeps its size. A window that grows with its
+    content shows the old picture at a wrong place for a moment on Windows and X11, and the new
+    one cut off on macOS.
+    """
 
     text_submitted = Signal(str)
+    text_edited = Signal()
     cancel_requested = Signal()
     mic_muted_changed = Signal(bool)
     reply_voice_changed = Signal(bool)
@@ -595,37 +774,36 @@ class Pill(QWidget):
         parent: QWidget | None = None,
         *,
         palette: Palette | None = None,
-        window: bool = True,
     ) -> None:
         super().__init__(parent)
         self._p = palette or Palette.system()
-        self._window = window
+        self._locale = strings.DEFAULT_LOCALE
         self._state = "idle"
         self._last_request = ""
         self._is_collapsed = False
-        self._expanded_width = PILL_MAX_WIDTH
-        self._reply_was_visible = False
-        self._geometry_animation: QVariantAnimation | None = None
-        self._animations: list[QVariantAnimation] = []
-        if window:
+        self._opens_up = True
+        # X11 and macOS give a window every click inside its mask, even where it is see-through.
+        # Windows passes those clicks on, and shows the new picture in the old mask for a moment.
+        self._needs_mask = parent is None and QGuiApplication.platformName() != "windows"
+        self._opening: QVariantAnimation | None = None
+        if parent is None:
             self.setWindowFlags(
                 Qt.WindowType.Tool
                 | Qt.WindowType.FramelessWindowHint
                 | Qt.WindowType.WindowStaysOnTopHint
             )
-            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
             self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
-        else:
-            self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.setWindowTitle("localdive")
+        self.setWindowTitle(strings.PRODUCT_NAME)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setFont(font(theme.FONT_PX))
-        self.setMinimumWidth(PILL_MIN_WIDTH)
-        self.setMaximumWidth(PILL_MAX_WIDTH)
+        self.resize(PILL_MAX_WIDTH, WINDOW_HEIGHT)
         self._build()
+        self._bar_top = self.height() - self._bar.height()
+        self.set_locale(self._locale)
         self._apply_styles()
-        self.resize(PILL_MAX_WIDTH, self.sizeHint().height())
+        self._arrange()
 
     @property
     def state(self) -> str:
@@ -636,13 +814,18 @@ class Pill(QWidget):
         return self._is_collapsed
 
     @property
-    def body_rect(self) -> QRect:
-        return self._bar.geometry().adjusted(
-            theme.PANEL_MARGIN,
-            theme.PANEL_MARGIN - 2,
-            -theme.PANEL_MARGIN,
-            -theme.PANEL_MARGIN,
+    def in_use(self) -> bool:
+        """Whether the user is typing, reading a reply, answering a question or pointing here."""
+        return (
+            self._field.hasFocus()
+            or bool(self._field.text())
+            or self.reply.isVisible()
+            or self._under_mouse
         )
+
+    @property
+    def _under_mouse(self) -> bool:
+        return self._shape.contains(self.mapFromGlobal(QCursor.pos()))
 
     def _build(self) -> None:
         self.reply = ReplyCard(self._p, self)
@@ -656,25 +839,31 @@ class Pill(QWidget):
         self._mic = MicWaveButton(self._p, self._bar)
         self._mic.clicked.connect(self._mic_clicked)
         self._dot = StatusDot(self._p, self._bar)
-        self._status_label = QLabel("Ready", self._bar)
+        self._status_label = QLabel(strings.text(self._locale, "status_idle"), self._bar)
         self._status_label.setObjectName("status")
-        self._status_label.setAccessibleName("Session state")
-        self._status_label.setFixedWidth(64)
+        self._status_label.setAccessibleName(
+            strings.text(self._locale, "session_state_accessible")
+        )
+        self._status_label.setFixedWidth(STATUS_LABEL_MIN_WIDTH)
         self._transcript = ElidedLabel("", self._bar)
         self._transcript.setObjectName("transcript")
-        self._transcript.setAccessibleName("Live transcript")
-        self._transcript.setMinimumWidth(55)
+        self._transcript.setAccessibleName(
+            strings.text(self._locale, "live_transcript_accessible")
+        )
+        self._transcript.setMinimumWidth(TRANSCRIPT_MIN_WIDTH)
         self._transcript.setMaximumWidth(170)
         self._transcript.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
 
         self._field = CommandLineEdit(self._bar)
         self._field.setObjectName("message")
-        self._field.setPlaceholderText("Type a request")
-        self._field.setAccessibleName("Message localdive")
-        self._field.setMinimumWidth(72)
-        self._field.setMaximumWidth(270)
+        self._field.setPlaceholderText(strings.text(self._locale, "input_placeholder"))
+        self._field.setAccessibleName(strings.text(self._locale, "message_accessible"))
+        self._field_full_width = FIELD_MIN_WIDTH
+        self._field.setMinimumWidth(FIELD_MIN_WIDTH)
+        self._field.setMaximumWidth(FIELD_MAX_WIDTH)
         self._field.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self._field.returnPressed.connect(self._submit)
+        self._field.textEdited.connect(self.text_edited)
         self._field.cancel_pressed.connect(self.cancel_requested)
 
         self._voice = QToolButton(self._bar)
@@ -682,15 +871,15 @@ class Pill(QWidget):
         self._voice.setCheckable(True)
         self._voice.setChecked(True)
         self._voice.setFixedSize(36, 36)
-        self._voice.setAccessibleName("Reply voice")
-        self._voice.setToolTip("Reply voice")
+        self._voice.setAccessibleName(strings.text(self._locale, "reply_voice"))
+        self._voice.setToolTip(strings.text(self._locale, "reply_voice"))
         self._voice.clicked.connect(self._voice_clicked)
 
         self._close = QToolButton(self._bar)
         self._close.setObjectName("iconButton")
         self._close.setFixedSize(36, 36)
-        self._close.setAccessibleName("Close localdive")
-        self._close.setToolTip("Close")
+        self._close.setAccessibleName(strings.text(self._locale, "close_localdive"))
+        self._close.setToolTip(strings.text(self._locale, "close"))
         self._close.clicked.connect(self.close_requested)
         self._close.setIcon(
             tinted_standard_icon(self, QStyle.StandardPixmap.SP_DialogCloseButton, self._p.text)
@@ -709,12 +898,6 @@ class Pill(QWidget):
         bar_layout.addWidget(self._close)
         self._bar_layout = bar_layout
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(2)
-        layout.addWidget(self.reply)
-        layout.addWidget(self._bar)
-        layout.addWidget(self._orb, alignment=Qt.AlignmentFlag.AlignHCenter)
         self.setTabOrder(self._mic, self._field)
         self.setTabOrder(self._field, self._voice)
         self.setTabOrder(self._voice, self._close)
@@ -740,20 +923,59 @@ class Pill(QWidget):
         else:
             self.set_state("idle")
 
+    def set_locale(self, locale: str) -> None:
+        """Show the localized UI strings for one supported system locale."""
+        self._locale = strings.resolve_locale(locale)
+        direction = strings.layout_direction(self._locale)
+        self.setLayoutDirection(direction)
+        start = Qt.AlignmentFlag.AlignLeading
+        self._status_label.setAlignment(start | Qt.AlignmentFlag.AlignVCenter)
+        self._transcript.setAlignment(start | Qt.AlignmentFlag.AlignVCenter)
+        self._field.setAlignment(start)
+        self._mic.set_label(strings.text(self._locale, "mic"))
+        # The transcript elides, so it is the control that gives up width for a longer label.
+        longer = self._mic.width() - self._mic.width_for(strings.mic_label(strings.DEFAULT_LOCALE))
+        self._transcript.setMinimumWidth(max(0, TRANSCRIPT_MIN_WIDTH - longer))
+        status_width = max(
+            self._status_label.fontMetrics().horizontalAdvance(
+                strings.text(self._locale, f"status_{status.value}")
+            )
+            for status in Status
+        )
+        self._status_label.setFixedWidth(max(STATUS_LABEL_MIN_WIDTH, status_width + 4))
+        self._status_label.setAccessibleName(
+            strings.text(self._locale, "session_state_accessible")
+        )
+        self._transcript.setAccessibleName(
+            strings.text(self._locale, "live_transcript_accessible")
+        )
+        self._field.setPlaceholderText(strings.text(self._locale, "input_placeholder"))
+        self._field.setAccessibleName(strings.text(self._locale, "message_accessible"))
+        self._field_full_width = min(
+            FIELD_MAX_WIDTH,
+            max(
+                FIELD_MIN_WIDTH,
+                self._field.fontMetrics().horizontalAdvance(self._field.placeholderText())
+                + FIELD_TEXT_PADDING,
+            ),
+        )
+        self._voice.setAccessibleName(strings.text(self._locale, "reply_voice"))
+        self._voice.setToolTip(strings.text(self._locale, "reply_voice"))
+        self._close.setAccessibleName(strings.text(self._locale, "close_localdive"))
+        self._close.setToolTip(strings.text(self._locale, "close"))
+        self._orb.setAccessibleName(strings.text(self._locale, "show_localdive"))
+        self._orb.setToolTip(strings.text(self._locale, "show_localdive"))
+        self.reply.set_locale(self._locale)
+        self._sync_mic_copy()
+        self.set_state(self._state)
+        self._update_responsive_controls(self.width())
+
     def set_state(self, state: str) -> None:
         if state not in {status.value for status in Status}:
             state = "thinking"
         self._state = state
         status = Status(state)
-        labels = {
-            Status.IDLE: "Ready",
-            Status.LISTENING: "Listening",
-            Status.THINKING: "Thinking",
-            Status.ACTING: "Acting",
-            Status.SPEAKING: "Speaking",
-            Status.ERROR: "Error",
-        }
-        self._status_label.setText(labels[status])
+        self._status_label.setText(strings.text(self._locale, f"status_{status.value}"))
         color = self._p.for_status(status)
         self._dot.set_color(color)
         self._orb.set_state_color(color)
@@ -777,27 +999,22 @@ class Pill(QWidget):
         self.expand_from_orb()
         self.reply.begin(response_id, route, self._last_request)
         self.set_state("thinking")
-        self.adjust_for_content()
 
     def append_response_text(self, delta: str) -> None:
         self.reply.append_text(delta)
-        self.adjust_for_content()
 
     def finish_response_text(self, text: str) -> None:
         self.reply.finish_text(text)
-        self.adjust_for_content()
 
     def finish_response(self, status: str) -> None:
         self.reply.finish(status)
         if status == "failed":
             self.set_state("error")
-        self.adjust_for_content()
 
     def set_actions(self, commands: list[dict]) -> None:
         self.expand_from_orb()
         self.reply.set_actions(commands)
         self.set_state("acting")
-        self.adjust_for_content()
 
     def set_action_results(self, results: list[dict]) -> None:
         self.reply.set_results(results)
@@ -805,139 +1022,99 @@ class Pill(QWidget):
     def show_confirm(self, response_id: str, prompt: str, options: list[str]) -> None:
         self.expand_from_orb()
         self.reply.show_confirm(response_id, prompt, options)
-        self.adjust_for_content()
 
-    def focus_text(self) -> None:
-        self.expand_from_orb()
-        self.show()
-        self.raise_()
-        self.activateWindow()
-        self._field.setFocus(Qt.FocusReason.ShortcutFocusReason)
-        self._field.selectAll()
+    def place(self, screen: QScreen) -> None:
+        """Put the bar at the bottom center of a screen."""
+        area = screen.availableGeometry()
+        bar = self._bar.height()
+        width = min(PILL_MAX_WIDTH, area.width() - 2 * SCREEN_GAP)
+        height = min(WINDOW_HEIGHT, area.height())
+        top = area.height() - BOTTOM_GAP - bar
+        # The window stays on the screen. Near the top and the bottom it moves with the bar,
+        # in between the bar moves inside it, so there is always room for the card on one side.
+        self._bar_top = min(max(top - (area.height() - height) // 2, 0), height - bar)
+        self._opens_up = self._bar_top * 2 >= height - bar
+        left = area.x() + (area.width() - width) // 2
+        self.setGeometry(left, area.y() + top - self._bar_top, width, height)
+        self._update_responsive_controls(width)
+        self._arrange()
 
-    def place(self, screen: QScreen, margin: int = 28) -> None:
-        if hasattr(screen, "availableGeometry"):
-            geometry = screen.availableGeometry()
+    def _arrange(self) -> None:
+        """Put the card, the bar and the orb at their places in the window."""
+        width, bar = self.width(), self._bar.height()
+        self.reply.layout().activate()
+        card = self.reply.heightForWidth(width)
+        if card < 0:  # nothing wraps while the card has no text
+            card = self.reply.sizeHint().height()
+        if self._opens_up:
+            card_bottom = self._bar_top - CARD_GAP
+            card_top = max(card_bottom - card, 0)
         else:
-            geometry = screen.geometry()
-        width = min(PILL_MAX_WIDTH, max(1, geometry.width() - 24))
-        self.resize(width, self.height())
-        self.adjust_for_content()
-        self.move(
-            geometry.x() + (geometry.width() - self.width()) // 2,
-            geometry.y() + geometry.height() - self.height() - margin,
-        )
+            card_top = self._bar_top + bar + CARD_GAP
+            card_bottom = min(card_top + card, self.height())
+        self.reply.setGeometry(0, card_top, width, card_bottom - card_top)
+        self._bar.setGeometry(0, self._bar_top, width, bar)
+        orb_top = self._bar_top + (bar - ORB_SIZE if self._opens_up else 0)
+        self._orb.move((width - ORB_SIZE) // 2, orb_top)
+        self._shape = QRegion()
+        for part in (self.reply, self._bar, self._orb):
+            if part.isVisibleTo(self):
+                self._shape += part.body_rect.translated(part.pos()).adjusted(-1, -1, 1, 1)
+        if self._needs_mask:
+            # The old parts stay in the mask until the new picture is painted, so nothing is cut.
+            self.setMask(self.mask() + self._shape)
 
-    def adjust_for_content(self) -> None:
-        if self._is_collapsed:
-            return
-        reply_layout = self.reply.layout()
-        if reply_layout is not None:
-            reply_layout.activate()
-        self.layout().activate()
-        reply_height = self.reply.sizeHint().height() if self.reply.isVisible() else 0
-        spacing = self.layout().spacing() if self.reply.isVisible() else 0
-        target = self._bar.height() + reply_height + spacing
-        self.resize(self.width(), max(self._bar.height(), target))
+    def event(self, event: QEvent) -> bool:
+        paints = event.type() == QEvent.Type.UpdateRequest
+        if paints or event.type() == QEvent.Type.LayoutRequest:
+            # Qt can ask for a paint before it reports a change of the content.
+            self._arrange()
+        handled = super().event(event)
+        if paints and self._needs_mask:
+            self.setMask(self._shape)
+        return handled
 
     def collapse_to_orb(self) -> None:
         if self._is_collapsed or not self.isVisible():
             return
         self._is_collapsed = True
-        self._expanded_width = max(PILL_MIN_WIDTH, self.width())
-        self._reply_was_visible = self.reply.isVisible()
-        center_x = self.geometry().center().x()
-        bottom = self.geometry().bottom()
-        self.reply.hide()
-        self._bar.hide()
-        self._orb.show()
-        self.setMinimumWidth(ORB_SIZE)
-        self.setMaximumWidth(ORB_SIZE)
-        target = QRect(center_x - ORB_SIZE // 2, bottom - ORB_SIZE + 1, ORB_SIZE, ORB_SIZE)
-        self._set_geometry(target)
+        self.reply.fade(False)
+        self._bar.fade(False)
+        self._orb.fade(True)
 
     def expand_from_orb(self, *, focus: bool = False) -> None:
-        if not self._is_collapsed:
-            if focus:
-                self._focus_field()
-            return
-        center_x = self.geometry().center().x()
-        bottom = self.geometry().bottom()
-        self._is_collapsed = False
-        self.setMinimumWidth(PILL_MIN_WIDTH)
-        self.setMaximumWidth(PILL_MAX_WIDTH)
-        self._orb.hide()
-        self._bar.show()
-        restore_reply = self._reply_was_visible and (
-            self.reply.is_streaming
-            or self.reply.retention_timer.isActive()
-            or self.reply.confirm is not None
-        )
-        self.reply.setVisible(restore_reply)
-        reply_layout = self.reply.layout()
-        if reply_layout is not None:
-            reply_layout.activate()
-        self.layout().activate()
-        reply_height = self.reply.sizeHint().height() if restore_reply else 0
-        spacing = self.layout().spacing() if restore_reply else 0
-        target_height = self._bar.height() + reply_height + spacing
-        target = QRect(
-            center_x - self._expanded_width // 2,
-            bottom - target_height + 1,
-            self._expanded_width,
-            target_height,
-        )
-        self._set_geometry(target)
+        if self._is_collapsed:
+            self._is_collapsed = False
+            self._orb.fade(False)
+            self._bar.fade(True)
         if focus:
-            QTimer.singleShot(0, self._focus_field)
-
-    def _focus_field(self) -> None:
-        self.show()
-        self.raise_()
-        self.activateWindow()
-        self._field.setFocus(Qt.FocusReason.ShortcutFocusReason)
-        self._field.selectAll()
-
-    def _set_geometry(self, target: QRect) -> None:
-        if self._geometry_animation is not None:
-            self._geometry_animation.stop()
-            self._geometry_animation.deleteLater()
-            self._geometry_animation = None
-        if theme.reduced_motion() or not self._window:
-            self.setGeometry(target)
-            return
-        animation = QVariantAnimation(self)
-        animation.setStartValue(self.geometry())
-        animation.setEndValue(target)
-        animation.setDuration(theme.motion_duration())
-        animation.setEasingCurve(QEasingCurve.Type.OutCubic)
-        animation.valueChanged.connect(lambda value: self.setGeometry(value))
-        animation.finished.connect(lambda: setattr(self, "_geometry_animation", None))
-        animation.finished.connect(animation.deleteLater)
-        self._geometry_animation = animation
-        animation.start()
+            self.show()
+            self.raise_()
+            self.activateWindow()
+            self._field.setFocus(Qt.FocusReason.ShortcutFocusReason)
+            self._field.selectAll()
 
     def show_pill(self) -> None:
-        if not self._window or theme.reduced_motion():
+        if self._opening is not None or self.isVisible() or theme.reduced_motion():
             self.show()
             return
         self.setWindowOpacity(0.0)
         self.show()
-        animation = QVariantAnimation(self)
-        animation.setStartValue(0.0)
-        animation.setEndValue(1.0)
-        animation.setDuration(theme.motion_duration())
-        animation.setEasingCurve(QEasingCurve.Type.OutCubic)
-        animation.valueChanged.connect(lambda value: self.setWindowOpacity(float(value)))
-        self._run(animation)
+        opening = QVariantAnimation(self)
+        opening.setStartValue(0.0)
+        opening.setEndValue(1.0)
+        opening.setDuration(theme.TRANSITION_MS)
+        opening.setEasingCurve(QEasingCurve.Type.OutCubic)
+        opening.valueChanged.connect(self.setWindowOpacity)
+        opening.finished.connect(lambda: setattr(self, "_opening", None))
+        self._opening = opening
+        opening.start(QVariantAnimation.DeletionPolicy.DeleteWhenStopped)
 
-    def hide_pill(self) -> None:
-        self.hide()
-
-    def resizeEvent(self, event) -> None:  # noqa: N802
-        super().resizeEvent(event)
-        self._status_label.setVisible(self.width() >= 620)
-        self._transcript.setMaximumWidth(170 if self.width() >= 620 else 90)
+    def _update_responsive_controls(self, width: int) -> None:
+        wide = width >= 620
+        self._status_label.setVisible(wide)
+        self._transcript.setMaximumWidth(170 if wide else 90)
+        self._field.setMinimumWidth(self._field_full_width if wide else FIELD_MIN_WIDTH)
 
     def _submit(self) -> None:
         text = self._field.text().strip()
@@ -948,9 +1125,14 @@ class Pill(QWidget):
         self.text_submitted.emit(text)
 
     def _mic_clicked(self, checked: bool) -> None:
-        self._mic.setAccessibleName("Unmute microphone" if checked else "Mute microphone")
-        self._mic.setToolTip("Unmute microphone" if checked else "Mute microphone")
+        self._sync_mic_copy()
         self.mic_muted_changed.emit(checked)
+
+    def _sync_mic_copy(self) -> None:
+        key = "unmute_microphone" if self._mic.isChecked() else "mute_microphone"
+        value = strings.text(self._locale, key)
+        self._mic.setAccessibleName(value)
+        self._mic.setToolTip(value)
 
     def _voice_clicked(self, checked: bool) -> None:
         self._update_voice_icon()
@@ -1001,12 +1183,3 @@ class Pill(QWidget):
                 ]
             )
         )
-
-    def _run(self, animation: QVariantAnimation) -> None:
-        self._animations = [
-            item for item in self._animations if item.state() == QVariantAnimation.State.Running
-        ]
-        self._animations.append(animation)
-        animation.finished.connect(lambda: self._animations.remove(animation))
-        animation.finished.connect(animation.deleteLater)
-        animation.start()
