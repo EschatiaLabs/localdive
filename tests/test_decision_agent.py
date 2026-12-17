@@ -9,7 +9,7 @@ from PIL import Image
 
 from localdive.a11y.types import Element, Snapshot
 from localdive.agent.commands import Command
-from localdive.agent.decision import DecisionLoop
+from localdive.agent.decision import DecisionLoop, build_options
 from localdive.agent.executor import StepResult
 from localdive.decide.types import Decision, FieldResult
 from localdive.events import EventBus
@@ -285,6 +285,45 @@ def test_low_confidence_without_confirmer_lists_top_three_options() -> None:
     assert 'click button "Save" (48%)' in result.summary
     assert "press enter (30%)" in result.summary
     assert "the goal is complete (12%)" in result.summary
+
+
+def test_vision_choice_when_only_the_window_buttons_are_accessible() -> None:
+    """The M81 probe on macOS: a Tk window shows its three window buttons and nothing else.
+
+    Each of them scored as related to a goal with the word "button" in it, so the vision choice
+    was missing and nothing could reach the Settings button of the window.
+    """
+    buttons = (
+        Element(1, "button", "close button", None, (128, 128, 16, 16)),
+        Element(
+            2,
+            "button",
+            "this button also has an action to zoom the window",
+            None,
+            (174, 128, 16, 16),
+        ),
+        Element(3, "button", "minimize button", None, (151, 128, 16, 16)),
+    )
+    snapshot = Snapshot("Python", "Probe Notes", buttons, "ax")
+
+    options = build_options(snapshot, "find the settings button and click it", "")
+
+    assert "eyes" in {option.value for option in options}
+
+
+def test_no_vision_choice_when_the_goal_names_an_accessible_control() -> None:
+    buttons = tuple(
+        Element(index, "button", name, None, (10, 10 + index * 30, 80, 20))
+        for index, name in enumerate(("Settings", "Todo list", "Canvas", "Files"))
+    )
+
+    options = build_options(
+        Snapshot("Practice App", "Practice App", buttons, "ax"),
+        "find the settings button and click it",
+        "",
+    )
+
+    assert "eyes" not in {option.value for option in options}
 
 
 def test_empty_snapshot_uses_deixis_eyes() -> None:

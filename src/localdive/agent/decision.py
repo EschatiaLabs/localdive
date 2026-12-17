@@ -20,6 +20,7 @@ from localdive.agent.executor import Executor, StepResult
 from localdive.agent.prompts import ANSWER_PROMPT, with_context, with_wishes
 from localdive.agent.result import AgentResult, ConfirmationUnavailable, declined, failure
 from localdive.agent.route import route
+from localdive.agent.targets import normal
 from localdive.decide.types import UNKNOWN, Decider, Decision, FieldResult, Question
 from localdive.events import EventBus
 from localdive.interfaces import TTS, Actuator, Brain, Grounder, Overlay, Point, Screen, Shot
@@ -113,6 +114,13 @@ def rank_elements(
     )
 
 
+def _named_in(element: Element, goal: str, text_to_type: str) -> bool:
+    """Whether the goal says the name of the control."""
+    name = normal(element.name or element.role)
+    wanted = normal(f"{goal} {text_to_type}".strip())
+    return bool(name) and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", wanted) is not None
+
+
 def _quoted_text(goal: str) -> str:
     match = re.search(r'"([^"]+)"|\'([^\']+)\'', goal)
     if match is None:
@@ -148,7 +156,8 @@ def build_options(
     ranked = rank_elements(snapshot.elements, goal, text_to_type)
     options = [_element_option(element, text_to_type) for element in ranked[:9]]
     relevant = sum(_relevance(element, goal, text_to_type) >= 0.45 for element in ranked)
-    if eyes_available and (relevant < 3 or snapshot.source == "none"):
+    named = any(_named_in(element, goal, text_to_type) for element in ranked)
+    if eyes_available and (relevant < 3 or not named or snapshot.source == "none"):
         options.append(
             ActionOption(
                 "eyes",
