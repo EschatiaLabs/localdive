@@ -358,6 +358,8 @@ class _TemporaryOverlay:
         if self.failed:
             return
         try:
+            from PySide6.QtCore import Qt
+
             from localdive.overlay import theme
 
             layer = self._pointer.glide_to(point.x, point.y)
@@ -370,7 +372,8 @@ class _TemporaryOverlay:
                 nonlocal arrived
                 arrived = True
 
-            layer.glide_finished.connect(mark_arrived)
+            # Each glide connects once and lets go of the mark when it fired.
+            layer.glide_finished.connect(mark_arrived, Qt.ConnectionType.SingleShotConnection)
             deadline = time.monotonic() + theme.GHOST_GLIDE_MS / 1000 + 0.5
             while not arrived and time.monotonic() < deadline:
                 self._application.processEvents()

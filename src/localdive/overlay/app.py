@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from PySide6.QtCore import QObject, QTimer, Signal, Slot
+from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
@@ -256,7 +256,8 @@ class SessionOverlay(QObject):
         if layer is None or layer._glide is None:
             arrived.set()
             return
-        layer.glide_finished.connect(arrived.set)
+        # The layers live for the whole session: each arrival leaves once it fired.
+        layer.glide_finished.connect(arrived.set, Qt.ConnectionType.SingleShotConnection)
 
 
 class OverlayApp(QObject):

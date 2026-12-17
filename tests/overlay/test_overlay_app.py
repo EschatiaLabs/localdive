@@ -195,6 +195,47 @@ def test_session_overlay_glide_off_every_screen_returns_at_once(qapp, backdrop, 
     theme.set_reduced_motion(None)
 
 
+def test_session_overlay_drops_every_arrival_after_it_fires(
+    qapp, backdrop, pump, monkeypatch
+) -> None:
+    """The layers live for the whole session: a later glide must not fire an earlier arrival."""
+    theme.set_reduced_motion(False)
+
+    class CountedEvent(threading.Event):
+        def __init__(self) -> None:
+            super().__init__()
+            self.sets = 0
+
+        def set(self) -> None:
+            self.sets += 1
+            super().set()
+
+    monkeypatch.setattr(threading, "Event", CountedEvent)
+    pointer = PointerOverlay(screens=[FakeScreen()], parent=backdrop)
+    overlay = SessionOverlay(pointer, parent=backdrop)
+    layer = pointer.layers[0]
+    arrivals: list[threading.Event] = []
+    overlay._glide_requested.connect(lambda x, y, arrived: arrivals.append(arrived))
+
+    for _ in range(3):
+        returned: list[bool] = []
+        before = layer._glide
+        worker = _glide_on_a_worker(overlay, Point(690, 80), returned)
+        wait_for(
+            lambda before=before: layer._glide is not None and layer._glide is not before,
+            pump,
+            "the glide did not start",
+        )
+        layer._glide.setCurrentTime(theme.GHOST_GLIDE_MS)
+        worker.join(1)
+        assert returned == [True]
+
+    # The arrivals travel the queued signal: they are all delivered before they are counted.
+    wait_for(lambda: len(arrivals) == 3, pump, "an arrival was not delivered")
+    assert [event.sets for event in arrivals] == [1, 1, 1]
+    theme.set_reduced_motion(None)
+
+
 def test_controls_call_the_duplex_session(qapp, backdrop, pump) -> None:
     app, session = make_app(backdrop)
 
