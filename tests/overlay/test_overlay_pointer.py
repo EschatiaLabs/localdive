@@ -212,6 +212,27 @@ def test_glide_started_midway_picks_the_ghost_up_where_it_is(
     assert path[-1] == QPointF(detour)
 
 
+def test_glide_started_right_after_a_finished_one_keeps_the_ghost_visible(
+    qapp, backdrop, screens, motion
+) -> None:
+    fade_out_ms = theme.GHOST_LINGER_MS + theme.GHOST_FADE_MS
+    layer = PointerLayer(screens[0], parent=backdrop)
+    layer.glide_to(340, 180, 120)
+    _ghost_path_while_gliding(layer)
+    layer.glide_to(40, 60, fade_out_ms + 100)
+    glide = layer._glide
+    assert glide is not None
+    alphas: list[float] = []
+    while glide.state() is QAbstractAnimation.State.Running:
+        QTest.qWait(10)
+        alphas.append(layer._ghost_alpha)
+
+    dimmed = sum(alpha < 1.0 for alpha in alphas)
+    assert alphas and dimmed == 0, (len(alphas), dimmed)
+    QTest.qWait(fade_out_ms + 100)
+    assert layer._ghost_alpha == 0.0
+
+
 def test_reduced_motion_puts_the_ghost_on_the_target_at_once(
     qapp, backdrop, screens, reduced_motion
 ) -> None:

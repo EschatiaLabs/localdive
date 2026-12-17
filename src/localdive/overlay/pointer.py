@@ -151,6 +151,7 @@ class PointerLayer(QWidget):
         start = self._ghost if self._ghost is not None else self._cursor_start()
         self._stop_anim("_glide")
         self._stop_anim("_fade")
+        self._linger.stop()
         self._ghost_alpha = 1.0
         if duration_ms <= 0 or motion_duration() == 0:
             self._ghost = target
