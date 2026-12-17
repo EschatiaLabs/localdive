@@ -6,7 +6,7 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 
 ### Fixed
 
-- The overlay no longer crashes when the ghost cursor paints at the same moment Python collects garbage: the ghost polygon is built before the paint, not during it.
+- The overlay no longer crashes when Python collects garbage while the ghost cursor paints. The ghost polygon is now built when the cursor moves.
 
 ### Changed
 
