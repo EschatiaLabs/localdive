@@ -116,7 +116,7 @@ def rank_elements(
 
 def _named_in(element: Element, goal: str, text_to_type: str) -> bool:
     """Whether the goal says the name of the control."""
-    name = normal(element.name or element.role)
+    name = normal(element.name or "")
     wanted = normal(f"{goal} {text_to_type}".strip())
     return bool(name) and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", wanted) is not None
 

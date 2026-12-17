@@ -370,6 +370,21 @@ def test_vision_choice_when_only_the_window_buttons_are_accessible() -> None:
     assert "eyes" in {option.value for option in options}
 
 
+def test_vision_choice_when_relevant_controls_are_unnamed() -> None:
+    buttons = tuple(
+        Element(index, "button", "", None, (10, 10 + index * 30, 80, 20))
+        for index in range(3)
+    )
+
+    options = build_options(
+        Snapshot("Practice App", "Practice App", buttons, "ax"),
+        "click the settings button",
+        "",
+    )
+
+    assert "eyes" in {option.value for option in options}
+
+
 def test_no_vision_choice_when_the_goal_names_an_accessible_control() -> None:
     buttons = tuple(
         Element(index, "button", name, None, (10, 10 + index * 30, 80, 20))
