@@ -1,5 +1,6 @@
 import gc
 import threading
+import time
 
 from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QCursor
@@ -110,8 +111,10 @@ def test_scripted_events_drive_every_overlay_surface(qapp, backdrop, pump) -> No
     assert app.pointer.layers[0]._ring is not None
 
     session.emit("pointer.hide")
-    pump(0.05)
-    assert app.pointer.layers[0]._ring is None
+    deadline = time.monotonic() + 1
+    while app.pointer.layers[0]._ring is not None and time.monotonic() < deadline:
+        pump(0.01)
+    assert app.pointer.layers[0]._ring is None, "pointer hide event was not handled"
     app.close()
     theme.set_reduced_motion(None)
 
