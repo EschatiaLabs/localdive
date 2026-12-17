@@ -1,9 +1,11 @@
 import sys
+from collections.abc import Iterator
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtCore import QPoint, QRect, Qt
+from PySide6.QtCore import QAbstractAnimation, QPoint, QPointF, QRect, Qt
 from PySide6.QtGui import QGuiApplication
+from PySide6.QtTest import QTest
 
 from localdive.overlay import theme
 from localdive.overlay.pointer import PointerLayer, PointerOverlay, exclude_from_capture
@@ -121,6 +123,37 @@ def test_pointer_callout_prefers_the_reading_start_side(qapp, backdrop, screens)
 
     assert ltr_box.left() > anchor.x()
     assert rtl_box.right() < anchor.x()
+
+
+@pytest.fixture
+def motion() -> Iterator[None]:
+    """Run the animations. The overlay fixture switches them off."""
+    theme.set_reduced_motion(False)
+    yield
+    theme.set_reduced_motion(None)
+
+
+def _ghost_path_while_gliding(layer: PointerLayer) -> list[QPointF]:
+    """The ghost position at every event loop pass until the running glide ends."""
+    glide = layer._glide
+    assert glide is not None
+    path = []
+    while glide.state() is QAbstractAnimation.State.Running:
+        QTest.qWait(10)
+        path.append(QPointF(layer._ghost))
+    return path
+
+
+def test_ghost_glides_from_its_start_towards_its_target(qapp, backdrop, screens, motion) -> None:
+    layer = PointerLayer(screens[0], parent=backdrop)
+    start, target = QPoint(40, 60), QPoint(340, 180)
+    layer.glide_to(start.x(), start.y(), 0)
+    layer.glide_to(target.x(), target.y(), 120)
+    path = _ghost_path_while_gliding(layer)
+
+    assert any(
+        start.x() < p.x() < target.x() and start.y() < p.y() < target.y() for p in path
+    ), (len(path), path[0], path[-1])
 
 
 def test_hide_for_capture_restores_only_visible_layers(overlay: PointerOverlay) -> None:
