@@ -4,6 +4,10 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Fixed
+
+- The ghost pointer glides to its target. Before, it stayed where it started and faded out there.
+
 ## [0.2.0] - 2026-12-17
 
 ### Added

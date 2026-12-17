@@ -133,6 +133,17 @@ def motion() -> Iterator[None]:
     theme.set_reduced_motion(None)
 
 
+@pytest.fixture
+def reduced_motion() -> Iterator[None]:
+    theme.set_reduced_motion(True)
+    yield
+    theme.set_reduced_motion(None)
+
+
+def _is_between(point: QPointF, start: QPoint, target: QPoint) -> bool:
+    return start.x() < point.x() < target.x() and start.y() < point.y() < target.y()
+
+
 def _ghost_path_while_gliding(layer: PointerLayer) -> list[QPointF]:
     """The ghost position at every event loop pass until the running glide ends."""
     glide = layer._glide
@@ -144,6 +155,18 @@ def _ghost_path_while_gliding(layer: PointerLayer) -> list[QPointF]:
     return path
 
 
+def _ghost_partway(layer: PointerLayer, start: QPoint, target: QPoint) -> QPointF | None:
+    """The ghost position once it lies between the two points, or None if the glide ends first."""
+    glide = layer._glide
+    assert glide is not None
+    while glide.state() is QAbstractAnimation.State.Running:
+        QTest.qWait(10)
+        ghost = QPointF(layer._ghost)
+        if _is_between(ghost, start, target):
+            return ghost
+    return None
+
+
 def test_ghost_glides_from_its_start_towards_its_target(qapp, backdrop, screens, motion) -> None:
     layer = PointerLayer(screens[0], parent=backdrop)
     start, target = QPoint(40, 60), QPoint(340, 180)
@@ -151,9 +174,57 @@ def test_ghost_glides_from_its_start_towards_its_target(qapp, backdrop, screens,
     layer.glide_to(target.x(), target.y(), 120)
     path = _ghost_path_while_gliding(layer)
 
-    assert any(
-        start.x() < p.x() < target.x() and start.y() < p.y() < target.y() for p in path
-    ), (len(path), path[0], path[-1])
+    assert any(_is_between(p, start, target) for p in path), (len(path), path[0], path[-1])
+
+
+def test_ghost_ends_on_its_target_before_it_reports_that_it_finished(
+    qapp, backdrop, screens, motion
+) -> None:
+    layer = PointerLayer(screens[0], parent=backdrop)
+    finished: list[QPointF] = []
+    layer.glide_finished.connect(lambda: finished.append(QPointF(layer._ghost)))
+    layer.glide_to(340, 180, 120)
+    _ghost_path_while_gliding(layer)
+
+    assert layer._ghost == QPointF(340, 180)
+    assert finished == [QPointF(340, 180)]
+
+
+def test_glide_started_midway_picks_the_ghost_up_where_it_is(
+    qapp, backdrop, screens, motion
+) -> None:
+    layer = PointerLayer(screens[0], parent=backdrop)
+    start, target, detour = QPoint(40, 60), QPoint(340, 180), QPoint(60, 200)
+    layer.glide_to(start.x(), start.y(), 0)
+    layer.glide_to(target.x(), target.y(), 120)
+    partway = _ghost_partway(layer, start, target)
+    assert partway is not None
+
+    layer.glide_to(detour.x(), detour.y(), 120)
+
+    assert layer._ghost == partway
+    path = _ghost_path_while_gliding(layer)
+    assert all(
+        min(partway.x(), detour.x()) <= p.x() <= max(partway.x(), detour.x())
+        and partway.y() <= p.y() <= detour.y()
+        for p in path
+    ), path
+    assert path[-1] == QPointF(detour)
+
+
+def test_reduced_motion_puts_the_ghost_on_the_target_at_once(
+    qapp, backdrop, screens, reduced_motion
+) -> None:
+    layer = PointerLayer(screens[0], parent=backdrop)
+    finished: list[QPointF] = []
+    layer.glide_finished.connect(lambda: finished.append(QPointF(layer._ghost)))
+    layer.glide_to(340, 180, 120)
+
+    assert layer._ghost == QPointF(340, 180)
+    assert layer._glide is None
+    assert finished == [QPointF(340, 180)]
+    QTest.qWait(200)
+    assert layer._ghost == QPointF(340, 180)
 
 
 def test_hide_for_capture_restores_only_visible_layers(overlay: PointerOverlay) -> None:

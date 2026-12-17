@@ -161,6 +161,8 @@ class PointerLayer(QWidget):
         self._ghost = start
         anim = QVariantAnimation(self)
         anim.setDuration(duration_ms)
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
         anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         anim.valueChanged.connect(lambda value: self._on_glide(start, target, float(value)))
         anim.finished.connect(self.glide_finished)
