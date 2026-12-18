@@ -9,7 +9,7 @@
 
 <p align="center">
   <b>OpenAI Skydive 的完全本地、免费开源替代方案。</b><br>
-  和电脑说话。它会用本机运行的模型倾听、回答并完成任务。
+  它会用本机运行的模型倾听、回答并完成任务。
 </p>
 
 <!-- mcp-name: io.github.EschatiaLabs/localdive -->

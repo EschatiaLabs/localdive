@@ -9,7 +9,7 @@
 
 <p align="center">
   <b>OpenAI Skydive의 완전 로컬 무료 오픈 소스 대안입니다.</b><br>
-  컴퓨터에 말하면 내 컴퓨터에서 실행되는 로컬 모델이 듣고, 답하고, 작업을 수행합니다.
+  내 컴퓨터에서 실행되는 로컬 모델이 듣고, 답하고, 작업을 수행합니다.
 </p>
 
 <!-- mcp-name: io.github.EschatiaLabs/localdive -->
