@@ -1,5 +1,5 @@
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import asdict
 from pathlib import Path
@@ -21,6 +21,7 @@ from localdive.agent.result import AgentResult, ConfirmationUnavailable, failure
 from localdive.config import load_config, resolve_model
 from localdive.decide.types import Decider
 from localdive.events import EventBus
+from localdive.grounding.ensemble import DEFAULT_AGREE_PX, EnsembleGrounder
 from localdive.grounding.grounder import VLMLocator, adapter_for
 from localdive.interfaces import STT, TTS, Actuator, Brain, Grounder, Overlay, Point, Screen, Shot
 from localdive.perception.screen import MSSScreen, downscale, png_base64
@@ -29,6 +30,7 @@ from localdive.providers import make_brain
 from localdive.report import logged_run
 from localdive.safety.killswitch import KillSwitch
 from localdive.safety.policy import SafetyPolicy
+from localdive.safety.takeover import TakeoverWatcher
 
 if TYPE_CHECKING:
     from localdive.voice.setup import VoiceSetup
@@ -62,7 +64,8 @@ class Runtime:
         self.windows = windows or make_windows()
         self.bus = bus or EventBus()
         self.stop = stop or KillSwitch()
-        self.screen = screen or MSSScreen()
+        pinned = int(config.get("monitor") or 0) or None
+        self.screen = screen or MSSScreen(monitor=pinned)
         self.overlay = overlay
         self.tts = tts
         self.stt = stt
@@ -108,8 +111,47 @@ class Runtime:
                     return self._grounder
                 brain = optional_brain
                 adapter = adapter_for("generic-json")
-            self._grounder = VLMLocator(brain, adapter)
+            primary = VLMLocator(brain, adapter)
+            advisor_cfg = self.config.get("eyes", {}).get("advisor")
+            if isinstance(advisor_cfg, dict) and advisor_cfg.get("enabled", True):
+                advisor_settings = self._advisor_settings(advisor_cfg)
+                if advisor_settings is not None:
+                    advisor_brain = make_brain(
+                        advisor_settings, role="eyes", on_event=self._model_event
+                    )
+                    advisor_adapter = adapter_for(
+                        str(advisor_settings.get("adapter", "generic-json")),
+                        str(advisor_settings.get("model", "")),
+                    )
+                    advisor_locator = VLMLocator(advisor_brain, advisor_adapter)
+                    referee = self.get_optional_brain()
+                    if referee is None or not getattr(referee, "vision", False):
+                        referee = (
+                            advisor_brain if getattr(advisor_brain, "vision", False) else None
+                        )
+                    mode = str(advisor_cfg.get("mode", "fallback")).lower()
+                    agree_px = float(advisor_cfg.get("agree_px", DEFAULT_AGREE_PX))
+                    self._grounder = EnsembleGrounder(
+                        primary,
+                        advisor_locator,
+                        mode=mode,  # type: ignore[arg-type]
+                        agree_px=agree_px,
+                        referee=referee,
+                    )
+                    return self._grounder
+            self._grounder = primary
         return self._grounder
+
+    def _advisor_settings(self, advisor_cfg: dict[str, Any]) -> dict[str, Any] | None:
+        if advisor_cfg.get("model"):
+            return dict(advisor_cfg)
+        if not self.config.get("brain", {}).get("model"):
+            return None
+        base = resolve_model(self.config, "brain")
+        overrides = {
+            k: v for k, v in advisor_cfg.items() if k not in {"enabled", "mode", "agree_px"}
+        }
+        return {**base, **overrides}
 
     def get_decider(self) -> Decider:
         if self._decider is None:
@@ -419,13 +461,31 @@ def route(request: str, context: str = "") -> str:
     )
 
 
+def _watch_takeover(runtime: Runtime, mode: str) -> AbstractContextManager[Any]:
+    """Pause the kill switch when the user moves the mouse during an active task."""
+    if mode == "show" or runtime.config.get("dry_run") or not runtime.config.get("takeover", True):
+        return nullcontext()
+    if runtime._actuator is not None and not hasattr(runtime._actuator, "backend"):
+        return nullcontext()
+    try:
+        actuator = runtime.get_actuator()
+        backend = getattr(actuator, "backend", None)
+        position = getattr(backend, "position", None)
+        if not callable(position):
+            return nullcontext()
+        position()
+    except Exception:
+        return nullcontext()
+    return TakeoverWatcher(runtime.stop, position, actuator=actuator, bus=runtime.bus)
+
+
 def run_task(goal: str, mode: str = "do", max_steps: int = 25, context: str = "") -> dict[str, Any]:
     """Finish a whole request. context is the conversation so far, kept apart from the request."""
     try:
         runtime = _get_runtime()
     except Exception as exc:
         return _failed(exc)
-    with logged_run(runtime.bus, goal, runtime.config):
+    with logged_run(runtime.bus, goal, runtime.config), _watch_takeover(runtime, mode):
         try:
             commands = parse(goal)
             result = (

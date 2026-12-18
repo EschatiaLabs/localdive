@@ -11,7 +11,8 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
-from typing import Any, TextIO
+from pathlib import Path
+from typing import Annotated, Any, TextIO
 
 import typer
 
@@ -36,6 +37,7 @@ from localdive.install import (
 )
 from localdive.interfaces import Point
 from localdive.linux_session import NO_DESKTOP
+from localdive.overlay.compositor import x11_compositor_running
 from localdive.providers import OllamaClient, ProviderError
 from localdive.providers.detect import detect_runtimes
 from localdive.report import (
@@ -59,6 +61,8 @@ autostart_app = typer.Typer(help="Start localdive automatically after login.")
 app.add_typer(models_app, name="models")
 app.add_typer(config_app, name="config")
 app.add_typer(autostart_app, name="autostart")
+benchmark_app = typer.Typer(help="Measure localdive latency.")
+app.add_typer(benchmark_app, name="benchmark")
 _INSTALL_URL = "https://github.com/EschatiaLabs/localdive#install"
 
 
@@ -201,6 +205,65 @@ def root(
         raise typer.Exit
     if ctx.invoked_subcommand is None:
         up()
+
+
+@benchmark_app.command("duplex")
+def benchmark_duplex(
+    real: bool = typer.Option(False, "--real", help="Use configured models and microphone."),
+    warmup: int = typer.Option(1, "--warmup", min=0, help="Warm-up cycles."),
+    runs: int = typer.Option(3, "--runs", min=1, help="Measured cycles."),
+    timeout: float = typer.Option(60.0, "--timeout", min=0.1, help="Seconds per phase."),
+    output: Annotated[Path, typer.Option("--output", "-o", help="Destination JSON report.")] = (
+        Path("duplex-benchmark.json")
+    ),
+) -> None:
+    """Benchmark a duplex session with fake components or guided live input."""
+    from localdive.benchmark.duplex import METRICS, fake_run
+
+    if real:
+        from localdive.benchmark.live import live_run
+
+        try:
+            data = live_run(warmup, runs, timeout, typer.echo)
+        except (RuntimeError, ImportError, OSError) as exc:
+            typer.echo(f"Could not run the live benchmark: {exc}", err=True)
+            from localdive.benchmark.duplex import report
+
+            data = report("real", [], [])
+            data["startup_error"] = "session_start_failed"
+    else:
+        data = fake_run(warmup, runs)
+    try:
+        output.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    except OSError as exc:
+        typer.echo(f"Could not write the report: {exc}", err=True)
+        raise typer.Exit(1) from None
+    for group in ("warmup", "measured"):
+        typer.echo(f"\n{group}")
+        typer.echo(
+            f"{'Metric':32} {'Count':>5} {'Median ms':>10} {'p90 ms':>10} "
+            f"{'Failed':>6} {'Timeout':>7}"
+        )
+        for name in METRICS:
+            row = data[group]["summary"][name]
+            median = f"{row['median_ms']:.2f}" if row["median_ms"] is not None else "-"
+            p90 = f"{row['p90_ms']:.2f}" if row["p90_ms"] is not None else "-"
+            typer.echo(
+                f"{name:32} {row['count']:5} {median:>10} {p90:>10} "
+                f"{row['failed']:6} {row['timeouts']:7}"
+            )
+        for phase, counts in data[group]["phase_status"].items():
+            typer.echo(
+                f"{phase} attempts  completed={counts['completed']} "
+                f"failed={counts['failed']} timeout={counts['timeout']}"
+            )
+    typer.echo(f"Report written to {output}")
+    if (
+        data.get("startup_error")
+        or any(attempt["status"] != "completed" for attempt in data["measured"]["attempts"])
+        or any(r["failed"] or r["timeouts"] for r in data["measured"]["summary"].values())
+    ):
+        raise typer.Exit(1)
 
 
 @app.command("up")
@@ -346,6 +409,38 @@ class _TemporaryOverlay:
                 self._pointer.show_box(point.box, label or point.note)
             self._shown = True
             self._application.processEvents()
+        except Exception as error:
+            self._fail(error)
+
+    def glide_to(self, point: Point) -> None:
+        """Glide the ghost cursor to the point, then return once it arrived.
+
+        The command runs on Qt's own thread, so the wait pumps the event loop. A bound keeps
+        a stuck animation from holding the action back.
+        """
+        if self.failed:
+            return
+        try:
+            from PySide6.QtCore import Qt
+
+            from localdive.overlay import theme
+
+            layer = self._pointer.glide_to(point.x, point.y)
+            if layer is None or layer._glide is None:
+                return
+            self._shown = True
+            arrived = False
+
+            def mark_arrived() -> None:
+                nonlocal arrived
+                arrived = True
+
+            # Each glide connects once and lets go of the mark when it fired.
+            layer.glide_finished.connect(mark_arrived, Qt.ConnectionType.SingleShotConnection)
+            deadline = time.monotonic() + theme.GHOST_GLIDE_MS / 1000 + 0.5
+            while not arrived and time.monotonic() < deadline:
+                self._application.processEvents()
+                time.sleep(0.01)
         except Exception as error:
             self._fail(error)
 
@@ -556,6 +651,7 @@ def point(
         )
         if runtime.overlay is not None:
             runtime.overlay.show_point(located, located.note)
+            runtime.overlay.glide_to(located)
         typer.echo(f"Pointed at {located.x},{located.y}")
         _echo_target_box(located.box)
         if not had_overlay and (temporary is None or temporary.failed):
@@ -792,9 +888,16 @@ def _voice_checks(config: dict[str, Any]) -> Iterator[Check]:
             "permission.",
         )
         if inputs:
+            configured = config.get("listen", {}).get("input_device")
             default = next((device for device in inputs if device.default_input), inputs[0])
-            latency = audio.measure_latency(device=default.index)
-            yield Check("Audio latency", "ok", f"{latency:.1f} ms round trip")
+            target = configured if configured is not None else default.index
+            latency = audio.measure_latency(device=target)
+            detail = (
+                f"{latency:.1f} ms round trip ({configured})"
+                if configured is not None
+                else f"{latency:.1f} ms round trip"
+            )
+            yield Check("Audio latency", "ok", detail)
     except audio.AudioError as error:
         yield Check(
             "Audio devices",
@@ -823,6 +926,24 @@ def _system_checks() -> Iterator[Check]:
             )
         elif os.environ.get("DISPLAY"):
             yield Check("Display", "ok", "X11")
+            compositor = x11_compositor_running()
+            if compositor is None:
+                yield Check(
+                    "X11 compositor",
+                    "not checked",
+                    "Could not determine whether a compositing manager is running",
+                )
+            elif compositor:
+                yield Check("X11 compositor", "ok", "Compositing manager is running")
+            else:
+                yield Check(
+                    "X11 compositor",
+                    "note",
+                    "No compositing manager is running; the pointer overlay falls "
+                    "back to a shaped window",
+                    "Install and start a compositing manager such as picom "
+                    "(or xcompmgr) for translucent overlay windows.",
+                )
         else:
             yield Check("Display", "fix", "No display detected", NO_DESKTOP)
     if sys.platform == "win32":
@@ -989,6 +1110,18 @@ def config_show() -> None:
     typer.echo(tomli_w.dumps(load_config()), nl=False)
 
 
+def _editor_command() -> list[str]:
+    default = "notepad" if sys.platform == "win32" else "vi"
+    raw = (os.environ.get("EDITOR") or "").strip() or default
+    if sys.platform == "win32":
+        parts = shlex.split(raw, posix=False)
+        return [
+            part[1:-1] if len(part) >= 2 and part[0] == part[-1] and part[0] in {'"', "'"} else part
+            for part in parts
+        ]
+    return shlex.split(raw)
+
+
 @config_app.command("edit")
 def config_edit() -> None:
     """Open the configuration file in your editor."""
@@ -1000,8 +1133,12 @@ def config_edit() -> None:
             f"{path} holds only what differs from the {config['profile']} profile. "
             "'localdive config show' prints every setting."
         )
-    editor = shlex.split(os.environ.get("EDITOR", "vi"))
-    result = subprocess.run([*editor, str(path)], check=False)
+    try:
+        editor = _editor_command()
+        result = subprocess.run([*editor, str(path)], check=False)
+    except (OSError, ValueError) as error:
+        typer.echo(describe_error(error), err=True)
+        raise typer.Exit(1) from None
     if result.returncode:
         raise typer.Exit(result.returncode)
 

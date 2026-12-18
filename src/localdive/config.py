@@ -21,11 +21,15 @@ CONTEXTS = {"brain": 8192, "decider": 8192, "eyes": 4096}
 
 _DEFAULTS: dict[str, Any] = {
     "profile": "balanced",
+    # 0: follow the monitor under the cursor; 1..N: pin capture and grounding to that monitor.
+    "monitor": 0,
     "max_side": 1280,
     "max_steps": 25,
     "planner": "decision",
     "act_min_confidence": 0.6,
     "cursor_speed": 0.2,
+    # Pause when the user moves the mouse during a task, then resume once still.
+    "takeover": True,
     "dry_run": False,
     "allow_risky": False,
     # Empty: the language of the system.
@@ -96,7 +100,7 @@ def resolve_decider(config: dict[str, Any]) -> dict[str, Any]:
 
 
 def _connection(settings: dict[str, Any]) -> dict[str, Any]:
-    keys = ("base_url", "api_key", "timeout", "load_timeout", "context")
+    keys = ("base_url", "api_key", "prefer_ipv4", "timeout", "load_timeout", "context")
     return {key: settings[key] for key in keys if key in settings}
 
 

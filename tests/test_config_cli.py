@@ -12,9 +12,11 @@ from typing import Any
 import anyio
 import pytest
 from click import unstyle
+from PIL import Image
 from typer.testing import CliRunner
 
 from localdive import api, cli, report
+from localdive.a11y.types import Snapshot
 from localdive.agent.result import AgentResult
 from localdive.config import (
     available_deciders,
@@ -26,7 +28,8 @@ from localdive.config import (
     save_config,
 )
 from localdive.events import EventBus
-from localdive.interfaces import Point
+from localdive.interfaces import Point, Shot
+from localdive.perception.windows import NoWindows, Window
 from localdive.providers.detect import RuntimeInfo
 from localdive.session.events import Event
 from localdive.session.events import EventBus as SessionEventBus
@@ -174,6 +177,12 @@ def test_voice_doctor_marks_default_microphone(monkeypatch: pytest.MonkeyPatch) 
     assert "USB Mic (Core Audio)" in microphone.detail
     assert "Built-in Mic (Core Audio) [default]" in microphone.detail
     assert measured == [1]
+
+    measured.clear()
+    configured_checks = list(cli._voice_checks({"listen": {"input_device": "USB Mic"}}))
+    latency_check = next(check for check in configured_checks if check.name == "Audio latency")
+    assert measured == ["USB Mic"]
+    assert "USB Mic" in latency_check.detail
 
 
 def test_missing_optional_extras_link_the_source_install(
@@ -538,10 +547,14 @@ class FakeTemporaryOverlay:
     def __init__(self) -> None:
         self.failed = False
         self.points: list[Point] = []
+        self.glides: list[tuple[int, int]] = []
         self.closed: list[bool] = []
 
     def show_point(self, point: Point, label: str = "") -> None:
         self.points.append(point)
+
+    def glide_to(self, point: Point) -> None:
+        self.glides.append((point.x, point.y))
 
     def close(self, linger: bool = True) -> None:
         self.closed.append(linger)
@@ -593,6 +606,36 @@ def test_point_without_running_overlay_uses_temporary_overlay(
     ]
     assert overlay.closed == [True]
     assert "Run `localdive up`" not in result.stdout
+
+
+def test_point_glides_the_ghost_to_the_target(monkeypatch: pytest.MonkeyPatch) -> None:
+    runtime = SimpleNamespace(bus=EventBus(), overlay=None)
+    overlay = FakeTemporaryOverlay()
+    monkeypatch.setattr(api, "configure", lambda config: None)
+    monkeypatch.setattr(api, "_get_runtime", lambda: runtime)
+
+    def attach(current: SimpleNamespace) -> FakeTemporaryOverlay:
+        current.overlay = overlay
+        return overlay
+
+    monkeypatch.setattr(cli, "_attach_temporary_overlay", attach)
+    monkeypatch.setattr(
+        api,
+        "locate",
+        lambda what: {
+            "ok": True,
+            "x": 20,
+            "y": 30,
+            "box": (10, 20, 30, 40),
+            "note": "Save button",
+        },
+    )
+
+    result = CliRunner().invoke(cli.app, ["point", "Save"])
+
+    assert result.exit_code == 0
+    assert overlay.glides == [(20, 30)]
+    assert overlay.closed == [True]
 
 
 def test_point_headless_prints_coordinates_box_and_up_hint(
@@ -788,8 +831,23 @@ def test_config_path_show_and_version(monkeypatch: pytest.MonkeyPatch, tmp_path:
 
     assert str(tmp_path / "settings.toml") in path_result.stdout
     assert 'model = "qwen3.5:2b"' in show_result.stdout
-    assert version_result.stdout == "localdive 0.2.0\n"
+    assert version_result.stdout == "localdive 0.2.3\n"
     assert flag_result.stdout == version_result.stdout
+
+
+def test_doctor_reports_missing_x11_compositor(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cli.sys, "platform", "linux")
+    monkeypatch.setattr(cli, "x11_compositor_running", lambda: False)
+    monkeypatch.setenv("DISPLAY", ":99")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+
+    checks = {check.name: check for check in cli._system_checks()}
+
+    compositor = checks["X11 compositor"]
+    # The shaped fallback keeps the overlay working, so this must not fail doctor.
+    assert compositor.status == "note"
+    assert "No compositing manager is running" in compositor.detail
+    assert "picom" in compositor.fix
 
 
 def test_config_edit_opens_only_the_differences_and_says_so(
@@ -798,7 +856,8 @@ def test_config_edit_opens_only_the_differences_and_says_so(
     path = tmp_path / "config.toml"
     monkeypatch.setattr(cli, "config_path", lambda: path)
     monkeypatch.setattr(cli, "load_config", lambda: profile_config("tiny"))
-    monkeypatch.setenv("EDITOR", "true")
+    noop_editor = f'"{sys.executable}" -c pass' if sys.platform == "win32" else "true"
+    monkeypatch.setenv("EDITOR", noop_editor)
 
     first = CliRunner().invoke(cli.app, ["config", "edit"])
     again = CliRunner().invoke(cli.app, ["config", "edit"])
@@ -809,6 +868,52 @@ def test_config_edit_opens_only_the_differences_and_says_so(
     assert "localdive config show" in first.output
     assert again.exit_code == 0, again.output
     assert "holds only" not in again.output
+
+
+def test_config_edit_windows_defaults_and_quoted_paths(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text('profile = "tiny"\n', encoding="utf-8")
+    seen: list[list[str]] = []
+
+    def fake_run(cmd: list[str], check: bool = False) -> SimpleNamespace:
+        seen.append(cmd)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(cli.sys, "platform", "win32")
+    monkeypatch.setattr(cli, "config_path", lambda: path)
+    monkeypatch.setattr(cli.subprocess, "run", fake_run)
+    monkeypatch.delenv("EDITOR", raising=False)
+
+    default_res = CliRunner().invoke(cli.app, ["config", "edit"])
+    assert default_res.exit_code == 0, default_res.output
+    assert seen[-1] == ["notepad", str(path)]
+
+    monkeypatch.setenv("EDITOR", r'"C:\Program Files\Editor\ed.exe" --wait')
+    quoted_res = CliRunner().invoke(cli.app, ["config", "edit"])
+    assert quoted_res.exit_code == 0, quoted_res.output
+    assert seen[-1] == [r"C:\Program Files\Editor\ed.exe", "--wait", str(path)]
+
+
+def test_config_edit_reports_missing_editor_cleanly(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text('profile = "tiny"\n', encoding="utf-8")
+
+    def missing_run(cmd: list[str], check: bool = False) -> SimpleNamespace:
+        raise FileNotFoundError(2, "No such file or directory", cmd[0])
+
+    monkeypatch.setattr(cli, "config_path", lambda: path)
+    monkeypatch.setattr(cli.subprocess, "run", missing_run)
+    monkeypatch.setenv("EDITOR", "nonexistent-editor-binary")
+
+    result = CliRunner().invoke(cli.app, ["config", "edit"])
+
+    assert result.exit_code == 1
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+    assert "nonexistent-editor-binary" in result.output or "No such file" in result.output
 
 
 def fake_task(
@@ -972,10 +1077,25 @@ def test_logs_prints_the_last_run_without_typed_text(
     assert "Decision action: click Save (80%)" in result.output
 
 
+class FakeScreen:
+    def capture(self, monitor: int | None = None) -> Shot:
+        return Shot(Image.new("RGB", (4, 2), "white"), 1, (0, 0), 1.0)
+
+
+class FakeGrounder:
+    def locate(self, shot: Shot, target: str, window: Window | None = None) -> Point:
+        return Point(25, 50)
+
+
+class FakeElements:
+    def snapshot(self, *_: object, **__: object) -> Snapshot:
+        return Snapshot("", "", (), "fake")
+
+
 def test_every_way_to_run_a_request_is_logged_once(
     monkeypatch: pytest.MonkeyPatch, run_log: Path
 ) -> None:
-    from mcp.shared.memory import create_connected_server_and_client_session
+    from mcp import Client
 
     from localdive.mcp_server import create_server
 
@@ -987,14 +1107,20 @@ def test_every_way_to_run_a_request_is_logged_once(
             self.bus.emit("plan", commands=["click Save"])
             return AgentResult(True, "Finished", 1, code="done")
 
-    runtime = api.Runtime(profile_config("tiny"))
+    runtime = api.Runtime(
+        profile_config("tiny"),
+        screen=FakeScreen(),
+        grounder=FakeGrounder(),
+        elements=FakeElements(),
+        windows=NoWindows("no desktop in tests"),
+    )
     monkeypatch.setattr(api, "configure", lambda config: None)
     monkeypatch.setattr(api, "_get_runtime", lambda: runtime)
     monkeypatch.setattr(api, "_loop", lambda runtime, mode: Loop(runtime.bus))
     monkeypatch.setattr(cli, "_attach_temporary_overlay", lambda runtime: None)
 
     async def over_mcp() -> None:
-        async with create_connected_server_and_client_session(create_server()) as session:
+        async with Client(create_server()) as session:
             await session.call_tool("run_task", {"goal": "Click Save"})
 
     ways = {

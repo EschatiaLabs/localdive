@@ -2,23 +2,29 @@ import gc
 import threading
 import time
 
-from PySide6.QtCore import QRect, Qt
+from PySide6.QtCore import QCoreApplication, QEvent, QPointF, QRect, Qt
 from PySide6.QtGui import QCursor
 from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QWidget
 
 from localdive.events import EventBus as ApplicationEventBus
+from localdive.interfaces import Point
 from localdive.overlay import strings, theme
-from localdive.overlay.app import FakeSession, OverlayApp
+from localdive.overlay.app import FakeSession, OverlayApp, SessionOverlay
 from localdive.overlay.pill import ActionState, Pill
 from localdive.overlay.pointer import PointerOverlay
 
 
 class FakeScreen:
+    def __init__(self, name: str = "screen", rect: QRect | None = None) -> None:
+        self._name = name
+        self._rect = rect if rect is not None else QRect(0, 0, 800, 500)
+
     def name(self) -> str:
-        return "screen"
+        return self._name
 
     def geometry(self) -> QRect:
-        return QRect(0, 0, 800, 500)
+        return QRect(self._rect)
 
     def devicePixelRatio(self) -> float:
         return 1.0
@@ -135,6 +141,253 @@ def test_scripted_events_drive_every_overlay_surface(qapp, backdrop, pump) -> No
     assert app.pointer.layers[0]._ring is None, "pointer hide event was not handled"
     app.close()
     theme.set_reduced_motion(None)
+
+
+def _glide_on_a_worker(overlay: SessionOverlay, point: Point, returned: list[bool]) -> None:
+    worker = threading.Thread(
+        target=lambda: (overlay.glide_to(point), returned.append(True)), daemon=True
+    )
+    worker.start()
+    return worker
+
+
+def test_session_overlay_reports_the_arrival_of_the_ghost(qapp, backdrop, pump) -> None:
+    theme.set_reduced_motion(False)
+    pointer = PointerOverlay(screens=[FakeScreen()], parent=backdrop)
+    overlay = SessionOverlay(pointer, parent=backdrop)
+    returned: list[bool] = []
+
+    worker = _glide_on_a_worker(overlay, Point(690, 80), returned)
+    layer = pointer.layers[0]
+    wait_for(lambda: layer._glide is not None, pump, "the glide did not start")
+    assert not returned
+
+    layer._glide.setCurrentTime(theme.GHOST_GLIDE_MS)
+    worker.join(1)
+
+    assert returned == [True]
+    assert layer._ghost == QPointF(690, 80)
+    theme.set_reduced_motion(None)
+
+
+def test_session_overlay_glide_jumps_at_once_under_reduced_motion(qapp, backdrop, pump) -> None:
+    theme.set_reduced_motion(True)
+    pointer = PointerOverlay(screens=[FakeScreen()], parent=backdrop)
+    overlay = SessionOverlay(pointer, parent=backdrop)
+    returned: list[bool] = []
+
+    worker = _glide_on_a_worker(overlay, Point(690, 80), returned)
+    wait_for(lambda: returned == [True], pump, "the jump was not reported")
+    worker.join(1)
+
+    layer = pointer.layers[0]
+    assert layer._glide is None
+    assert layer._ghost == QPointF(690, 80)
+    theme.set_reduced_motion(None)
+
+
+def test_session_overlay_glide_off_every_screen_returns_at_once(qapp, backdrop, pump) -> None:
+    theme.set_reduced_motion(False)
+    pointer = PointerOverlay(screens=[FakeScreen()], parent=backdrop)
+    overlay = SessionOverlay(pointer, parent=backdrop)
+    returned: list[bool] = []
+
+    worker = _glide_on_a_worker(overlay, Point(9000, 80), returned)
+    wait_for(lambda: returned == [True], pump, "the miss was not reported")
+    worker.join(1)
+
+    assert pointer.layers[0]._ghost is None
+    theme.set_reduced_motion(None)
+
+
+def test_session_overlay_drops_every_arrival_after_it_fires(
+    qapp, backdrop, pump, monkeypatch
+) -> None:
+    """The layers live for the whole session: a later glide must not fire an earlier arrival."""
+    theme.set_reduced_motion(False)
+
+    class CountedEvent(threading.Event):
+        def __init__(self) -> None:
+            super().__init__()
+            self.sets = 0
+
+        def set(self) -> None:
+            self.sets += 1
+            super().set()
+
+    monkeypatch.setattr(threading, "Event", CountedEvent)
+    try:
+        pointer = PointerOverlay(screens=[FakeScreen()], parent=backdrop)
+        overlay = SessionOverlay(pointer, parent=backdrop)
+        layer = pointer.layers[0]
+        arrivals: list[CountedEvent] = []
+
+        for _ in range(3):
+            returned: list[bool] = []
+            before = layer._glide
+            worker = _glide_on_a_worker(overlay, Point(690, 80), returned)
+            wait_for(
+                lambda before=before: layer._glide is not None and layer._glide is not before,
+                pump,
+                "the glide did not start",
+            )
+            assert isinstance(overlay._state.active_arrival, CountedEvent)
+            arrivals.append(overlay._state.active_arrival)
+            layer._glide.setCurrentTime(theme.GHOST_GLIDE_MS)
+            worker.join(1)
+            assert returned == [True]
+
+        assert [event.sets for event in arrivals] == [1, 1, 1]
+    finally:
+        theme.set_reduced_motion(None)
+
+
+def test_session_overlay_superseded_glide_wakes_prior_worker(
+    qapp, backdrop, pump, monkeypatch
+) -> None:
+    """Starting a second glide while one is in flight wakes the earlier worker at once."""
+    theme.set_reduced_motion(False)
+
+    class CountedEvent(threading.Event):
+        def __init__(self) -> None:
+            super().__init__()
+            self.sets = 0
+
+        def set(self) -> None:
+            self.sets += 1
+            super().set()
+
+    monkeypatch.setattr(threading, "Event", CountedEvent)
+    try:
+        pointer = PointerOverlay(screens=[FakeScreen()], parent=backdrop)
+        overlay = SessionOverlay(pointer, parent=backdrop)
+        layer = pointer.layers[0]
+
+        first_returned: list[bool] = []
+        first_worker = _glide_on_a_worker(overlay, Point(200, 80), first_returned)
+        wait_for(lambda: layer._glide is not None, pump, "first glide did not start")
+        first_glide = layer._glide
+        first_arrival = overlay._state.active_arrival
+        assert isinstance(first_arrival, CountedEvent)
+
+        second_returned: list[bool] = []
+        second_worker = _glide_on_a_worker(overlay, Point(690, 80), second_returned)
+        wait_for(
+            lambda: layer._glide is not None and layer._glide is not first_glide,
+            pump,
+            "second glide did not supersede first",
+        )
+        second_arrival = overlay._state.active_arrival
+        assert isinstance(second_arrival, CountedEvent)
+
+        first_worker.join(0.2)
+        assert first_returned == [True]
+        assert not second_returned
+
+        layer._glide.setCurrentTime(theme.GHOST_GLIDE_MS)
+        second_worker.join(1)
+        assert second_returned == [True]
+        assert [first_arrival.sets, second_arrival.sets] == [1, 1]
+    finally:
+        theme.set_reduced_motion(None)
+
+
+def test_session_overlay_ignores_stale_layer_finish_after_switching_screens(
+    qapp, backdrop, pump
+) -> None:
+    """A lingering glide on another screen must not wake the active screen's worker."""
+    theme.set_reduced_motion(False)
+    try:
+        screens = [
+            FakeScreen("left", QRect(0, 0, 800, 500)),
+            FakeScreen("right", QRect(800, 0, 800, 500)),
+        ]
+        pointer = PointerOverlay(screens=screens, parent=backdrop)
+        overlay = SessionOverlay(pointer, parent=backdrop)
+        left, right = pointer.layers
+
+        left_returned: list[bool] = []
+        left_worker = _glide_on_a_worker(overlay, Point(200, 80), left_returned)
+        wait_for(lambda: left._glide is not None, pump, "left glide did not start")
+
+        right_returned: list[bool] = []
+        right_worker = _glide_on_a_worker(overlay, Point(1000, 80), right_returned)
+        wait_for(lambda: right._glide is not None, pump, "right glide did not start")
+        left_worker.join(0.2)
+        assert left_returned == [True]
+        assert not right_returned
+
+        # Finishing the old left-screen glide must not wake the right-screen worker.
+        left._glide.setCurrentTime(theme.GHOST_GLIDE_MS)
+        pump(0.02)
+        assert not right_returned
+
+        right._glide.setCurrentTime(theme.GHOST_GLIDE_MS)
+        right_worker.join(1)
+        assert right_returned == [True]
+    finally:
+        theme.set_reduced_motion(None)
+
+
+def test_session_overlay_close_wakes_worker_and_ignores_future_glides(
+    qapp, backdrop, pump
+) -> None:
+    """Closing the overlay unblocks any waiting worker immediately without waiting for timeout."""
+    theme.set_reduced_motion(False)
+    try:
+        pointer = PointerOverlay(screens=[FakeScreen()], parent=backdrop)
+        overlay = SessionOverlay(pointer, parent=backdrop)
+        layer = pointer.layers[0]
+
+        returned: list[bool] = []
+        worker = _glide_on_a_worker(overlay, Point(690, 80), returned)
+        wait_for(lambda: layer._glide is not None, pump, "the glide did not start")
+        assert not returned
+
+        overlay.close()
+        worker.join(0.2)
+        assert returned == [True]
+
+        after_close: list[bool] = []
+        later_worker = _glide_on_a_worker(overlay, Point(120, 80), after_close)
+        later_worker.join(0.2)
+        assert after_close == [True]
+    finally:
+        theme.set_reduced_motion(None)
+
+
+def test_session_overlay_concurrent_teardown_raises_no_runtime_error(qapp, pump) -> None:
+    """Destroying the overlay parent while workers call glide_to must not raise RuntimeError."""
+    theme.set_reduced_motion(True)
+    errors: list[BaseException] = []
+    try:
+        for _ in range(30):
+            parent = QWidget()
+            pointer = PointerOverlay(screens=[FakeScreen()], parent=parent)
+            overlay = SessionOverlay(pointer, parent=parent)
+            barrier = threading.Barrier(4)
+
+            def run(ov: SessionOverlay = overlay, gate: threading.Barrier = barrier) -> None:
+                try:
+                    gate.wait(timeout=2)
+                    ov.glide_to(Point(690, 80))
+                except BaseException as exc:  # noqa: BLE001
+                    errors.append(exc)
+
+            workers = [threading.Thread(target=run, daemon=True) for _ in range(3)]
+            for worker in workers:
+                worker.start()
+            barrier.wait(timeout=2)
+            parent.deleteLater()
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            qapp.processEvents()
+            for worker in workers:
+                worker.join(1)
+                assert not worker.is_alive()
+
+        assert errors == []
+    finally:
+        theme.set_reduced_motion(None)
 
 
 def test_controls_call_the_duplex_session(qapp, backdrop, pump) -> None:
@@ -487,3 +740,86 @@ def test_instance_show_brings_the_pill_forward(qapp, backdrop, pump) -> None:
     pump(0.05)
 
     assert session.stop_count == 1
+
+
+def test_explicit_locale_overrides_system_locale_across_overlay_surfaces(
+    qapp, backdrop, monkeypatch
+) -> None:
+    monkeypatch.setattr(strings, "system_locale", lambda: "en")
+    session = FakeSession()
+    app_de = OverlayApp(
+        session,
+        pill=Pill(palette=theme.Palette.for_mode("dark")),
+        pointer=PointerOverlay(screens=[FakeScreen()], parent=backdrop),
+        hotkeys_factory=FakeHotkeys,
+        locale="de-DE",
+    )
+    assert app_de.locale == "de"
+    assert app_de.tray.show_action.text() == strings.text("de", "show_bar")
+    assert app_de.pill.layoutDirection() is Qt.LayoutDirection.LeftToRight
+    app_de.close()
+
+    app_ar = OverlayApp(
+        FakeSession(),
+        pill=Pill(palette=theme.Palette.for_mode("dark")),
+        pointer=PointerOverlay(screens=[FakeScreen()], parent=backdrop),
+        hotkeys_factory=FakeHotkeys,
+        locale="ar",
+    )
+    assert app_ar.locale == "ar"
+    assert app_ar.pill.layoutDirection() is Qt.LayoutDirection.RightToLeft
+    assert app_ar.tray.menu.layoutDirection() is Qt.LayoutDirection.RightToLeft
+    assert all(
+        layer.layoutDirection() is Qt.LayoutDirection.RightToLeft for layer in app_ar.pointer.layers
+    )
+    app_ar.close()
+
+    app_auto = OverlayApp(
+        FakeSession(),
+        pill=Pill(palette=theme.Palette.for_mode("dark")),
+        pointer=PointerOverlay(screens=[FakeScreen()], parent=backdrop),
+        hotkeys_factory=FakeHotkeys,
+        locale="auto",
+    )
+    assert app_auto.locale == "en"
+    app_auto.close()
+
+
+def test_run_up_forwards_configured_language_to_overlay(monkeypatch) -> None:
+    from localdive import api
+    from localdive.overlay import app as overlay_app
+    from localdive.session import duplex
+
+    captured: dict[str, object] = {}
+
+    class StubApp:
+        def setQuitOnLastWindowClosed(self, value: bool) -> None:
+            pass
+
+        def setApplicationName(self, name: str) -> None:
+            pass
+
+        def exec(self) -> int:
+            return 0
+
+    class StubOverlay:
+        def __init__(self, session, **kwargs) -> None:
+            captured.update(kwargs)
+            self.pointer = object()
+
+        def start(self) -> None:
+            pass
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(overlay_app.QApplication, "instance", staticmethod(lambda: StubApp()))
+    monkeypatch.setattr(duplex, "create_local_session", lambda config: FakeSession())
+    monkeypatch.setattr(overlay_app, "OverlayApp", StubOverlay)
+    monkeypatch.setattr(overlay_app, "SessionOverlay", lambda pointer, parent=None: object())
+    monkeypatch.setattr(api, "attach_overlay", lambda overlay: None)
+
+    assert overlay_app.run_up({"language": "de"}) == 0
+    assert captured["locale"] == "de"
+    assert overlay_app.run_up({"language": ""}) == 0
+    assert captured["locale"] is None

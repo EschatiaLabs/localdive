@@ -1,7 +1,7 @@
 import base64
 import sys
-from collections.abc import Callable
-from contextlib import suppress
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from io import BytesIO
 from typing import Any
@@ -53,7 +53,7 @@ def downscale(image: Image.Image, max_side: int = 1280) -> tuple[Image.Image, fl
 
 def png_bytes(image: Image.Image) -> bytes:
     buffer = BytesIO()
-    image.save(buffer, format="PNG")
+    image.save(buffer, format="PNG", compress_level=1)
     return buffer.getvalue()
 
 
@@ -61,31 +61,54 @@ def png_base64(image: Image.Image) -> str:
     return base64.b64encode(png_bytes(image)).decode("ascii")
 
 
+def _open_mss() -> Any:
+    factory = getattr(mss, "MSS", None) or mss.mss
+    return factory()
+
+
 class MSSScreen:
     def __init__(
         self,
         backend: Any | None = None,
         cursor: Callable[[], tuple[int, int]] | None = None,
+        monitor: int | None = None,
     ) -> None:
+        if monitor is not None and monitor < 1:
+            raise ValueError("Monitor must be >= 1")
         enable_dpi_awareness()
         self._backend = backend
         self._cursor = cursor or _cursor_position
+        self.pinned_monitor: int | None = monitor
 
     @property
     def backend(self) -> Any:
         if self._backend is None:
-            self._backend = mss.mss()
+            self._backend = _open_mss()
         return self._backend
 
+    @contextmanager
+    def _session(self) -> Iterator[Any]:
+        if self._backend is not None:
+            yield self._backend
+            return
+        with _open_mss() as backend:
+            yield backend
+
     def capture(self, monitor: int | None = None) -> Shot:
-        monitors = self.backend.monitors
-        if len(monitors) < 2:
-            raise RuntimeError("No monitor is available for capture")
-        selected = monitor if monitor is not None else self._monitor_under_cursor(monitors)
-        if selected < 1 or selected >= len(monitors):
-            raise ValueError(f"Monitor must be between 1 and {len(monitors) - 1}")
-        area = monitors[selected]
-        captured = self.backend.grab(area)
+        with self._session() as backend:
+            monitors = backend.monitors
+            if len(monitors) < 2:
+                raise RuntimeError("No monitor is available for capture")
+            if monitor is not None:
+                selected = monitor
+            elif self.pinned_monitor is not None:
+                selected = self.pinned_monitor
+            else:
+                selected = self._monitor_under_cursor(monitors)
+            if selected < 1 or selected >= len(monitors):
+                raise ValueError(f"Monitor must be between 1 and {len(monitors) - 1}")
+            area = monitors[selected]
+            captured = backend.grab(area)
         image = Image.frombytes(
             "RGB",
             (captured.width, captured.height),

@@ -6,8 +6,75 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- After a click through the vision model, the step summary says `Clicked where the vision model pointed for the goal.` Before, it named the whole request as the clicked control (#145, thanks @zt90nqm).
+- A click on a window's close button, such as a target named `close button` or `Close window` in any supported language, now asks first, the same way the close shortcut does (#148, thanks @zt90nqm).
+
+## [0.2.3] - 2026-12-17
+
+### Added
+
+- `localdive benchmark duplex` times a duplex session with in-memory components, so CI can check its timing. Add `--real` for a guided run with your own models and microphone (#77, thanks @bferanmi806-sketch).
+- `monitor = N` pins screen capture and grounding to display N on a setup with several monitors. The default `0` follows the display under the cursor as before (#124, thanks @Tretboot).
+- localdive pauses a task when you move the mouse and resumes once the mouse rests. Set `takeover = false` to turn this off (#130, thanks @Tretboot).
+- An optional second grounding model in `[eyes.advisor]` retries a target the first model missed (`mode = "fallback"`), or checks every target in parallel and, when the two disagree, shows both points to a model that picks one (`mode = "parallel"`) (#134, thanks @Tretboot).
+- `prefer_ipv4 = true` on an OpenAI-compatible model connects over IPv4, which avoids slow first connections when a server's IPv6 route drops packets (#135, thanks @Tretboot).
+
+### Changed
+
+- The MCP server uses the MCP Python SDK 2.x (`mcp>=2.3,<3`) (#57, thanks @kanalia7355).
+- The overlay follows the `language` setting. Unset or `auto` keeps the system locale (#129, thanks @Tretboot).
+
+### Fixed
+
+- The decision planner works with windows whose controls are not accessible. It offers the vision model when no accessible control is named in the goal, clicks for the goal when the language model repeats the vision choice, and an unsure decider passes its ranking to the language model. Before, such a task could end without a click, or with a click on the window's own close button (#81).
+- Ghost cursor glides requested from a worker thread now run on the overlay's Qt timer, which fixes `Signal source has been deleted` errors when a session closes during a glide (#131, thanks @Tretboot).
+- On Windows, opening an app by name also finds it through its Start Menu shortcut, the App Paths registry or a built-in alias, and skips uninstaller shortcuts (#132, thanks @Tretboot).
+
+## [0.2.2] - 2026-12-17
+
+### Added
+
+- On X11, `localdive doctor` reports whether a compositor is running and suggests picom or xcompmgr when none is (#63, thanks @kanalia7355).
+- Ollama roles accept an optional `num_gpu` setting, which splits a model between CPU and GPU when graphics memory is short. Without it, Ollama keeps its default (#123, thanks @Tretboot).
+
+### Changed
+
+- The ghost cursor glides to the target before localdive clicks, types or points, and the action starts when it arrives. With reduced motion the cursor jumps as before.
+- On Windows, the accessibility tree of a window is read with one cached call. If that call fails, localdive walks the tree as before (#123, thanks @Tretboot).
+- Screenshots sent to the models use faster PNG compression and stay lossless (#123, thanks @Tretboot).
+- After typing, the vision check looks only at the part of the window that changed when that part is small (#121, thanks @Tretboot).
+- After an action opens a menu, a popover or a dialog, grounding looks in that region first. When the target is not there, it searches the window and then the whole screen (#121, thanks @Tretboot).
+
+### Fixed
+
+- The overlay no longer crashes when Python collects garbage while the ghost cursor paints. The ghost polygon is now built when the cursor moves.
+- On X11 without a compositor, the pointer draws in a shaped window. Before, it painted the whole screen black (#63, thanks @kanalia7355).
+- A calibration file with a zero, negative, `NaN` or infinite temperature is rejected with an error, and such a value is skipped when a temperature is looked up (#116, thanks @inanitynoupcase).
+- On Windows, screen captures in `localdive up` no longer fail with a BitBlt error after the first turn. Each capture opens its own screen session (#125, thanks @Tretboot).
+- On Windows, a microphone or speaker name that appears under several audio APIs resolves to one device and prefers WASAPI. Before, it failed with `Multiple input devices found` (#119, thanks @Tretboot).
+- `localdive doctor --voice` measures the microphone set in `listen.input_device`. Before, it always measured the default microphone (#119, thanks @Tretboot).
+- On Windows, `localdive config edit` opens Notepad when `EDITOR` is unset and keeps quoted paths with spaces intact. A missing editor ends with an error message and exit code `1` (#118, thanks @Tretboot).
+
+### Tests
+
+- New tests cover display scaling, rotated monitors and monitors to the left of the primary display (#117, thanks @Tretboot).
+
+## [0.2.1] - 2026-12-17
+
+### Added
+
+- GigaAM v4 can recognize Russian and English speech. Set `listen.model` to `stt-gigaam-v4` to use it (#109, thanks @MikhailSagalaev).
+
+### Fixed
+
 - A server address without `http://` in front, such as `localhost:1234`, works for every runtime.
+- A `NaN` or `Infinity` coordinate in a vision model's answer counts as no position instead of raising an error (#102, thanks @inanitynoupcase).
 - Two rare crashes on macOS that our test runs hit: one when the overlay closed while global shortcuts were still starting, and one when the temporary pointer of `localdive do`, `run` or `point` closed.
+
+### Tests
+
+- The test suite works in temporary folders with a fake screen and window list, so a run no longer writes to your localdive folders or captures your screen.
+- Overlay and pointer tests wait for the state they check or step the animation themselves, so they pass on slow macOS runners.
 
 ## [0.2.0] - 2026-12-17
 
@@ -117,7 +184,10 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 - `point` and Show me tasks open a temporary pointer when `localdive up` is absent. Headless runs print the coordinates, target box and a hint about starting the overlay.
 - Qt import and startup failures print one warning with an install hint. `do` and `point` continue without the overlay, `up` exits cleanly, and `doctor` reports the failure.
 
-[Unreleased]: https://github.com/EschatiaLabs/localdive/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/EschatiaLabs/localdive/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/EschatiaLabs/localdive/compare/v0.2.2...v0.2.3
+[0.2.2]: https://github.com/EschatiaLabs/localdive/compare/v0.2.1...v0.2.2
+[0.2.1]: https://github.com/EschatiaLabs/localdive/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/EschatiaLabs/localdive/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/EschatiaLabs/localdive/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/EschatiaLabs/localdive/releases/tag/v0.1.0

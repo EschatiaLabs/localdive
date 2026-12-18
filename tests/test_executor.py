@@ -12,11 +12,11 @@ import pytest
 
 from fake_desktop import Clock, Control, Desktop, Pane
 from localdive.a11y.types import Element, Snapshot
-from localdive.agent.commands import parse
+from localdive.agent.commands import Command, parse
 from localdive.agent.executor import _FIELD, _SWITCH, _VALUE, Executor, StepResult
 from localdive.agent.instant import carry_out
 from localdive.agent.result import AgentResult, ConfirmationUnavailable
-from localdive.interfaces import BrainReply, ModelError
+from localdive.interfaces import BrainReply, ModelError, Point
 from localdive.safety.killswitch import KillSwitch, StoppedError
 from localdive.safety.policy import SafetyPolicy
 
@@ -64,7 +64,7 @@ class Bench:
         self.opened.append(what)
         self.launches[what]()
 
-    def executor(self) -> Executor:
+    def executor(self, overlay: Any = ...) -> Executor:
         desktop = self.desktop
         executor = Executor(
             desktop,
@@ -75,7 +75,7 @@ class Bench:
             ask=self.ask,
             stop=self.stop,
             policy=self.policy,
-            overlay=desktop,
+            overlay=desktop if overlay is ... else overlay,
             brain=self.brain,
             launch=self.launch,
             log_path=self.log,
@@ -325,6 +325,67 @@ def test_show_mode_shows_once_and_ends(bench: Any) -> None:
     assert [kind for kind, _ in desk.events].count("point") == 1
     assert desk.desktop.input() == []
     assert desk.desktop.ring is not None
+
+
+class ArrivalGuard:
+    """The desktop overlay that fails when an input lands before the ghost cursor arrives."""
+
+    def __init__(self, desktop: Desktop) -> None:
+        self.desktop = desktop
+        self.arrivals: list[tuple[int, int]] = []
+
+    def show_point(self, point: Point, label: str = "") -> None:
+        self.desktop.show_point(point, label)
+
+    def glide_to(self, point: Point) -> None:
+        assert not self.desktop.input(), f"input before the ghost arrived: {self.desktop.input()}"
+        self.arrivals.append((point.x, point.y))
+
+    def clear(self) -> None:
+        self.desktop.clear()
+
+
+def test_the_ghost_glides_to_the_target_before_the_click(bench: Any) -> None:
+    pane = practice()
+    desk = bench(pane)
+    guard = ArrivalGuard(desk.desktop)
+
+    result = desk.executor(overlay=guard).click_on("Launch")
+
+    assert (result.ok, result.summary) == (True, "Clicked Launch.")
+    assert guard.arrivals == [(130, 220)]
+    assert desk.desktop.input() == [("left", "Launch")]
+
+
+def test_typing_starts_once_the_ghost_arrives(bench: Any) -> None:
+    pane = form()
+    desk = bench(pane)
+    guard = ArrivalGuard(desk.desktop)
+
+    result = desk.executor(overlay=guard).run(Command("type", "City", text="Ada"))
+
+    assert (result.ok, result.summary) == (True, 'Typed "Ada" into City.')
+    assert guard.arrivals == [(170, 145)]
+    assert pane.controls[1].value == "Ada"
+
+
+def test_the_command_path_glides_to_every_pointed_target(bench: Any) -> None:
+    desk = bench(practice())
+
+    assert desk.say("Click the Launch button").ok
+
+    assert desk.desktop.glides == [(130, 220)]
+
+
+def test_without_an_overlay_nothing_glides_and_the_click_lands_at_once(bench: Any) -> None:
+    pane = practice()
+    desk = bench(pane)
+
+    result = desk.executor(overlay=None).click_on("Launch")
+
+    assert result.ok
+    assert desk.desktop.glides == []
+    assert desk.desktop.input() == [("left", "Launch")]
 
 
 def test_a_checkbox_is_switched_once_without_a_question(bench: Any) -> None:
@@ -988,6 +1049,22 @@ def test_close_and_minimize_use_the_window_source(
     assert desk.desktop.events == [(action, "Practice App")]
 
 
+def test_clicking_a_windows_close_button_asks_for_confirmation(bench: Any) -> None:
+    pane = Pane(1, "Probe Notes")
+    closed: list[bool] = []
+    pane.button("close button", lambda: closed.append(True))
+    desk = bench(pane)
+    desk.yes = False
+
+    result = desk.one("Click close button")
+
+    assert (result.ok, result.code) == (False, "declined")
+    assert closed == []
+    assert desk.questions == [
+        'Click "close button" in Probe Notes? This can close work that is not saved.'
+    ]
+
+
 # What moves on its own, the ring, pauses and stops
 
 
@@ -1157,3 +1234,65 @@ def test_events_and_the_log_without_the_text(bench: Any) -> None:
     written = desk.log.read_text()
     assert "Rivoli" not in written
     assert json.loads(written.splitlines()[-1])["arguments"]["target"] == "City field"
+
+
+def test_changed_view_crops_to_compact_dirty_region_and_falls_back_on_large_changes() -> None:
+    from PIL import Image, ImageDraw
+
+    from localdive.a11y.types import Snapshot
+    from localdive.agent.executor import _changed_view
+    from localdive.agent.scene import Scene
+    from localdive.interfaces import Shot
+    from localdive.perception.windows import Window
+
+    win = Window(1, title="Editor", app="editor", box=(0, 0, 1200, 800), focused=True)
+    snap = Snapshot(source="test", app="editor", window="Editor", elements=())
+    base = Image.new("RGB", (1200, 800), "white")
+    small = base.copy()
+    ImageDraw.Draw(small).rectangle((100, 100, 220, 160), fill="black")
+    big = base.copy()
+    ImageDraw.Draw(big).rectangle((0, 0, 1199, 799), fill="navy")
+
+    before = Scene(win, (win,), snap, Shot(base, 1, (0, 0), 1.0))
+    after_small = Scene(win, (win,), snap, Shot(small, 1, (0, 0), 1.0))
+    after_big = Scene(win, (win,), snap, Shot(big, 1, (0, 0), 1.0))
+
+    crop = _changed_view(before, after_small)
+    assert crop.size == (185, 125)  # 121x61 dirty rect + 32 px padding on each side
+
+    whole = _changed_view(before, after_big)
+    assert whole.size == (1200, 800)
+
+
+def test_finder_records_compact_dirty_change_and_drops_stale_context(bench: Any) -> None:
+    from PIL import Image, ImageDraw
+
+    from localdive.a11y.types import Snapshot
+    from localdive.agent.scene import Scene
+    from localdive.interfaces import Shot
+    from localdive.perception.windows import Window
+
+    desk = bench(practice())
+    finder = desk.executor().finder
+    win1 = Window(1, title="App", app="app", box=(0, 0, 1200, 800), focused=True)
+    win2 = Window(2, title="Other", app="other", box=(0, 0, 1200, 800), focused=True)
+    snap = Snapshot(source="test", app="app", window="App", elements=())
+    base = Image.new("RGB", (1200, 800), "white")
+    popup = base.copy()
+    ImageDraw.Draw(popup).rectangle((200, 200, 350, 320), fill="black")
+
+    s_before = Scene(win1, (win1,), snap, Shot(base, 1, (0, 0), 1.0))
+    s_after = Scene(win1, (win1,), snap, Shot(popup, 1, (0, 0), 1.0))
+    s_other = Scene(win2, (win2,), snap, Shot(popup, 1, (0, 0), 1.0))
+
+    recorded = finder.record_change(s_before, s_after)
+    assert recorded is not None
+    assert finder.recent_change == recorded
+    # Switching windows invalidates the recorded focus instead of reusing a stale region.
+    assert finder._focus_for(s_other) is None
+    assert finder.recent_change is None
+
+    # Matching window consumes the focus once and clears it.
+    recorded = finder.record_change(s_before, s_after)
+    assert finder._focus_for(s_after) == recorded
+    assert finder.recent_change is None
