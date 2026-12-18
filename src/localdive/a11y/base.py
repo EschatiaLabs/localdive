@@ -173,6 +173,7 @@ def is_title_bar_role(role: object, subrole: object = None) -> bool:
 
 
 def _fold_label(text: str) -> str:
+    # Mirrors localdive.agent.targets.fold; kept inline to avoid a circular import.
     plain = []
     for char in text:
         base = "i" if char in "ıİ" else char

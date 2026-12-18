@@ -28,7 +28,6 @@ from localdive.a11y.base import (
     clean_name,
     clip,
     flatten,
-    is_title_bar_close,
     is_title_bar_role,
     normalize_role,
 )
@@ -110,7 +109,6 @@ class _Object(Node):
             expanded=self.has(_EXPANDED) if self.has(_EXPANDABLE) else None,
             description=self.description,
             visible=self.has(_SHOWING),
-            closes_window=self.in_title_bar and is_title_bar_close(self.role, self.name),
         )
         self.area = place(self.area)
         self.piece = self.kind == "static"
