@@ -17,7 +17,7 @@
   <a href="https://www.npmjs.com/package/localdive"><img alt="npm version" src="https://img.shields.io/npm/v/localdive?style=flat-square&logo=npm&label=npm&color=176B58"></a>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-14231E?style=flat-square"></a>
   <a href="https://github.com/EschatiaLabs/localdive/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/EschatiaLabs/localdive/ci.yml?branch=main&style=flat-square&label=CI"></a>
-  <img alt="macOS, Windows and Linux" src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-14231E?style=flat-square">
+  <img alt="macOS, Windows and Linux" src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-14231E?style=flat-square">
   <img alt="Python 3.11, 3.12 and 3.13" src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-14231E?style=flat-square">
   <a href="https://github.com/EschatiaLabs/localdive"><img alt="GitHub stars" src="https://img.shields.io/github/stars/EschatiaLabs/localdive?style=flat-square&logo=github&color=8A6D3B"></a>
   <a href="https://github.com/EschatiaLabs/localdive/discussions"><img alt="Discussions" src="https://img.shields.io/badge/Discussions-14231E?style=flat-square"></a>
@@ -41,7 +41,7 @@
 </p>
 <p align="center"><sub>Real interface, scripted session.</sub><br><b><a href="https://localdive.mertkayacs.com/media/localdive-demo-v5-en.mp4">Watch the 30-second demo with sound</a></b></p>
 
-localdive is a free, open source assistant that listens, answers and does the task with models that run on your own machine. Start it once and speak: it stays ready in the background and keeps listening while it thinks, replies and works. Connect Claude, Cursor, Codex, Hermes Agent or another MCP client and that agent gets local screen, input and voice tools.
+Start it once and speak. It stays ready in the background and keeps listening while it thinks, replies and works. Connect Claude, Cursor, Codex, Hermes Agent or another MCP client, and that agent gets local screen, input and voice tools.
 
 <a id="contributors"></a>
 <p align="center"><a href="https://github.com/EschatiaLabs/localdive/graphs/contributors"><img src="https://contrib.rocks/image?repo=EschatiaLabs/localdive" alt="Avatars of the people who contributed to localdive"></a></p>
@@ -268,7 +268,7 @@ localdive models list
 localdive models pull balanced
 ```
 
-More open models that fit 8 GB, 16 GB and 24 GB machines are listed in the [model guide](docs/models.md#recommended-models-by-ram), each with its pull tag, license and test result.
+More open models that fit 8 GB, 16 GB and 24 GB machines are listed in the [model guide](docs/models.md#recommended-models-by-ram), each with its pull tag, license and test result. The [models page](https://localdive.mertkayacs.com/models/) compares the models for 8 GB and 16 GB machines.
 
 You can also point the brain and eyes at any OpenAI-compatible server. A custom decider endpoint must return first-token logprobs. See [models](docs/models.md) and [configuration](docs/configuration.md) for endpoint, decider and adapter settings.
 
