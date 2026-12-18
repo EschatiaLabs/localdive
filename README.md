@@ -223,6 +223,13 @@ Read [Do and Show me](docs/modes.md), [voice](docs/voice.md) and [safety](docs/s
 
 localdive has four local parts. Each one is swappable, and you can use any subset:
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/how-it-works-dark.png">
+    <img src="docs/assets/readme/how-it-works-light.png" alt="You speak or type, localdive reads the screen, the decision model picks an action or asks you, and Deixis or the element box points or clicks, then the loop starts again, all on your computer." width="680">
+  </picture>
+</p>
+
 1. **Voice, optional:** VoxCPM provides speech and voice cloning. The lighter sherpa-onnx path uses Kokoro or Piper to speak and Moonshine to listen. You can type instead.
 2. **Deixis, the clicker and pointer:** sees the screen and points at or clicks the target.
 3. **Decision model:** picks each action. Choose Deem-4B for English, Karar-4B for Turkish, Wähler-4B for German, a stock Qwen model or another model with logprobs.
