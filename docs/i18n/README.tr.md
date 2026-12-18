@@ -40,7 +40,7 @@
     <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v5/tr.webp" alt="Yanıtı kesme, temayı değiştirme, istek yazma ve sessize alma adımlarını gösteren gerçek localdive arayüzü" width="1200">
   </a>
 </p>
-<p align="center"><sub>Gerçek arayüz, senaryolu oturum</sub><br><b><a href="https://localdive.mertkayacs.com/media/localdive-demo-v5-tr.mp4">Anlatımlı demoyu izleyin.</a></b></p>
+<p align="center"><sub>Gerçek arayüz, senaryolu oturum.</sub><br><b><a href="https://localdive.mertkayacs.com/media/localdive-demo-v5-tr.mp4">Anlatımlı demoyu izleyin</a></b></p>
 
 <a id="contributors"></a>
 <p align="center"><a href="https://github.com/EschatiaLabs/localdive/graphs/contributors"><img src="https://contrib.rocks/image?repo=EschatiaLabs/localdive" alt="Katkıda bulunanlar"></a></p>
@@ -437,6 +437,8 @@ X11 tam olarak desteklenir. Wayland'de X11 oturumu veya XWayland kullanın ve `l
 ## Yıldız geçmişi
 
 [![Yıldız geçmişi grafiği](https://api.star-history.com/svg?repos=EschatiaLabs/localdive&type=Date)](https://star-history.com/#EschatiaLabs/localdive&Date)
+
+localdive işinize yarıyorsa depoyu daha sonra bulmak ve başkalarının keşfetmesine yardımcı olmak için yıldızlayın.
 
 ## Kullandığı projeler
 

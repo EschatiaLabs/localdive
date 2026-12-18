@@ -40,7 +40,7 @@
     <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v5/ko.webp" alt="답변 중단, 테마 변경, 텍스트 입력, 음소거를 보여 주는 실제 localdive 인터페이스" width="1200">
   </a>
 </p>
-<p align="center"><sub>실제 인터페이스, 스크립트로 진행한 세션</sub><br><b><a href="https://localdive.mertkayacs.com/media/localdive-demo-v5-en.mp4">내레이션 데모 보기. (영어)</a></b></p>
+<p align="center"><sub>실제 인터페이스, 스크립트로 진행한 세션.</sub><br><b><a href="https://localdive.mertkayacs.com/media/localdive-demo-v5-en.mp4">내레이션 데모 보기 (영어)</a></b></p>
 
 <a id="contributors"></a>
 <p align="center"><a href="https://github.com/EschatiaLabs/localdive/graphs/contributors"><img src="https://contrib.rocks/image?repo=EschatiaLabs/localdive" alt="기여자"></a></p>
@@ -433,6 +433,8 @@ X11은 완전히 지원됩니다. Wayland에서는 X11 세션 또는 XWayland를
 ## 스타 기록
 
 [![스타 기록 차트](https://api.star-history.com/svg?repos=EschatiaLabs/localdive&type=Date)](https://star-history.com/#EschatiaLabs/localdive&Date)
+
+localdive가 유용하다면 나중에 다시 찾고 다른 사람의 발견을 돕도록 저장소에 스타를 남겨 주세요.
 
 ## 기반 프로젝트
 

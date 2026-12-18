@@ -40,7 +40,7 @@
     <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v5/es.webp" alt="Interfaz real de localdive con una respuesta interrumpida, cambio de tema, entrada de texto y silencio" width="1200">
   </a>
 </p>
-<p align="center"><sub>Interfaz real, sesión con guion</sub><br><b><a href="https://eschatialabs.com/media/localdive-demo-v5-es.mp4">Ver la demo narrada.</a></b></p>
+<p align="center"><sub>Interfaz real, sesión con guion.</sub><br><b><a href="https://eschatialabs.com/media/localdive-demo-v5-es.mp4">Ver la demo narrada</a></b></p>
 
 <a id="contributors"></a>
 <p align="center"><a href="https://github.com/EschatiaLabs/localdive/graphs/contributors"><img src="https://contrib.rocks/image?repo=EschatiaLabs/localdive" alt="Colaboradores"></a></p>
@@ -433,6 +433,8 @@ X11 es totalmente compatible. En Wayland, usa una sesión X11 o XWayland y ejecu
 ## Historial de estrellas
 
 [![Gráfico del historial de estrellas](https://api.star-history.com/svg?repos=EschatiaLabs/localdive&type=Date)](https://star-history.com/#EschatiaLabs/localdive&Date)
+
+Si localdive te resulta útil, marca el repositorio con una estrella para guardarlo y ayudar a otras personas a encontrarlo.
 
 ## Se apoya en
 

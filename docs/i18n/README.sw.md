@@ -40,7 +40,7 @@
     <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v5/sw.webp" alt="Kiolesura halisi cha localdive kikionyesha jibu kukatizwa, mandhari kubadilishwa, ombi kuandikwa na maikrofoni kunyamazishwa" width="1200">
   </a>
 </p>
-<p align="center"><sub>Kiolesura halisi, kipindi chenye hatua zilizopangwa</sub><br><b><a href="https://localdive.mertkayacs.com/media/localdive-demo-v5-en.mp4">Tazama onyesho lenye simulizi. (kwa Kiingereza)</a></b></p>
+<p align="center"><sub>Kiolesura halisi, kipindi chenye hatua zilizopangwa.</sub><br><b><a href="https://localdive.mertkayacs.com/media/localdive-demo-v5-en.mp4">Tazama onyesho lenye simulizi (kwa Kiingereza)</a></b></p>
 
 <a id="contributors"></a>
 <p align="center"><a href="https://github.com/EschatiaLabs/localdive/graphs/contributors"><img src="https://contrib.rocks/image?repo=EschatiaLabs/localdive" alt="Wachangiaji"></a></p>
@@ -434,7 +434,9 @@ X11 inatumika kikamilifu. Kwenye Wayland, tumia kipindi cha X11 au XWayland na u
 
 [![Chati ya historia ya nyota](https://api.star-history.com/svg?repos=EschatiaLabs/localdive&type=Date)](https://star-history.com/#EschatiaLabs/localdive&Date)
 
-localdive inakufaa, weka nyota kwenye hifadhi## Imejengwa juu ya
+Ikiwa localdive inakufaa, weka nyota kwenye hifadhi ili uipate baadaye na kuwasaidia wengine kuigundua.
+
+## Imejengwa juu ya
 
 localdive hutumia [mss](https://github.com/BoboTiG/python-mss), [pynput](https://github.com/moses-palmer/pynput), [Pillow](https://python-pillow.org/), [httpx](https://www.python-httpx.org/), [Typer](https://typer.tiangolo.com/), [platformdirs](https://platformdirs.readthedocs.io/), [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), [NumPy](https://numpy.org/), [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [sounddevice](https://python-sounddevice.readthedocs.io/), [PySide6](https://www.qt.io/qt-for-python), [pyobjc](https://pyobjc.readthedocs.io/), [UI Automation for Windows](https://github.com/yinkaisheng/Python-UIAutomation-for-Windows), [Ollama](https://ollama.com/) na [uv](https://docs.astral.sh/uv/).
 

@@ -40,7 +40,7 @@
     <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v5/ja.webp" alt="応答の中断、テーマ変更、文字入力、ミュートを行うlocaldiveの実際のインターフェース" width="1200">
   </a>
 </p>
-<p align="center"><sub>実際のインターフェース、台本に沿ったセッション</sub><br><b><a href="https://localdive.mertkayacs.com/media/localdive-demo-v5-en.mp4">ナレーション付きデモを見る。 （英語）</a></b></p>
+<p align="center"><sub>実際のインターフェース、台本に沿ったセッション。</sub><br><b><a href="https://localdive.mertkayacs.com/media/localdive-demo-v5-en.mp4">ナレーション付きデモを見る（英語）</a></b></p>
 
 <a id="contributors"></a>
 <p align="center"><a href="https://github.com/EschatiaLabs/localdive/graphs/contributors"><img src="https://contrib.rocks/image?repo=EschatiaLabs/localdive" alt="コントリビューター"></a></p>
@@ -435,6 +435,8 @@ X11は完全にサポートされています。WaylandではX11セッション�
 ## スター履歴
 
 [![スター履歴グラフ](https://api.star-history.com/svg?repos=EschatiaLabs/localdive&type=Date)](https://star-history.com/#EschatiaLabs/localdive&Date)
+
+localdiveが役立った場合は、後で見つけやすくし、他の人にも届くようリポジトリにスターを付けてください。
 
 ## 利用しているプロジェクト
 

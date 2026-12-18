@@ -40,7 +40,7 @@
     <img src="https://raw.githubusercontent.com/EschatiaLabs/localdive/media/demo/v5/zh-CN.webp" alt="localdive 真实界面演示：打断回答、更改主题、输入请求并将麦克风静音" width="1200">
   </a>
 </p>
-<p align="center"><sub>真实界面，脚本化演示会话</sub><br><b><a href="https://eschatialabs.com/media/localdive-demo-v5-zh.mp4">观看配有旁白的演示。</a></b></p>
+<p align="center"><sub>真实界面，脚本化演示会话。</sub><br><b><a href="https://eschatialabs.com/media/localdive-demo-v5-zh.mp4">观看配有旁白的演示</a></b></p>
 
 <a id="contributors"></a>
 <p align="center"><a href="https://github.com/EschatiaLabs/localdive/graphs/contributors"><img src="https://contrib.rocks/image?repo=EschatiaLabs/localdive" alt="贡献者"></a></p>
@@ -433,6 +433,8 @@ X11 获得完整支持。在 Wayland 下请使用 X11 会话或 XWayland，并�
 ## Star 历史
 
 [![Star 历史图](https://api.star-history.com/svg?repos=EschatiaLabs/localdive&type=Date)](https://star-history.com/#EschatiaLabs/localdive&Date)
+
+如果 localdive 对你有帮助，请给仓库一个 Star，方便以后找到，也能帮助其他人发现它。
 
 ## 构建基础
 
