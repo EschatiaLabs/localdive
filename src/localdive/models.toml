@@ -122,6 +122,185 @@ model = "csukuangfj/kokoro-int8-multi-lang-v1_1"
 voice = "af_heart"
 verified = true
 
+# LM Studio presets: tags checked on 2026-12-18 against lmstudio.ai/models/qwen/qwen3.5-{2b,4b,27b}
+# and lmstudio.ai/models/mertkayaai/deixis-{0.8b,4b}.
+[lmstudio-tiny]
+description = "LM Studio profile for 8 GB RAM"
+min_ram_gb = 8
+verified = true
+
+[lmstudio-tiny.brain]
+runtime = "lmstudio"
+model = "qwen/qwen3.5-2b"
+vision = true
+verified = true
+
+[lmstudio-tiny.eyes]
+runtime = "lmstudio"
+model = "mertkayaai/deixis-0.8b"
+adapter = "deixis"
+vision = true
+verified = true
+
+[lmstudio-tiny.stt]
+engine = "sherpa-onnx"
+model = "csukuangfj/sherpa-onnx-moonshine-tiny-en-int8"
+verified = true
+
+[lmstudio-tiny.tts]
+engine = "sherpa-onnx"
+model = "csukuangfj/vits-piper-en_US-lessac-low"
+voice = "en_US-lessac-low"
+verified = true
+
+[lmstudio-balanced]
+description = "LM Studio balanced profile for 16 GB RAM"
+min_ram_gb = 16
+verified = true
+
+[lmstudio-balanced.brain]
+runtime = "lmstudio"
+model = "qwen/qwen3.5-4b"
+vision = true
+verified = true
+
+[lmstudio-balanced.eyes]
+runtime = "lmstudio"
+model = "mertkayaai/deixis-4b"
+adapter = "deixis"
+vision = true
+verified = true
+
+[lmstudio-balanced.stt]
+engine = "sherpa-onnx"
+model = "csukuangfj/sherpa-onnx-moonshine-base-en-int8"
+verified = true
+
+[lmstudio-balanced.tts]
+engine = "sherpa-onnx"
+model = "csukuangfj/kokoro-int8-multi-lang-v1_1"
+voice = "af_heart"
+verified = true
+
+[lmstudio-max]
+description = "LM Studio large profile for a 24 GB GPU or Apple Silicon with 32 GB RAM"
+min_ram_gb = 16
+min_gpu_gb = 24
+verified = true
+
+[lmstudio-max.brain]
+runtime = "lmstudio"
+model = "qwen/qwen3.5-27b"
+vision = true
+verified = true
+
+[lmstudio-max.eyes]
+runtime = "lmstudio"
+model = "mertkayaai/deixis-4b"
+adapter = "deixis"
+vision = true
+verified = true
+
+[lmstudio-max.stt]
+engine = "sherpa-onnx"
+model = "csukuangfj/sherpa-onnx-moonshine-base-en-int8"
+verified = true
+
+[lmstudio-max.tts]
+engine = "sherpa-onnx"
+model = "csukuangfj/kokoro-int8-multi-lang-v1_1"
+voice = "af_heart"
+verified = true
+
+# MLX (mlx-vlm) presets for Apple Silicon: tags checked on 2026-12-18 against Hugging Face
+# mlx-community/Qwen3.5-{2B-MLX-4bit,4B-MLX-4bit,27B-4bit} and Holo-3.1-{0.8B,4B}-4bit.
+[mlx-tiny]
+description = "MLX profile for Apple Silicon with 8 GB RAM"
+min_ram_gb = 8
+verified = true
+
+[mlx-tiny.brain]
+runtime = "mlx-vlm"
+model = "mlx-community/Qwen3.5-2B-MLX-4bit"
+vision = true
+verified = true
+
+[mlx-tiny.eyes]
+runtime = "mlx-vlm"
+model = "mlx-community/Holo-3.1-0.8B-4bit"
+adapter = "holo"
+vision = true
+verified = true
+
+[mlx-tiny.stt]
+engine = "sherpa-onnx"
+model = "csukuangfj/sherpa-onnx-moonshine-tiny-en-int8"
+verified = true
+
+[mlx-tiny.tts]
+engine = "sherpa-onnx"
+model = "csukuangfj/vits-piper-en_US-lessac-low"
+voice = "en_US-lessac-low"
+verified = true
+
+[mlx-balanced]
+description = "MLX balanced profile for Apple Silicon with 16 GB RAM"
+min_ram_gb = 16
+verified = true
+
+[mlx-balanced.brain]
+runtime = "mlx-vlm"
+model = "mlx-community/Qwen3.5-4B-MLX-4bit"
+vision = true
+verified = true
+
+[mlx-balanced.eyes]
+runtime = "mlx-vlm"
+model = "mlx-community/Holo-3.1-4B-4bit"
+adapter = "holo"
+vision = true
+verified = true
+
+[mlx-balanced.stt]
+engine = "sherpa-onnx"
+model = "csukuangfj/sherpa-onnx-moonshine-base-en-int8"
+verified = true
+
+[mlx-balanced.tts]
+engine = "sherpa-onnx"
+model = "csukuangfj/kokoro-int8-multi-lang-v1_1"
+voice = "af_heart"
+verified = true
+
+[mlx-max]
+description = "MLX large profile for Apple Silicon with 32 GB RAM"
+min_ram_gb = 32
+verified = true
+
+[mlx-max.brain]
+runtime = "mlx-vlm"
+model = "mlx-community/Qwen3.5-27B-4bit"
+vision = true
+verified = true
+
+[mlx-max.eyes]
+runtime = "mlx-vlm"
+model = "mlx-community/Holo-3.1-4B-4bit"
+adapter = "holo"
+vision = true
+verified = true
+
+[mlx-max.stt]
+engine = "sherpa-onnx"
+model = "csukuangfj/sherpa-onnx-moonshine-base-en-int8"
+verified = true
+
+[mlx-max.tts]
+engine = "sherpa-onnx"
+model = "csukuangfj/kokoro-int8-multi-lang-v1_1"
+voice = "af_heart"
+verified = true
+
 [deciders.deem-4b]
 runtime = "ollama"
 model = "mertkayacs/deem-4b"

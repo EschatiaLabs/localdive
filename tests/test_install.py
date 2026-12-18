@@ -210,6 +210,8 @@ def test_a_profile_that_does_not_fit_gets_a_warning(pulled: list[str]) -> None:
 
     assert "Warning: max needs more memory than this computer has (16 GB" in result.stdout
     assert "localdive models pull balanced" in result.stdout
+    assert "lmstudio-max needs more memory" in install.too_large("lmstudio-max", 16.0, 0.0, False)
+    assert "mlx-max needs more memory" in install.too_large("mlx-max", 16.0, 0.0, True)
 
 
 def test_an_unknown_profile_names_the_known_ones(pulled: list[str]) -> None:
