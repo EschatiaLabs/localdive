@@ -655,7 +655,7 @@ class DecisionLoop:
                 {
                     "role": "system",
                     "content": (
-                        "Return only the exact literal text the user wants typed into a field, "
+                        "Return only the exact text the user wants typed into a field, "
                         "or NONE if the user is giving a task instruction rather than text to type."
                     ),
                 },
