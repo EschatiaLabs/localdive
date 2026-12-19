@@ -124,16 +124,16 @@ The decider catalog contains these entries:
 |---|---|---|---|
 | Deem-4B | `deem-4b` | `mertkayacs/deem-4b` | `builtin:deem-4b` |
 | Karar-4B | `karar-4b` | `mertkayacs/karar-4b` | `builtin:karar-4b` |
-| Wähler-4B | `wahler-4b` | `mertkayacs/wahler-4b` | `builtin:wahler-4b` |
+| WÃ¤hler-4B | `wahler-4b` | `mertkayacs/wahler-4b` | `builtin:wahler-4b` |
 | qwen3.5 0.8B | `qwen3.5-0.8b` | `qwen3.5:0.8b` | Uncalibrated |
 | qwen3.5 2B | `qwen3.5-2b` | `qwen3.5:2b` | Uncalibrated |
 | qwen3.5 4B | `qwen3.5-4b` | `qwen3.5:4b` | Uncalibrated |
 
-Deem-4B is the trained English model, Karar-4B is Turkish and Wähler-4B is German. [Deem-4B](https://huggingface.co/eschatialabs/Deem-4B) is Apache-2.0 licensed. The Qwen entries are stock models. Any other catalog value is treated as a raw Ollama tag, and any runtime model must supply logprobs.
+Deem-4B is the trained English model, Karar-4B is Turkish and WÃ¤hler-4B is German. [Deem-4B](https://huggingface.co/eschatialabs/Deem-4B) is Apache-2.0 licensed. The Qwen entries are stock models. Any other catalog value is treated as a raw Ollama tag, and any runtime model must supply logprobs.
 
 `--decider NAME` on `do` and `run` selects a model for one invocation. The top-level `decider = "deem-4b"` config key sets a saved choice. Both override the profile default. A profile's `[<profile>.decider]` table configures its runtime, model and optional calibration. See [configuration](configuration.md) for an example and the confidence-gate setting.
 
-Calibration applies fitted temperatures to probabilities by decision group. Deem-4B's built-in temperatures were fitted on 3,224 rows of JevAlt held-out decision data. That fitting data contains no GUI data yet, so it does not establish calibrated confidence for desktop actions. Karar-4B and Wähler-4B use `calib-Karar-4B.json` and `calib-Wahler-4B.json` from the same source folder. A model without a fitted temperature produces uncalibrated confidence scores.
+Calibration applies fitted temperatures to probabilities by decision group. Deem-4B's built-in temperatures were fitted on 3,224 rows of JevAlt held-out decision data. That fitting data contains no GUI data yet, so it does not establish calibrated confidence for desktop actions. Karar-4B and WÃ¤hler-4B use `calib-Karar-4B.json` and `calib-Wahler-4B.json` from the same source folder. A model without a fitted temperature produces uncalibrated confidence scores.
 
 The language model is optional. With no brain configured, `run` never routes to `answer`, text to type comes from quotes only and startup continues without a language model.
 
@@ -182,6 +182,37 @@ timeout = 60.0
 The language and grounding server must accept `/chat/completions` under the configured `/v1` base URL. A custom decider endpoint must return first-token logprobs. Native tool calling and the strict JSON action fallback apply to the older `planner = "llm"` loop.
 
 Use a loopback endpoint to keep screenshots and prompts on your machine. A remote endpoint receives the data you send it.
+
+### Terminus 1 on llama.cpp
+
+[Terminus 1](https://huggingface.co/compactintelligence-ai/Terminus-1-GGUF) is a language model for English and Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati and Kannada. It has no vision input, so it fills the language model role only. Start llama.cpp's server with the GGUF and an alias:
+
+```sh
+llama-server -m Terminus-1-Q4_K_M.gguf --alias Terminus-1 --jinja --port 8080
+```
+
+Then open the configuration with `localdive config edit` and point the brain at it. The `model` value must match the identifier that `http://127.0.0.1:8080/v1/models` lists.
+
+```toml
+[brain]
+runtime = "llama.cpp"
+model = "Terminus-1"
+vision = false
+```
+
+The decider uses the brain model unless you override it. To keep the decider on a profile's own model, set its `[<profile>.decider]` table, for example `runtime = "ollama"` and `model = "qwen3.5:2b"` for `tiny`.
+
+This run used localdive 0.2.3 with `llama-server` from llama.cpp b13171 and `compactintelligence-ai/Terminus-1-GGUF:Q4_K_M` (1.30 GB), on 4 CPU threads of an 8 vCPU Intel Xeon VM with 16 GB RAM and no GPU:
+
+| Check | Result |
+|---|---|
+| `localdive doctor` | Language model OK, decision model OK |
+| Generation speed (`llama-bench`, `tg128`, 4 threads) | 23.39 tok/s |
+| Prompt processing (`llama-bench`, `pp256`, 4 threads) | 264.35 tok/s |
+| Peak memory (`llama-server`, 4096 context) | About 2.49 GiB RSS |
+| Hindi questions (`localdive run`) | 5 of 5 answered correctly |
+
+Ollama was not running during this test, so Terminus 1 also served as the decider. The Hindi result covers text answers, for example `à¤­à¤¾à¤°à¤¤ à¤•à¥€ à¤°à¤¾à¤œà¤§à¤¾à¤¨à¥€ à¤•à¥à¤¯à¤¾ à¤¹à¥ˆ?` returned `à¤­à¤¾à¤°à¤¤ à¤•à¥€ à¤°à¤¾à¤œà¤§à¤¾à¤¨à¥€ à¤¨à¤ˆ à¤¦à¤¿à¤²à¥à¤²à¥€ à¤¹à¥ˆà¥¤`. Screen actions requested in Hindi were not verified.
 
 ## Grounding adapters
 
