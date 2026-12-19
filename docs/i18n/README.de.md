@@ -9,7 +9,7 @@
 
 <p align="center">
   <b>Die Nr. 1 unter den vollständig lokalen, kostenlosen Open-Source-Alternativen zu OpenAI Skydive.</b><br>
-  localdive hört zu, antwortet, zeigt auf Elemente und klickt – mit Modellen, die direkt auf Ihrem Mac-, Windows- oder Linux-Rechner laufen.
+  localdive hört zu, antwortet, zeigt auf Elemente und klickt mit Modellen, die direkt auf Ihrem Mac-, Windows- oder Linux-Rechner laufen.
 </p>
 
 <!-- mcp-name: io.github.EschatiaLabs/localdive -->
@@ -179,12 +179,12 @@ Starten Sie `localdive up` einmal und sprechen Sie einfach los. localdive bleibt
 
 - **Bleibt bereit.** Über das Symbol im Infobereich oder in der Menüleiste bleibt localdive immer in Reichweite. Aktivieren Sie „Bei Anmeldung starten“, wenn es direkt nach dem Login bereitstehen soll.
 - **Hört weiter zu.** Solange das Mikrofon aktiv ist, zeigt eine schwebende Leiste Ihre Worte live beim Sprechen und schreibt die Antwort direkt auf den Bildschirm.
-- **Antworten auf dem Bildschirm – Sprachausgabe optional.** Lesen Sie die Antwort in der Leiste mit oder schalten Sie den Lautsprecher ein, um sie Satz für Satz vorgelesen zu bekommen.
-- **Jederzeit unterbrechbar.** Sprechen Sie einfach dazwischen, während localdive redet oder arbeitet – es hält sofort an. Mit „Stopp“ brechen Sie eine laufende Aufgabe ab.
+- **Antworten erscheinen auf dem Bildschirm. Sprachausgabe ist optional.** Lesen Sie die Antwort in der Leiste mit oder schalten Sie den Lautsprecher ein, um sie Satz für Satz vorgelesen zu bekommen.
+- **Jederzeit unterbrechbar.** Sprechen Sie einfach dazwischen, während localdive redet oder arbeitet. Es hält sofort an. Mit „Stopp“ brechen Sie eine laufende Aufgabe ab.
 - **Direkt korrigierbar.** Eine neue Anweisung während einer Aufgabe verwirft den alten Schritt und übernimmt Ihre Korrektur direkt als Kontext.
 - **Tippen, wann immer Sie möchten.** Dasselbe Eingabefeld nimmt auch getippte Anfragen entgegen.
 
-Über Lautsprecher kann localdive seine eigene Stimme hören – Kopfhörer funktionieren am zuverlässigsten. Alle Einstellungen dazu finden Sie unter [Duplex-Sitzungen](../duplex.md) und [Sprache](../voice.md).
+Über Lautsprecher kann localdive seine eigene Stimme hören. Kopfhörer funktionieren am zuverlässigsten. Alle Einstellungen dazu finden Sie unter [Duplex-Sitzungen](../duplex.md) und [Sprache](../voice.md).
 
 <table>
   <tr>
@@ -201,7 +201,7 @@ Starten Sie `localdive up` einmal und sprechen Sie einfach los. localdive bleibt
 ## Was localdive kann
 
 - **Entscheidungsschleife:** Wählt jede Aktion in einem einzigen Forward-Pass anhand ihrer Wahrscheinlichkeit. Das optionale Sprachmodell formuliert Antworten, einzugebenden Text und gesprochene Statusmeldungen.
-- **Ausführen-Modus (Do):** Erledigt Aufgaben direkt auf Ihrem Rechner – Klicken, Tippen, Scrollen, Ziehen, Öffnen von Apps und Tastendrücke.
+- **Ausführen-Modus (Do):** Erledigt Aufgaben direkt auf Ihrem Rechner: Klicken, Tippen, Scrollen, Ziehen, Öffnen von Apps und Tastendrücke.
 - **Zeig-es-mir-Modus (Show me):** Zeigt auf das richtige Bedienelement, zeichnet einen Ring oder Rahmen und erklärt den nächsten Schritt. In diesem Modus klickt localdive niemals selbst.
 - **Sprache:** Hört fortlaufend zu, zeigt Transkript und Antwort auf dem Bildschirm an und spricht Antworten auf Wunsch vor.
 - **MCP:** Stellt anderen KI-Agenten lokale Werkzeuge für Bildschirm, Eingabe und Sprache bereit.
@@ -235,7 +235,7 @@ localdive besteht aus vier lokalen Bausteinen. Jeder davon ist austauschbar, und
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/readme/how-it-works-dark.png">
-    <img src="../assets/readme/how-it-works-light.png" alt="Sie sprechen oder tippen, localdive liest den Bildschirm, das Entscheidungsmodell wählt eine Aktion oder fragt nach, und Deixis oder die Elementkoordinaten zeigen auf das Ziel oder klicken darauf – dann beginnt die Schleife erneut, komplett auf Ihrem Rechner." width="680">
+    <img src="../assets/readme/how-it-works-light.png" alt="Sie sprechen oder tippen, localdive liest den Bildschirm, das Entscheidungsmodell wählt eine Aktion oder fragt nach, und Deixis oder die Elementkoordinaten zeigen auf das Ziel oder klicken darauf. Dann beginnt die Schleife erneut, komplett auf Ihrem Rechner." width="680">
   </picture>
 </p>
 
@@ -284,7 +284,7 @@ localdive models list
 localdive models pull balanced
 ```
 
-Weitere offene Modelle für Rechner mit 8 GB, 16 GB und 24 GB RAM finden Sie im [Modell-Leitfaden](../models.md#recommended-models-by-ram) – jeweils mit Pull-Tag, Lizenz und Testergebnis. Die [Modellseite](https://localdive.mertkayacs.com/models/) vergleicht die Modelle für 8-GB- und 16-GB-Rechner.
+Weitere offene Modelle für Rechner mit 8 GB, 16 GB und 24 GB RAM finden Sie im [Modell-Leitfaden](../models.md#recommended-models-by-ram), jeweils mit Pull-Tag, Lizenz und Testergebnis. Die [Modellseite](https://localdive.mertkayacs.com/models/) vergleicht die Modelle für 8-GB- und 16-GB-Rechner.
 
 Sie können Brain und Eyes auch mit jedem OpenAI-kompatiblen Server verbinden. Ein eigener Endpunkt für das Entscheidungsmodell muss Logprobs für das erste Token zurückgeben. [Modelle](../models.md) und [Konfiguration](../configuration.md) dokumentieren Endpunkte, Entscheidungsmodelle und Adapter.
 
@@ -403,7 +403,7 @@ Weitere Clients und Anbieter-Presets finden Sie unter [docs/integrations](../int
 
 ## Datenschutz
 
-Keine Telemetrie. Kein Konto. Mit lokalen Endpunkten bleiben Bildschirmaufnahmen, Audio und Prompts auf Ihrem Computer. Mikrofonaudio wird lokal vom Sprachmodell auf Ihrem Rechner verarbeitet. Installation und erste Modelldownloads benötigen Netzwerkzugriff. Ein entfernter Modellendpunkt verschiebt diese Grenze – die Details stehen in der [Konfiguration](../configuration.md). MCP-Clients empfangen Werkzeugergebnisse, sodass ein gehosteter Agent seinen eigenen Datenpfad für Screenshots und Transkripte hat.
+Keine Telemetrie. Kein Konto. Mit lokalen Endpunkten bleiben Bildschirmaufnahmen, Audio und Prompts auf Ihrem Computer. Mikrofonaudio wird lokal vom Sprachmodell auf Ihrem Rechner verarbeitet. Installation und erste Modelldownloads benötigen Netzwerkzugriff. Ein entfernter Modellendpunkt verschiebt diese Grenze, wie in der [Konfiguration](../configuration.md) beschrieben. MCP-Clients empfangen Werkzeugergebnisse, sodass ein gehosteter Agent seinen eigenen Datenpfad für Screenshots und Transkripte hat.
 
 <a id="documentation"></a>
 
@@ -469,7 +469,7 @@ X11 wird vollständig unterstützt. Nutzen Sie unter Wayland eine X11-Sitzung od
 
 [![Star-History-Diagramm](https://api.star-history.com/svg?repos=EschatiaLabs/localdive&type=Date)](https://star-history.com/#EschatiaLabs/localdive&Date)
 
-Wenn Ihnen localdive weiterhilft, geben Sie dem Repository gern einen Stern – so finden Sie es leicht wieder und helfen anderen, es zu entdecken.
+Wenn Ihnen localdive weiterhilft, geben Sie dem Repository gern einen Stern. So finden Sie es leicht wieder und helfen anderen, es zu entdecken.
 
 ## Verwendete Projekte
 
