@@ -124,16 +124,16 @@ The decider catalog contains these entries:
 |---|---|---|---|
 | Deem-4B | `deem-4b` | `mertkayacs/deem-4b` | `builtin:deem-4b` |
 | Karar-4B | `karar-4b` | `mertkayacs/karar-4b` | `builtin:karar-4b` |
-| WÃ¤hler-4B | `wahler-4b` | `mertkayacs/wahler-4b` | `builtin:wahler-4b` |
+| Wähler-4B | `wahler-4b` | `mertkayacs/wahler-4b` | `builtin:wahler-4b` |
 | qwen3.5 0.8B | `qwen3.5-0.8b` | `qwen3.5:0.8b` | Uncalibrated |
 | qwen3.5 2B | `qwen3.5-2b` | `qwen3.5:2b` | Uncalibrated |
 | qwen3.5 4B | `qwen3.5-4b` | `qwen3.5:4b` | Uncalibrated |
 
-Deem-4B is the trained English model, Karar-4B is Turkish and WÃ¤hler-4B is German. [Deem-4B](https://huggingface.co/eschatialabs/Deem-4B) is Apache-2.0 licensed. The Qwen entries are stock models. Any other catalog value is treated as a raw Ollama tag, and any runtime model must supply logprobs.
+Deem-4B is the trained English model, Karar-4B is Turkish and Wähler-4B is German. [Deem-4B](https://huggingface.co/eschatialabs/Deem-4B) is Apache-2.0 licensed. The Qwen entries are stock models. Any other catalog value is treated as a raw Ollama tag, and any runtime model must supply logprobs.
 
 `--decider NAME` on `do` and `run` selects a model for one invocation. The top-level `decider = "deem-4b"` config key sets a saved choice. Both override the profile default. A profile's `[<profile>.decider]` table configures its runtime, model and optional calibration. See [configuration](configuration.md) for an example and the confidence-gate setting.
 
-Calibration applies fitted temperatures to probabilities by decision group. Deem-4B's built-in temperatures were fitted on 3,224 rows of JevAlt held-out decision data. That fitting data contains no GUI data yet, so it does not establish calibrated confidence for desktop actions. Karar-4B and WÃ¤hler-4B use `calib-Karar-4B.json` and `calib-Wahler-4B.json` from the same source folder. A model without a fitted temperature produces uncalibrated confidence scores.
+Calibration applies fitted temperatures to probabilities by decision group. Deem-4B's built-in temperatures were fitted on 3,224 rows of JevAlt held-out decision data. That fitting data contains no GUI data yet, so it does not establish calibrated confidence for desktop actions. Karar-4B and Wähler-4B use `calib-Karar-4B.json` and `calib-Wahler-4B.json` from the same source folder. A model without a fitted temperature produces uncalibrated confidence scores.
 
 The language model is optional. With no brain configured, `run` never routes to `answer`, text to type comes from quotes only and startup continues without a language model.
 
@@ -212,7 +212,7 @@ This run used localdive 0.2.3 with `llama-server` from llama.cpp b13171 and `com
 | Peak memory (`llama-server`, 4096 context) | About 2.49 GiB RSS |
 | Hindi questions (`localdive run`) | 5 of 5 answered correctly |
 
-Ollama was not running during this test, so Terminus 1 also served as the decider. The Hindi result covers text answers, for example `à¤­à¤¾à¤°à¤¤ à¤•à¥€ à¤°à¤¾à¤œà¤§à¤¾à¤¨à¥€ à¤•à¥à¤¯à¤¾ à¤¹à¥ˆ?` returned `à¤­à¤¾à¤°à¤¤ à¤•à¥€ à¤°à¤¾à¤œà¤§à¤¾à¤¨à¥€ à¤¨à¤ˆ à¤¦à¤¿à¤²à¥à¤²à¥€ à¤¹à¥ˆà¥¤`. Screen actions requested in Hindi were not verified.
+Ollama was not running during this test, so Terminus 1 also served as the decider. The Hindi result covers text answers, for example `भारत की राजधानी क्या है?` returned `भारत की राजधानी नई दिल्ली है।`. Screen actions requested in Hindi were not verified.
 
 ## Grounding adapters
 
