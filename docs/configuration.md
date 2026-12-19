@@ -18,7 +18,7 @@ Create or edit the file with:
 localdive config edit
 ```
 
-The edit command uses `EDITOR`, splitting its value into a command and arguments. It falls back to `vi`.
+The edit command uses `EDITOR`, splitting its value into a command and arguments. If unset, it uses `notepad` on Windows and `vi` elsewhere.
 
 ## Example
 
@@ -37,7 +37,7 @@ allow_risky = false
 [listen]
 mode = "always"
 barge_in = "auto"
-partial_transcripts = false
+partial_transcripts = true
 partial_interval = 0.6
 
 [reply]
@@ -74,11 +74,12 @@ stop = "escape escape"
 | Key | Type and default | Meaning |
 |---|---|---|
 | `profile` | String, `balanced` | Selects `tiny`, `balanced`, `max` or `hermes` |
+| `instructions` | String, `""` | Adds your preferences for language, wording and choices to every plan and answer. |
 | `language` | String, `""` | Language code (for example `de`, `tr`, `fr`, `es`, `auto`); sets the overlay interface language (bar, tray and RTL layout) and selects matching multilingual STT and TTS models (empty or `en` keeps English voice defaults) |
 | `planner` | String, `decision` | Use the decision loop, or `llm` for the older language-model tool-call loop |
 | `act_min_confidence` | Float, `0.6` | Act at or above this decision probability; ask below it |
 | `max_side` | Integer, `1280` | Longest screenshot side sent to a model, in pixels |
-| `max_steps` | Integer, `25` | Maximum agent steps for `localdive do` |
+| `max_steps` | Integer, `25` | Maximum agent steps for `localdive do`, and for MCP `run_task` when the client omits `max_steps` |
 | `cursor_speed` | Float, `0.2` | Seconds the mouse pointer takes to its target. `0` moves it at once |
 | `monitor` | Integer, `0` | Display used for screenshots and grounding. `0` follows the display under the cursor; `1` to `N` pins that display |
 | `takeover` | Boolean, `true` | Pause the task automatically when you move the mouse and resume once still |
@@ -97,7 +98,7 @@ The default action log is `actions.jsonl` below the `localdive` directory in the
 |---|---|---|
 | `listen.mode` | String, `always` | `always`, `push_to_talk` or `off` |
 | `listen.barge_in` | String, `auto` | `auto`, `always` or `off` interruption behavior during TTS |
-| `listen.partial_transcripts` | Boolean, `false` | Run interim STT while speech is active |
+| `listen.partial_transcripts` | Boolean, `true` | Run interim STT while speech is active |
 | `listen.partial_interval` | Float, `0.6` | Minimum seconds between interim STT passes |
 | `listen.model` | String, voice registry default | Optional STT registry key, or `"light"` / `"accurate"` for multilingual presets |
 | `listen.input_device` | Integer or string, system default | Optional PortAudio input device index or name |
@@ -153,7 +154,7 @@ Known runtime names are `ollama`, `lmstudio`, `llama.cpp`, `mlx-vlm` and `vllm`.
 |---|---|---|
 | `eyes.runtime` | String, `ollama` | Runtime used by the grounding model |
 | `eyes.model` | String, profile value | Grounding model identifier |
-| `eyes.adapter` | String, `deixis` in shipped profiles | Output parser: `deixis`, `holo`, `uitars` or `generic-json` |
+| `eyes.adapter` | String, `deixis` in shipped profiles | Output parser: `deixis`, `holo`, `uitars`, `qwen2.5-vl`, `os-atlas` (OS-Atlas-Base) or `generic-json` |
 | `eyes.vision` | Boolean, `true` in shipped profiles | Enables image input for the eyes |
 | `eyes.base_url` | String, runtime default | OpenAI-compatible `/v1` base URL override |
 | `eyes.api_key` | String, unset | Optional literal Bearer token (takes precedence over `api_key_env`) |
