@@ -173,11 +173,14 @@ _SYSTEM_TITLES = re.compile(
     r"|kimlik dogrulama.*|uthibitishaji unahitajika|الاستيثاق مطلوب"
     r"|सत्यापन आवश्यक|प्रमाणित करना|প্রমাণীকরণ আবশ্যক"
     r"|認証が必要です|인증이 필요합니다|인증 필요함|需要认证|需要进行身份验证"
-    # Firefox SetupCaption and Inno SetupWindowTitle put the product on either side.
-    r"|(?:installation de|instalacion de|installazione di|instalacao do|usanidi wa|تثبيت) .+"
+    r"|.* (?:setup|installer|setup wizard|installationsassistent|kurulumu))$"
+)
+# Product names can also be browser tabs or documents. Check the app when available.
+_INSTALLER_APPS = re.compile(r"(?:setup|install(?:er)?)(?![a-z])")
+_INSTALLER_TITLES = re.compile(
+    r"^(?:(?:installation de|instalacion de|installazione di|instalacao do|usanidi wa|تثبيت) .+"
     r"|(?:setup|installation|instalar|설치) - .+|.+ - (?:instalador|kurulum yardimcisi)"
-    r"|.+-installation|.+ (?:setup|installer|setup wizard|installationsassistent|kurulumu"
-    r"|সেটআপ|の?セットアップ|설치|安装))$"
+    r"|.+-installation|.+ (?:সেটআপ|の?セットアップ|설치|安装))$"
 )
 
 _KEY_ALIASES = {"control": "ctrl", "command": "cmd", "option": "alt"}
@@ -211,9 +214,12 @@ def press_risk(name: str, role: str = "", *, closes_window: bool = False) -> str
 def is_system_dialog(window: Window | None) -> bool:
     if window is None:
         return False
+    app = fold(window.app).strip()
+    title = fold(window.title).strip()
     return bool(
-        _SYSTEM_APPS.match(fold(window.app).strip())
-        or _SYSTEM_TITLES.match(fold(window.title).strip())
+        _SYSTEM_APPS.match(app)
+        or _SYSTEM_TITLES.match(title)
+        or ((not app or _INSTALLER_APPS.search(app)) and _INSTALLER_TITLES.match(title))
     )
 
 

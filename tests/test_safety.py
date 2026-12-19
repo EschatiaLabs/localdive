@@ -178,6 +178,8 @@ def test_every_overlay_language_has_system_dialog_titles() -> None:
         Window(1, "Windows Security", app="CredentialUIBroker.exe"),
         Window(1, "Authentication Required", app="polkit-gnome-authentication-agent-1"),
         Window(1, "Example Setup", app="Example"),
+        Window(1, "Setup - Example", app="ExampleSetup.exe"),
+        Window(1, "Python-Installation", app="setup.exe"),
         Window(1, "Installation de Mozilla Firefox", app="firefox installer.exe"),
         Window(1, "Authentification requise", app="gnome-shell"),
         *(Window(1, title) for _, title in names(SYSTEM_TITLES)),
@@ -193,17 +195,23 @@ def test_system_dialogs_are_left_to_the_user(window: Window) -> None:
 
 
 @pytest.mark.parametrize(
-    "title",
+    "window",
     [
-        "Settings",
-        "Setup notes",
-        "Windows Security tips",
-        "Authentification requise.pdf",
-        "安装说明",
+        Window(1, "Settings", app="System Settings"),
+        Window(1, "Setup notes", app="System Settings"),
+        Window(1, "Windows Security tips", app="System Settings"),
+        Window(1, "Authentification requise.pdf", app="System Settings"),
+        Window(1, "安装说明", app="System Settings"),
+        Window(1, "Installation de Python — Mozilla Firefox", app="firefox"),
+        Window(1, "Setup - Notion - Google Chrome", app="chrome.exe"),
+        Window(1, "Installation de Python.md - Visual Studio Code", app="Code.exe"),
+        Window(1, "Python-Installation", app="firefox"),
+        Window(1, "Settings", app="setup.exe"),
     ],
+    ids=lambda window: window.title,
 )
-def test_ordinary_window_titles_are_not_system_dialogs(title: str) -> None:
-    assert not is_system_dialog(Window(1, title, app="System Settings"))
+def test_ordinary_window_titles_are_not_system_dialogs(window: Window) -> None:
+    assert not is_system_dialog(window)
 
 
 @pytest.mark.parametrize(
