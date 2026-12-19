@@ -165,10 +165,10 @@ def up(
         return
 
     try:
+        config = _load_cli_config()
         # An old login entry must not keep localdive from starting.
         with suppress(OSError):
             _autostart_manager().refresh()
-        config = _load_cli_config()
         if listen is not None:
             config["listen"]["mode"] = listen
         if voice is not None:
@@ -244,8 +244,9 @@ def benchmark_duplex(
     if real:
         from localdive.benchmark.live import live_run
 
+        config = _load_cli_config()
         try:
-            data = live_run(warmup, runs, timeout, typer.echo)
+            data = live_run(warmup, runs, timeout, typer.echo, config=config)
         except (RuntimeError, ImportError, OSError) as exc:
             typer.echo(f"Could not run the live benchmark: {exc}", err=True)
             from localdive.benchmark.duplex import report

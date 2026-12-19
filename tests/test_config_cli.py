@@ -827,6 +827,7 @@ def test_up_qt_platform_failure_exits_cleanly(monkeypatch: pytest.MonkeyPatch) -
         ["run", "x", "--dry-run"],
         ["point", "x", "--dry-run"],
         ["models", "pull", "voice"],
+        ["benchmark", "duplex", "--real"],
         ["up"],
     ],
 )
@@ -835,8 +836,12 @@ def test_up_qt_platform_failure_exits_cleanly(monkeypatch: pytest.MonkeyPatch) -
     [("max_steps = ", "Invalid value"), ('profile = "missing"', "Unknown profile missing")],
 )
 def test_unreadable_config_reports_path_and_fix(
-    args: list[str], contents: str, reason: str
+    args: list[str], contents: str, reason: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(cli, "_autostart_manager", lambda: pytest.fail("touched autostart"))
+    monkeypatch.setattr(
+        "localdive.benchmark.live.live_run", lambda *a, **kw: pytest.fail("ran live benchmark")
+    )
     path = config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(contents, encoding="utf-8")
