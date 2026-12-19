@@ -4,6 +4,8 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-19
+
 ### Fixed
 
 - After a click through the vision model, the step summary says `Clicked where the vision model pointed for the goal.` Before, it named the whole request as the clicked control (#145, thanks @zt90nqm).
@@ -185,7 +187,8 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 - `point` and Show me tasks open a temporary pointer when `localdive up` is absent. Headless runs print the coordinates, target box and a hint about starting the overlay.
 - Qt import and startup failures print one warning with an install hint. `do` and `point` continue without the overlay, `up` exits cleanly, and `doctor` reports the failure.
 
-[Unreleased]: https://github.com/EschatiaLabs/localdive/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/EschatiaLabs/localdive/compare/v0.2.4...HEAD
+[0.2.4]: https://github.com/EschatiaLabs/localdive/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/EschatiaLabs/localdive/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/EschatiaLabs/localdive/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/EschatiaLabs/localdive/compare/v0.2.0...v0.2.1
