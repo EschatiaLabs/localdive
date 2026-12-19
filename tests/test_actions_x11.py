@@ -42,6 +42,13 @@ GERMAN = {
 }
 
 
+RUSSIAN_STATE = 1 << 13  # the second keyboard group, as the server sets it in the state
+DUAL = {
+    50: (0xFFE1,),
+    38: (ord("a"), ord("A"), 0x1000444, 0x1000424, 0, 0, 0),
+}
+
+
 class FakeDisplay:
     def __init__(self, rows: dict[int, tuple[int, ...]], state: int = 0) -> None:
         self.display = SimpleNamespace(info=SimpleNamespace(min_keycode=8, max_keycode=96))
@@ -152,6 +159,21 @@ def test_a_new_layout_is_read_when_the_server_says_so(sent: list) -> None:
     keyboard.press("ş")
     keyboard.release("ş")
     assert sent == [(DOWN, A), (UP, A)]
+
+
+def test_the_active_group_chooses_the_characters_and_a_switch_is_read(sent: list) -> None:
+    display = FakeDisplay(DUAL, state=RUSSIAN_STATE)
+    keyboard = X11Keyboard(display)
+
+    assert [keyboard.has(character) for character in "фa"] == [True, False]
+    keyboard.press("ф")
+    keyboard.release("ф")
+    display.state = 0  # a switch without a MappingNotify event
+    assert [keyboard.has(character) for character in "фa"] == [False, True]
+    keyboard.press("a")
+    keyboard.release("a")
+
+    assert sent == [(DOWN, A), (UP, A), (DOWN, A), (UP, A)]
 
 
 def test_what_no_key_can_choose_is_left_to_pynput() -> None:

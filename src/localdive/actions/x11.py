@@ -33,18 +33,25 @@ class X11Keyboard:
 
     def __init__(self, connection: Any) -> None:
         self._display = connection
-        #: character: its key, whether it needs Shift, whether it needs AltGr, and whether Caps
-        #: Lock swaps it for its other case
-        self._characters: dict[str, tuple[int, bool, bool, bool]] = {}
+        self._rows: dict[int, Any] = {}
+        #: group: its characters, each with its key, whether it needs Shift, whether it needs
+        #: AltGr, and whether Caps Lock swaps it for its other case
+        self._tables: dict[int, dict[str, tuple[int, bool, bool, bool]]] = {}
         self._shift = self._alt_gr = 0
         self._free: set[int] = set()
         self._caps_read = float("-inf")
         self._caps_lock = False
-        self._held: list[tuple[int, list[int]]] = []
+        #: the character, its key, and the keys of Shift and AltGr that were pressed for it
+        self._held: list[tuple[str, int, list[int]]] = []
         self.read_layout()
 
+    @property
+    def _characters(self) -> dict[str, tuple[int, bool, bool, bool]]:
+        """The characters of the keyboard group that is active now."""
+        return self._table(self._group())
+
     def has(self, character: str) -> bool:
-        """Tell whether a key of the keyboard types the character."""
+        """Tell whether a key of the keyboard types the character in the active group."""
         while self._display.pending_events():
             if isinstance(self._display.next_event(), event.MappingNotify):
                 self.read_layout()
@@ -64,15 +71,14 @@ class X11Keyboard:
         for key in keys:
             xtest.fake_input(self._display, X.KeyPress, key)
         xtest.fake_input(self._display, X.KeyPress, code)
-        self._held.append((code, keys))
+        self._held.append((character, code, keys))
         self._display.flush()
 
     def release(self, character: str) -> bool:
         """Let a pressed character up again, Shift and AltGr last. False when it is not down."""
-        found = self._characters.get(character)
-        if not self._held or found is not None and self._held[-1][0] != found[0]:
+        if not self._held or self._held[-1][0] != character:
             return False
-        code, keys = self._held.pop()
+        _, code, keys = self._held.pop()
         xtest.fake_input(self._display, X.KeyRelease, code)
         for key in reversed(keys):
             xtest.fake_input(self._display, X.KeyRelease, key)
@@ -80,21 +86,28 @@ class X11Keyboard:
         return True
 
     def read_layout(self) -> None:
-        """Read which key types which character: plain, with Shift, with AltGr and with both."""
-        self._characters = {}
+        """Read which key types which character in each group, and forget the groups read before."""
         first = self._display.display.info.min_keycode
         count = self._display.display.info.max_keycode - first + 1
-        rows = dict(enumerate(self._display.get_keyboard_mapping(first, count), first))
-        for code, symbols in rows.items():
+        self._rows = dict(enumerate(self._display.get_keyboard_mapping(first, count), first))
+        self._free = set()
+        for code, symbols in self._rows.items():
             # pynput lends characters that are not on the keyboard to a key without any.
             if not any(symbol not in (0, _VOID) for symbol in symbols):
                 self._free.add(code)
-        self._shift = self._first(rows, _SHIFTS)
-        self._alt_gr = self._first(rows, _ALT_GR)
-        for code, symbols in rows.items():
+        self._shift = self._first(self._rows, _SHIFTS)
+        self._alt_gr = self._first(self._rows, _ALT_GR)
+        self._tables = {}
+
+    def _table(self, group: int) -> dict[str, tuple[int, bool, bool, bool]]:
+        """Return the characters of one keyboard group, read once for each layout."""
+        if group in self._tables:
+            return self._tables[group]
+        characters: dict[str, tuple[int, bool, bool, bool]] = {}
+        for code, symbols in self._rows.items():
             if code in self._free:
                 continue
-            texts = [_text(symbol) for symbol in _levels(symbols)]
+            texts = [_text(symbol) for symbol in _levels(symbols, group)]
             for index, text in enumerate(texts):
                 pair = index & 2
                 if not _plain(text):
@@ -102,7 +115,7 @@ class X11Keyboard:
                 if index & 1 and not self._shift or pair and not self._alt_gr:
                     # Without the key that chooses it, the character cannot be pressed.
                     continue
-                self._characters.setdefault(
+                characters.setdefault(
                     text,
                     (
                         code,
@@ -111,6 +124,12 @@ class X11Keyboard:
                         texts[pair].upper() == texts[pair + 1] != texts[pair],
                     ),
                 )
+        self._tables[group] = characters
+        return characters
+
+    def _group(self) -> int:
+        """Return the keyboard group that is active now, which the server keeps in the state."""
+        return (self._display.screen().root.query_pointer().mask >> 13) & 3
 
     def _first(self, rows: dict[int, Any], symbols: tuple[int, ...]) -> int:
         """Return the first key that carries one of the symbols, or 0."""
@@ -128,17 +147,18 @@ class X11Keyboard:
         return self._caps_lock
 
 
-def _levels(symbols: Any) -> tuple[int, ...]:
-    """Return the characters of a key: plain, with Shift, with AltGr and with both.
+def _levels(symbols: Any, group: int = 0) -> tuple[int, ...]:
+    """Return the characters of a key in a group: plain, with Shift, with AltGr and with both.
 
-    A server with XKB shows a key with four characters as two rows of two for its first two,
-    one for each keyboard group, and then the other two.
+    A server with XKB shows a key as two rows of two for its first two characters, one for each
+    keyboard group, and then the other two of each group, the second group's after the first's.
     """
     found = [0 if symbol == _VOID else symbol for symbol in symbols]
     while found and not found[-1]:
         found.pop()
-    upper = _pair(found, 4) if len(found) >= 6 else (0, 0)
-    return (*_pair(found, 0), *upper)
+    start = 2 * group
+    upper = _pair(found, 4 + start) if len(found) >= 6 + start else (0, 0)
+    return (*_pair(found, start), *upper)
 
 
 def _pair(found: list[int], start: int) -> tuple[int, int]:
