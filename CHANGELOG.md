@@ -8,6 +8,7 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- Saying `stop` or pressing the cancel shortcut now discards the rest of that utterance, so a late final transcript cannot start a new task, and cancellation still finishes when the speaker fails to stop (#168, thanks @suirindo).
 - After a click through the vision model, the step summary says `Clicked where the vision model pointed for the goal.` Before, it named the whole request as the clicked control (#145, thanks @zt90nqm).
 - A click on a window's close button, such as a target named `close button` or `Close window` in any supported language, now asks first, the same way the close shortcut does (#148, thanks @zt90nqm).
 - A plain `Close` click asks first when the accessibility tree shows it is the window's own title-bar button, on Windows, Linux and macOS. A `Close` button inside a dialog still clicks without asking (#149, thanks @webinstudio-plugins).
