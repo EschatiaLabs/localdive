@@ -735,3 +735,19 @@ def test_decision_loop_asks_before_clicking_marked_title_bar_close_button() -> N
     assert asked == ["Allow click? This can close work that is not saved."]
     assert loop._authorized(dialog_option, snapshot, "")
     assert len(asked) == 1
+
+
+def test_decision_loop_forbids_system_dialog_even_when_confirm_approves() -> None:
+    allow = Element(1, "button", "Allow", None, (200, 200, 80, 30))
+    snapshot = Snapshot("SecurityAgent", "", (allow,), "ax")
+    asked: list[str] = []
+    loop, _, _ = make_loop(
+        FakeElements(snapshot),
+        ["e0"],
+        confirm=lambda q: asked.append(q) or True,
+    )
+    option = ActionOption("e0", "click button Allow", "element", allow, "Allow")
+
+    assert not loop._authorized(option, snapshot, "")
+    assert asked == []
+
