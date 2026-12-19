@@ -173,17 +173,20 @@ def resolve_device(
     return device
 
 
-def measure_latency(device: int | str | None = None) -> float:
-    """Round-trip milliseconds of a short capture, for ``localdive doctor --voice``."""
+def measure_latency(device: int | str | None = None) -> tuple[float, np.ndarray]:
+    """Round-trip milliseconds and samples of a short capture, for ``localdive doctor --voice``.
+
+    A muted input or a withheld microphone permission records only zeros.
+    """
     pa = _portaudio()
     resolved = resolve_device(device, kind="input")
     started = time.monotonic()
     try:
-        pa.rec(800, samplerate=SAMPLE_RATE, channels=1, dtype="float32", device=resolved)
+        samples = pa.rec(800, samplerate=SAMPLE_RATE, channels=1, dtype="float32", device=resolved)
         pa.wait()
     except Exception as exc:
         raise AudioError(f"audio is unavailable: {exc}") from exc
-    return (time.monotonic() - started) * 1000.0
+    return (time.monotonic() - started) * 1000.0, np.asarray(samples, dtype=np.float32)
 
 
 class Microphone:

@@ -155,6 +155,8 @@ def test_config_round_trip_and_deep_merge(tmp_path: Path) -> None:
 
 
 def test_voice_doctor_marks_default_microphone(monkeypatch: pytest.MonkeyPatch) -> None:
+    import numpy as np
+
     from localdive.voice.audio import Device
 
     monkeypatch.setattr(cli.importlib.util, "find_spec", lambda name: object())
@@ -168,7 +170,7 @@ def test_voice_doctor_marks_default_microphone(monkeypatch: pytest.MonkeyPatch) 
     measured: list[int] = []
     monkeypatch.setattr(
         "localdive.voice.audio.measure_latency",
-        lambda device: measured.append(device) or 4.0,
+        lambda device: measured.append(device) or (4.0, np.full((800, 1), 0.01, np.float32)),
     )
 
     checks = list(cli._voice_checks({}))
@@ -183,6 +185,60 @@ def test_voice_doctor_marks_default_microphone(monkeypatch: pytest.MonkeyPatch) 
     latency_check = next(check for check in configured_checks if check.name == "Audio latency")
     assert measured == ["USB Mic"]
     assert "USB Mic" in latency_check.detail
+
+
+@pytest.mark.parametrize("platform", ["darwin", "win32", "linux"])
+def test_voice_doctor_flags_a_silent_microphone(
+    monkeypatch: pytest.MonkeyPatch, platform: str
+) -> None:
+    import numpy as np
+
+    from localdive.voice.audio import Device
+
+    monkeypatch.setattr(cli.importlib.util, "find_spec", lambda name: object())
+    monkeypatch.setattr(cli.sys, "platform", platform)
+    monkeypatch.setattr(
+        "localdive.voice.audio.list_devices",
+        lambda: [Device(0, "Built-in Mic", 1, 0, 48_000, "Core Audio", True)],
+    )
+    monkeypatch.setattr(
+        "localdive.voice.audio.measure_latency",
+        lambda device: (4.0, np.zeros((800, 1), np.float32)),
+    )
+
+    latency = next(check for check in cli._voice_checks({}) if check.name == "Audio latency")
+
+    assert latency.status == "fix"
+    assert "silence" in latency.detail
+    assert "Unmute the input" in latency.fix
+    assert "microphone" in latency.fix
+    if platform == "darwin":
+        assert "app that runs localdive" in latency.fix
+        assert "Privacy & Security > Microphone" in latency.fix
+    elif platform == "win32":
+        assert "Privacy & security > Microphone" in latency.fix
+    else:
+        assert "app that runs localdive" in latency.fix
+
+
+def test_voice_doctor_accepts_a_quiet_microphone(monkeypatch: pytest.MonkeyPatch) -> None:
+    import numpy as np
+
+    from localdive.voice.audio import Device
+
+    monkeypatch.setattr(cli.importlib.util, "find_spec", lambda name: object())
+    monkeypatch.setattr(
+        "localdive.voice.audio.list_devices",
+        lambda: [Device(0, "Built-in Mic", 1, 0, 48_000, "Core Audio", True)],
+    )
+    quiet = np.zeros((800, 1), np.float32)
+    quiet[400, 0] = 1e-6
+    monkeypatch.setattr("localdive.voice.audio.measure_latency", lambda device: (4.0, quiet))
+
+    latency = next(check for check in cli._voice_checks({}) if check.name == "Audio latency")
+
+    assert latency.status == "ok"
+    assert latency.fix == ""
 
 
 def test_missing_optional_extras_link_the_source_install(

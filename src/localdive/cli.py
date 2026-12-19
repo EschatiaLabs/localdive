@@ -879,6 +879,23 @@ def _overlay_check() -> Check:
     return Check("Overlay", "ok", "Qt starts")
 
 
+def _silent_microphone_fix() -> str:
+    if sys.platform == "darwin":
+        return (
+            "Unmute the input, and allow the microphone for the app that runs localdive in "
+            "System Settings > Privacy & Security > Microphone."
+        )
+    if sys.platform == "win32":
+        return (
+            "Unmute the input, and let desktop apps use the microphone in Settings > "
+            "Privacy & security > Microphone."
+        )
+    return (
+        "Unmute the input in the sound settings, and allow the microphone for the app that "
+        "runs localdive."
+    )
+
+
 def _voice_checks(config: dict[str, Any]) -> Iterator[Check]:
     from localdive.voice.setup import VoiceSetup, VoiceUnavailable
 
@@ -916,13 +933,21 @@ def _voice_checks(config: dict[str, Any]) -> Iterator[Check]:
             configured = config.get("listen", {}).get("input_device")
             default = next((device for device in inputs if device.default_input), inputs[0])
             target = configured if configured is not None else default.index
-            latency = audio.measure_latency(device=target)
+            latency, samples = audio.measure_latency(device=target)
             detail = (
                 f"{latency:.1f} ms round trip ({configured})"
                 if configured is not None
                 else f"{latency:.1f} ms round trip"
             )
-            yield Check("Audio latency", "ok", detail)
+            if samples.size and not samples.any():
+                yield Check(
+                    "Audio latency",
+                    "fix",
+                    f"{detail}, but the microphone recorded only silence",
+                    _silent_microphone_fix(),
+                )
+            else:
+                yield Check("Audio latency", "ok", detail)
     except audio.AudioError as error:
         yield Check(
             "Audio devices",
