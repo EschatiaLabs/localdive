@@ -35,7 +35,7 @@ localdive doctor
 | `press_keys` | `keys` | Press a list of key names together |
 | `scroll` | `direction`, `amount=5`, `target=None` | Scroll up, down, left or right |
 | `open` | `what` | Open an app, URL or path |
-| `point` | `target`, `note=""` | Draw a pointer without clicking |
+| `point` | `target`, `note=""` | Requires the overlay. The standalone `localdive mcp` server draws nothing. Run `localdive point "<target>"` in a terminal. |
 | `say` | `text` | Speak through the attached local voice |
 | `listen` | `seconds=8` | Record and transcribe the microphone |
 | `run_task` | `goal`, `mode="do"`, `max_steps=25` | Run the decision loop; modes are `do`, `show` and `auto` |
