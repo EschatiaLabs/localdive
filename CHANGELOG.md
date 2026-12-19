@@ -6,6 +6,11 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 
 ## [0.2.4] - 2026-12-19
 
+### Changed
+
+- On a Wayland session, `localdive doctor` names the compositor and shows which capture and input paths a task uses. `scripts/wayland_probe.py` is an opt-in check of native portal input and capture on one monitor (#167, thanks @suirindo).
+- The Hindi README reads naturally and matches the English one (#166, thanks @RishiGoswami-code).
+
 ### Fixed
 
 - Saying `stop` or pressing the cancel shortcut now discards the rest of that utterance, so a late final transcript cannot start a new task, and cancellation still finishes when the speaker fails to stop (#168, thanks @suirindo).
