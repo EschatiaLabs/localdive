@@ -355,6 +355,15 @@ def test_qwen25_vl_adapter_parses_found_not_found_and_malformed() -> None:
     assert (found.x, found.y) == (2920, 500)
     assert found.box == (2420, 250, 1000, 500)
 
+    small = adapter.read(
+        '[{"bbox_2d": [49, 28, 147, 84], "label": "Save"}]',
+        source,
+        (200, 100),
+    )
+    assert small.found
+    assert (small.x, small.y) == (2920, 500)
+    assert small.box == (2420, 250, 1000, 500)
+
     for refusal in ("```json\n[]\n```", "The element is not visible in the screenshot."):
         missed = adapter.read(refusal, source, (1000, 500))
         assert not missed.found
@@ -400,6 +409,8 @@ def test_os_atlas_adapter_parses_found_not_found_and_malformed() -> None:
         "<|box_start|>(abc, def)<|box_end|>",
         "<|box_start|><|box_end|>",
         "<|box_start|>(1200,500)<|box_end|>",
+        "<|box_start|>(400,400),(600",
+        "<|box_start|>(400,4",
     ):
         malformed = adapter.read(bad, source, (1000, 500))
         assert not malformed.found

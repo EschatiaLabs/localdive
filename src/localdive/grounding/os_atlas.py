@@ -24,6 +24,8 @@ def build_os_atlas_prompt(target: str) -> str:
 def parse_os_atlas(text: str, shot: Shot, model_size: tuple[int, int]) -> Point:
     """OS-Atlas answers in [0, 1000] normalized coordinates."""
     span_match = _BOX_SPAN.search(text)
+    if "<|box_start|>" in text and not span_match:
+        return no_position(text, shot)
     body = span_match.group(1) if span_match else text
     if pair := _BOX_PAIR.search(body):
         values: list[float] | None = [float(group) for group in pair.groups()]

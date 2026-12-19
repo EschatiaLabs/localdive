@@ -148,7 +148,7 @@ Known runtime names are `ollama`, `lmstudio`, `llama.cpp`, `mlx-vlm` and `vllm`.
 |---|---|---|
 | `eyes.runtime` | String, `ollama` | Runtime used by the grounding model |
 | `eyes.model` | String, profile value | Grounding model identifier |
-| `eyes.adapter` | String, `deixis` in shipped profiles | Output parser: `deixis`, `holo`, `uitars` or `generic-json` |
+| `eyes.adapter` | String, `deixis` in shipped profiles | Output parser: `deixis`, `holo`, `uitars`, `qwen2.5-vl`, `os-atlas` (OS-Atlas-Base) or `generic-json` |
 | `eyes.vision` | Boolean, `true` in shipped profiles | Enables image input for the eyes |
 | `eyes.base_url` | String, runtime default | OpenAI-compatible `/v1` base URL override |
 | `eyes.timeout` | Float, `60.0` | Request timeout in seconds |
