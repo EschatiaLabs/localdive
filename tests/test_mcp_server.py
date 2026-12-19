@@ -540,3 +540,76 @@ def test_http_address_is_loopback_only() -> None:
     for address in ("127.0.0.1", "127.0.0.1:0", "127.0.0.1:99999"):
         with pytest.raises(ValueError, match="no valid port"):
             parse_address(address)
+
+
+def test_mcp_elicitation_uses_active_window_app_and_skips_forbidden(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    slack_pane = Pane(1, "General", app="Slack")
+    slack_pane.button("Message", role="textbox")
+    desk = Desktop(slack_pane)
+    api.use_runtime(
+        api.Runtime(
+            {"action_log": str(tmp_path / "actions.jsonl")},
+            screen=desk,
+            actuator=desk,
+            grounder=desk,
+            elements=desk,
+            windows=desk,
+        )
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "active_window",
+        lambda: SimpleNamespace(title="General", app="Slack"),
+    )
+    server = create_server()
+    questions: list[str] = []
+
+    async def decline(context: Any, params: Any) -> ElicitResult:
+        questions.append(params.message)
+        return ElicitResult(action="decline")
+
+    async def slack_scenario() -> dict[str, Any]:
+        async with Client(server, elicitation_callback=decline) as session:
+            return structured(
+                await session.call_tool("type_text", {"text": "Approved", "enter": True})
+            )
+
+    declined = asyncio.run(slack_scenario())
+    assert not declined["ok"]
+    assert declined["code"] == "declined"
+    assert len(questions) == 1
+    assert "Type text" in questions[0]
+    assert desk.input() == []
+
+    # A forbidden system dialog must not elicit an Allow/Deny form; executor refuses it.
+    uac_pane = Pane(2, "", app="SecurityAgent")
+    uac_pane.button("Allow", lambda: None)
+    uac_desk = Desktop(uac_pane)
+    api.use_runtime(
+        api.Runtime(
+            {"action_log": str(tmp_path / "actions2.jsonl")},
+            screen=uac_desk,
+            actuator=uac_desk,
+            grounder=uac_desk,
+            elements=uac_desk,
+            windows=uac_desk,
+        )
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "active_window",
+        lambda: SimpleNamespace(title="", app="SecurityAgent"),
+    )
+
+    async def uac_scenario() -> dict[str, Any]:
+        async with Client(server, elicitation_callback=decline) as session:
+            return structured(await session.call_tool("click", {"target": "Allow"}))
+
+    blocked = asyncio.run(uac_scenario())
+    assert not blocked["ok"]
+    assert blocked["code"] == "needs_user"
+    assert len(questions) == 1
+    assert uac_desk.input() == []
+
