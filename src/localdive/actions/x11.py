@@ -139,10 +139,12 @@ class X11Keyboard:
                 self._free.add(code)
         self._shift = self._first(self._rows, _SHIFTS)
         self._alt_gr = self._first(self._rows, _ALT_GR)
-        self._tables = {}
-        if self._xkb is not None:
-            self._xkb.close()
+        # Open the new keyboard before the old one is closed, so a failed open keeps the old one.
+        previous = self._xkb
         self._xkb = self._open_xkb()
+        if previous is not None:
+            previous.close()
+        self._tables = {}
 
     def _table(self, group: int) -> dict[str, tuple[int, bool, bool, bool]]:
         """Return the characters of one keyboard group, read once for each layout."""
@@ -152,7 +154,9 @@ class X11Keyboard:
         for code in self._rows:
             if code in self._free:
                 continue
-            found = [self._xkb(code, group, level) for level in range(4)]
+            # The server wraps a group that the key does not have into the groups it has.
+            groups = self._groups(code)
+            found = [self._xkb(code, group % groups, level) for level in range(4)]
             texts = [_text(symbol) for symbol in _levels(found)]
             for index, text in enumerate(texts):
                 pair = index & 2
@@ -172,6 +176,14 @@ class X11Keyboard:
                 )
         self._tables[group] = characters
         return characters
+
+    def _groups(self, code: int) -> int:
+        """Return how many keyboard groups a key has, counting from the first one."""
+        count = 1
+        for group in range(1, 4):
+            if any(self._xkb(code, group, level) not in (0, _VOID) for level in range(4)):
+                count = group + 1
+        return count
 
     def _group(self) -> int:
         """Return the keyboard group that is active now, which the server keeps in the state."""

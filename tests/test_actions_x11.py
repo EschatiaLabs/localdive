@@ -151,6 +151,56 @@ def test_the_second_group_finds_its_alt_gr_characters_when_the_first_has_none(se
     ]  # fmt: skip
 
 
+def test_a_key_of_one_group_is_typed_in_the_second_group(sent: list) -> None:
+    keys = {**US_GERMAN, 65: key(0x20)}
+    keyboard = keyboard_for(FakeDisplay(keys, state=RUSSIAN_STATE))
+
+    assert keyboard.has(" ")
+    keyboard.press(" ")
+    keyboard.release(" ")
+
+    assert sent == [(DOWN, 65), (UP, 65)]
+
+
+def test_a_failed_reopen_leaves_the_old_keyboard_open() -> None:
+    display = FakeDisplay(US)
+    closed: list[str] = []
+    opened: list[int] = []
+
+    def open_xkb() -> FakeDisplay:
+        opened.append(len(opened))
+        if len(opened) == 2:
+            raise OSError("no X display for XKB")
+        xkb = FakeDisplay(US)
+        xkb.close = lambda: closed.append(f"closed {len(opened)}")
+        return xkb
+
+    keyboard = X11Keyboard(display, open_xkb=open_xkb)
+    display.queue.append(event.MappingNotify(request=0, first_keycode=38, count=1))
+
+    with pytest.raises(OSError):
+        keyboard.has("a")
+    assert closed == []
+
+
+def test_the_new_keyboard_opens_before_the_old_one_closes() -> None:
+    display = FakeDisplay(US)
+    log: list[str] = []
+
+    def open_xkb() -> FakeDisplay:
+        log.append("open")
+        xkb = FakeDisplay(US)
+        xkb.close = lambda: log.append("close")
+        return xkb
+
+    keyboard = X11Keyboard(display, open_xkb=open_xkb)
+    log.clear()
+    display.queue.append(event.MappingNotify(request=0, first_keycode=38, count=1))
+
+    assert keyboard.has("a")
+    assert log == ["open", "close"]
+
+
 def test_caps_lock_counts_for_typed_text_and_not_for_shortcuts(sent: list) -> None:
     keyboard = keyboard_for(FakeDisplay(GERMAN, state=X.LockMask))
 
