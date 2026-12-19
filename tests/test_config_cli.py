@@ -1215,3 +1215,40 @@ def test_config_path_is_absolute_and_does_not_create_files(
     assert printed == config_path()
     assert printed.is_relative_to(tmp_path)
     assert not printed.exists()
+
+
+@pytest.mark.parametrize(
+    ("stdout", "expected"),
+    [
+        ("24576\n8192\n", 24.0),
+        ("24576\n[N/A]\n", 24.0),
+        ("\n24576\n[N/A]\n", 24.0),
+        ("[N/A]\n[N/A]\n", 0.0),
+        ("", 0.0),
+    ],
+)
+def test_gpu_memory_gb_skips_cards_nvidia_smi_cannot_report(
+    stdout: str, expected: float, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(cli.shutil, "which", lambda name: "nvidia-smi")
+    monkeypatch.setattr(
+        cli.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(stdout=stdout),
+    )
+
+    assert cli.gpu_memory_gb() == expected
+
+
+def test_gpu_memory_gb_without_nvidia_smi(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cli.shutil, "which", lambda name: None)
+
+    assert cli.gpu_memory_gb() == 0.0
+
+
+def test_gpu_memory_gb_timeout_returns_zero(monkeypatch: pytest.MonkeyPatch) -> None:
+    def timed_out(*args: Any, **kwargs: Any) -> None:
+        raise cli.subprocess.TimeoutExpired(cmd="nvidia-smi", timeout=2)
+
+    monkeypatch.setattr(cli.shutil, "which", lambda name: "nvidia-smi")
+    monkeypatch.setattr(cli.subprocess, "run", timed_out)
+
+    assert cli.gpu_memory_gb() == 0.0

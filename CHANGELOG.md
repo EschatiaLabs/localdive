@@ -4,6 +4,10 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Fixed
+
+- A GPU whose memory `nvidia-smi` reports as `[N/A]` no longer hides the size of the other cards, so `setup` and `models pull` keep sizing the profile from the largest valid reading (#173).
+
 ## [0.2.4] - 2026-12-19
 
 ### Changed

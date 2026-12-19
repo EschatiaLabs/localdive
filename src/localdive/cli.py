@@ -738,7 +738,13 @@ def gpu_memory_gb() -> float:
             timeout=2,
             check=False,
         )
-        values = [float(line.strip()) for line in result.stdout.splitlines() if line.strip()]
+        values: list[float] = []
+        for line in result.stdout.splitlines():
+            try:
+                values.append(float(line.strip()))
+            except ValueError:
+                # nvidia-smi prints [N/A] for a card whose memory it cannot read.
+                continue
         return max(values, default=0.0) / 1024
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return 0.0
