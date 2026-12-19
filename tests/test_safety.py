@@ -406,6 +406,10 @@ def test_stop_and_a_new_task_end_a_pause(end: str) -> None:
         (["lctrl", "w"], {}, Window(1, "Editor")),
         (["ctl", "q"], {}, Window(1, "Editor")),
         (["cmd_l", "q"], {}, Window(1, "Editor")),
+        (["meta", "q"], {}, Window(1, "Editor")),
+        (["win", "w"], {}, Window(1, "Editor")),
+        (["super", "q"], {}, Window(1, "Editor")),
+        (["win+shift+w"], {}, Window(1, "Browser")),
         (["ctrl", "shift", "w"], {}, Window(1, "Browser")),
         (["cmd+shift+w"], {}, Window(1, "Browser")),
         (["ctrl", "f4"], {}, Window(1, "Browser")),
@@ -432,7 +436,7 @@ def test_policy_key_aliases_stay_in_sync_with_actuator_key_names() -> None:
     from localdive.actions.input import KEY_NAMES
     from localdive.safety.policy import _KEY_ALIASES
 
-    guarded = {"ctrl", "alt", "alt_gr", "shift", "cmd", "enter", "space", "delete"}
+    guarded = {"ctrl", "alt", "alt_gr", "shift", "cmd", "win", "enter", "space", "delete"}
     expected = {spelling: name for spelling, name in KEY_NAMES.items() if name in guarded}
     assert expected == _KEY_ALIASES
 
@@ -487,6 +491,13 @@ def test_carriage_return_and_enter_flag_require_confirmation_in_messengers() -> 
         ("https://example.com/setup.exe?v=1", True),
         ("ms-settings:", False),
         ("ms-settings:display", False),
+        ("x-apple.systempreferences:", False),
+        ("localhost:3000", False),
+        ("slack://open", False),
+        ("spotify:", False),
+        ("about:blank", False),
+        ("google.com", False),
+        ("www.github.com", False),
         ("mailto:alice@example.com", False),
         ("https://example.com/docs", False),
         ("https://example.com/bundle.js", False),

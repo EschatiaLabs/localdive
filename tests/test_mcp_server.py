@@ -547,6 +547,7 @@ def test_mcp_elicitation_uses_active_window_app_and_skips_forbidden(
 ) -> None:
     slack_pane = Pane(1, "General", app="Slack")
     slack_pane.button("Message", role="textbox")
+    slack_pane.on_key = lambda keys: setattr(slack_pane, "typed", slack_pane.typed + " sent")
     desk = Desktop(slack_pane)
     api.use_runtime(
         api.Runtime(
@@ -565,26 +566,72 @@ def test_mcp_elicitation_uses_active_window_app_and_skips_forbidden(
     )
     server = create_server()
     questions: list[str] = []
+    responses = iter(
+        [
+            ElicitResult(action="decline"),
+            ElicitResult(action="accept", content={"approved": True}),
+            ElicitResult(action="accept", content={"approved": True}),
+        ]
+    )
 
-    async def decline(context: Any, params: Any) -> ElicitResult:
+    async def respond(context: Any, params: Any) -> ElicitResult:
         questions.append(params.message)
-        return ElicitResult(action="decline")
+        return next(responses)
 
-    async def slack_scenario() -> dict[str, Any]:
-        async with Client(server, elicitation_callback=decline) as session:
-            return structured(
+    async def slack_scenario() -> tuple[dict[str, Any], list[tuple[Any, ...]], dict[str, Any]]:
+        async with Client(server, elicitation_callback=respond) as session:
+            declined = structured(
                 await session.call_tool("type_text", {"text": "Approved", "enter": True})
             )
+            after_decline = desk.input()
+            accepted = structured(
+                await session.call_tool("type_text", {"text": "Approved", "enter": True})
+            )
+            return declined, after_decline, accepted
 
-    declined = asyncio.run(slack_scenario())
+    declined, after_decline, accepted = asyncio.run(slack_scenario())
     assert not declined["ok"]
     assert declined["code"] == "declined"
-    assert len(questions) == 1
-    assert "Type text" in questions[0]
-    assert desk.input() == []
+    assert after_decline == []
+    assert accepted["ok"], accepted
+    assert ("type", "Approved") in desk.input()
+    assert ("keys", "enter") in desk.input()
+    assert len(questions) == 2
+    assert all("Type text" in q for q in questions)
+
+    # Accepting a risky password type_text must succeed (RiskConfirmation is unhashable).
+    login_pane = Pane(2, "Login", app="Browser")
+    password_field = login_pane.button("Password", role="textbox")
+    login_desk = Desktop(login_pane)
+    api.use_runtime(
+        api.Runtime(
+            {"action_log": str(tmp_path / "actions_login.jsonl")},
+            screen=login_desk,
+            actuator=login_desk,
+            grounder=login_desk,
+            elements=login_desk,
+            windows=login_desk,
+        )
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "active_window",
+        lambda: SimpleNamespace(title="Login", app="Browser"),
+    )
+
+    async def password_scenario() -> dict[str, Any]:
+        async with Client(server, elicitation_callback=respond) as session:
+            return structured(
+                await session.call_tool("type_text", {"text": "hunter2", "target": "Password"})
+            )
+
+    typed_secret = asyncio.run(password_scenario())
+    assert typed_secret["ok"], typed_secret
+    assert password_field.value == "hunter2"
+    assert len(questions) == 3
 
     # A forbidden system dialog must not elicit an Allow/Deny form; executor refuses it.
-    uac_pane = Pane(2, "", app="SecurityAgent")
+    uac_pane = Pane(3, "", app="SecurityAgent")
     uac_pane.button("Allow", lambda: None)
     uac_desk = Desktop(uac_pane)
     api.use_runtime(
@@ -604,12 +651,12 @@ def test_mcp_elicitation_uses_active_window_app_and_skips_forbidden(
     )
 
     async def uac_scenario() -> dict[str, Any]:
-        async with Client(server, elicitation_callback=decline) as session:
+        async with Client(server, elicitation_callback=respond) as session:
             return structured(await session.call_tool("click", {"target": "Allow"}))
 
     blocked = asyncio.run(uac_scenario())
     assert not blocked["ok"]
     assert blocked["code"] == "needs_user"
-    assert len(questions) == 1
+    assert len(questions) == 3
     assert uac_desk.input() == []
 

@@ -216,10 +216,12 @@ def create_server(
         short_circuit_declined: bool = False,
     ) -> dict[str, Any]:
         """Run blocking work in a thread, with progress, questions and cancellation."""
+        data = getattr(confirmation, "data", None)
         if (
             short_circuit_declined
             and confirmation is not None
-            and getattr(confirmation, "data", None) not in {_NOT_REQUIRED, _UNAVAILABLE}
+            and data != _NOT_REQUIRED
+            and data != _UNAVAILABLE
             and not _approved(confirmation)
         ):
             return _checked(

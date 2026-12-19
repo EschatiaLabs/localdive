@@ -149,12 +149,14 @@ _COMMANDS = re.compile(
 )
 _PROGRAM = re.compile(r"\.(?:exe|msi|msix|bat|cmd|ps1|deb|rpm|run|appimage|dmg|pkg|sh)$", re.I)
 _LOCAL_EXEC = re.compile(
-    r"\.(?:vbs|vbe|js|jse|wsf|wsh|hta|scr|com|pif|reg|msc|cpl|lnk|inf|jar"
+    r"\.(?:vbs|vbe|js|jse|wsf|wsh|hta|scr|pif|reg|msc|cpl|lnk|inf|jar"
     r"|command|workflow|scpt|applescript|desktop)$",
     re.I,
 )
 _URI_SCHEME = re.compile(r"^([a-z][a-z0-9+.-]+):", re.I)
-_SAFE_SCHEMES = frozenset({"http", "https", "mailto", "ms-settings"})
+_DANGEROUS_SCHEMES = frozenset(
+    {"file", "javascript", "vbscript", "data", "ms-msdt", "search-ms", "shell", "hcp", "mhtml"}
+)
 
 _TERMINALS = re.compile(
     r"(?<!\w)(?:(?:[\w-]*[\s.-])?terminal|iterm2?|konsole|xterm|uxterm|urxvt|alacritty|kitty|wezterm"
@@ -187,6 +189,8 @@ _KEY_ALIASES = {
         "alt_gr": "altgr altgraph",
         "shift": "shiftl leftshift lshift shiftleft shiftr rightshift rshift shiftright ⇧",
         "cmd": "command cmdl leftcmd cmdr rightcmd leftcommand rightcommand ⌘",
+        "win": "windows super meta winkey windowskey superl superr leftwin rightwin lwin rwin "
+        "metaleft metaright start ⊞",
         "enter": "return ret kpenter numpadenter ↵ ⏎",
         "space": "spacebar spacekey",
         "delete": "del forwarddelete ⌦",
@@ -195,9 +199,9 @@ _KEY_ALIASES = {
 }
 _CLOSING = (
     {"alt", "f4"}, {"alt_gr", "f4"}, {"ctrl", "f4"},
-    {"cmd", "q"}, {"mod", "q"}, {"ctrl", "q"},
-    {"cmd", "w"}, {"mod", "w"}, {"ctrl", "w"},
-    {"cmd", "shift", "w"}, {"mod", "shift", "w"}, {"ctrl", "shift", "w"},
+    {"cmd", "q"}, {"mod", "q"}, {"ctrl", "q"}, {"win", "q"},
+    {"cmd", "w"}, {"mod", "w"}, {"ctrl", "w"}, {"win", "w"},
+    {"cmd", "shift", "w"}, {"mod", "shift", "w"}, {"ctrl", "shift", "w"}, {"win", "shift", "w"},
 )  # fmt: skip
 _ENTER = {"enter", "return"}
 
@@ -362,7 +366,7 @@ class SafetyPolicy:
             return "This opens a network share or remote path."
         if scheme_match := _URI_SCHEME.match(cleaned):
             scheme = scheme_match.group(1).lower()
-            if scheme not in _SAFE_SCHEMES:
+            if scheme in _DANGEROUS_SCHEMES:
                 return "This opens an external URI handler or local file URL."
             if scheme in {"http", "https"} and _PROGRAM.search(urlsplit(cleaned).path):
                 return "This starts a program or an installer from a file."
