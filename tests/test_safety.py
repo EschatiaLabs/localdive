@@ -141,21 +141,27 @@ def test_input_that_can_do_harm_needs_a_yes(deed: str, control: dict, window: st
 # Use titles alone so a known process name cannot hide a missing translation.
 SYSTEM_TITLES = """
 en | User Account Control, Windows Security, Authentication Required
-de | Benutzerkontensteuerung, Windows-Sicherheit, Anmeldung erforderlich
+en | Setup - Example, Example Setup Wizard
+de | Benutzerkontensteuerung, Windows-Sicherheit, Anmeldung erforderlich, Firefox-Installation
 es | Control de cuentas de usuario, Seguridad de Windows, Se necesita autenticación
+es | Instalación de Mozilla Firefox, Instalar - Example
 fr | Contrôle de compte d’utilisateur, Sécurité Windows, Authentification nécessaire
-fr | Contrôle de compte d'utilisateur
+fr | Contrôle de compte d'utilisateur, Installation - Example
 it | Controllo dell'account utente, Sicurezza di Windows, Richiesta autenticazione
-it | Autenticazione richiesta
+it | Autenticazione richiesta, Installazione di Mozilla Firefox
 pt | Controle de Conta de Usuário, Segurança do Windows, Autenticação necessária
+pt | Instalação do Mozilla Firefox, Example - Instalador
 tr | Kullanıcı Hesabı Denetimi, Windows Güvenliği, Kimlik Doğrulaması Gerekli
+tr | Firefox Kurulumu, Example - Kurulum yardımcısı
 sw | Udhibiti wa Akaunti ya Mtumiaji, Usalama wa Windows, Uthibitishaji Unahitajika
-ar | التحكم في حساب المستخدم, أمن Windows, الاستيثاق مطلوب, أمان Windows
+sw | Usanidi wa Mozilla Firefox
+ar | التحكم في حساب المستخدم, أمن Windows, الاستيثاق مطلوب, أمان Windows, تثبيت Firefox
 hi | उपयोगकर्ता खाता नियंत्रण, Windows सुरक्षा, सत्यापन आवश्यक, प्रमाणित करना
-bn | ব্যবহারকারীর অ্যাকাউন্ট নিয়ন্ত্রণ, Windows নিরাপত্তা, প্রমাণীকরণ আবশ্যক
+bn | ব্যবহারকারীর অ্যাকাউন্ট নিয়ন্ত্রণ, Windows নিরাপত্তা, প্রমাণীকরণ আবশ্যক, Firefox সেটআপ
 ja | ユーザー アカウント制御, Windows セキュリティ, 認証が必要です
-ko | 사용자 계정 컨트롤, Windows 보안, 인증이 필요합니다, 인증 필요함
-zh | 用户帐户控制, Windows 安全中心, 需要认证, 需要进行身份验证
+ja | Firefox のセットアップ, Example セットアップ
+ko | 사용자 계정 컨트롤, Windows 보안, 인증이 필요합니다, 인증 필요함, Firefox 설치, 설치 - Example
+zh | 用户帐户控制, Windows 安全中心, 需要认证, 需要进行身份验证, Firefox 安装
 """
 
 
@@ -172,6 +178,7 @@ def test_every_overlay_language_has_system_dialog_titles() -> None:
         Window(1, "Windows Security", app="CredentialUIBroker.exe"),
         Window(1, "Authentication Required", app="polkit-gnome-authentication-agent-1"),
         Window(1, "Example Setup", app="Example"),
+        Window(1, "Installation de Mozilla Firefox", app="firefox installer.exe"),
         Window(1, "Authentification requise", app="gnome-shell"),
         *(Window(1, title) for _, title in names(SYSTEM_TITLES)),
     ],
@@ -186,7 +193,14 @@ def test_system_dialogs_are_left_to_the_user(window: Window) -> None:
 
 
 @pytest.mark.parametrize(
-    "title", ["Settings", "Windows Security tips", "Authentification requise.pdf"]
+    "title",
+    [
+        "Settings",
+        "Setup notes",
+        "Windows Security tips",
+        "Authentification requise.pdf",
+        "安装说明",
+    ],
 )
 def test_ordinary_window_titles_are_not_system_dialogs(title: str) -> None:
     assert not is_system_dialog(Window(1, title, app="System Settings"))
