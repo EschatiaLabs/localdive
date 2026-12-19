@@ -153,9 +153,24 @@ _LOCAL_EXEC = re.compile(
     r"|command|workflow|scpt|applescript|desktop)$",
     re.I,
 )
+_JS_APP_NAMES = re.compile(
+    r"^(?:node|next|nuxt|vue|react|three|express|nest|electron|alpine|htmx)\.js$",
+    re.I,
+)
 _URI_SCHEME = re.compile(r"^([a-z][a-z0-9+.-]+):", re.I)
 _DANGEROUS_SCHEMES = frozenset(
-    {"file", "javascript", "vbscript", "data", "ms-msdt", "search-ms", "shell", "hcp", "mhtml"}
+    {
+        "file",
+        "javascript",
+        "vbscript",
+        "data",
+        "ms-appinstaller",
+        "ms-msdt",
+        "search-ms",
+        "shell",
+        "hcp",
+        "mhtml",
+    }
 )
 
 _TERMINALS = re.compile(
@@ -368,10 +383,14 @@ class SafetyPolicy:
             scheme = scheme_match.group(1).lower()
             if scheme in _DANGEROUS_SCHEMES:
                 return "This opens an external URI handler or local file URL."
-            if scheme in {"http", "https"} and _PROGRAM.search(urlsplit(cleaned).path):
+            if _PROGRAM.search(cleaned) or (
+                scheme in {"http", "https"} and _PROGRAM.search(urlsplit(cleaned).path)
+            ):
                 return "This starts a program or an installer from a file."
             return press_risk(name)
-        if _PROGRAM.search(cleaned) or _LOCAL_EXEC.search(cleaned):
+        if _PROGRAM.search(cleaned) or (
+            _LOCAL_EXEC.search(cleaned) and not _JS_APP_NAMES.fullmatch(cleaned)
+        ):
             return "This starts a program or an installer from a file."
         return press_risk(name)
 
