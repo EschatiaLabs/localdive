@@ -21,6 +21,7 @@ from PIL import Image
 from localdive import ledger
 from localdive.a11y.types import ElementSource
 from localdive.actions.apps import open_target
+from localdive.agent.cache import RadixCache
 from localdive.agent.commands import Command
 from localdive.agent.finder import (
     Finder,
@@ -149,6 +150,7 @@ class Executor:
         brain: Brain | None = None,
         launch: Callable[[str], None] = open_target,
         log_path: Path | None = None,
+        cache: RadixCache | None = None,
     ) -> None:
         self.stop = stop or KillSwitch()
         self.bus = bus or EventBus()
@@ -166,6 +168,7 @@ class Executor:
             clear_ring=self.clear_ring,
             # Only the overlay of `localdive up` has a bar.
             bar=getattr(overlay, "bar", lambda: None),
+            cache=cache,
         )
         self.brain = brain
         self.launch = launch

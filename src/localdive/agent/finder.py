@@ -91,6 +91,7 @@ class Finder:
         bus: EventBus,
         clear_ring: Callable[[], None],
         bar: Callable[[], Bar | None] = lambda: None,
+        cache: RadixCache | None = None,
     ) -> None:
         self.screen = ledger.timed_screen(screen)
         self.elements = elements
@@ -101,7 +102,7 @@ class Finder:
         self.clear_ring = clear_ring
         self.bar = bar
         self.capture: Callable[[], Shot] = screen.capture
-        self._seen = RadixCache()
+        self._seen = cache if cache is not None else RadixCache()
         self._snapshot: (
             tuple[tuple[int, tuple[int, int, int, int], str] | None, Snapshot] | None
         ) = None

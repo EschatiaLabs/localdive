@@ -30,6 +30,8 @@ class RadixCache:
         self._root = _Node()
         self._order: OrderedDict[tuple[str, ...], None] = OrderedDict()
         self._max_entries = max_entries
+        self.hits = 0
+        self.misses = 0
 
     def __len__(self) -> int:
         return len(self._order)
@@ -39,9 +41,12 @@ class RadixCache:
         for part in path:
             node = node.children.get(part)
             if node is None:
+                self.misses += 1
                 return None
         if not node.has_value:
+            self.misses += 1
             return None
+        self.hits += 1
         self._order.move_to_end(path)
         return node.value
 
