@@ -134,9 +134,11 @@ Regenerate this section with the `--report` command above whenever a result fold
 
 On the recorded Windows 10/X5670/GTX 1080 machine, the balanced profile completed the same 17
 core tasks three times on the v0.2.5 tag and the working tree: both passed 48/51 trials, with a
-6.9-second median task time. The median paired task-level change was 0%. Total elapsed time was
-638.6 seconds for v0.2.5 and 627.5 seconds for the working tree (1.7% lower), which is not enough
-evidence to claim a speedup. All three balanced failures in both runs were `ask_picture`.
+6.9-second median task time. All three balanced failures in both runs were `ask_picture`. The
+processor field is the reported CPU model string, not an effective-clock measurement. The operator
+reports a CPU clock near 4 GHz under full load, but the benchmark did not record clock telemetry.
+The GPU power target was 50% during these runs and has since been raised; that change has not been
+benchmarked yet.
 
 The working-tree `tiny` profile passed 51/51 core trials with the same 6.9-second median. It was
 the observed reliability choice on this machine, not a general model ranking. The visual track
