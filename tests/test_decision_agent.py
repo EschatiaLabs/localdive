@@ -13,6 +13,7 @@ from localdive.a11y.types import Element, Snapshot
 from localdive.agent.commands import Command
 from localdive.agent.decision import ActionOption, DecisionLoop, build_options
 from localdive.agent.executor import Executor, StepResult
+from localdive.agent.scope import ScopedWindows
 from localdive.decide.types import Decision, FieldResult
 from localdive.events import EventBus
 from localdive.interfaces import BrainReply, Point, Shot
@@ -781,3 +782,160 @@ def test_decision_loop_forbids_system_dialog_even_when_confirm_approves() -> Non
     assert not loop._authorized(option, snapshot, "")
     assert asked == []
 
+
+
+def scoped_notes() -> tuple[Desktop, Pane, Pane]:
+    """A browser in front of a notes window with a Save button."""
+    page = Pane(1, "Start Page", app="Browser")
+    page.button("Search")
+    notes = Pane(2, "Shopping list", app="Notes")
+    notes.button("Save")
+    return Desktop(page, notes), page, notes
+
+
+def scoped_loop(desktop: Desktop, app: str, decider: FakeDecider) -> DecisionLoop:
+    return DecisionLoop(
+        decider,
+        desktop,
+        desktop,
+        desktop,
+        desktop,
+        sleep=lambda seconds: None,
+        windows=ScopedWindows(desktop, app),
+    )
+
+
+def test_a_scoped_step_reads_the_controls_of_the_app_while_another_app_is_in_front() -> None:
+    desktop, _, _ = scoped_notes()
+    decider = FakeDecider(["done"])
+
+    result = scoped_loop(desktop, "Notes", decider).run("save the list")
+
+    assert result.ok
+    state, criteria = decider.calls[0]
+    assert (state["app"], state["window"]) == ("Notes", "Shopping list")
+    assert 'click button "Save"' in criteria.values()
+    assert 'click button "Search"' not in criteria.values()
+    assert desktop.events[0] == ("activate", "Shopping list")
+
+
+def test_a_scoped_task_raises_its_app_again_when_another_app_comes_forward() -> None:
+    desktop, page, notes = scoped_notes()
+    notes.controls[0].act = lambda: desktop.raise_(page)
+    decider = FakeDecider(["e0", "done"])
+
+    result = scoped_loop(desktop, "Notes", decider).run("save the list")
+
+    assert result.ok
+    assert [call[0]["app"] for call in decider.calls] == ["Notes", "Notes"]
+    assert desktop.events.count(("activate", "Shopping list")) == 2
+
+
+def test_a_scoped_task_without_a_window_of_the_app_ends_before_its_first_action() -> None:
+    desktop, _, _ = scoped_notes()
+    decider = FakeDecider(["done"])
+    bus = EventBus()
+    ended: list[dict[str, Any]] = []
+    bus.on("done", lambda **data: ended.append(data))
+    loop = scoped_loop(desktop, "Calculator", decider)
+    loop.bus = bus
+
+    result = loop.run("add 2 and 2")
+
+    assert (result.ok, result.steps, result.code) == (False, 0, "not_found")
+    assert "Calculator" in result.summary
+    assert "Browser, Notes" in result.fix
+    assert decider.calls == []
+    assert desktop.events == []
+    assert [data["code"] for data in ended] == ["not_found"]
+
+
+def test_a_scoped_task_stops_when_its_app_cannot_come_forward() -> None:
+    desktop, _, notes = scoped_notes()
+    desktop.stubborn.add(notes.id)
+    decider = FakeDecider(["done"])
+
+    result = scoped_loop(desktop, "Notes", decider).run("save the list")
+
+    assert (result.ok, result.code) == (False, "needs_user")
+    assert "Notes could not be brought to the front" in result.summary
+    assert decider.calls == []
+
+
+def switch_that_toggles(clock: Clock, seconds: float) -> tuple[FakeElements, RecordingActuator]:
+    """A switch that changes on every click, and every click takes seconds."""
+    switch = Element(0, "switch", "Dark mode", None, (10, 10, 10, 20), checked=False)
+    source = FakeElements(snapshot_with(switch))
+    actuator = RecordingActuator()
+
+    def clicked() -> None:
+        current = source.current.elements[0]
+        source.current = snapshot_with(
+            Element(0, "switch", "Dark mode", None, switch.box, checked=not current.checked)
+        )
+        clock.sleep(seconds)
+
+    actuator.on_click = clicked
+    return source, actuator
+
+
+def test_time_budget_stops_before_the_first_step_that_would_start_late(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = Clock(monkeypatch)
+    source, actuator = switch_that_toggles(clock, 4)
+    loop, _, _ = make_loop(source, lambda state, criteria: "e0")
+    loop.actuator = actuator
+
+    result = loop.run("Keep switching dark mode", max_seconds=10)
+
+    # Steps start at 0, 4 and 8 seconds. The fourth would start at 12.
+    assert len(actuator.events) == 3
+    assert (result.ok, result.code, result.steps) == (False, "limit", 3)
+    assert result.summary == "Reached the 10-second limit"
+    assert "max_seconds" in result.fix
+
+
+def test_no_time_budget_keeps_the_step_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = Clock(monkeypatch)
+    source, actuator = switch_that_toggles(clock, 4)
+    loop, _, _ = make_loop(source, lambda state, criteria: "e0")
+    loop.actuator = actuator
+
+    result = loop.run("Keep switching dark mode", max_steps=5, max_seconds=0)
+
+    assert len(actuator.events) == 5
+    assert (result.code, result.summary, result.fix) == ("limit", "Reached the 5-step limit", "")
+
+
+def test_negative_time_budget_is_refused() -> None:
+    button = Element(0, "button", "OK", None, (0, 0, 9, 9))
+    loop, _, _ = make_loop(FakeElements(snapshot_with(button)), [])
+
+    with pytest.raises(ValueError, match="max_seconds"):
+        loop.run("Press OK", max_seconds=-1)
+
+
+@pytest.mark.parametrize("intent", ["act", "answer"])
+def test_time_used_up_by_routing_starts_no_more_model_work(
+    monkeypatch: pytest.MonkeyPatch, intent: str
+) -> None:
+    clock = Clock(monkeypatch)
+    field = Element(0, "textbox", "New task", "", (10, 10, 100, 20), focused=True)
+    brain = FakeBrain(["Buy milk"])
+
+    def slow_router(state: dict[str, object], criteria: dict[str, str]) -> str:
+        clock.sleep(2)  # The routing decision takes longer than the whole budget.
+        return intent
+
+    loop, actuator, decider = make_loop(
+        FakeElements(snapshot_with(field)), slow_router, brain=brain
+    )
+
+    result = loop.run("Add Buy milk as a todo", mode="auto", max_seconds=1)
+
+    assert (result.ok, result.code, result.steps) == (False, "limit", 0)
+    assert "max_seconds" in result.fix
+    assert len(decider.calls) == 1
+    assert brain.calls == []
+    assert actuator.events == []

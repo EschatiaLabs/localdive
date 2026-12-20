@@ -8,7 +8,7 @@ Do mode captures the screen and reads the OS accessibility tree. UI Automation s
 
 At or above `act_min_confidence`, localdive applies the safety policy and performs the chosen action. Below that threshold, it asks you before acting. Accessible element boxes supply target coordinates. Deixis locates a target from the screenshot when the accessibility tree has nothing usable. After an action, localdive checks for a screen change before the next decision.
 
-A language model writes answers, unquoted text to type and spoken status lines. It does not choose actions in the default decision loop. The loop stops on `done`, `fail`, the step limit, a stop event or three consecutive failures.
+A language model writes answers, unquoted text to type and spoken status lines. It does not choose actions in the default decision loop. The loop stops on `done`, `fail`, the step limit, the time limit set by `max_seconds`, a stop event or three consecutive failures.
 
 ```sh
 localdive do "Open https://github.com/EschatiaLabs/localdive in my browser"
@@ -32,6 +32,18 @@ Do mode can choose these actions:
 | `fail` | Stop with a reason |
 
 The default limit is 25 steps. Change `max_steps` in the [configuration](configuration.md).
+
+## Keep a task in one app
+
+By default each step works in whichever window is in front. With `--app`, every step reads and acts in a window of that app only:
+
+```sh
+localdive do "Add milk to the list" --app Notes
+```
+
+The name is the one the system reports for the window, and case does not matter: the owner name on macOS (`TextEdit`), the file description on Windows (`Notepad`) and the window class on Linux (`gedit`). When another app comes to the front during the task, localdive brings the app back before the next step. When the app has no open window, or its window cannot be brought to the front, the task stops before its next action and names the app. If the name matches nothing, the fix lists the apps that have a window.
+
+Windows of other apps stay out of the scope, including system file pickers. `localdive logs` shows the scope next to the planner and profile.
 
 ## Route a request with `run`
 
@@ -82,6 +94,7 @@ The overlay must be running and able to draw on the target monitor.
 |---|---|---|
 | `--show` | `do` | Use Show me mode |
 | `--max-steps N` | `do`, `run` | Override `max_steps` for this task only (1 to 200) |
+| `--app NAME` | `do`, `run` | Keep every step in the windows of one app, as in [Keep a task in one app](#keep-a-task-in-one-app) |
 | `--dry-run` | `do`, `point` | Plan and draw actions without sending input |
 | `--yolo` | `do`, `point` | Skip risky-action confirmation for this invocation |
 | `--profile NAME` | `do`, `point` | Use `tiny`, `balanced`, `max` or `hermes` instead of the saved configuration |

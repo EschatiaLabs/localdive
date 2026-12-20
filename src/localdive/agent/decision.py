@@ -18,14 +18,22 @@ from localdive.a11y.types import Element, ElementSource, Snapshot
 from localdive.agent.commands import ACTIONS, Command
 from localdive.agent.executor import Executor, StepResult
 from localdive.agent.prompts import ANSWER_PROMPT, with_context, with_wishes
-from localdive.agent.result import AgentResult, ConfirmationUnavailable, declined, failure
+from localdive.agent.result import (
+    AgentResult,
+    CommandFailed,
+    ConfirmationUnavailable,
+    declined,
+    failure,
+    time_limit,
+)
 from localdive.agent.route import route
+from localdive.agent.scope import ScopedWindows
 from localdive.agent.targets import normal
 from localdive.decide.types import UNKNOWN, Decider, Decision, FieldResult, Question
 from localdive.events import EventBus
 from localdive.interfaces import TTS, Actuator, Brain, Grounder, Overlay, Point, Screen, Shot
 from localdive.perception.screen import downscale
-from localdive.perception.windows import WindowSource, make_windows
+from localdive.perception.windows import Window, WindowSource, make_windows
 from localdive.providers.openai_compat import vision_message
 from localdive.safety.killswitch import KillSwitch, PausedError, StoppedError
 from localdive.safety.policy import SafetyPolicy
@@ -251,6 +259,8 @@ class DecisionLoop:
         executor: Executor | None = None,
     ) -> None:
         self.windows = windows or make_windows()
+        # A scoped source keeps every step in the windows of one app.
+        self._scope = self.windows if isinstance(self.windows, ScopedWindows) else None
         self.decider = decider
         self.elements = elements
         self.screen = screen
@@ -274,14 +284,27 @@ class DecisionLoop:
         self._history: list[str] = []
         self._eyes_available = True
         self._unchanged = 0
+        self._max_seconds = 0.0
+        self._deadline: float | None = None
 
     def run(
-        self, goal: str, mode: str = "do", max_steps: int = 25, context: str = ""
+        self,
+        goal: str,
+        mode: str = "do",
+        max_steps: int = 25,
+        context: str = "",
+        max_seconds: float = 0,
     ) -> AgentResult:
+        """max_seconds stops the task before a step that would start later. 0: no time limit."""
         if not goal.strip():
             raise ValueError("A goal is required")
         if max_steps < 1:
             raise ValueError("max_steps must be positive")
+        if max_seconds < 0:
+            raise ValueError("max_seconds must not be negative")
+        self._max_seconds = max_seconds
+        # Routing a request in auto mode counts against the time too.
+        self._deadline = time.monotonic() + max_seconds if max_seconds > 0 else None
         normalized = mode.strip().lower()
         if normalized not in {"do", "show", "auto"}:
             raise ValueError("Mode must be 'do', 'show' or 'auto'")
@@ -290,6 +313,12 @@ class DecisionLoop:
         self._history = []
         self._eyes_available = True
         self._unchanged = 0
+        if self._scope is not None:
+            try:
+                self._scope.bring_forward()
+            except CommandFailed as exc:
+                # Nothing was done yet, so the task ends before its first action.
+                return self._end(failure(exc))
         try:
             if normalized == "auto":
                 return self._route(goal, max_steps)
@@ -303,12 +332,15 @@ class DecisionLoop:
             try:
                 proposed: Command | None = None
                 self.stop.wait()
+                if self._out_of_time():
+                    return self._end(time_limit(step - 1, self._max_seconds))
                 self.bus.emit("status", status="Thinking")
                 self.bus.emit("step", step=step, max_steps=max_steps)
                 if self.overlay is not None:
                     self.overlay.clear()
+                window = self._scope.bring_forward() if self._scope is not None else None
                 shot = self.screen.capture()
-                snapshot = self.elements.snapshot()
+                snapshot = self._snapshot(window)
                 options = build_options(
                     snapshot,
                     goal,
@@ -418,7 +450,7 @@ class DecisionLoop:
                     self._emit_action("done", option, step)
                 self._history.append(summary)
                 after_shot = self.screen.capture()
-                after_snapshot = self.elements.snapshot()
+                after_snapshot = self._snapshot(self._scoped_window())
                 changed = _screen_signature(shot) != _screen_signature(
                     after_shot
                 ) or _snapshot_signature(snapshot) != _snapshot_signature(after_snapshot)
@@ -431,6 +463,15 @@ class DecisionLoop:
             except Exception as exc:
                 return self._end(failure(exc, step))
         return self._finish(False, f"Reached the {max_steps}-step limit", max_steps, code="limit")
+
+    def _scoped_window(self) -> Window | None:
+        return self._scope.target() if self._scope is not None else None
+
+    def _snapshot(self, window: Window | None) -> Snapshot:
+        """Read window, or the window the user means when there is no scope."""
+        if window is None:
+            return self.elements.snapshot()
+        return self.elements.snapshot(window=window)
 
     def _propose_command(
         self,
@@ -604,10 +645,13 @@ class DecisionLoop:
                     can_answer=self.brain is not None,
                 )
             )
+            # Routing can use up the time. Then no branch may start more model work.
+            if self._out_of_time():
+                return self._end(time_limit(0, self._max_seconds))
             if intent in ("act", "show"):
                 return self._run_actions(request, "do" if intent == "act" else "show", max_steps)
             if intent == "answer":
-                return self._answer(request, self.elements.snapshot())
+                return self._answer(request, self._snapshot(self._scoped_window()))
             unclear = "I am not sure what you want. Please say it in other words."
             return self._finish(False, unclear, 1, code="needs_user")
         except Exception as exc:
@@ -864,6 +908,9 @@ class DecisionLoop:
         self._log_path.parent.mkdir(parents=True, exist_ok=True)
         with self._log_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+    def _out_of_time(self) -> bool:
+        return self._deadline is not None and time.monotonic() >= self._deadline
 
     def _finish(
         self, ok: bool, summary: str, steps: int, reason: str = "", code: str = ""
