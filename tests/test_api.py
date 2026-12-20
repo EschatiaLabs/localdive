@@ -377,9 +377,7 @@ class ActionThenComplete:
             value = "yes"
         else:
             criteria = questions[field].criteria
-            value = next(
-                key for key, text in criteria.items() if 'button "OK"' in text
-            )
+            value = next(key for key, text in criteria.items() if 'button "OK"' in text)
         result = FieldResult(value, {value: 1.0}, 1.0)
         return Decision({field: result}, "fake", 0.0, False)
 
@@ -884,3 +882,29 @@ def test_the_default_action_log_is_kept_in_the_folder_of_the_test(tmp_path: Path
     expected = tmp_path / "home" / "data" / "localdive" / "actions.jsonl"
 
     assert api._log_path(api.Runtime({}, screen=FakeScreen(), windows=NO_WINDOWS)) == expected
+
+
+def test_task_replays_provider_replies_on_mock_desktop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from localdive.decide import make_decider
+    from localdive.providers import make_brain
+    from model_http_fixture import ReplayFixture
+
+    settings = {"runtime": "ollama", "model": "test:1b", "base_url": "http://synthetic.invalid"}
+    cassette = Path(__file__).parent / "fixtures" / "decide" / "mock_desktop_http_replay.json"
+    transport = ReplayFixture(cassette.read_text(encoding="utf-8"))
+    desk = desktop_runtime(tmp_path, monkeypatch)
+    runtime = api._get_runtime()
+    runtime._brain = make_brain(settings, transport=transport)
+    runtime._decider = make_decider(settings, transport=transport)
+
+    result = api.run_task("Finish the current operation")
+    answered = api.run_task("What is open?", mode="auto")
+
+    assert result["ok"], result
+    assert result["summary"] == "Clicked OK."
+    assert desk.presses("OK") == 1
+    assert answered["summary"] == "A short reply"
+    assert desk.presses("Send") == 0
+    transport.verify_consumed()
