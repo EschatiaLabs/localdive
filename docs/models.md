@@ -145,10 +145,10 @@ A three-repetition pilot compared the shipped `balanced` and `tiny` profiles wit
 
 | Configuration | Core | Median core task | Visual | Median visual task | Combined |
 |---|---:|---:|---:|---:|---:|
-| `balanced` (8K brain/decider, 4K eyes) | 54/57 | 6.8 s | 9/12 | 13.2 s | 63/69 |
-| `tiny` (8K brain/decider, 4K eyes) | 57/57 | 6.8 s | 9/12 | 7.7 s | 66/69 |
-| `lfm3-vl:2b` (all roles, 4K) | 54/57 | 6.7 s | 12/12 | 7.2 s | 66/69 |
-| Tiny brain/decider + LFM3-VL eyes (4K) | 57/57 | 6.8 s | 9/12 | 7.8 s | 66/69 |
+| `balanced`: `qwen3.5:4b` brain/decider, `mertkayacs/deixis-4b:q4_k_m` eyes (8K/4K) | 54/57 | 6.8 s | 9/12 | 13.2 s | 63/69 |
+| `tiny`: `qwen3.5:2b` brain/decider, `mertkayacs/deixis-0.8b:q4_k_m` eyes (8K/4K) | 57/57 | 6.8 s | 9/12 | 7.7 s | 66/69 |
+| `lfm3-vl:2b` in all roles (4K) | 54/57 | 6.7 s | 12/12 | 7.2 s | 66/69 |
+| `qwen3.5:2b` brain/decider + `lfm3-vl:2b` eyes (4K) | 57/57 | 6.8 s | 9/12 | 7.8 s | 66/69 |
 
 These are observed outcomes from three repetitions, not population-level failure estimates. Tiny passed every core task; its three visual failures were all on reading text printed in a picture. The single-model LFM3-VL setup passed all visual tasks, but failed the core task asking it to identify which listed file was a picture. Combining the models did not combine those strengths: the hybrid matched Tiny's core and visual results, without improving the image-text task. For general desktop use on this machine, Tiny is the more reliable default; the single-model LFM3-VL configuration is a useful alternative for visual-text-heavy work.
 
