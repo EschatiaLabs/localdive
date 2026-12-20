@@ -615,6 +615,30 @@ def test_several_controls_with_one_name_are_a_question(bench: Any) -> None:
     assert desk.desktop.input() == []
 
 
+def test_hidden_duplicate_control_is_not_an_ambiguous_name(bench: Any) -> None:
+    pane = Pane(1, "App")
+    pane.controls.append(Control("button", "Search", (10, 10, 50, 24), visible=False))
+    pane.controls.append(
+        Control("button", "Search", (100, 10, 80, 24), lambda: setattr(pane, "typed", "search"))
+    )
+    desk = bench(pane)
+
+    assert desk.say("Click Search").ok
+    assert pane.typed == "search"
+
+
+def test_disabled_duplicate_control_does_not_block_the_enabled_one(bench: Any) -> None:
+    pane = Pane(1, "App")
+    pane.controls.append(Control("button", "Search", (10, 10, 50, 24), enabled=False))
+    pane.controls.append(
+        Control("button", "Search", (100, 10, 80, 24), lambda: setattr(pane, "typed", "search"))
+    )
+    desk = bench(pane)
+
+    assert desk.say("Click Search").ok
+    assert pane.typed == "search"
+
+
 @pytest.mark.parametrize(
     ("request_", "opened"),
     [

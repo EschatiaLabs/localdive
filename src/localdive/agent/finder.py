@@ -273,9 +273,12 @@ class Finder:
     def named(self, target: str, scene: Scene) -> Spot | None:
         """Find a control by its exact name, in the words of the app or of another language."""
         for reading in readings(target):
-            found = innermost(
-                [element for element in exact(reading, scene.elements) if element.role in CONTROLS]
-            )
+            candidates = [
+                element for element in exact(reading, scene.elements) if element.role in CONTROLS
+            ]
+            # UIA can list an offscreen or hidden copy beside the control the user sees.
+            shown = [element for element in candidates if element.visible]
+            found = innermost(shown or candidates)
             if len(found) == 1:
                 return spot_of(found[0])
             if found and reading.name:
@@ -348,6 +351,11 @@ class Finder:
 
     def _chosen(self, found: list[Element], reading: Reading, target: str, scene: Scene) -> Spot:
         """One of several controls with the same name."""
+        usable = [element for element in found if element.enabled]
+        if len(usable) == 1:
+            return spot_of(usable[0])
+        if usable:
+            found = usable
         if reading.ordinal:
             rows = sorted(found, key=lambda e: (round(e.center[1] / 12), e.center[0]))
             index = reading.ordinal - 1 if reading.ordinal > 0 else len(rows) - 1
