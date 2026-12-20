@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from urllib.parse import urlparse
 
-_NON_WORD = re.compile(r"[^a-z0-9]+")
+_NON_WORD = re.compile(r"[\W_]+")
 # A field code in the Exec key of a desktop entry, such as %U, or %% for a literal %
 _EXEC_FIELD_CODE = re.compile(r"%(.)")
 _SKIP_SHORTCUT_TOKENS = frozenset(
@@ -66,7 +66,18 @@ _WIN_ALIASES: dict[str, tuple[str, ...]] = {
 }
 
 
-def _launch(command: list[str]) -> None:
+def _launch(command: list[str]) -> int | None:
+    if command[:2] == ["open", "-a"]:
+        # `open -a` exits non-zero at once when the app is missing, so wait for it.
+        completed = subprocess.run(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            check=False,
+        )
+        return completed.returncode
     subprocess.Popen(
         command,
         stdin=subprocess.DEVNULL,
@@ -74,6 +85,7 @@ def _launch(command: list[str]) -> None:
         stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
+    return None
 
 
 def _normalize(text: str) -> str:
@@ -172,14 +184,18 @@ def _read_desktop_entry(path: Path) -> dict[str, str]:
 def resolve_linux_desktop_entry(name: str, *, dirs: Iterable[Path] | None = None) -> Path | None:
     """Find the .desktop file whose Name matches ``name``, ignoring case.
 
-    Entries with NoDisplay=true or Hidden=true are skipped. As in the XDG spec, an
-    entry hides the entries with the same desktop file ID in later directories, so a
-    user's own copy, even a hidden one, wins over the system's.
+    Translated names such as Name[de] match too, because those are the names a
+    desktop in that language shows. A plain Name match wins over a translated
+    one when two entries fit. Entries with NoDisplay=true or Hidden=true are
+    skipped. As in the XDG spec, an entry hides the entries with the same
+    desktop file ID in later directories, so a user's own copy, even a hidden
+    one, wins over the system's.
     """
     wanted = name.strip().casefold()
     if not wanted:
         return None
     seen_ids: set[str] = set()
+    translated_match: Path | None = None
     for root in _default_desktop_entry_dirs() if dirs is None else dirs:
         if not root.is_dir():
             continue
@@ -195,7 +211,12 @@ def resolve_linux_desktop_entry(name: str, *, dirs: Iterable[Path] | None = None
                 continue
             if entry.get("Name", "").casefold() == wanted:
                 return path
-    return None
+            if translated_match is None and any(
+                key.startswith("Name[") and key.endswith("]") and value.casefold() == wanted
+                for key, value in entry.items()
+            ):
+                translated_match = path
+    return translated_match
 
 
 def _desktop_entry_command(path: Path) -> list[str] | None:
@@ -311,7 +332,7 @@ def open_target(
     what: str,
     *,
     platform: str | None = None,
-    launcher: Callable[[list[str]], None] = _launch,
+    launcher: Callable[[list[str]], int | None] = _launch,
     startfile: Callable[[str], None] | None = None,
     start_menu_dirs: Iterable[Path] | None = None,
     app_paths_lookup: Callable[[str], str | None] = _lookup_app_path_registry,
@@ -352,7 +373,9 @@ def open_target(
         if is_url or is_path:
             launcher(["open", str(path) if is_path else what])
         else:
-            launcher(["open", "-a", what])
+            # A launcher that returns a non-zero exit code means macOS could not find the app.
+            if launcher(["open", "-a", what]):
+                raise FileNotFoundError(f"Cannot find an app, URL or path named {what}")
         return
     if is_url or is_path:
         launcher(["xdg-open", str(path) if is_path else what])

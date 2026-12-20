@@ -15,14 +15,14 @@ Use all four as a voice assistant that works your computer, or run only the clic
 
 The tags below come directly from `src/localdive/models.toml`.
 
-| Profile | Hardware guide | Brain and default decider | Vision | Eyes | Adapter |
-|---|---|---|---|---|---|
-| `tiny` | CPU, 8 GB RAM | `qwen3.5:2b` | Yes | `mertkayacs/deixis-0.8b:q4_k_m` | `deixis` |
-| `balanced` | 16 GB RAM | `qwen3.5:4b` | Yes | `mertkayacs/deixis-4b:q4_k_m` | `deixis` |
-| `max` | 24 GB GPU or Apple Silicon with 32 GB RAM | `qwen3.5:27b` | Yes | `mertkayacs/deixis-4b:q4_k_m` | `deixis` |
-| `hermes` | 16 GB RAM | `hermes3:8b` | No | `mertkayacs/deixis-4b:q4_k_m` | `deixis` |
+| Profile | Hardware guide | Brain | Default decider | Brain vision | Eyes | Adapter |
+|---|---|---|---|---|---|---|
+| `tiny` | CPU, 8 GB RAM | `qwen3.5:2b` | `qwen3.5:2b` | Yes | `mertkayacs/deixis-0.8b:q4_k_m` | `deixis` |
+| `balanced` | 16 GB RAM | `qwen3.5:4b` | `qwen3.5:4b` | Yes | `mertkayacs/deixis-4b:q4_k_m` | `deixis` |
+| `max` | 24 GB GPU or Apple Silicon with 32 GB RAM | `qwen3.5:27b` | `qwen3.5:27b` | Yes | `mertkayacs/deixis-4b:q4_k_m` | `deixis` |
+| `hermes` | 16 GB RAM | `hermes3:8b` | `qwen3.5:4b` | No | `mertkayacs/deixis-4b:q4_k_m` | `deixis` |
 
-The default `planner = "decision"` uses each profile's brain model as its decider. No extra model download is needed. The brain client is separate from the decision runtime and writes words only when they are needed. The tiny profile is designed to keep only one model active at a time. The Hermes profile uses the Deixis eyes to supply screen coordinates because its brain has no vision input.
+`tiny`, `balanced` and `max` reuse their brain model for decisions. The `hermes` profile needs a separate download of `qwen3.5:4b` to choose actions. The brain client is separate from the decision runtime and writes words only when they are needed. The tiny profile is designed to keep only one model active at a time. The Hermes profile uses the Deixis eyes to supply screen coordinates because its brain has no vision input.
 
 List the profiles before downloading anything:
 
@@ -36,7 +36,17 @@ Pull both Ollama models and select a profile in one step:
 localdive models pull balanced
 ```
 
-`localdive setup` recommends `tiny` below 16 GB RAM, `balanced` at 16 GB or more, and `max` when it detects a 24 GB GPU or Apple Silicon with 32 GB RAM. `localdive setup --yes` approves the displayed pulls and saves the recommendation.
+`localdive setup` recommends `tiny` below 16 GB RAM, `balanced` at 16 GB or more, and `max` when it detects a 24 GB GPU or Apple Silicon with 32 GB RAM. It asks `nvidia-smi` for the GPU size, and without it reads the display driver: the registry on Windows and the amdgpu driver on Linux. `localdive setup --yes` approves the displayed pulls and saves the recommendation.
+
+## Select and check models
+
+Open **Model settings** from the menu button on the floating pill or the system tray. Select a hardware profile, then choose the language, screen/game and decision models and the grounding adapter. **Save and check** saves the selection and runs one local check per model. The report includes each model's load and answer time and, when all checks pass, whether the selected Ollama models stay in memory together. The check does not capture the screen or move the mouse; it is a quick model diagnostic, not a desktop-task benchmark. Restart localdive to apply the selected models to the running session.
+
+The same model-only check is available from a terminal:
+
+```sh
+localdive doctor --models-only
+```
 
 ## Recommended models by RAM
 
@@ -54,8 +64,10 @@ The tested models ran in Ollama 0.40.24 on Hugging Face Jobs with localdive's ow
 | Model | Role | Pull tag | Download size | Vision | Tool calls | License | Tested |
 |---|---|---|---|---|---|---|---|
 | Qwen3.5 0.8B | Both | `qwen3.5:0.8b`<br>LM Studio: `qwen/qwen3.5-0.8b` | 1.3 GB | Yes | Yes | Apache-2.0 | HF Jobs CPU: plan pass, point 5/5<br>HF Jobs L4 GPU: plan pass, point 5/5 |
-| LFM3-VL 2B | Both | `lfm3-vl:2b`<br>LM Studio: `liquid/lfm3-vl-2b` | 1.5 GB | Yes | Yes | LFM Open License v1.0 | HF Jobs L4 GPU: plan pass, point 5/5 |
-| Qwen3.5 2B | Both | `qwen3.5:2b`<br>LM Studio: `qwen/qwen3.5-2b` | 2.7 GB | Yes | Yes | Apache-2.0 | HF Jobs L4 GPU: plan pass, point 4/5 |
+| LFM3 1.7B | Brain | [`lfm3:1.7b`](https://ollama.com/library/lfm3:1.7b) | 1.1–1.7 GB | No | Yes | LFM Open License v1.0 | Local model-only check: language and decision checks passed |
+| LFM3-VL 2B | Both | [`lfm3-vl:2b`](https://ollama.com/library/lfm3-vl:2b)<br>LM Studio: `liquid/lfm3-vl-2b` | 1.5 GB | Yes | Yes | LFM Open License v1.0 | HF Jobs L4 GPU: plan pass, point 5/5 |
+| LFM3-Omni 2B | Both | [`lfm3-omni:2b`](https://ollama.com/library/lfm3-omni:2b) | 2.0–2.4 GB | Yes | Yes | LFM Open License v1.0 | Local model-only checks: 3/3 roles passed |
+| Qwen3.5 2B | Both | `qwen3.5:2b`<br>LM Studio: `qwen/qwen3.5-2b` | 2.7 GB | Yes | Yes | Apache-2.0 | HF Jobs L4 GPU: plan pass, point 4/5<br>Local one-model check: language/decision pass, visual check failed |
 | Bonsai 2 4B | Brain | `bonsai-2:4b`<br>MLX: `prism-ml/Ternary-Bonsai-2-4B-mlx-2bit` | 1.6 GB | Yes | Yes | Apache-2.0 | HF Jobs CPU: plan pass<br>HF Jobs L4 GPU: plan pass, point 0/5 |
 | MiniCPM-V 4.6 1B | Brain | `minicpm-v4.6:1b`<br>MLX: `mlx-community/MiniCPM-V-4.6-4bit` | 1.6 GB | Yes | Yes | Apache-2.0 | HF Jobs L4 GPU: plan pass, point 0/5 |
 | MiniCPM-V 4.7 1B | Brain | `openbmb/minicpm-v4.7:1b`<br>MLX: `mlx-community/MiniCPM-V-4.7-1B-4bit` | 1.8 GB | Yes | Yes | Apache-2.0 | HF Jobs L4 GPU: plan pass, point 3/5 |
@@ -114,6 +126,36 @@ For Deixis and Holo, set `adapter` to the name in the Model column.
 
 On an 8 GB machine, keep one model loaded: use the same model for both roles as above, or start Ollama with `OLLAMA_MAX_LOADED_MODELS=1`.
 
+### Initial local LFM3 checks
+
+These are model-only checks, not a desktop-task benchmark. On Windows 10 with a Xeon X5670, GTX 1080 8 GB and Ollama 0.40.19, each configuration used an explicit 4K context. The checks made one tool-call request, one two-option decision and one visual-pointing request against localdive's bundled test image; they did not inspect or control the desktop.
+
+The post-run NVIDIA sample reported a 280 W power limit (250 W default), 9% utilization and a 139 MHz graphics clock; this was not sampled during inference and is not an under-load clock measurement. The operator reports about 4 GHz CPU under full load, but the model checks did not record CPU clock telemetry.
+
+- [`lfm3:1.7b`](https://ollama.com/library/lfm3:1.7b) passed the language and decision checks. Paired with [`lfm3-vl:2b`](https://ollama.com/library/lfm3-vl:2b) for vision, Ollama did not keep the text model loaded alongside the vision model.
+- `lfm3-vl:2b` passed all three role checks when used for language, decision and vision. Warm answer times were 0.8 s, 0.2 s and 0.5 s respectively; Ollama reported 1.5 GB for the loaded model.
+- [`lfm3-omni:2b`](https://ollama.com/library/lfm3-omni:2b) passed all three roles and stayed loaded, with 1.6 GB reported. Its first language request loaded in 6.5 s; warm language, decision and vision answers took 0.8 s, 0.1 s and 1.2 s.
+- In the same one-model 4K check, `qwen3.5:2b` passed language (1.3 s) and decision (80%) but missed the visual target using `generic-json`. This is not a comparison with the shipped tiny profile, which uses separate Deixis eyes.
+
+These model-only checks are smoke tests, not failure-rate estimates or evidence of desktop-task speed. The full desktop comparison below is more useful for choosing a profile on this machine. LFM3-VL and LFM3-Omni are not currently bundled as profiles.
+
+### Expanded Windows desktop comparison
+
+A three-repetition pilot compared the shipped `balanced` and `tiny` profiles with a single-model `lfm3-vl:2b` configuration and a hybrid using the Tiny brain/decider with LFM3-VL for vision. It ran 19 core tasks and four visual-text tasks three times each. The Calculator, editor and browser tasks were skipped because they control other desktop applications; they are not counted as passes. Every run had full task coverage and zero invalid trials.
+
+| Configuration | Core | Median core task | Visual | Median visual task | Combined |
+|---|---:|---:|---:|---:|---:|
+| `balanced`: `qwen3.5:4b` brain/decider, `mertkayacs/deixis-4b:q4_k_m` eyes (8K/4K) | 54/57 | 6.8 s | 9/12 | 13.2 s | 63/69 |
+| `tiny`: `qwen3.5:2b` brain/decider, `mertkayacs/deixis-0.8b:q4_k_m` eyes (8K/4K) | 57/57 | 6.8 s | 9/12 | 7.7 s | 66/69 |
+| `lfm3-vl:2b` in all roles (4K) | 54/57 | 6.7 s | 12/12 | 7.2 s | 66/69 |
+| `qwen3.5:2b` brain/decider + `lfm3-vl:2b` eyes (4K) | 57/57 | 6.8 s | 9/12 | 7.8 s | 66/69 |
+
+These are observed outcomes from three repetitions, not population-level failure estimates. Tiny passed every core task; its three visual failures were all on reading text printed in a picture. The single-model LFM3-VL setup passed all visual tasks, but failed the core task asking it to identify which listed file was a picture. Combining the models did not combine those strengths: the hybrid matched Tiny's core and visual results, without improving the image-text task. For general desktop use on this machine, Tiny is the more reliable default; the single-model LFM3-VL configuration is a useful alternative for visual-text-heavy work.
+
+The hybrid also did not show a reason to change Ollama's loading settings. In a separate three-cycle synthetic role check, both roles passed but Ollama did not keep the two models resident together; the median cycle was 15.68 s. That check is not a desktop speed result. LocalDive sends context sizes per role, so changing Ollama's global context alone does not override them. This comparison does not establish a desktop benefit from changing Ollama's context or loading settings.
+
+The expanded desktop run used Windows 10.0.19045, an Intel Xeon X5670, 24 GB RAM and a GTX 1080 with 8 GB VRAM. Across suites with telemetry, GPU utilization reached 100%, graphics clocks reached 2,075–2,088 MHz, power peaked at 253.8 W, VRAM at 5,097 MiB and temperature at 78 °C; the reported power limit was 280 W. Telemetry was unavailable for balanced core, so these are maxima from the other sampled suites. This points to a saturated GPU during inference, not a demonstrated power-limit or VRAM constraint. The CPU model string reports 2.93 GHz; the operator reports about 4 GHz under load, but CPU clock telemetry was not captured. The profile comparison changes models and contexts, and is not a LocalDive software-version speedup.
+
 ## Decision models and calibration
 
 A decider receives labeled options and returns first-token logprobs. localdive converts those values into option probabilities and chooses one action without generating free text. Ollama 0.12.11 or newer is required because the decider reads logprobs.
@@ -139,14 +181,20 @@ The language model is optional. With no brain configured, `run` never routes to 
 
 ## Voice models in profiles
 
-| Profile | STT model | TTS model | Voice |
-|---|---|---|---|
-| `tiny` | `csukuangfj/sherpa-onnx-moonshine-tiny-en-int8` | `csukuangfj/vits-piper-en_US-lessac-low` | `en_US-lessac-low` |
-| `balanced` | `csukuangfj/sherpa-onnx-moonshine-base-en-int8` | `csukuangfj/kokoro-int8-multi-lang-v1_1` | `af_heart` |
-| `max` | `csukuangfj/sherpa-onnx-moonshine-base-en-int8` | `csukuangfj/kokoro-int8-multi-lang-v1_1` | `af_heart` |
-| `hermes` | `csukuangfj/sherpa-onnx-moonshine-base-en-int8` | `csukuangfj/kokoro-int8-multi-lang-v1_1` | `af_heart` |
+With the default `sherpa-onnx` engine, `resolve_voice` picks downloadable registry keys from `language`, `profile`, `listen.model`, and `reply.model` (with `reply.voice_name` selecting a speaker). Setting `stt.model`, `tts.model`, or `tts.voice` does not change sherpa-onnx voice selection.
 
-The shipped profile defaults use `sherpa-onnx` for STT and TTS. VoxCPM from OpenBMB is the other voice option: `voxcpm` 2.0.3 on PyPI, Apache-2.0, with VoxCPM2 as its current model and PyTorch required. It provides natural speech and voice cloning. The lighter sherpa-onnx path uses Kokoro or Piper to speak and Moonshine to listen. See [voice](voice.md) for the downloadable registry and first-use behavior.
+| Profile | Default (`language = ""` or `"en"`) STT / TTS | Example non-English (`language = "de"`) STT / TTS |
+|---|---|---|
+| `tiny` | `stt-moonshine-tiny-en` / `tts-kokoro-en` | `stt-whisper-tiny` / `tts-supertonic-3` |
+| `balanced` | `stt-moonshine-tiny-en` / `tts-kokoro-en` | `stt-parakeet-tdt-0.6b-v3` / `tts-supertonic-3` |
+| `max` | `stt-moonshine-tiny-en` / `tts-kokoro-en` | `stt-parakeet-tdt-0.6b-v3` / `tts-supertonic-3` |
+| `hermes` | `stt-moonshine-tiny-en` / `tts-kokoro-en` | `stt-parakeet-tdt-0.6b-v3` / `tts-supertonic-3` |
+
+Override the resolved sherpa-onnx models with `listen.model`, `reply.model`, and `reply.voice_name`.
+
+VoxCPM from OpenBMB is the other TTS option (`tts.engine = "voxcpm"`): `voxcpm` 2.0.3 on PyPI, Apache-2.0, with `openbmb/VoxCPM2` as its default model and PyTorch required. When enabled, VoxCPM reads `tts.model` plus its synthesis and voice-cloning options (`tts.prompt_wav`, `tts.prompt_text`, `tts.reference_wav`, `tts.cfg_value`, `tts.inference_timesteps`, `tts.device`, etc.). The lighter sherpa-onnx path uses Kokoro or Supertonic 3 (or Piper via `reply.model = "light"`) to speak and Moonshine, Parakeet, Whisper, or SenseVoice to listen. See [voice](voice.md) for the downloadable registry and first-use behavior.
+
+The separate Ollama model [`lfm3-audio:2b`](https://ollama.com/library/lfm3-audio:2b) transcribed three locally generated English speech samples exactly, with a 0.49 s median warm response through Ollama's `/v1/audio/transcriptions` endpoint. This is a small synthetic smoke test, not a speech benchmark; the current localdive voice path does not use this Ollama endpoint. LFM3 weights use the LFM Open License v1.0, separate from this repository's Apache-2.0 license, and are not bundled.
 
 ## Use an OpenAI-compatible server
 
@@ -200,7 +248,7 @@ model = "Terminus-1"
 vision = false
 ```
 
-The decider uses the brain model unless you override it. To keep the decider on a profile's own model, set its `[<profile>.decider]` table, for example `runtime = "ollama"` and `model = "qwen3.5:2b"` for `tiny`.
+The default decider depends on the profile. To keep the decider on a profile's own model, set its `[<profile>.decider]` table, for example `runtime = "ollama"` and `model = "qwen3.5:2b"` for `tiny`.
 
 This run used localdive 0.2.3 with `llama-server` from llama.cpp b13171 and `compactintelligence-ai/Terminus-1-GGUF:Q4_K_M` (1.30 GB), on 4 CPU threads of an 8 vCPU Intel Xeon VM with 16 GB RAM and no GPU:
 
@@ -226,6 +274,18 @@ Ollama was not running during this test, so Terminus 1 also served as the decide
 | `generic-json` | A vision model returning `{"x": 100, "y": 200}` or `{"found": false}` |
 
 Adapters map model coordinates back through image downscaling, monitor origin and display scale. Keep the adapter matched to the model's documented output format.
+
+### Game-screen grounding
+
+[Deixis-4B-Games](https://ollama.com/mertkayacs/deixis-4b-games) and [Deixis-0.8B-Games](https://ollama.com/mertkayacs/deixis-0.8b-games) are visual grounding models for board-game controls and app screens. Their model documentation reports evaluation tracks for Fourfall, Stickrows, Threefold and Minefield, separating target-pointing, boxes, absent-target refusal and move choice. They are grounding models, not general game-playing agents: localdive's decision model still chooses actions.
+
+Install one explicitly, then select it as the **Screen and game model** in **Model settings**, available from the pill's menu button or the tray. Keep the `deixis` adapter selected. The 4B and 0.8B variants have different memory needs; use **Save and check** to check model placement before running them alongside the brain and decision model.
+
+```powershell
+ollama pull mertkayacs/deixis-4b-games
+# Or, for a smaller model:
+ollama pull mertkayacs/deixis-0.8b-games
+```
 
 ## Downloads and offline use
 

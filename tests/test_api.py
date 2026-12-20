@@ -11,7 +11,7 @@ from PIL import Image
 from fake_desktop import Clock, Control, Desktop, Pane
 from localdive import api
 from localdive.a11y.types import Snapshot
-from localdive.agent.result import ConfirmationUnavailable
+from localdive.agent.result import AgentResult, ConfirmationUnavailable
 from localdive.decide.types import Decision, FieldResult
 from localdive.grounding.grounder import MAX_SIDE
 from localdive.interfaces import BrainReply, ModelError, Point, Shot
@@ -185,7 +185,15 @@ def test_a_direct_action_without_an_effect_is_no_success(
 ) -> None:
     desk = desktop_runtime(tmp_path, monkeypatch)
 
-    nothing = api.click(x=300, y=300)
+    gated = api.click(x=300, y=300)
+    assert (gated["ok"], gated["code"]) == (False, "needs_user")
+    assert (
+        gated["reason"]
+        == 'Click "300,300" in Letter? This clicks a place localdive could not identify.'
+    )
+
+    with api._with_task_confirmer(lambda prompt: True):
+        nothing = api.click(x=300, y=300)
     missing = api.click(target="Export")
     still = api.scroll("down")
 
@@ -350,6 +358,28 @@ def test_run_task_and_status(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     assert current["ok"]
     assert current["voice"]
     assert (tmp_path / "actions.jsonl").exists()
+
+
+def test_run_task_reads_max_seconds_from_the_configuration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    desktop_runtime(tmp_path, monkeypatch, max_seconds=45)
+    budgets: list[float] = []
+
+    class Loop:
+        def run(
+            self, goal: str, mode: str, max_steps: int, context: str, max_seconds: float
+        ) -> AgentResult:
+            budgets.append(max_seconds)
+            return AgentResult(True, "Done", 1)
+
+    monkeypatch.setattr(api, "_loop", lambda runtime, mode, windows=None: Loop())
+
+    api.run_task("Get the letter ready")
+    api.run_task("Get the letter ready", max_seconds=5)
+    api.run_task("Get the letter ready", max_seconds=0)
+
+    assert budgets == [45, 5, 0]
 
 
 class FakeDecider:
@@ -884,3 +914,33 @@ def test_the_default_action_log_is_kept_in_the_folder_of_the_test(tmp_path: Path
     expected = tmp_path / "home" / "data" / "localdive" / "actions.jsonl"
 
     assert api._log_path(api.Runtime({}, screen=FakeScreen(), windows=NO_WINDOWS)) == expected
+
+
+def test_a_task_scoped_to_an_app_works_in_it_while_another_app_is_in_front(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("localdive.report.log_path", lambda: tmp_path / "last-run.log")
+    desk = desktop_runtime(tmp_path, monkeypatch)
+    desk.add(Pane(2, "Start Page", app="Browser"))
+
+    result = api.run_task("Click OK", app="Editor")
+
+    assert result["ok"], result
+    assert ("activate", "Letter") in desk.events
+    assert desk.input() == [("left", "OK")]
+    assert "scope: Editor" in (tmp_path / "last-run.log").read_text()
+
+
+def test_a_task_scoped_to_an_app_without_a_window_does_nothing_and_names_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("localdive.report.log_path", lambda: tmp_path / "last-run.log")
+    desk = desktop_runtime(tmp_path, monkeypatch)
+
+    for goal in ("Click OK", "Get the letter ready"):
+        result = api.run_task(goal, app="Calculator")
+
+        assert (result["ok"], result["code"], result["steps"]) == (False, "not_found", 0)
+        assert "Calculator" in result["summary"]
+        assert "Apps with a window now: Editor." in result["fix"]
+    assert desk.events == []

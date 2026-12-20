@@ -325,7 +325,8 @@ class Executor:
             return None
         text = f'{question} Reply with JSON: {{"answer": "yes"}}, "no" or "unclear".'
         message = vision_message(text, picture, image_first=True)
-        reply = self.stop.during(lambda: brain.step([message], [], schema=_YES_NO, max_tokens=24))
+        # Reasoning models spend their budget thinking; 24 tokens leaves the JSON answer empty.
+        reply = self.stop.during(lambda: brain.step([message], [], schema=_YES_NO, max_tokens=512))
         with suppress(ValueError, AttributeError):
             return {"yes": True, "no": False}.get(json.loads(reply.content or "{}").get("answer"))
         return None
@@ -403,7 +404,9 @@ class Executor:
     ) -> StepResult:
         """Click a control once and say what came of it."""
         verb = "Double-click" if double else "Right-click" if button == "right" else "Click"
-        if button == "left":
+        if double and (spot.role in ENTRIES or _FILE.search(spot.name)):
+            self._permit("open", scene, f'Open "{spot.name}"', spot)
+        else:
             self._permit("press", scene, f'{verb} "{spot.name}" in {title(scene.window)}', spot)
         point = self._show(spot, verb)
         if self.policy.dry_run:
@@ -913,6 +916,12 @@ class Executor:
             return StepResult(True, f"Would search for {_quoted(text)}.")
         if spot is None:
             return self._go(scene, WEB_SEARCH.format(quote_plus(text)))
+        self._permit(
+            "type", scene, f"Search for {_quoted(text)} in {title(scene.window)}", spot, text=text
+        )
+        self._permit(
+            "keys", scene, f"Send the search in {title(scene.window)}", spot, keys=("enter",)
+        )
         point = self._show(spot, "Search here")
         self._hit(scene, spot)
         self._fill(spot, text)
@@ -1029,6 +1038,16 @@ def _unproven(error: str, reason: str = "", fix: str = "") -> CommandFailed:
 def _no_effect(verb: str, spot: Spot, scene: Scene) -> CommandFailed:
     by_eye = spot.how == "eyes"
     where = f" at {spot.place[0]},{spot.place[1]}" if by_eye else ""
+    if scene.window is not None and scene.window.elevated:
+        app = scene.window.app or title(scene.window)
+        return _unproven(
+            f"I {verb.lower()}ed {spot.name}{where} in {title(scene.window)}, "
+            "but nothing changed on the screen.",
+            f"{app} runs with administrator rights and localdive does not, "
+            "so Windows ignores the input localdive sends it.",
+            "Start localdive from a PowerShell window opened with Run as administrator, "
+            f"or run {app} without administrator rights.",
+        )
     return _unproven(
         f"I {verb.lower()}ed {spot.name}{where} in {title(scene.window)}, "
         "but nothing changed on the screen.",

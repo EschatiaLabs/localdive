@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QWidget
 
 from localdive.events import EventBus as ApplicationEventBus
 from localdive.interfaces import Point
-from localdive.overlay import strings, theme
+from localdive.overlay import model_settings, strings, theme
 from localdive.overlay.app import FakeSession, OverlayApp, SessionOverlay
 from localdive.overlay.pill import ActionState, Pill
 from localdive.overlay.pointer import PointerOverlay
@@ -85,6 +85,64 @@ def make_app(backdrop) -> tuple[OverlayApp, FakeSession]:
     app = OverlayApp(session, pill=pill, pointer=pointer, hotkeys_factory=FakeHotkeys)
     app.start()
     return app, session
+
+
+def test_notices_replace_the_bar_message_and_leave_text_input_usable(qapp, backdrop, pump) -> None:
+    app, session = make_app(backdrop)
+    try:
+        session.emit("notice", message="Microphone lost. Reconnect it.")
+        wait_for(
+            lambda: app.pill._transcript.text() == "Microphone lost. Reconnect it.",
+            pump,
+            "microphone notice did not reach the bar",
+        )
+        session.emit("notice", message="The speaker is unavailable.")
+        wait_for(
+            lambda: app.pill._transcript.text() == "The speaker is unavailable.",
+            pump,
+            "the second notice did not replace the first",
+        )
+        assert app.pill._last_request == ""
+        session.emit("input_text", text="Open the editor")
+        wait_for(
+            lambda: app.pill._transcript.text() == "Open the editor",
+            pump,
+            "text input did not replace the notice",
+        )
+        assert app.pill._last_request == "Open the editor"
+    finally:
+        app.close()
+
+
+def test_a_notice_preserves_the_running_reply_and_action_chips(qapp, backdrop, pump) -> None:
+    app, session = make_app(backdrop)
+    try:
+        session.emit("input_text", text="Click Send")
+        session.emit("response.created", response_id="notice-r1", route="act")
+        session.emit("response.text.delta", response_id="notice-r1", delta="Finding Send.")
+        session.emit(
+            "computer.commands",
+            response_id="notice-r1",
+            commands=[{"id": "notice-c1", "kind": "click", "label": "Click Send"}],
+        )
+        wait_for(
+            lambda: "notice-c1" in app.pill.reply.action_chips,
+            pump,
+            "the running action was not displayed",
+        )
+        chip = app.pill.reply.action_chips["notice-c1"]
+        session.emit("notice", message="Microphone lost. You can still type.")
+        wait_for(
+            lambda: app.pill._transcript.text() == "Microphone lost. You can still type.",
+            pump,
+            "the notice was not displayed during the task",
+        )
+        assert app.pill.reply.current_text == "Finding Send."
+        assert app.pill.reply.action_chips["notice-c1"] is chip
+        assert app.pill._last_request == "Click Send"
+        assert app.pill.state == "acting"
+    finally:
+        app.close()
 
 
 def test_scripted_events_drive_every_overlay_surface(qapp, backdrop, pump) -> None:
@@ -448,10 +506,16 @@ def test_fake_session_replays_a_script_in_order(qapp, backdrop, pump) -> None:
     app.close()
 
 
-def test_tray_controls_resident_session_lifecycle(qapp, backdrop, pump) -> None:
+def test_tray_controls_resident_session_lifecycle(qapp, backdrop, pump, monkeypatch) -> None:
     session = FakeSession()
     autostart = FakeAutostart()
     hotkeys: list[FakeHotkeys] = []
+    settings_opened: list[bool] = []
+    monkeypatch.setattr(
+        OverlayApp,
+        "_open_model_settings",
+        lambda _self: settings_opened.append(True),
+    )
 
     def make_hotkeys(toggle, cancel):
         instance = FakeHotkeys(toggle, cancel)
@@ -471,6 +535,7 @@ def test_tray_controls_resident_session_lifecycle(qapp, backdrop, pump) -> None:
 
     assert hotkeys[0].started is True
     assert app.tray.show_action.text() == strings.text(app.locale, "show_bar")
+    assert app.tray.settings_action.text() == strings.text(app.locale, "settings_models")
     assert app.tray.mute_action.isCheckable()
     assert app.tray.voice_action.isChecked()
     for _ in range(100):
@@ -487,11 +552,14 @@ def test_tray_controls_resident_session_lifecycle(qapp, backdrop, pump) -> None:
         assert app.tray.icon.toolTip() == shortcut_tip
 
     app.tray.mute_action.trigger()
+    pill._settings.click()
+    app.tray.settings_action.trigger()
     app.tray.voice_action.trigger()
     app.tray.autostart_action.trigger()
     assert session.mic_muted == [True]
     assert session.reply_voice == [False]
     assert autostart.calls == ["enable"]
+    assert settings_opened == [True, True]
 
     pill._close.click()
     assert not pill.isVisible()
@@ -510,6 +578,35 @@ def test_tray_controls_resident_session_lifecycle(qapp, backdrop, pump) -> None:
     app.tray.quit_action.trigger()
     assert session.stop_count == 1
     assert hotkeys[0].stopped is True
+
+
+def test_model_settings_dialog_is_parented_to_the_pill(qapp, backdrop, monkeypatch) -> None:
+    session = FakeSession()
+    pill = Pill()
+    app = OverlayApp(
+        session,
+        pill=pill,
+        pointer=PointerOverlay(screens=[FakeScreen()], parent=backdrop),
+        hotkeys_factory=FakeHotkeys,
+    )
+    parents: list[QWidget | None] = []
+
+    class SettingsDialog:
+        quick_check_requested = False
+
+        def __init__(self, _locale: str, parent: QWidget) -> None:
+            parents.append(parent)
+
+        def exec(self) -> int:
+            return 0
+
+    monkeypatch.setattr(model_settings, "ModelSettingsDialog", SettingsDialog)
+
+    app._open_model_settings()
+
+    assert parents == [pill]
+    app.deleteLater()
+    pill.deleteLater()
 
 
 def test_late_hotkey_start_does_not_touch_a_closed_overlay(
@@ -698,6 +795,34 @@ def test_an_open_question_keeps_the_bar_open(qapp, backdrop, pump) -> None:
 
     assert app.pill.is_collapsed is False
     assert app.pill.reply.confirm is not None
+    app.close()
+
+
+def test_a_question_answered_by_voice_closes_its_card(qapp, backdrop, pump) -> None:
+    app, session = idle_app(backdrop)
+    session.emit(
+        "confirm.request", response_id="r1", prompt="Send it?", options=["Allow", "Deny"]
+    )
+    wait_for(lambda: app.pill.reply.confirm is not None, pump, "question was not shown")
+
+    # A closed event for another question leaves this card alone.
+    session.emit("confirm.closed", response_id="r9", choice="Allow")
+    pump(0.05)
+    assert app.pill.reply.confirm is not None
+    assert app.pill.reply.confirm.response_id == "r1"
+
+    session.emit("confirm.closed", response_id="r1", choice="Allow")
+    wait_for(lambda: app.pill.reply.confirm is None, pump, "answered card stayed open")
+    assert app.pill.reply.confirm is None
+
+    # A later question still opens, and its buttons still answer.
+    session.emit(
+        "confirm.request", response_id="r2", prompt="Delete it?", options=["Allow", "Deny"]
+    )
+    wait_for(lambda: app.pill.reply.confirm is not None, pump, "next question was not shown")
+    assert app.pill.reply.confirm is not None
+    app.pill.reply.confirm.buttons[1].click()
+    assert session.confirm_answers[-1] == ("r2", "Deny")
     app.close()
 
 

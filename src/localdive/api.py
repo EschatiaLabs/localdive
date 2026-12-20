@@ -10,7 +10,7 @@ import numpy as np
 from platformdirs import user_data_dir
 
 from localdive import __version__
-from localdive.a11y.types import ElementSource
+from localdive.a11y.types import Element, ElementSource
 from localdive.agent import route as router
 from localdive.agent.commands import Command, parse
 from localdive.agent.decision import DecisionLoop
@@ -18,6 +18,7 @@ from localdive.agent.executor import Executor, StepResult
 from localdive.agent.instant import carry_out
 from localdive.agent.loop import AgentLoop
 from localdive.agent.result import AgentResult, ConfirmationUnavailable, failure
+from localdive.agent.scope import ScopedWindows, scoped
 from localdive.config import load_config, resolve_model
 from localdive.decide.types import Decider
 from localdive.events import EventBus
@@ -261,12 +262,12 @@ def _log_path(runtime: Runtime) -> Path:
     return Path(str(runtime.config.get("action_log") or default))
 
 
-def _executor() -> Executor:
+def _executor(windows: WindowSource | None = None) -> Executor:
     runtime = _get_runtime()
     return Executor(
         runtime.screen,
         runtime.get_elements(),
-        runtime.windows,
+        windows or runtime.windows,
         runtime.get_grounder(),
         runtime.get_actuator,
         ask=_ask,
@@ -361,6 +362,50 @@ def locate(target: str) -> dict[str, Any]:
         "box": spot.box,
         "note": spot.name,
         "how": spot.how,
+    }
+
+
+def _control(element: Element) -> dict[str, Any]:
+    # No value: a text field can hold what the person typed.
+    state: dict[str, bool] = {
+        "enabled": element.enabled,
+        "focused": element.focused,
+        "visible": element.visible,
+    }
+    for name in ("checked", "selected", "expanded"):
+        flag = getattr(element, name)
+        if flag is not None:
+            state[name] = flag
+    return {
+        "id": element.id,
+        "role": element.role,
+        "name": element.name,
+        "state": state,
+        "box": list(element.box),
+    }
+
+
+def controls() -> dict[str, Any]:
+    """List the controls of the front window from the accessibility tree, without values."""
+    try:
+        snapshot = _get_runtime().get_elements().snapshot()
+    except Exception as exc:
+        # An empty list with a note tells the client to fall back to a screenshot.
+        return {
+            "ok": True,
+            "app": "",
+            "window": "",
+            "source": "none",
+            "note": f"The accessibility tree could not be read: {exc}",
+            "controls": [],
+        }
+    return {
+        "ok": True,
+        "app": snapshot.app,
+        "window": snapshot.window,
+        "source": snapshot.source,
+        "note": snapshot.note,
+        "controls": [_control(element) for element in snapshot.elements],
     }
 
 
@@ -486,25 +531,45 @@ def _watch_takeover(runtime: Runtime, mode: str) -> AbstractContextManager[Any]:
     return TakeoverWatcher(runtime.stop, position, actuator=actuator, bus=runtime.bus)
 
 
-def run_task(goal: str, mode: str = "do", max_steps: int = 25, context: str = "") -> dict[str, Any]:
-    """Finish a whole request. context is the conversation so far, kept apart from the request."""
+def run_task(
+    goal: str,
+    mode: str = "do",
+    max_steps: int = 25,
+    context: str = "",
+    app: str | None = None,
+    max_seconds: float | None = None,
+) -> dict[str, Any]:
+    """Finish a whole request. context is the conversation so far, kept apart from the request.
+
+    app keeps every step inside the windows of that app. max_seconds defaults to the
+    configured max_seconds, where 0 means no time limit.
+    """
     try:
         runtime = _get_runtime()
     except Exception as exc:
         return _failed(exc)
+    app = (app or "").strip()
     with (
-        logged_run(runtime.bus, goal, runtime.config),
+        logged_run(runtime.bus, goal, runtime.config, scope=app),
         recorded_task(runtime.bus, goal, mode, runtime.config) as task,
         _watch_takeover(runtime, mode),
     ):
         try:
+            if max_seconds is None:
+                max_seconds = float(runtime.config.get("max_seconds") or 0)
+            windows = scoped(runtime.windows, app)
+            if isinstance(windows, ScopedWindows):
+                # Before any model starts: an app without a window ends the task at once.
+                windows.bring_forward()
             commands = parse(goal)
             if commands:
-                result = carry_out(commands, _executor(), show=mode == "show")
+                result = carry_out(commands, _executor(windows), show=mode == "show")
             else:
-                loop = _loop(runtime, mode)
-                past = _past_runs(loop, recent_text(runtime.config))
-                result = loop.run(goal, mode, max_steps, context, past)
+                loop = _loop(runtime, mode, windows)
+                past = recent_text(runtime.config)
+                # Without a history, the loop is called as it is without this feature.
+                reminder = {"past": _past_runs(loop, past)} if past else {}
+                result = loop.run(goal, mode, max_steps, context, max_seconds, **reminder)
         except Exception as exc:
             # The loops report how they end. This one could not start.
             result = failure(exc)
@@ -534,7 +599,9 @@ def _answer(result: AgentResult) -> dict[str, Any]:
     return response
 
 
-def _loop(runtime: Runtime, mode: str) -> AgentLoop | DecisionLoop:
+def _loop(
+    runtime: Runtime, mode: str, windows: WindowSource | None = None
+) -> AgentLoop | DecisionLoop:
     planner = str(runtime.config.get("planner", "decision"))
     if planner not in {"decision", "llm"}:
         raise ValueError("planner must be 'decision' or 'llm'")
@@ -548,9 +615,9 @@ def _loop(runtime: Runtime, mode: str) -> AgentLoop | DecisionLoop:
         "max_side": int(runtime.config.get("max_side", 1280)),
         "log_path": _log_path(runtime),
         "instructions": str(runtime.config.get("instructions", "")),
-        "windows": runtime.windows,
+        "windows": windows or runtime.windows,
     }
-    executor = _executor()
+    executor = _executor(windows)
     hands = (runtime.screen, runtime.get_grounder(), runtime.get_actuator())
     if planner == "llm" and mode != "auto":
         return AgentLoop(runtime.get_brain(), *hands, executor=executor, **common)

@@ -20,6 +20,7 @@ _PAY = "This can cost money."
 _INSTALL = "This installs or removes software."
 _QUIT = "This can close programs with unsaved work."
 _UNSAVED = "This can close work that is not saved."
+_UNIDENTIFIED = "This clicks a place localdive could not identify."
 
 # What a button says that does it. Latin words stand without accents and match as whole words.
 # English, German, Spanish, French, Italian, Portuguese, Turkish, Swahili, then other scripts.
@@ -131,6 +132,8 @@ _CHOICES = {
     "checkbox", "radio", "switch", "tab", "textbox", "combobox", "slider", "listitem", "treeitem"
 }  # fmt: skip
 _LINK_WORDS = 4  # a longer link is a headline, "How to delete your account"
+#: A coordinate pair like "200,150" is where a click was aimed at, not a control localdive found.
+_COORD = re.compile(r"-?\d+(?:[.,]\d+)?, ?-?\d+(?:[.,]\d+)?$")
 
 _SECRET = re.compile(
     r"(?<!\w)(?:pass ?(?:word|code|phrase)|pin(?: code)?|cvv|cvc|card number|security code"
@@ -188,9 +191,31 @@ _SYSTEM_APPS = re.compile(
     r"|.*polkit.*|.*policykit.*|lxpolkit|pinentry.*|gcr-prompter|gksu.*|kdesu.*|.*askpass)$"
 )
 _SYSTEM_TITLES = re.compile(
-    r"^(?:user account control|benutzerkontensteuerung|kullanici hesabi denetimi|windows security"
-    r"|windows-sicherheit|windows guvenligi|authenticat(?:e|ion required)|authentifizierung.*"
-    r"|kimlik dogrulama.*|.* (?:setup|installer|setup wizard|installationsassistent|kurulumu))$"
+    # User Account Control and Windows Security. The incoming title is folded.
+    r"^(?:user account control|benutzerkontensteuerung|control de cuentas de usuario"
+    r"|controle de compte d['’]utilisateur|controllo dell['’]account utente"
+    r"|controle de conta de usuario|kullanici hesabi denetimi|udhibiti wa akaunti ya mtumiaji"
+    r"|التحكم في حساب المستخدم|उपयोगकर्ता खाता नियंत्रण|ব্যবহারকারীর অ্যাকাউন্ট নিয়ন্ত্রণ"
+    r"|ユーザー アカウント制御|사용자 계정 컨트롤|用户帐户控制"
+    r"|windows security|windows-sicherheit|seguridad de windows|securite windows"
+    r"|sicurezza di windows|seguranca do windows|windows guvenligi|usalama wa windows"
+    r"|أمن windows|أمان windows|windows सुरक्षा|windows নিরাপত্তা"
+    r"|windows セキュリティ|windows 보안|windows 安全中心"
+    # GNOME Shell and KDE's polkit agent sometimes translate the same prompt differently.
+    r"|authenticat(?:e|ion required)|authentifizierung.*|anmeldung erforderlich"
+    r"|se necesita autenticacion|authentification (?:necessaire|requise)"
+    r"|richiesta autenticazione|autenticazione richiesta|autenticacao necessaria"
+    r"|kimlik dogrulama.*|uthibitishaji unahitajika|الاستيثاق مطلوب"
+    r"|सत्यापन आवश्यक|प्रमाणित करना|প্রমাণীকরণ আবশ্যক"
+    r"|認証が必要です|인증이 필요합니다|인증 필요함|需要认证|需要进行身份验证"
+    r"|.* (?:setup|installer|setup wizard|installationsassistent|kurulumu))$"
+)
+# Product names can also be browser tabs or documents. Check the app when available.
+_INSTALLER_APPS = re.compile(r"(?:setup|install(?:er)?)(?![a-z])")
+_INSTALLER_TITLES = re.compile(
+    r"^(?:(?:installation de|instalacion de|installazione di|instalacao do|usanidi wa|تثبيت) .+"
+    r"|(?:setup|installation|instalar|설치) - .+|.+ - (?:instalador|kurulum yardimcisi)"
+    r"|.+-installation|.+ (?:সেটআপ|の?セットアップ|설치|安装))$"
 )
 
 _PLUS = re.compile(r"(?<=[^\s+])\s*\+\s*")
@@ -219,6 +244,11 @@ _CLOSING = (
     {"cmd", "shift", "w"}, {"mod", "shift", "w"}, {"ctrl", "shift", "w"}, {"win", "shift", "w"},
 )  # fmt: skip
 _ENTER = {"enter", "return"}
+_LAUNCHERS = (  # fmt: skip
+    ({"win", "r"}, "This opens the run dialog, where typed text can start a program."),
+    ({"cmd", "r"}, "This opens the run dialog, where typed text can start a program."),
+    ({"win", "x"}, "This opens a system menu with administrative options."),
+)
 
 
 def _collapse_key(part: str) -> str:
@@ -278,6 +308,8 @@ def press_risk(name: str, role: str = "", *, closes_window: bool = False) -> str
     if closes_window:
         return _UNSAVED
     plain = " ".join(fold(name).split())
+    if _COORD.match(plain):
+        return _UNIDENTIFIED
     if role in _CHOICES or (role == "link" and len(plain.split()) > _LINK_WORDS):
         return ""
     return next((reason for reason, verbs in _RISKS if verbs.search(plain)), "")
@@ -286,9 +318,12 @@ def press_risk(name: str, role: str = "", *, closes_window: bool = False) -> str
 def is_system_dialog(window: Window | None) -> bool:
     if window is None:
         return False
+    app = fold(window.app).strip()
+    title = fold(window.title).strip()
     return bool(
-        _SYSTEM_APPS.match(fold(window.app).strip())
-        or _SYSTEM_TITLES.match(fold(window.title).strip())
+        _SYSTEM_APPS.match(app)
+        or _SYSTEM_TITLES.match(title)
+        or ((not app or _INSTALLER_APPS.search(app)) and _INSTALLER_TITLES.match(title))
     )
 
 
@@ -363,12 +398,21 @@ class SafetyPolicy:
         window: Window | None,
         closes_window: bool = False,
     ) -> str:
+        for known, reason in _LAUNCHERS:
+            if keys == known:
+                return reason
         if keys in _CLOSING:
             return _UNSAVED
         if _in(_TERMINALS, window):
             return "Keys in a terminal can run a command."
         if keys & _ENTER and _in(_MESSENGERS, window) and "search" not in fold(name):
             return _SEND
+        if (
+            keys & _ENTER
+            and role in {"listitem", "treeitem"}
+            and (_PROGRAM.search(name) or _LOCAL_EXEC.search(name))
+        ):
+            return "This runs the selected file."
         if keys <= _ENTER | {"space"}:
             return press_risk(name, role, closes_window=closes_window)
         if "delete" in keys and role in {"listitem", "treeitem"}:
@@ -420,6 +464,9 @@ class SafetyPolicy:
     ) -> PolicyDecision:
         """Judge a tool call of a model that names what it wants to use."""
         target = str(arguments.get("target") or arguments.get("what") or "")
+        x, y = arguments.get("x"), arguments.get("y")
+        if not target and action == "click" and x is not None and y is not None:
+            target = f"{x},{y}"
         deed: dict[str, Deed] = {
             "click": "press", "type_text": "type", "press_keys": "keys", "open": "open"
         }  # fmt: skip

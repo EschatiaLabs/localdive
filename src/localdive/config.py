@@ -29,6 +29,8 @@ _DEFAULTS: dict[str, Any] = {
     "monitor": 0,
     "max_side": 1280,
     "max_steps": 25,
+    # Seconds a task may run before no further step starts. 0: no time limit.
+    "max_seconds": 0,
     "planner": "decision",
     "act_min_confidence": 0.6,
     "cursor_speed": 0.2,
@@ -423,11 +425,33 @@ def _changes(config: dict[str, Any], defaults: dict[str, Any]) -> dict[str, Any]
     return changed
 
 
+def _scrub_api_keys(node: Any, section: str, removed: list[str]) -> Any:
+    """Drop literal api_key values so a saved file never holds a token."""
+    if not isinstance(node, dict):
+        return node
+    scrubbed: dict[str, Any] = {}
+    for key, value in node.items():
+        if key == "api_key" and isinstance(value, str) and value.strip():
+            removed.append(section)
+        elif isinstance(value, dict):
+            scrubbed[key] = _scrub_api_keys(value, key, removed)
+        else:
+            scrubbed[key] = value
+    return scrubbed
+
+
 def save_config(config: dict[str, Any], path: Path | None = None) -> Path:
     """Save the profile and what differs from it, so new defaults reach the user later."""
     selected = path or config_path()
     profile = str(config.get("profile", _DEFAULTS["profile"]))
     stored = {"profile": profile, **_changes(config, profile_config(profile))}
+    removed: list[str] = []
+    stored = _scrub_api_keys(stored, "", removed)
+    for section in removed:
+        print(
+            f"Note: the literal api_key in [{section}] was not saved. Set api_key_env instead.",
+            file=sys.stderr,
+        )
     selected.parent.mkdir(parents=True, exist_ok=True)
     temporary = selected.with_suffix(".tmp")
     temporary.write_text(tomli_w.dumps(stored), encoding="utf-8")

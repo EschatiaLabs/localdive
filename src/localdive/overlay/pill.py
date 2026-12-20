@@ -10,6 +10,7 @@ from enum import Enum
 from PySide6.QtCore import (
     QEasingCurve,
     QEvent,
+    QPoint,
     QRect,
     QRectF,
     QSize,
@@ -51,6 +52,7 @@ WINDOW_HEIGHT = 640
 """Room for the bar and the tallest card."""
 SCREEN_GAP = 12
 BOTTOM_GAP = 28
+DRAG_DISTANCE = 4
 CARD_GAP = 2
 ANSWER_RETENTION_MS = 12_000
 DEFAULT_RETENTION_MS = 6_000
@@ -198,8 +200,7 @@ class IdleOrb(GlassPanel):
         self.update()
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.activated.emit()
+        # Left presses propagate to Pill, which drags the window and expands on a click.
         super().mousePressEvent(event)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
@@ -663,8 +664,7 @@ class ReplyCard(GlassPanel):
         self._refresh_text()
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
-        if event.button() == Qt.MouseButton.LeftButton and self.confirm is None:
-            self._toggle_expanded()
+        # Pill drags the window; a click without a drag expands or folds the card.
         super().mousePressEvent(event)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
@@ -764,6 +764,7 @@ class Pill(QWidget):
     cancel_requested = Signal()
     mic_muted_changed = Signal(bool)
     reply_voice_changed = Signal(bool)
+    settings_requested = Signal()
     close_requested = Signal()
     confirm_answered = Signal(str, str)
 
@@ -786,6 +787,11 @@ class Pill(QWidget):
         # Windows passes those clicks on, and shows the new picture in the old mask for a moment.
         self._needs_mask = parent is None and QGuiApplication.platformName() != "windows"
         self._opening: QVariantAnimation | None = None
+        self._drag_offset: QPoint | None = None
+        self._dragging = False
+        self._drag_part: QWidget | None = None
+        self._drag_origin = QPoint()
+        self._moved = False
         if parent is None:
             self.setWindowFlags(
                 Qt.WindowType.Tool
@@ -821,6 +827,7 @@ class Pill(QWidget):
             or bool(self._field.text())
             or self.reply.isVisible()
             or self._under_mouse
+            or (self._dragging and QGuiApplication.mouseButtons() != Qt.MouseButton.NoButton)
         )
 
     @property
@@ -875,6 +882,16 @@ class Pill(QWidget):
         self._voice.setToolTip(strings.text(self._locale, "reply_voice"))
         self._voice.clicked.connect(self._voice_clicked)
 
+        self._settings = QToolButton(self._bar)
+        self._settings.setObjectName("iconButton")
+        self._settings.setFixedSize(36, 36)
+        self._settings.setAccessibleName(strings.text(self._locale, "settings_models"))
+        self._settings.setToolTip(strings.text(self._locale, "settings_models"))
+        self._settings.setIcon(
+            tinted_standard_icon(self, QStyle.StandardPixmap.SP_TitleBarMenuButton, self._p.text)
+        )
+        self._settings.clicked.connect(self.settings_requested)
+
         self._close = QToolButton(self._bar)
         self._close.setObjectName("iconButton")
         self._close.setFixedSize(36, 36)
@@ -895,12 +912,14 @@ class Pill(QWidget):
         bar_layout.addWidget(self._transcript, 1)
         bar_layout.addWidget(self._field, 2)
         bar_layout.addWidget(self._voice)
+        bar_layout.addWidget(self._settings)
         bar_layout.addWidget(self._close)
         self._bar_layout = bar_layout
 
         self.setTabOrder(self._mic, self._field)
         self.setTabOrder(self._field, self._voice)
-        self.setTabOrder(self._voice, self._close)
+        self.setTabOrder(self._voice, self._settings)
+        self.setTabOrder(self._settings, self._close)
 
     def set_session_state(
         self,
@@ -961,6 +980,8 @@ class Pill(QWidget):
         )
         self._voice.setAccessibleName(strings.text(self._locale, "reply_voice"))
         self._voice.setToolTip(strings.text(self._locale, "reply_voice"))
+        self._settings.setAccessibleName(strings.text(self._locale, "settings_models"))
+        self._settings.setToolTip(strings.text(self._locale, "settings_models"))
         self._close.setAccessibleName(strings.text(self._locale, "close_localdive"))
         self._close.setToolTip(strings.text(self._locale, "close"))
         self._orb.setAccessibleName(strings.text(self._locale, "show_localdive"))
@@ -984,16 +1005,22 @@ class Pill(QWidget):
         self._mic.set_level(rms)
         self._orb.set_level(rms)
 
-    def set_transcript(self, text: str, *, final: bool) -> None:
+    def _set_bar_text(self, text: str, *, partial: bool) -> None:
         if text:
             self.expand_from_orb()
         self._transcript.setText(text)
         self._transcript.setToolTip(text)
-        self._transcript.setProperty("partial", not final)
+        self._transcript.setProperty("partial", partial)
         self._transcript.style().unpolish(self._transcript)
         self._transcript.style().polish(self._transcript)
+    def set_transcript(self, text: str, *, final: bool) -> None:
+        self._set_bar_text(text, partial=not final)
         if final:
             self._last_request = text
+
+    def set_notice(self, text: str) -> None:
+        """Show a session notice without replacing the request attached to a running task."""
+        self._set_bar_text(text, partial=False)
 
     def begin_response(self, response_id: str, route: str) -> None:
         self.expand_from_orb()
@@ -1022,6 +1049,12 @@ class Pill(QWidget):
     def show_confirm(self, response_id: str, prompt: str, options: list[str]) -> None:
         self.expand_from_orb()
         self.reply.show_confirm(response_id, prompt, options)
+
+    def close_confirm(self, response_id: str) -> None:
+        """Close the open question card if it shows this question."""
+        confirm = self.reply.confirm
+        if confirm is not None and confirm.response_id == response_id:
+            self.reply.clear_confirm()
 
     def place(self, screen: QScreen) -> None:
         """Put the bar at the bottom center of a screen."""
@@ -1063,6 +1096,86 @@ class Pill(QWidget):
         if self._needs_mask:
             # The old parts stay in the mask until the new picture is painted, so nothing is cut.
             self.setMask(self.mask() + self._shape)
+
+    def _drag_target(self, pos: QPoint) -> QWidget | None:
+        """The visible part under a press that starts a window drag."""
+        for part in (self._bar, self._orb, self.reply):
+            if part.isVisibleTo(self) and part.rect().contains(part.mapFrom(self, pos)):
+                return part
+        return None
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            part = self._drag_target(event.position().toPoint())
+            if part is not None:
+                self._dragging = True
+                self._drag_part = part
+                self._drag_origin = event.globalPosition().toPoint()
+                self._moved = False
+                # Wayland does not let a client move its own window. X11 (and
+                # WSLg's xwm) may advertise the same request and ignore it, so
+                # only the compositor-backed path is asked here.
+                handle = self.windowHandle()
+                if (
+                    part is self._bar
+                    and QGuiApplication.platformName() == "wayland"
+                    and handle is not None
+                    and handle.startSystemMove()
+                ):
+                    self._drag_offset = None
+                else:
+                    self._drag_offset = self._drag_origin - self.frameGeometry().topLeft()
+                part.setCursor(Qt.CursorShape.ClosedHandCursor)
+                event.accept()
+                return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        if self._dragging and event.buttons() & Qt.MouseButton.LeftButton:
+            point = event.globalPosition().toPoint()
+            if not self._moved:
+                if (point - self._drag_origin).manhattanLength() < DRAG_DISTANCE:
+                    event.accept()
+                    return
+                self._moved = True
+                handle = self.windowHandle()
+                if (
+                    self._drag_part is not self._bar
+                    and QGuiApplication.platformName() == "wayland"
+                    and handle is not None
+                    and handle.startSystemMove()
+                ):
+                    self._drag_offset = None
+            if self._drag_offset is not None:
+                self.move(point - self._drag_offset)
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if self._dragging and event.button() == Qt.MouseButton.LeftButton:
+            part, moved = self._drag_part, self._moved
+            self._end_drag()
+            if not moved:
+                if part is self._orb:
+                    self._orb.activated.emit()
+                elif part is self.reply and self.reply.confirm is None:
+                    self.reply._toggle_expanded()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        if self._drag_offset is None:
+            self._end_drag()
+        super().leaveEvent(event)
+
+    def _end_drag(self) -> None:
+        if self._drag_part is not None:
+            self._drag_part.unsetCursor()
+        self._dragging = False
+        self._drag_part = None
+        self._drag_offset = None
 
     def event(self, event: QEvent) -> bool:
         paints = event.type() == QEvent.Type.UpdateRequest
@@ -1112,8 +1225,10 @@ class Pill(QWidget):
 
     def _update_responsive_controls(self, width: int) -> None:
         wide = width >= 620
+        compact = width < 440
         self._status_label.setVisible(wide)
         self._transcript.setMaximumWidth(170 if wide else 90)
+        self._transcript.setVisible(not compact)
         self._field.setMinimumWidth(self._field_full_width if wide else FIELD_MIN_WIDTH)
 
     def _submit(self) -> None:

@@ -10,7 +10,15 @@ from localdive.actions.apps import open_target
 from localdive.agent.commands import Command
 from localdive.agent.executor import Executor, StepResult
 from localdive.agent.prompts import system_prompt, with_context
-from localdive.agent.result import AgentResult, ConfirmationUnavailable, declined, failure
+from localdive.agent.result import (
+    AgentResult,
+    CommandFailed,
+    ConfirmationUnavailable,
+    declined,
+    failure,
+    time_limit,
+)
+from localdive.agent.scope import ScopedWindows
 from localdive.agent.tools import normalize_mode, tool_names, tool_schemas
 from localdive.events import EventBus
 from localdive.history import NO_PAST, PastRuns
@@ -176,13 +184,18 @@ class AgentLoop:
         mode: str = "do",
         max_steps: int = 25,
         context: str = "",
+        max_seconds: float = 0,
         past: PastRuns = NO_PAST,
     ) -> AgentResult:
+        """max_seconds stops the task before a step that would start later. 0: no time limit."""
         normalized = normalize_mode(mode)
         if not goal.strip():
             raise ValueError("A goal is required")
         if max_steps < 1:
             raise ValueError("max_steps must be positive")
+        if max_seconds < 0:
+            raise ValueError("max_seconds must not be negative")
+        deadline = time.monotonic() + max_seconds if max_seconds > 0 else None
         self.stop.reset()
         self._history = []
         self._grounding_notes = []
@@ -191,18 +204,29 @@ class AgentLoop:
         executed: set[tuple[str, str]] = set()
         schemas = tool_schemas(normalized)
         allowed = tool_names(normalized)
+        scope = self.windows if isinstance(self.windows, ScopedWindows) else None
+        if scope is not None:
+            try:
+                scope.bring_forward()
+            except CommandFailed as exc:
+                # Nothing was done yet, so the task ends before its first action.
+                return self._end(failure(exc))
 
         for step in range(1, max_steps + 1):
             try:
                 self.stop.wait()
+                if deadline is not None and time.monotonic() >= deadline:
+                    return self._end(time_limit(step - 1, max_seconds))
                 self.bus.emit("status", status="Thinking")
                 self.bus.emit("step", step=step, max_steps=max_steps)
                 if self.overlay is not None:
                     self.overlay.clear()
+                # A scoped task raises its app again when another one came to the front.
+                front = scope.bring_forward() if scope is not None else None
                 shot = self.screen.capture()
                 self._shot = shot
                 model_image, _ = downscale(shot.image, self.max_side)
-                window = self._window = self.windows.target()
+                window = self._window = front or self.windows.target()
                 active = f"{window.app} {window.title}".strip() if window else ""
                 recent = "\n".join(self._history[-6:]) or "No actions yet."
                 grounding = "\n".join(self._grounding_notes[-6:]) or "No grounding yet."
@@ -233,7 +257,7 @@ class AgentLoop:
                 calls = reply_calls(reply)
             except PausedError:
                 continue
-            except StoppedError as exc:
+            except (StoppedError, CommandFailed) as exc:
                 return self._end(failure(exc, step - 1))
             except Exception as exc:
                 # A missing or unreachable model stays so. Only an unusable answer can improve.

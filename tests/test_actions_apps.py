@@ -73,6 +73,24 @@ def test_windows_resolves_start_menu_shortcuts_and_aliases(tmp_path: Path) -> No
     assert resolve("Einstellungen") == "ms-settings:"
 
 
+@pytest.mark.parametrize(
+    ("query", "shortcut"),
+    [
+        ("Калькулятор", "Калькулятор.lnk"),
+        ("калькулятор", "Калькулятор.lnk"),
+        ("電卓", "電卓.lnk"),
+        ("Google-Chrome", "Google Chrome.lnk"),
+    ],
+)
+def test_windows_resolves_unicode_shortcut_names(
+    tmp_path: Path, query: str, shortcut: str
+) -> None:
+    dirs = _make_start_menu(tmp_path, ["Калькулятор.lnk", "電卓.lnk", "Google Chrome.lnk"])
+    assert resolve_windows_app(
+        query, start_menu_dirs=dirs, app_paths_lookup=lambda _: None, which=lambda _: None
+    ) == str(dirs[0] / shortcut)
+
+
 def test_windows_open_target_falls_back_to_start_menu_and_app_paths(tmp_path: Path) -> None:
     dirs = _make_start_menu(tmp_path, ["Steam/Steam.lnk"])
     opened: list[str] = []
@@ -398,6 +416,39 @@ def test_linux_desktop_entries_skip_hidden_and_respect_precedence(tmp_path: Path
         assert resolve_linux_desktop_entry(name, dirs=dirs) is None
     assert resolve_linux_desktop_entry("EDITOR", dirs=dirs) == user_editor
     assert resolve_linux_desktop_entry("konsole", dirs=dirs) == konsole
+
+
+def test_linux_desktop_entries_match_translated_names(tmp_path: Path) -> None:
+    apps = tmp_path / "applications"
+    calculator = _write_desktop_entry(
+        apps,
+        "calculator.desktop",
+        Name="Calculator",
+        Exec="calculator",
+        **{"Name[de]": "Taschenrechner", "Name[tr]": "Hesap Makinesi"},
+    )
+    # This entry sorts first, but its match is only a translated name, so the
+    # entry whose plain Name matches below should still win.
+    _write_desktop_entry(
+        apps,
+        "a-other.desktop",
+        Name="Other",
+        Exec="other",
+        **{"Name[de]": "Rechner"},
+    )
+    plain = _write_desktop_entry(apps, "z-rechner.desktop", Name="Rechner", Exec="rechner")
+    _write_desktop_entry(
+        apps,
+        "secret.desktop",
+        Name="Secret",
+        Hidden="true",
+        **{"Name[de]": "Geheim"},
+    )
+
+    for name in ("Calculator", "taschenrechner", "HESAP MAKINESI"):
+        assert resolve_linux_desktop_entry(name, dirs=[apps]) == calculator
+    assert resolve_linux_desktop_entry("rechner", dirs=[apps]) == plain
+    assert resolve_linux_desktop_entry("Geheim", dirs=[apps]) is None
 
 
 def test_linux_desktop_entry_dirs_follow_xdg_variables(
