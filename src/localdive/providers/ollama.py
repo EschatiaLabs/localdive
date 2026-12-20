@@ -12,7 +12,10 @@ from localdive.providers.openai_compat import (
     ModelEvent,
     ProviderError,
     error_text,
+    forwards_elsewhere,
     model_error,
+    ollama_entry,
+    on_loopback,
     parse_tool_call,
     request_errors,
     strip_reasoning,
@@ -77,6 +80,18 @@ class OllamaBrain:
         self._client = httpx.Client(
             timeout=httpx.Timeout(timeout, connect=CONNECT_TIMEOUT), transport=transport
         )
+
+    def runs_here(self) -> bool:
+        """Whether what this model is sent stays on this machine. Unsure counts as no."""
+        if not on_loopback(self.base_url, self.model):
+            return False
+        try:
+            response = self._client.get(f"{self.base_url}/api/tags")
+            response.raise_for_status()
+            entry = ollama_entry(response.json(), self.model)
+        except (httpx.HTTPError, ValueError, TypeError):
+            return False
+        return entry is not None and not forwards_elsewhere(entry)
 
     def load(self) -> float:
         """Load the model if it is not in memory with this context. Returns the seconds it took."""

@@ -13,6 +13,7 @@ from localdive.agent.prompts import system_prompt, with_context
 from localdive.agent.result import AgentResult, ConfirmationUnavailable, declined, failure
 from localdive.agent.tools import normalize_mode, tool_names, tool_schemas
 from localdive.events import EventBus
+from localdive.history import NO_PAST, PastRuns
 from localdive.interfaces import (
     TTS,
     Actuator,
@@ -170,7 +171,12 @@ class AgentLoop:
         self._shot: Shot | None = None
 
     def run(
-        self, goal: str, mode: str = "do", max_steps: int = 25, context: str = ""
+        self,
+        goal: str,
+        mode: str = "do",
+        max_steps: int = 25,
+        context: str = "",
+        past: PastRuns = NO_PAST,
     ) -> AgentResult:
         normalized = normalize_mode(mode)
         if not goal.strip():
@@ -201,7 +207,7 @@ class AgentLoop:
                 recent = "\n".join(self._history[-6:]) or "No actions yet."
                 grounding = "\n".join(self._grounding_notes[-6:]) or "No grounding yet."
                 prompt = (
-                    f"Goal: {with_context(goal, context)}\n"
+                    f"Goal: {with_context(goal, context, past.brain)}\n"
                     f"Active window: {active or 'Unavailable'}\n"
                     f"Recent actions:\n{recent}\nGrounder notes:\n{grounding}"
                 )

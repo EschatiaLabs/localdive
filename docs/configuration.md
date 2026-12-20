@@ -89,6 +89,7 @@ stop = "escape escape"
 | `allow_risky` | Boolean, `false` | Allow actions that would otherwise need confirmation |
 | `yolo` | Boolean, unset | Additional risk override used by the CLI and policy |
 | `action_log` | String, platform data path | Overrides the JSONL action log location |
+| `task_history` | Boolean, `false` | Keep a line per finished task and send the last three to models on this machine. See [task history](safety.md#task-history) |
 
 Use `allow_risky` for a persistent configuration choice. The CLI sets `yolo` for the current invocation when you pass `--yolo`. Both are false by default. See [safety](safety.md) before enabling either one.
 

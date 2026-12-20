@@ -36,6 +36,8 @@ _DEFAULTS: dict[str, Any] = {
     "takeover": True,
     "dry_run": False,
     "allow_risky": False,
+    # Keep a line per finished task and remind the local models of the last ones.
+    "task_history": False,
     # Empty: the language of the system.
     "language": "",
     # Free text of the user that every plan and answer follows.

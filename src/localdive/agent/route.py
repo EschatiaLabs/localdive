@@ -13,7 +13,13 @@ INTENTS = {
 
 
 def route(
-    request: str, context: str, decider: Decider, bus: EventBus, *, can_answer: bool = True
+    request: str,
+    context: str,
+    decider: Decider,
+    bus: EventBus,
+    *,
+    can_answer: bool = True,
+    past_tasks: str = "",
 ) -> str:
     """Return act, show, answer or ask. The instant parser decides alone when it can."""
     if steps := parse(request):
@@ -24,6 +30,8 @@ def route(
     state: dict[str, object] = {"request": request}
     if context:
         state["conversation"] = context
+    if past_tasks:
+        state["past_tasks"] = past_tasks
     question = Question(type="choice", criteria=intents, abstain=False)
     decision = decider.decide(state, {"intent": question})
     field = decision.fields["intent"]

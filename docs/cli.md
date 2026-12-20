@@ -98,6 +98,15 @@ localdive logs
 
 Text that localdive typed is left out. Your request and the names on the screen are in it, so read it before you share it.
 
+## Past tasks
+
+```sh
+localdive history
+localdive history clear
+```
+
+These print and delete what localdive keeps while `task_history` is on. See [task history](safety.md#task-history).
+
 ## Setup and diagnostics
 
 | Command | What it does |
