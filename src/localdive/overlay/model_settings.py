@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable, Sequence
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QProcess, Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -16,6 +17,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMessageBox,
+    QPlainTextEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -44,6 +46,7 @@ class ModelSettingsDialog(QDialog):
         self._runtimes = list(runtimes if runtimes is not None else detect_runtimes())
         self._saver = saver or config_module.save_config
         self.saved_path: Path | None = None
+        self.quick_check_requested = False
         self.setWindowTitle(strings.text(self._locale, "settings_models"))
         self.setModal(True)
 
@@ -51,6 +54,9 @@ class ModelSettingsDialog(QDialog):
         self.hint = QLabel(strings.text(self._locale, "settings_hint"), self)
         self.hint.setWordWrap(True)
         layout.addWidget(self.hint)
+        self.check_hint = QLabel(strings.text(self._locale, "settings_check_hint"), self)
+        self.check_hint.setWordWrap(True)
+        layout.addWidget(self.check_hint)
 
         self.profile = QComboBox(self)
         self._profiles = config_module.available_profiles()
@@ -114,11 +120,16 @@ class ModelSettingsDialog(QDialog):
         self.save_button = buttons.addButton(
             strings.text(self._locale, "settings_save"), QDialogButtonBox.ButtonRole.AcceptRole
         )
+        self.check_button = buttons.addButton(
+            strings.text(self._locale, "settings_check"), QDialogButtonBox.ButtonRole.ActionRole
+        )
+        self.check_button.setToolTip(strings.text(self._locale, "settings_check_hint"))
         self.cancel_button = buttons.addButton(
             strings.text(self._locale, "settings_cancel"), QDialogButtonBox.ButtonRole.RejectRole
         )
         buttons.accepted.connect(self._save)
         buttons.rejected.connect(self.reject)
+        self.check_button.clicked.connect(self._save_and_check)
         layout.addWidget(buttons)
 
         self.profile.currentIndexChanged.connect(self._load_profile)
@@ -233,7 +244,7 @@ class ModelSettingsDialog(QDialog):
             config["decider"] = decider
         return config
 
-    def _save(self) -> None:
+    def _save_config(self) -> bool:
         config = self._updated_config()
         if not all(
             self.models[role].currentText().strip() for role in _ROLES
@@ -241,11 +252,16 @@ class ModelSettingsDialog(QDialog):
             QMessageBox.warning(
                 self, self.windowTitle(), strings.text(self._locale, "settings_hint")
             )
-            return
+            return False
         try:
             self.saved_path = self._saver(config)
         except OSError as error:
             QMessageBox.warning(self, self.windowTitle(), str(error))
+            return False
+        return True
+
+    def _save(self) -> None:
+        if not self._save_config():
             return
         QMessageBox.information(
             self,
@@ -253,3 +269,65 @@ class ModelSettingsDialog(QDialog):
             f"{strings.text(self._locale, 'settings_saved')}\n{self.saved_path}",
         )
         self.accept()
+
+    def _save_and_check(self) -> None:
+        if not self._save_config():
+            return
+        self.quick_check_requested = True
+        self.accept()
+
+
+class ModelCheckDialog(QDialog):
+    """Run the configured model checks without interacting with the desktop."""
+
+    def __init__(self, locale: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._locale = strings.resolve_locale(locale)
+        self.setWindowTitle(strings.text(self._locale, "settings_check_title"))
+        self.setModal(True)
+        self.resize(680, 460)
+        self.setMinimumSize(480, 320)
+
+        layout = QVBoxLayout(self)
+        self.hint = QLabel(strings.text(self._locale, "settings_check_hint"), self)
+        self.hint.setWordWrap(True)
+        layout.addWidget(self.hint)
+        self.status = QLabel(strings.text(self._locale, "status_thinking"), self)
+        layout.addWidget(self.status)
+        self.output = QPlainTextEdit(self)
+        self.output.setReadOnly(True)
+        self.output.setAccessibleName(strings.text(self._locale, "settings_check_title"))
+        layout.addWidget(self.output, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, parent=self)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+        self._process = QProcess(self)
+        self._process.readyReadStandardOutput.connect(self._append_output)
+        self._process.readyReadStandardError.connect(self._append_output)
+        self._process.finished.connect(self._finished)
+        self._process.errorOccurred.connect(self._process_error)
+        self._process.start(
+            sys.executable,
+            ["-m", "localdive", "doctor", "--models-only"],
+        )
+
+    def _append_output(self) -> None:
+        for read in (
+            self._process.readAllStandardOutput,
+            self._process.readAllStandardError,
+        ):
+            content = bytes(read().data()).decode("utf-8", errors="replace").strip()
+            if content:
+                self.output.appendPlainText(content)
+
+    def _finished(self, exit_code: int, exit_status: QProcess.ExitStatus) -> None:
+        self._append_output()
+        finished = exit_status == QProcess.ExitStatus.NormalExit
+        key = "status_ready" if exit_code == 0 and finished else "status_error"
+        self.status.setText(strings.text(self._locale, key))
+
+    def _process_error(self, error: QProcess.ProcessError) -> None:
+        self.status.setText(strings.text(self._locale, "status_error"))
+        if error == QProcess.ProcessError.FailedToStart:
+            self.output.appendPlainText(self._process.errorString())

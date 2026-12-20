@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QWidget
 
 from localdive.events import EventBus as ApplicationEventBus
 from localdive.interfaces import Point
-from localdive.overlay import strings, theme
+from localdive.overlay import model_settings, strings, theme
 from localdive.overlay.app import FakeSession, OverlayApp, SessionOverlay
 from localdive.overlay.pill import ActionState, Pill
 from localdive.overlay.pointer import PointerOverlay
@@ -494,13 +494,14 @@ def test_tray_controls_resident_session_lifecycle(qapp, backdrop, pump, monkeypa
         assert app.tray.icon.toolTip() == shortcut_tip
 
     app.tray.mute_action.trigger()
+    pill._settings.click()
     app.tray.settings_action.trigger()
     app.tray.voice_action.trigger()
     app.tray.autostart_action.trigger()
     assert session.mic_muted == [True]
     assert session.reply_voice == [False]
     assert autostart.calls == ["enable"]
-    assert settings_opened == [True]
+    assert settings_opened == [True, True]
 
     pill._close.click()
     assert not pill.isVisible()
@@ -519,6 +520,35 @@ def test_tray_controls_resident_session_lifecycle(qapp, backdrop, pump, monkeypa
     app.tray.quit_action.trigger()
     assert session.stop_count == 1
     assert hotkeys[0].stopped is True
+
+
+def test_model_settings_dialog_is_parented_to_the_pill(qapp, backdrop, monkeypatch) -> None:
+    session = FakeSession()
+    pill = Pill()
+    app = OverlayApp(
+        session,
+        pill=pill,
+        pointer=PointerOverlay(screens=[FakeScreen()], parent=backdrop),
+        hotkeys_factory=FakeHotkeys,
+    )
+    parents: list[QWidget | None] = []
+
+    class SettingsDialog:
+        quick_check_requested = False
+
+        def __init__(self, _locale: str, parent: QWidget) -> None:
+            parents.append(parent)
+
+        def exec(self) -> int:
+            return 0
+
+    monkeypatch.setattr(model_settings, "ModelSettingsDialog", SettingsDialog)
+
+    app._open_model_settings()
+
+    assert parents == [pill]
+    app.deleteLater()
+    pill.deleteLater()
 
 
 def test_late_hotkey_start_does_not_touch_a_closed_overlay(

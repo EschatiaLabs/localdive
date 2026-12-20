@@ -431,10 +431,10 @@ class OverlayApp(QObject):
         self._connect_controls()
 
     def _open_model_settings(self) -> None:
-        from localdive.overlay.model_settings import ModelSettingsDialog
+        from localdive.overlay.model_settings import ModelCheckDialog, ModelSettingsDialog
 
         try:
-            dialog = ModelSettingsDialog(self.locale, self)
+            dialog = ModelSettingsDialog(self.locale, self.pill)
         except (OSError, ValueError) as error:
             QMessageBox.warning(
                 self.pill,
@@ -443,10 +443,13 @@ class OverlayApp(QObject):
             )
             return
         dialog.exec()
+        if dialog.quick_check_requested:
+            ModelCheckDialog(self.locale, self.pill).exec()
 
     def _connect_controls(self) -> None:
         self.pill.text_submitted.connect(self._submit_text)
         self.pill.text_edited.connect(self._schedule_idle)
+        self.pill.settings_requested.connect(self._open_model_settings)
         self.pill.cancel_requested.connect(self.session.cancel)
         self.pill.mic_muted_changed.connect(self._set_mic_muted)
         self.pill.reply_voice_changed.connect(self._set_reply_voice)

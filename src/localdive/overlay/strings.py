@@ -58,6 +58,12 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "settings_save": "Save",
         "settings_cancel": "Cancel",
+        "settings_check": "Save and check",
+        "settings_check_title": "Quick model check",
+        "settings_check_hint": (
+            "Checks each model locally once and reports answer time and memory. "
+            "It does not interact with your desktop."
+        ),
         "settings_saved": "Settings saved. Restart localdive to apply the model changes.",
         "quit": "Quit",
         "unknown_error": "Unknown error",
@@ -112,6 +118,12 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "settings_save": "حفظ",
         "settings_cancel": "إلغاء",
+        "settings_check": "حفظ وفحص",
+        "settings_check_title": "فحص سريع للنماذج",
+        "settings_check_hint": (
+            "يفحص كل نموذج محليًا مرة واحدة ويعرض زمن الاستجابة والذاكرة. "
+            "لا يتفاعل مع سطح المكتب."
+        ),
         "settings_saved": "تم حفظ الإعدادات. أعد تشغيل localdive لتطبيق تغييرات النماذج.",
         "quit": "إنهاء",
         "unknown_error": "خطأ غير معروف",
@@ -163,6 +175,12 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_not_installed": "এই মডেলটি নির্বাচিত রানটাইমে নেই। ব্যবহারের আগে সেখানে ইনস্টল করুন।",
         "settings_save": "সংরক্ষণ",
         "settings_cancel": "বাতিল",
+        "settings_check": "সংরক্ষণ ও পরীক্ষা",
+        "settings_check_title": "মডেলের দ্রুত পরীক্ষা",
+        "settings_check_hint": (
+            "প্রতিটি মডেল একবার স্থানীয়ভাবে পরীক্ষা করে উত্তর দেওয়ার সময় ও মেমরির তথ্য দেখায়। "
+            "ডেস্কটপে কোনো কাজ করে না।"
+        ),
         "settings_saved": "সেটিংস সংরক্ষিত হয়েছে। মডেল পরিবর্তন প্রয়োগ করতে localdive পুনরায় চালু করুন।",
         "quit": "প্রস্থান করুন",
         "unknown_error": "অজানা ত্রুটি",
@@ -217,6 +235,12 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "settings_save": "Speichern",
         "settings_cancel": "Abbrechen",
+        "settings_check": "Speichern und prüfen",
+        "settings_check_title": "Schnelltest der Modelle",
+        "settings_check_hint": (
+            "Prüft jedes Modell einmal lokal und zeigt Antwortzeit und Speicherbelegung. "
+            "Es werden keine Desktop-Aktionen ausgeführt."
+        ),
         "settings_saved": (
             "Einstellungen gespeichert. Starte localdive neu, "
             "um die Modelländerungen anzuwenden."
@@ -274,6 +298,12 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "settings_save": "Guardar",
         "settings_cancel": "Cancelar",
+        "settings_check": "Guardar y comprobar",
+        "settings_check_title": "Comprobación rápida de modelos",
+        "settings_check_hint": (
+            "Prueba cada modelo local una vez e informa del tiempo de respuesta y la memoria. "
+            "No realiza acciones en el escritorio."
+        ),
         "settings_saved": (
             "Se guardó la configuración. Reinicia localdive "
             "para aplicar los cambios de modelo."
@@ -331,6 +361,12 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "settings_save": "Enregistrer",
         "settings_cancel": "Annuler",
+        "settings_check": "Enregistrer et vérifier",
+        "settings_check_title": "Vérification rapide des modèles",
+        "settings_check_hint": (
+            "Teste chaque modèle local une fois et indique le temps de réponse et la mémoire. "
+            "Aucune action sur le bureau."
+        ),
         "settings_saved": (
             "Paramètres enregistrés. Redémarrez localdive "
             "pour appliquer les changements de modèle."
@@ -385,6 +421,12 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_not_installed": "यह मॉडल चुने गए रनटाइम में सूचीबद्ध नहीं है। उपयोग से पहले इसे इंस्टॉल करें।",
         "settings_save": "सहेजें",
         "settings_cancel": "रद्द करें",
+        "settings_check": "सहेजें और जाँचें",
+        "settings_check_title": "मॉडल की त्वरित जाँच",
+        "settings_check_hint": (
+            "हर मॉडल को एक बार स्थानीय रूप से जाँचता है और उत्तर का समय व मेमोरी दिखाता है। "
+            "डेस्कटॉप पर कोई कार्रवाई नहीं करता।"
+        ),
         "settings_saved": "सेटिंग सहेजी गई। मॉडल बदलाव लागू करने के लिए localdive पुनः शुरू करें।",
         "quit": "बाहर निकलें",
         "unknown_error": "अज्ञात त्रुटि",
@@ -439,6 +481,12 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "settings_save": "Salva",
         "settings_cancel": "Annulla",
+        "settings_check": "Salva e verifica",
+        "settings_check_title": "Controllo rapido dei modelli",
+        "settings_check_hint": (
+            "Prova ogni modello locale una volta e mostra il tempo di risposta e la memoria. "
+            "Non interagisce con il desktop."
+        ),
         "settings_saved": (
             "Impostazioni salvate. Riavvia localdive "
             "per applicare le modifiche ai modelli."
@@ -496,6 +544,12 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "settings_save": "保存",
         "settings_cancel": "キャンセル",
+        "settings_check": "保存して確認",
+        "settings_check_title": "モデルのクイックチェック",
+        "settings_check_hint": (
+            "各モデルをローカルで1回ずつ確認し、応答時間とメモリ使用量を表示します。"
+            "デスクトップは操作しません。"
+        ),
         "settings_saved": (
             "設定を保存しました。モデルの変更を適用するには"
             "localdiveを再起動してください。"
@@ -550,6 +604,12 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_not_installed": "선택한 런타임에 이 모델이 없습니다. 사용하기 전에 설치하세요.",
         "settings_save": "저장",
         "settings_cancel": "취소",
+        "settings_check": "저장 후 확인",
+        "settings_check_title": "모델 빠른 확인",
+        "settings_check_hint": (
+            "각 모델을 로컬에서 한 번씩 확인하고 응답 시간과 메모리 사용량을 표시합니다. "
+            "데스크톱은 조작하지 않습니다."
+        ),
         "settings_saved": (
             "설정을 저장했습니다. 모델 변경 사항을 적용하려면 "
             "localdive를 다시 시작하세요."
@@ -607,6 +667,12 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "settings_save": "Salvar",
         "settings_cancel": "Cancelar",
+        "settings_check": "Salvar e verificar",
+        "settings_check_title": "Verificação rápida dos modelos",
+        "settings_check_hint": (
+            "Testa cada modelo local uma vez e informa o tempo de resposta e a memória. "
+            "Não interage com a área de trabalho."
+        ),
         "settings_saved": (
             "Configurações salvas. Reinicie o localdive "
             "para aplicar as alterações de modelo."
@@ -664,6 +730,12 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "settings_save": "Hifadhi",
         "settings_cancel": "Ghairi",
+        "settings_check": "Hifadhi na kagua",
+        "settings_check_title": "Ukaguzi wa haraka wa modeli",
+        "settings_check_hint": (
+            "Hukagua kila modeli ya ndani mara moja na kuonyesha muda wa kujibu na kumbukumbu. "
+            "Haiingiliani na eneo-kazi."
+        ),
         "settings_saved": (
             "Mipangilio imehifadhiwa. Anzisha upya localdive "
             "ili kutumia mabadiliko ya modeli."
@@ -721,6 +793,13 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "settings_save": "Kaydet",
         "settings_cancel": "İptal",
+        "settings_check": "Kaydet ve kontrol et",
+        "settings_check_title": "Hızlı model kontrolü",
+        "settings_check_hint": (
+            "Her modeli yerel olarak bir kez test eder; yanıt süresini ve "
+            "bellek kullanımını gösterir. "
+            "Masaüstünde işlem yapmaz."
+        ),
         "settings_saved": (
             "Ayarlar kaydedildi. Model değişikliklerini uygulamak için "
             "localdive'ı yeniden başlatın."
@@ -772,6 +851,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_not_installed": "所选运行环境中未列出此模型。请先安装再使用。",
         "settings_save": "保存",
         "settings_cancel": "取消",
+        "settings_check": "保存并检查",
+        "settings_check_title": "模型快速检查",
+        "settings_check_hint": "每个模型在本地测试一次，并显示响应时间和内存使用情况。不操作桌面。",
         "settings_saved": "设置已保存。重启 localdive 后应用模型更改。",
         "quit": "退出",
         "unknown_error": "未知错误",

@@ -22,7 +22,7 @@ localdive config edit
 
 The edit command uses `EDITOR`, splitting its value into a command and arguments. If unset, it uses `notepad` on Windows and `vi` elsewhere.
 
-With the desktop UI installed, open the tray menu and choose **Model settings** to select a profile, models for the language, screen/game and decision roles, and the grounding adapter. The dialog lists models reported by each role's current local runtime and flags model tags it cannot find. Install a selected model in that runtime before using it; saved changes take effect after restarting localdive.
+With the desktop UI installed, open **Model settings** from the pill's menu button or the system-tray menu. Choose a profile, models for the language, screen/game and decision roles, and the grounding adapter. The dialog lists models reported by each role's current local runtime and flags model tags it cannot find. **Save and check** saves the selection, then checks each configured model once and reports answer timing and memory placement without capturing or controlling the desktop. It is a quick diagnostic, not a task-success benchmark. Install a selected model in that runtime before using it; saved changes take effect after restarting localdive.
 
 ## Example
 
@@ -174,6 +174,8 @@ Known runtime names are `ollama`, `lmstudio`, `llama.cpp`, `mlx-vlm` and `vllm`.
 See [models](models.md) for a custom server example. The runtime API can also reuse the brain with `generic-json` when it receives an empty eyes mapping directly.
 
 The context window is the maximum token budget for one model request, not long-term memory. These are localdive's requested defaults; the model and runtime must also support the requested size, and larger contexts use more memory.
+
+Ollama's global context setting does not replace these request-specific values. To use 4K for every role, set `context = 4096` in the relevant `[brain]`, `[eyes]` and `[<profile>.decider]` sections. The settings quick check uses the saved per-role values.
 
 ## Profile verification metadata
 
