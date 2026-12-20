@@ -15,7 +15,7 @@ from typing import Any
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
 from localdive.hotkeys import DOUBLE_TAP_SECONDS, GlobalHotkeys
 from localdive.interfaces import Point
@@ -131,6 +131,7 @@ class TrayController(QObject):
         *,
         locale: str,
         show_bar: Callable[[], None],
+        open_model_settings: Callable[[], None],
         set_mic_muted: Callable[[bool], None],
         set_reply_voice: Callable[[bool], None],
         set_autostart: Callable[[bool], None],
@@ -145,6 +146,9 @@ class TrayController(QObject):
         self.menu = QMenu()
         self.menu.setLayoutDirection(strings.layout_direction(self.locale))
         self.show_action = self.menu.addAction(strings.text(self.locale, "show_bar"))
+        self.settings_action = self.menu.addAction(
+            strings.text(self.locale, "settings_models")
+        )
         self.mute_action = self.menu.addAction(
             strings.text(self.locale, "mute_microphone")
         )
@@ -162,6 +166,7 @@ class TrayController(QObject):
         self.quit_action = self.menu.addAction(strings.text(self.locale, "quit"))
 
         self.show_action.triggered.connect(show_bar)
+        self.settings_action.triggered.connect(open_model_settings)
         self.mute_action.triggered.connect(set_mic_muted)
         self.voice_action.triggered.connect(set_reply_voice)
         self.autostart_action.triggered.connect(set_autostart)
@@ -410,6 +415,7 @@ class OverlayApp(QObject):
             self.pill._p,
             locale=self.locale,
             show_bar=self.show_bar,
+            open_model_settings=self._open_model_settings,
             set_mic_muted=self._set_mic_muted,
             set_reply_voice=self._set_reply_voice,
             set_autostart=self._set_autostart,
@@ -423,6 +429,20 @@ class OverlayApp(QObject):
         self._show_requested.connect(self.show_bar)
         self._quit_requested.connect(self.quit)
         self._connect_controls()
+
+    def _open_model_settings(self) -> None:
+        from localdive.overlay.model_settings import ModelSettingsDialog
+
+        try:
+            dialog = ModelSettingsDialog(self.locale, self)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(
+                self.pill,
+                strings.text(self.locale, "settings_models"),
+                str(error),
+            )
+            return
+        dialog.exec()
 
     def _connect_controls(self) -> None:
         self.pill.text_submitted.connect(self._submit_text)

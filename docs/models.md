@@ -227,6 +227,18 @@ Ollama was not running during this test, so Terminus 1 also served as the decide
 
 Adapters map model coordinates back through image downscaling, monitor origin and display scale. Keep the adapter matched to the model's documented output format.
 
+### Game-screen grounding
+
+[Deixis-4B-Games](https://ollama.com/mertkayacs/deixis-4b-games) and [Deixis-0.8B-Games](https://ollama.com/mertkayacs/deixis-0.8b-games) are visual grounding models for board-game controls and app screens. Their model documentation reports evaluation tracks for Fourfall, Stickrows, Threefold and Minefield, separating target-pointing, boxes, absent-target refusal and move choice. They are grounding models, not general game-playing agents: localdive's decision model still chooses actions.
+
+Install one explicitly, then select it as the **Screen and game model** in the tray's **Model settings** dialog. Keep the `deixis` adapter selected. The 4B and 0.8B variants have different memory needs; check the runtime's available memory before loading them alongside the brain and decision model.
+
+```powershell
+ollama pull mertkayacs/deixis-4b-games
+# Or, for a smaller model:
+ollama pull mertkayacs/deixis-0.8b-games
+```
+
 ## Downloads and offline use
 
 `localdive models pull` and `localdive setup --yes` download Ollama models only after you ask. Voice models have a separate sherpa-onnx registry with SHA-256 verification and a platform-specific cache.

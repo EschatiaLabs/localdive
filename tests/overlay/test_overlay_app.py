@@ -448,10 +448,16 @@ def test_fake_session_replays_a_script_in_order(qapp, backdrop, pump) -> None:
     app.close()
 
 
-def test_tray_controls_resident_session_lifecycle(qapp, backdrop, pump) -> None:
+def test_tray_controls_resident_session_lifecycle(qapp, backdrop, pump, monkeypatch) -> None:
     session = FakeSession()
     autostart = FakeAutostart()
     hotkeys: list[FakeHotkeys] = []
+    settings_opened: list[bool] = []
+    monkeypatch.setattr(
+        OverlayApp,
+        "_open_model_settings",
+        lambda _self: settings_opened.append(True),
+    )
 
     def make_hotkeys(toggle, cancel):
         instance = FakeHotkeys(toggle, cancel)
@@ -471,6 +477,7 @@ def test_tray_controls_resident_session_lifecycle(qapp, backdrop, pump) -> None:
 
     assert hotkeys[0].started is True
     assert app.tray.show_action.text() == strings.text(app.locale, "show_bar")
+    assert app.tray.settings_action.text() == strings.text(app.locale, "settings_models")
     assert app.tray.mute_action.isCheckable()
     assert app.tray.voice_action.isChecked()
     for _ in range(100):
@@ -487,11 +494,13 @@ def test_tray_controls_resident_session_lifecycle(qapp, backdrop, pump) -> None:
         assert app.tray.icon.toolTip() == shortcut_tip
 
     app.tray.mute_action.trigger()
+    app.tray.settings_action.trigger()
     app.tray.voice_action.trigger()
     app.tray.autostart_action.trigger()
     assert session.mic_muted == [True]
     assert session.reply_voice == [False]
     assert autostart.calls == ["enable"]
+    assert settings_opened == [True]
 
     pill._close.click()
     assert not pill.isVisible()
