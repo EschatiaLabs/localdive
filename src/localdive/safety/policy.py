@@ -219,6 +219,11 @@ _CLOSING = (
     {"cmd", "shift", "w"}, {"mod", "shift", "w"}, {"ctrl", "shift", "w"}, {"win", "shift", "w"},
 )  # fmt: skip
 _ENTER = {"enter", "return"}
+_LAUNCHERS = (  # fmt: skip
+    ({"win", "r"}, "This opens the run dialog, where typed text can start a program."),
+    ({"cmd", "r"}, "This opens the run dialog, where typed text can start a program."),
+    ({"win", "x"}, "This opens a system menu with administrative options."),
+)
 
 
 def _collapse_key(part: str) -> str:
@@ -363,12 +368,21 @@ class SafetyPolicy:
         window: Window | None,
         closes_window: bool = False,
     ) -> str:
+        for known, reason in _LAUNCHERS:
+            if keys == known:
+                return reason
         if keys in _CLOSING:
             return _UNSAVED
         if _in(_TERMINALS, window):
             return "Keys in a terminal can run a command."
         if keys & _ENTER and _in(_MESSENGERS, window) and "search" not in fold(name):
             return _SEND
+        if (
+            keys & _ENTER
+            and role in {"listitem", "treeitem"}
+            and (_PROGRAM.search(name) or _LOCAL_EXEC.search(name))
+        ):
+            return "This runs the selected file."
         if keys <= _ENTER | {"space"}:
             return press_risk(name, role, closes_window=closes_window)
         if "delete" in keys and role in {"listitem", "treeitem"}:

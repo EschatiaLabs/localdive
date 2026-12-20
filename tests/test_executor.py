@@ -1031,6 +1031,55 @@ def test_open_uses_the_control_in_the_window_first(bench: Any, tree: bool) -> No
     assert pane.done == ["page settings"] and desk.opened == []
 
 
+def test_opening_a_file_on_screen_asks_first(bench: Any) -> None:
+    pane = Pane(1, "Downloads")
+    entry = Control("listitem", "update.bat", (20, 100, 160, 30))
+    entry.alternate = lambda: setattr(entry, "selected", True)
+    pane.controls.append(entry)
+    desk = bench(pane)
+
+    result = desk.say("Open update.bat")
+
+    assert (result.ok, result.summary) == (True, "Double-clicked update.bat.")
+    assert entry.selected is True
+    assert desk.questions == [
+        'Open "update.bat"? This starts a program or an installer from a file.'
+    ]
+    assert desk.desktop.input() == [("double", "update.bat")]
+
+
+def test_refusing_to_open_a_file_on_screen_does_nothing(bench: Any) -> None:
+    pane = Pane(1, "Downloads")
+    entry = Control("listitem", "update.bat", (20, 100, 160, 30))
+    entry.alternate = lambda: setattr(entry, "selected", True)
+    pane.controls.append(entry)
+    desk = bench(pane)
+    desk.yes = False
+
+    result = desk.say("Open update.bat")
+
+    assert (result.ok, result.code) == (False, "declined")
+    assert entry.selected is None
+    assert desk.desktop.input() == []
+    assert desk.questions == [
+        'Open "update.bat"? This starts a program or an installer from a file.'
+    ]
+
+
+def test_right_clicking_a_risky_button_asks_first(bench: Any) -> None:
+    pane = practice()
+    desk = bench(pane)
+    desk.yes = False
+
+    result = desk.say("Right-click Delete everything")
+
+    assert (result.ok, result.code) == (False, "declined")
+    assert pane.done == []
+    assert desk.questions == [
+        'Right-click "Delete everything" in Practice App? This can delete something for good.'
+    ]
+
+
 @pytest.mark.parametrize(
     ("words", "action", "summary"),
     [

@@ -403,7 +403,9 @@ class Executor:
     ) -> StepResult:
         """Click a control once and say what came of it."""
         verb = "Double-click" if double else "Right-click" if button == "right" else "Click"
-        if button == "left":
+        if double and (spot.role in ENTRIES or _FILE.search(spot.name)):
+            self._permit("open", scene, f'Open "{spot.name}"', spot)
+        else:
             self._permit("press", scene, f'{verb} "{spot.name}" in {title(scene.window)}', spot)
         point = self._show(spot, verb)
         if self.policy.dry_run:
