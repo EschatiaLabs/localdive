@@ -137,7 +137,24 @@ The post-run NVIDIA sample reported a 280 W power limit (250 W default), 9% util
 - [`lfm3-omni:2b`](https://ollama.com/library/lfm3-omni:2b) passed all three roles and stayed loaded, with 1.6 GB reported. Its first language request loaded in 6.5 s; warm language, decision and vision answers took 0.8 s, 0.1 s and 1.2 s.
 - In the same one-model 4K check, `qwen3.5:2b` passed language (1.3 s) and decision (80%) but missed the visual target using `generic-json`. This is not a comparison with the shipped tiny profile, which uses separate Deixis eyes.
 
-The single-model LFM3-VL configuration is the most promising starting point on this machine: it passed the synthetic checks without swapping between the text and vision models. These are single observations per role, not failure-rate estimates or evidence that it is faster on full desktop tasks. LFM3-VL and LFM3-Omni are not currently bundled as profiles.
+These model-only checks are smoke tests, not failure-rate estimates or evidence of desktop-task speed. The full desktop comparison below is more useful for choosing a profile on this machine. LFM3-VL and LFM3-Omni are not currently bundled as profiles.
+
+### Expanded Windows desktop comparison
+
+A three-repetition pilot compared the shipped `balanced` and `tiny` profiles with a single-model `lfm3-vl:2b` configuration and a hybrid using the Tiny brain/decider with LFM3-VL for vision. It ran 19 core tasks and four visual-text tasks three times each. The Calculator, editor and browser tasks were skipped because they control other desktop applications; they are not counted as passes. Every run had full task coverage and zero invalid trials.
+
+| Configuration | Core | Median core task | Visual | Median visual task | Combined |
+|---|---:|---:|---:|---:|---:|
+| `balanced` (8K brain/decider, 4K eyes) | 54/57 | 6.8 s | 9/12 | 13.2 s | 63/69 |
+| `tiny` (8K brain/decider, 4K eyes) | 57/57 | 6.8 s | 9/12 | 7.7 s | 66/69 |
+| `lfm3-vl:2b` (all roles, 4K) | 54/57 | 6.7 s | 12/12 | 7.2 s | 66/69 |
+| Tiny brain/decider + LFM3-VL eyes (4K) | 57/57 | 6.8 s | 9/12 | 7.8 s | 66/69 |
+
+These are observed outcomes from three repetitions, not population-level failure estimates. Tiny passed every core task; its three visual failures were all on reading text printed in a picture. The single-model LFM3-VL setup passed all visual tasks, but failed the core task asking it to identify which listed file was a picture. Combining the models did not combine those strengths: the hybrid matched Tiny's core and visual results, without improving the image-text task. For general desktop use on this machine, Tiny is the more reliable default; the single-model LFM3-VL configuration is a useful alternative for visual-text-heavy work.
+
+The hybrid also did not show a reason to change Ollama's loading settings. In a separate three-cycle synthetic role check, both roles passed but Ollama did not keep the two models resident together; the median cycle was 15.68 s. That check is not a desktop speed result. A separate 4K model-only check of the saved settings and the same settings with every role at 4K measured 19.67 s and 19.78 s median cycles, respectively. LocalDive sends context sizes per role, so changing Ollama's global context alone does not override them; these results do not support reducing context for speed.
+
+The expanded desktop run used Windows 10.0.19045, an Intel Xeon X5670, 24 GB RAM and a GTX 1080 with 8 GB VRAM. Across suites with telemetry, GPU utilization reached 100%, graphics clocks reached 2,075–2,088 MHz, power peaked at 253.8 W, VRAM at 5,097 MiB and temperature at 78 °C; the reported power limit was 280 W. Telemetry was unavailable for balanced core, so these are maxima from the other sampled suites. This points to a saturated GPU during inference, not a demonstrated power-limit or VRAM constraint. The CPU model string reports 2.93 GHz; the operator reports about 4 GHz under load, but CPU clock telemetry was not captured. The profile comparison changes models and contexts, and is not a LocalDive software-version speedup.
 
 ## Decision models and calibration
 

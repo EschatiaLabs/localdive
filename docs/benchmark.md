@@ -137,8 +137,10 @@ core tasks three times on the v0.2.5 tag and the working tree: both passed 48/51
 6.9-second median task time. All three balanced failures in both runs were `ask_picture`. The
 processor field is the reported CPU model string, not an effective-clock measurement. The operator
 reports a CPU clock near 4 GHz under full load, but the benchmark did not record clock telemetry.
-The GPU power target was 50% during these runs and has since been raised; that change has not been
-benchmarked yet.
+This initial pilot used a 50% GPU power target. A later expanded comparison after the power increase
+is summarized in [the model notes](models.md#expanded-windows-desktop-comparison); sampled suites
+reached 100% GPU utilization at 2,075–2,088 MHz and 253.8 W peak draw against a reported 280 W
+power limit. Balanced-core telemetry was unavailable, so those are maxima from the other suites.
 
 The working-tree `tiny` profile passed 51/51 core trials with the same 6.9-second median. It was
 the observed reliability choice on this machine, not a general model ranking. The visual track
