@@ -32,7 +32,7 @@ from localdive.agent.targets import normal
 from localdive.decide.types import UNKNOWN, Decider, Decision, FieldResult, Question
 from localdive.events import EventBus
 from localdive.interfaces import TTS, Actuator, Brain, Grounder, Overlay, Point, Screen, Shot
-from localdive.perception.screen import downscale
+from localdive.perception.screen import capture_for, downscale
 from localdive.perception.windows import Window, WindowSource, make_windows
 from localdive.providers.openai_compat import vision_message
 from localdive.safety.killswitch import KillSwitch, PausedError, StoppedError
@@ -339,7 +339,7 @@ class DecisionLoop:
                 if self.overlay is not None:
                     self.overlay.clear()
                 window = self._scope.bring_forward() if self._scope is not None else None
-                shot = self.screen.capture()
+                shot = capture_for(self.screen, window or self.windows.target())
                 snapshot = self._snapshot(window)
                 options = build_options(
                     snapshot,
@@ -449,7 +449,9 @@ class DecisionLoop:
                     summary = self._execute(option, goal, shot, text_to_type, mode)
                     self._emit_action("done", option, step)
                 self._history.append(summary)
-                after_shot = self.screen.capture()
+                after_shot = capture_for(
+                    self.screen, self._scoped_window() or self.windows.target()
+                )
                 after_snapshot = self._snapshot(self._scoped_window())
                 changed = _screen_signature(shot) != _screen_signature(
                     after_shot
@@ -595,7 +597,7 @@ class DecisionLoop:
             state["conversation"] = self._context
         while True:
             self.stop.wait()
-            shot = self.screen.capture()
+            shot = capture_for(self.screen, self._scoped_window() or self.windows.target())
             image, _ = downscale(shot.image, self.max_side)
             try:
                 decision = self.stop.during(
@@ -663,7 +665,7 @@ class DecisionLoop:
         prompt = f"Answer this request briefly: {with_context(request, self._context)}"
         use_vision = bool(getattr(self.brain, "vision", False))
         if use_vision:
-            shot = self.screen.capture()
+            shot = capture_for(self.screen, self._scoped_window() or self.windows.target())
             image, _ = downscale(shot.image, self.max_side)
             message = vision_message(prompt, image)
         else:

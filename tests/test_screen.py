@@ -10,7 +10,7 @@ from PIL import Image
 from localdive.grounding.answer import point_from
 from localdive.grounding.grounder import close_up
 from localdive.perception import screen
-from localdive.perception.screen import MSSScreen, downscale, png_base64
+from localdive.perception.screen import MSSScreen, capture_for, downscale, png_base64
 from localdive.perception.windows import NoWindows, Window
 
 
@@ -75,6 +75,19 @@ def test_capture_specific_monitor_and_invalid_monitor() -> None:
     assert screen_client.capture(1).origin == (0, 0)
     with pytest.raises(ValueError, match="Monitor"):
         screen_client.capture(3)
+
+
+def test_capture_for_chooses_the_monitor_of_the_window() -> None:
+    backend = FakeMSS()
+    client = MSSScreen(backend=backend, cursor=lambda: (0, 0))
+    window = Window(1, "Letter", "Editor", 1, box=(2000, 100, 500, 400))
+
+    assert client.monitor_at((2000, 100)) == 2
+    assert client.monitor_at((100, 100)) == 1
+    assert capture_for(client, window).monitor == 2
+
+    pinned = MSSScreen(backend=backend, cursor=lambda: (0, 0), monitor=1)
+    assert capture_for(pinned, window).monitor == 1
 
 
 def test_downscale_returns_model_coordinate_factor() -> None:

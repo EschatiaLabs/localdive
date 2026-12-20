@@ -9,8 +9,8 @@ from typing import Any
 import mss
 from PIL import Image
 
-from localdive.interfaces import Shot
-from localdive.perception.windows import make_windows
+from localdive.interfaces import Screen, Shot
+from localdive.perception.windows import Window, make_windows
 
 
 @dataclass(frozen=True)
@@ -118,6 +118,21 @@ class MSSScreen:
         origin = (round(area["left"] * scale), round(area["top"] * scale))
         return Shot(image=image, monitor=selected, origin=origin, scale=scale)
 
+    def monitor_at(self, place: tuple[int, int]) -> int | None:
+        """The monitor that contains a point on the desktop, or None when there are no monitors."""
+        with self._session() as backend:
+            monitors = backend.monitors
+            if len(monitors) < 2:
+                return None
+            x, y = place
+            for index, area in enumerate(monitors[1:], start=1):
+                if (
+                    area["left"] <= x < area["left"] + area["width"]
+                    and area["top"] <= y < area["top"] + area["height"]
+                ):
+                    return index
+        return None
+
     def _monitor_under_cursor(self, monitors: list[dict[str, int]]) -> int:
         try:
             x, y = self._cursor()
@@ -130,6 +145,25 @@ class MSSScreen:
             ):
                 return index
         return 1
+
+
+def capture_for(screen: Screen, window: Window | None) -> Shot:
+    """Take a picture of the monitor that shows this window.
+
+    The configured monitor still pins capture; without a pin the active window decides, not the
+    pointer, so a task on another screen gets the right picture.
+    """
+    monitor_at = getattr(screen, "monitor_at", None)
+    pinned = getattr(screen, "pinned_monitor", None)
+    if window is not None and pinned is None and callable(monitor_at):
+        x, y, width, height = window.box
+        monitor = monitor_at((x + width // 2, y + height // 2))
+        if isinstance(monitor, int):
+            try:
+                return screen.capture(monitor)
+            except (RuntimeError, ValueError):
+                pass
+    return screen.capture()
 
 
 def active_window() -> WindowInfo:

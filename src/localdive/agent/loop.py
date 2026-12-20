@@ -33,7 +33,7 @@ from localdive.interfaces import (
     Screen,
     Shot,
 )
-from localdive.perception.screen import downscale
+from localdive.perception.screen import capture_for, downscale
 from localdive.perception.windows import Window, WindowSource, make_windows
 from localdive.providers.openai_compat import vision_message
 from localdive.safety.killswitch import KillSwitch, PausedError, StoppedError
@@ -221,7 +221,7 @@ class AgentLoop:
                     self.overlay.clear()
                 # A scoped task raises its app again when another one came to the front.
                 front = scope.bring_forward() if scope is not None else None
-                shot = self.screen.capture()
+                shot = capture_for(self.screen, front or self.windows.target())
                 self._shot = shot
                 model_image, _ = downscale(shot.image, self.max_side)
                 window = self._window = front or self.windows.target()
