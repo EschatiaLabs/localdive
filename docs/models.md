@@ -130,6 +130,8 @@ On an 8 GB machine, keep one model loaded: use the same model for both roles as 
 
 These are model-only checks, not a desktop-task benchmark. On Windows 10 with a Xeon X5670, GTX 1080 8 GB and Ollama 0.40.19, each configuration used an explicit 4K context. The checks made one tool-call request, one two-option decision and one visual-pointing request against localdive's bundled test image; they did not inspect or control the desktop.
 
+The post-run NVIDIA sample reported a 280 W power limit (250 W default), 9% utilization and a 139 MHz graphics clock; this was not sampled during inference and is not an under-load clock measurement. The operator reports about 4 GHz CPU under full load, but the model checks did not record CPU clock telemetry.
+
 - [`lfm3:1.7b`](https://ollama.com/library/lfm3:1.7b) passed the language and decision checks. Paired with [`lfm3-vl:2b`](https://ollama.com/library/lfm3-vl:2b) for vision, Ollama did not keep the text model loaded alongside the vision model.
 - `lfm3-vl:2b` passed all three role checks when used for language, decision and vision. Warm answer times were 0.8 s, 0.2 s and 0.5 s respectively; Ollama reported 1.5 GB for the loaded model.
 - [`lfm3-omni:2b`](https://ollama.com/library/lfm3-omni:2b) passed all three roles and stayed loaded, with 1.6 GB reported. Its first language request loaded in 6.5 s; warm language, decision and vision answers took 0.8 s, 0.1 s and 1.2 s.
