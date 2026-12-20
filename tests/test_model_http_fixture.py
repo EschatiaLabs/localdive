@@ -41,3 +41,28 @@ def test_out_of_scope_fixture_request_is_rejected(url: str) -> None:
     replay = ReplayFixture(json.dumps([]))
     with httpx.Client(transport=replay) as client, pytest.raises(ValueError, match="synthetic"):
         client.get(url)
+
+
+def test_synthetic_png_replay_accepts_reencoding_but_rejects_changed_pixels():
+    import base64
+    import io
+
+    from PIL import Image
+
+    from model_http_fixture import request_key
+
+    def key(color, compression, prompt="synthetic"):
+        output = io.BytesIO()
+        Image.new("RGB", (8, 8), color).save(output, format="PNG", compress_level=compression)
+        body = {
+            "messages": [
+                {"content": prompt, "images": [base64.b64encode(output.getvalue()).decode()]}
+            ]
+        }
+        request = httpx.Request("POST", "http://synthetic.invalid/api/chat", json=body)
+        return request_key(request, compare_png_pixels=True)
+
+    expected = key("red", 0)
+    assert expected == key("red", 9)
+    assert expected != key("blue", 9)
+    assert expected != key("red", 9, prompt="different")

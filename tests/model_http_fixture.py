@@ -1,15 +1,33 @@
 """Ordered HTTP fixtures for synthetic, transport-only test runs."""
 
+import base64
 import hashlib
+import io
 import json
 
 import httpx
+from PIL import Image
 
 
-def request_key(request):
+def _ollama_png_pixels(body):
+    for message in body.get("messages", []) if isinstance(body, dict) else ():
+        if "images" not in message:
+            continue
+        keys = []
+        for encoded in message["images"]:
+            with Image.open(io.BytesIO(base64.b64decode(encoded, validate=True))) as image:
+                if image.format != "PNG" or image.mode != "RGB":
+                    raise ValueError("expected a synthetic RGB PNG")
+                keys.append([*image.size, hashlib.sha256(image.tobytes()).hexdigest()])
+        message["images"] = keys
+
+
+def request_key(request, *, compare_png_pixels=False):
     # Test fixture identity only. Hashing is not a substitute for using synthetic input.
     raw = request.read()
     body = json.loads(raw) if raw else None
+    if compare_png_pixels:
+        _ollama_png_pixels(body)
     canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return [request.method, request.url.path, hashlib.sha256(canonical.encode()).hexdigest()]
 
@@ -37,14 +55,15 @@ class RecordFixture(httpx.BaseTransport):
 
 
 class ReplayFixture(httpx.BaseTransport):
-    def __init__(self, cassette):
+    def __init__(self, cassette, *, compare_png_pixels=False):
         self.entries = json.loads(cassette)
         self.offset = 0
+        self.compare_png_pixels = compare_png_pixels
 
     def handle_request(self, request):
         if request.url.host != "synthetic.invalid" or request.url.query:
             raise ValueError("only synthetic fixtures without query strings")
-        key = request_key(request)
+        key = request_key(request, compare_png_pixels=self.compare_png_pixels)
         if self.offset == len(self.entries) or key != self.entries[self.offset]["request"]:
             raise AssertionError(f"unrecorded request at step {self.offset}: {key[0]} {key[1]}")
         entry = self.entries[self.offset]

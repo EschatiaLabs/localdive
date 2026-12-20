@@ -893,13 +893,19 @@ def test_task_replays_provider_replies_on_mock_desktop(
 
     settings = {"runtime": "ollama", "model": "test:1b", "base_url": "http://synthetic.invalid"}
     cassette = Path(__file__).parent / "fixtures" / "decide" / "mock_desktop_http_replay.json"
-    transport = ReplayFixture(cassette.read_text(encoding="utf-8"))
+    transport = ReplayFixture(cassette.read_text(encoding="utf-8"), compare_png_pixels=True)
     desk = desktop_runtime(tmp_path, monkeypatch)
     runtime = api._get_runtime()
     runtime._brain = make_brain(settings, transport=transport)
     runtime._decider = make_decider(settings, transport=transport)
 
     result = api.run_task("Finish the current operation")
+
+    # Only the visual reply needs a stable screenshot. Keep the desktop click above intact.
+    def fixed_capture(monitor=None):
+        return Shot(Image.new("RGB", (800, 600), "#204060"), 1, (0, 0), 1.0)
+
+    monkeypatch.setattr(desk, "capture", fixed_capture)
     answered = api.run_task("What is open?", mode="auto")
 
     assert result["ok"], result
