@@ -8,13 +8,14 @@ import httpx
 import pytest
 from PIL import Image
 
-from localdive.config import profile_config, resolve_decider, resolve_model
+from localdive.config import available_deciders, profile_config, resolve_decider, resolve_model
 from localdive.decide import JevDecider, make_decider
 from localdive.decide.calibrate import rescale
 from localdive.decide.readout import softmax
 from localdive.decide.types import Question
 from localdive.interfaces import ModelError
 from localdive.providers import make_brain
+from localdive.providers.openai_compat import ProviderError
 
 FIXTURES = Path(__file__).parent / "fixtures" / "decide"
 OLLAMA_RESPONSE = json.loads((FIXTURES / "ollama_generate.json").read_text(encoding="utf-8"))
@@ -196,6 +197,69 @@ def test_real_response_formats_are_read(runtime: str, recorded: dict[str, Any]) 
     )
 
     assert decider.decide({}, CHOICE).fields["action"].value == "left"
+
+
+@pytest.mark.parametrize(
+    ("catalog_name", "fixture"),
+    [
+        ("gemma4-e4b", "ollama_handwritten_gemma4_e4b.json"),
+        ("qwen3.5-9b", "ollama_handwritten_qwen3_5_9b.json"),
+    ],
+)
+def test_new_decider_entries_read_a_handwritten_response(catalog_name: str, fixture: str) -> None:
+    entry = available_deciders()[catalog_name]
+    recorded = json.loads((FIXTURES / fixture).read_text(encoding="utf-8"))
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/ps":
+            loaded = {"name": entry["model"], "context_length": 8192}
+            return httpx.Response(200, json={"models": [loaded]})
+        return httpx.Response(200, json=recorded)
+
+    decider = make_decider(
+        {"runtime": "ollama", "model": entry["model"], "prompt": "jev"},
+        transport=httpx.MockTransport(handler),
+    )
+
+    assert recorded["model"] == entry["model"]
+    assert decider.decide({}, CHOICE).fields["action"].value == "left"
+
+
+NEW_DECIDERS = ["gemma4-e4b", "qwen3.5-9b"]
+
+
+@pytest.mark.parametrize("catalog_name", NEW_DECIDERS)
+def test_new_deciders_fall_back_when_the_first_token_is_not_an_option(catalog_name: str) -> None:
+    # Hand-written, not recorded: the model starts with a word instead of a letter.
+    model = available_deciders()[catalog_name]["model"]
+    server = FakeServer({"The": -0.1, "I": -2.0}, '{"answer": "A"}', '{"answer": "C"}')
+
+    field = server.decider(model=model).decide({}, CHOICE).fields["action"]
+
+    assert field.value == "left"
+    assert field.confidence == pytest.approx((2 + 1 / 3) / 3)
+
+
+@pytest.mark.parametrize("catalog_name", NEW_DECIDERS)
+def test_new_deciders_get_no_confidence_from_an_illegal_answer(catalog_name: str) -> None:
+    # Hand-written, not recorded: valid JSON whose answer is not one of the letters.
+    model = available_deciders()[catalog_name]["model"]
+    server = FakeServer("no table", *['{"answer": "Z"}'] * 3)
+
+    field = server.decider(model=model).decide({}, CHOICE).fields["action"]
+
+    assert list(field.probs.values()) == pytest.approx([1 / 3] * 3)
+
+
+@pytest.mark.parametrize("catalog_name", NEW_DECIDERS)
+def test_new_deciders_report_a_text_refusal_as_an_unusable_answer(catalog_name: str) -> None:
+    # Hand-written, not recorded: plain text where the schema answer should be.
+    # Nothing here treats a refusal specially, so this pins what happens today.
+    model = available_deciders()[catalog_name]["model"]
+    server = FakeServer("no table", "I can't help with that.")
+
+    with pytest.raises(ProviderError, match="unusable answer"):
+        server.decider(model=model).decide({}, CHOICE)
 
 
 def test_without_probabilities_two_equal_schema_answers_decide() -> None:

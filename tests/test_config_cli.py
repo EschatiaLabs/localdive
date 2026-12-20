@@ -113,6 +113,8 @@ def test_decider_catalog_lookup_and_raw_tag() -> None:
         "qwen3.5-0.8b",
         "qwen3.5-2b",
         "qwen3.5-4b",
+        "gemma4-e4b",
+        "qwen3.5-9b",
     }
     assert resolve_decider({"decider": "deem-4b"}) == {
         "runtime": "ollama",

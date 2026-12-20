@@ -170,6 +170,10 @@ The decider catalog contains these entries:
 | qwen3.5 0.8B | `qwen3.5-0.8b` | `qwen3.5:0.8b` | Uncalibrated |
 | qwen3.5 2B | `qwen3.5-2b` | `qwen3.5:2b` | Uncalibrated |
 | qwen3.5 4B | `qwen3.5-4b` | `qwen3.5:4b` | Uncalibrated |
+| Gemma 4 E4B | `gemma4-e4b` | `gemma4:e4b` | Uncalibrated, not tested as a decider |
+| Qwen3.5 9B | `qwen3.5-9b` | `qwen3.5:9b` | Uncalibrated, not tested as a decider |
+
+Tags and licenses for `gemma4:e4b` and `qwen3.5:9b` are in the [source list](notes/models-sources.md#16-gb).
 
 Deem-4B is the trained English model, Karar-4B is Turkish and Wähler-4B is German. [Deem-4B](https://huggingface.co/eschatialabs/Deem-4B) is Apache-2.0 licensed. The Qwen entries are stock models. Any other catalog value is treated as a raw Ollama tag, and any runtime model must supply logprobs.
 
