@@ -1383,3 +1383,31 @@ def test_finder_rejects_empty_target_without_calling_vision_model(bench: Any) ->
     assert desk.desktop.looks == []
     assert desk.desktop.input() == []
 
+
+def test_searching_in_a_terminal_asks_first(bench: Any) -> None:
+    pane = Pane(1, "PowerShell", app="PowerShell")
+    pane.controls.append(Control("textbox", "Search", (20, 100, 300, 24)))
+    desk = bench(pane)
+    desk.yes = False
+
+    result = desk.say("Search for cats")
+
+    assert (result.ok, result.code) == (False, "declined")
+    assert pane.typed == ""
+    assert desk.questions == [
+        'Search for "cats" in PowerShell? This types into a terminal, '
+        "where text can run as a command."
+    ]
+
+
+def test_clicking_at_a_bare_coordinate_asks_first(bench: Any) -> None:
+    pane = Pane(1, "Downloads")
+    desk = bench(pane)
+    desk.yes = False
+
+    result = desk.executor().click_at(200, 150)
+
+    assert (result.ok, result.code) == (False, "declined")
+    assert desk.questions == [
+        'Click "200,150" in Downloads? This clicks a place localdive could not identify.'
+    ]

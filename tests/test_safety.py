@@ -581,3 +581,19 @@ def test_destructive_shell_commands_require_confirmation_without_prose_false_pos
     assert judged.risky is expected_risky
     assert judged.confirmation_required is expected_risky
 
+
+@pytest.mark.parametrize("name", ["200,150", "200, 150", "-5,12", "12.5, 3"])
+def test_an_unidentified_place_is_risky(name: str) -> None:
+    assert press_risk(name)
+
+
+def test_a_click_at_coordinates_is_risky() -> None:
+    decision = SafetyPolicy().evaluate("click", {"target": None, "x": 200, "y": 150}, "Downloads")
+
+    assert decision.risky and decision.confirmation_required
+    assert "could not identify" in decision.reason
+
+
+def test_a_named_click_is_not_a_coordinate() -> None:
+    assert press_risk("7") == ""
+    assert not SafetyPolicy().evaluate("click", {"target": "7"}, "Calculator").risky

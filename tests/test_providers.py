@@ -384,3 +384,24 @@ def test_ollama_brain_forwards_optional_num_gpu() -> None:
     )
     brain_cpu.step([{"role": "user", "content": "hi"}], [])
     assert seen[-1]["options"]["num_gpu"] == 0
+
+
+@pytest.mark.parametrize(
+    ("status", "message", "fix"),
+    [
+        (401, "rejected the API key", "Check api_key_env or api_key"),
+        (403, "refused the request", "server does not allow it"),
+    ],
+)
+def test_auth_errors_are_told_apart(status: int, message: str, fix: str) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, json={"error": "denied"})
+
+    transport = httpx.MockTransport(handler)
+    brain = OpenAICompatBrain("http://127.0.0.1:1234", "test-model", transport=transport)
+
+    with pytest.raises(ProviderError) as error:
+        brain.step(USER, [])
+
+    assert message in str(error.value)
+    assert fix in error.value.fix

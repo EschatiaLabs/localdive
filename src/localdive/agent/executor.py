@@ -915,6 +915,12 @@ class Executor:
             return StepResult(True, f"Would search for {_quoted(text)}.")
         if spot is None:
             return self._go(scene, WEB_SEARCH.format(quote_plus(text)))
+        self._permit(
+            "type", scene, f"Search for {_quoted(text)} in {title(scene.window)}", spot, text=text
+        )
+        self._permit(
+            "keys", scene, f"Send the search in {title(scene.window)}", spot, keys=("enter",)
+        )
         point = self._show(spot, "Search here")
         self._hit(scene, spot)
         self._fill(spot, text)
