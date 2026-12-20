@@ -14,6 +14,8 @@
 
 <!-- mcp-name: io.github.EschatiaLabs/localdive -->
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-eschatialabs-localdive-bbfd2cfd/badge.svg)](https://www.tensorblock.co/mcp/servers/github-eschatialabs-localdive-bbfd2cfd)
+
 <p align="center">
   <a href="https://www.npmjs.com/package/localdive"><img alt="npm 버전" src="https://img.shields.io/npm/v/localdive?style=flat-square&logo=npm&label=npm&color=176B58"></a>
   <a href="../../LICENSE"><img alt="라이선스" src="https://img.shields.io/badge/license-Apache--2.0-14231E?style=flat-square"></a>
