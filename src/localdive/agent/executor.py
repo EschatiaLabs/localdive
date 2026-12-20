@@ -645,6 +645,10 @@ class Executor:
             self._hit(scene, spot)
         ready = _in_front(self.finder.now())
         after = self._write(ready, text)
+        if after is None:
+            # Some windows (Spotify's search field) update without a picture change that the
+            # change detector sees, so look at what is actually on screen once more.
+            after = self.finder.now()
         if after is None or (spot is not None and not self._arrived(ready, after, spot, text)):
             raise _unproven(
                 f"I typed into {where}, but the text did not arrive there.",
@@ -659,6 +663,8 @@ class Executor:
         value = self._value(spot, after)
         if value is not None:
             return _contains(value, text)
+        if any(element.value and _contains(element.value, text) for element in after.elements):
+            return True
         left, _, width, _ = after.box or desktop_box(after.shot)
         line = spot.box or (left, spot.place[1] - 14, width, 28)
         if difference(before.shot, after.shot, line):
