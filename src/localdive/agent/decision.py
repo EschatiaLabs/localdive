@@ -332,7 +332,7 @@ class DecisionLoop:
             try:
                 proposed: Command | None = None
                 self.stop.wait()
-                if self._deadline is not None and time.monotonic() >= self._deadline:
+                if self._out_of_time():
                     return self._end(time_limit(step - 1, self._max_seconds))
                 self.bus.emit("status", status="Thinking")
                 self.bus.emit("step", step=step, max_steps=max_steps)
@@ -645,6 +645,9 @@ class DecisionLoop:
                     can_answer=self.brain is not None,
                 )
             )
+            # Routing can use up the time. Then no branch may start more model work.
+            if self._out_of_time():
+                return self._end(time_limit(0, self._max_seconds))
             if intent in ("act", "show"):
                 return self._run_actions(request, "do" if intent == "act" else "show", max_steps)
             if intent == "answer":
@@ -905,6 +908,9 @@ class DecisionLoop:
         self._log_path.parent.mkdir(parents=True, exist_ok=True)
         with self._log_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+    def _out_of_time(self) -> bool:
+        return self._deadline is not None and time.monotonic() >= self._deadline
 
     def _finish(
         self, ok: bool, summary: str, steps: int, reason: str = "", code: str = ""

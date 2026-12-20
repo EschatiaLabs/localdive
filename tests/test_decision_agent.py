@@ -914,3 +914,28 @@ def test_negative_time_budget_is_refused() -> None:
 
     with pytest.raises(ValueError, match="max_seconds"):
         loop.run("Press OK", max_seconds=-1)
+
+
+@pytest.mark.parametrize("intent", ["act", "answer"])
+def test_time_used_up_by_routing_starts_no_more_model_work(
+    monkeypatch: pytest.MonkeyPatch, intent: str
+) -> None:
+    clock = Clock(monkeypatch)
+    field = Element(0, "textbox", "New task", "", (10, 10, 100, 20), focused=True)
+    brain = FakeBrain(["Buy milk"])
+
+    def slow_router(state: dict[str, object], criteria: dict[str, str]) -> str:
+        clock.sleep(2)  # The routing decision takes longer than the whole budget.
+        return intent
+
+    loop, actuator, decider = make_loop(
+        FakeElements(snapshot_with(field)), slow_router, brain=brain
+    )
+
+    result = loop.run("Add Buy milk as a todo", mode="auto", max_seconds=1)
+
+    assert (result.ok, result.code, result.steps) == (False, "limit", 0)
+    assert "max_seconds" in result.fix
+    assert len(decider.calls) == 1
+    assert brain.calls == []
+    assert actuator.events == []
