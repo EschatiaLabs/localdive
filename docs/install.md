@@ -83,6 +83,14 @@ uv tool upgrade localdive
 
 ### Any OS with pipx
 
+When localdive was installed from a git URL, `pipx upgrade` does not check for a newer commit. Reinstall with the same command, or install by package name if you want index upgrades later:
+
+```sh
+pipx install --force "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
+```
+
+If you installed from PyPI instead:
+
 ```sh
 pipx upgrade localdive
 ```
