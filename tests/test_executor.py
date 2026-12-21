@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from fake_desktop import Clock, Control, Desktop, Pane
+from fake_desktop import Clock, Control, Desktop, Monitor, Pane
 from localdive.a11y.types import Element, Snapshot
 from localdive.agent.commands import Command, parse
 from localdive.agent.executor import _FIELD, _SWITCH, _VALUE, Executor, StepResult
@@ -103,8 +103,8 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
 
 @pytest.fixture
 def bench(clock: Clock, tmp_path: Path) -> Callable[..., Bench]:
-    def make(*panes: Pane, tree: bool = True) -> Bench:
-        return Bench(Desktop(*panes, tree=tree), clock, tmp_path)
+    def make(*panes: Pane, tree: bool = True, **options: Any) -> Bench:
+        return Bench(Desktop(*panes, tree=tree, **options), clock, tmp_path)
 
     return make
 
@@ -189,6 +189,45 @@ def test_back_goes_back_once(bench: Any, tree: bool) -> None:
 
     assert desk.say("Click the Back button").ok
     assert pane.done == ["page settings"]
+
+
+# Monitors, scaling and macOS keys
+
+
+def test_a_click_on_a_monitor_left_of_the_primary(bench: Any) -> None:
+    pane = Pane(1, "Practice App", (-700, 40, 500, 400), app="Practice")
+    pane.button("Launch", lambda: setattr(pane, "typed", "launched"))
+    desk = bench(pane, monitors=[Monitor(), Monitor(origin=(-800, 0))])
+    result = desk.say("Click the Launch button")
+    assert (result.ok, result.code, result.summary) == (True, "done", "Clicked Launch.")
+    assert pane.typed == "launched"
+    assert desk.desktop.input() == [("left", "Launch")]
+    assert desk.desktop.pointer == (-610, 88)
+
+
+def test_a_click_at_double_scale_is_seen_in_the_changed_picture(bench: Any) -> None:
+    pane = practice("appearance")
+    desk = bench(pane, tree=False, monitors=[Monitor(scale=2.0)])
+    desk.brain = Seer("no", "yes")
+    result = desk.say("Turn on dark mode")
+    assert (result.ok, result.summary) == (True, "dark mode is on now.")
+    assert pane.controls[1].checked is True
+    assert desk.desktop.presses("Dark mode") == 1
+    assert len(desk.brain.questions) == 2
+    shot = desk.desktop.capture()
+    assert (shot.image.size, shot.origin, shot.scale) == ((1600, 1200), (0, 0), 2.0)
+    assert shot.image.getpixel((300, 310)) == (128, 192, 128)
+
+
+def test_going_back_on_macos_presses_command_bracket(bench: Any) -> None:
+    pane = Pane(1, "Practice App", app="Practice")
+    pane.button("Settings")
+    pane.on_key = lambda keys: setattr(pane, "typed", "home") if keys == ("cmd", "[") else None
+    desk = bench(pane, platform="darwin")
+    result = desk.executor().run(Command("goto", "back"))
+    assert (result.ok, result.summary) == (True, "Went back.")
+    assert desk.desktop.input() == [("keys", "cmd", "[")]
+    assert pane.typed == "home"
 
 
 @pytest.mark.parametrize("tree", [True, False])
