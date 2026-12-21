@@ -158,6 +158,7 @@ def make_loop(
     max_side: int = 1280,
     screen: FakeScreen | None = None,
     windows: Any = None,
+    executor: Any = None,
 ) -> tuple[AgentLoop, RecordingActuator, FakeScreen]:
     actuator = RecordingActuator()
     screen = screen or FakeScreen()
@@ -174,8 +175,21 @@ def make_loop(
         windows=cast(Any, windows or FakeWindows()),
         log_path=log_path,
         max_side=max_side,
+        executor=executor,
     )
     return loop, actuator, screen
+
+
+class FakeExecutor:
+    """Records executor commands without a real desktop."""
+
+    def __init__(self) -> None:
+        self.step = 0
+        self.calls: list[Any] = []
+
+    def run(self, command: Any) -> StepResult:
+        self.calls.append(command)
+        return StepResult(True, f"Did {command.action}.", changed=True)
 
 
 def test_three_step_task_uses_one_capture_per_step(tmp_path: Path) -> None:
@@ -504,6 +518,27 @@ def test_typing_can_repeat_after_a_fresh_observation() -> None:
 
     assert result.ok
     assert actuator.events == [("type", "ha"), ("type", "ha")]
+    assert screen.captures == 3
+
+
+def test_a_repeated_executor_call_waits_and_looks_again() -> None:
+    brain = FakeBrain(
+        [
+            native("type_text", {"target": "City", "text": "Ada"}),
+            native("type_text", {"target": "City", "text": "Ada"}),
+            native("done", {"summary": "Typed Ada"}),
+        ]
+    )
+    executor = FakeExecutor()
+    loop, _, screen = make_loop(brain, executor=executor)
+    waits: list[float] = []
+    loop._sleep = waits.append
+
+    result = loop.run("Type Ada into City")
+
+    assert result.ok
+    assert len(executor.calls) == 1
+    assert waits == [2.0]
     assert screen.captures == 3
 
 

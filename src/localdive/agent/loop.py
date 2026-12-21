@@ -300,9 +300,10 @@ class AgentLoop:
                                     AgentResult(False, reason, step, reason, "unverified")
                                 )
                             self._history.append(
-                                f"Already did {call.name}; waited and looked again instead of repeating."
+                                f"Already did {call.name}; waited and looked again "
+                                "instead of repeating."
                             )
-                            time.sleep(2.0)
+                            self._sleep(2.0)
                             break
                         self.executor.step = step
                         result = self._execute_proven(call)
