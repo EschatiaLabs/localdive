@@ -2,12 +2,14 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
 from localdive.interfaces import Shot
 from localdive.perception.change import (
     APPROVAL_CHANGE_LIMIT,
+    _pieces,
     changed_box,
     difference,
     moved_on,
@@ -318,3 +320,141 @@ def test_a_window_without_a_size_compares_the_whole_screen() -> None:
     nowhere = Window(1, "Editor", "Notes")
     assert sign(nowhere, shot()).box is None
     assert moved_on(sign(nowhere, shot()), sign(nowhere, shot(_block(1.0))))
+
+
+def _reference_pieces(mask: np.ndarray) -> list[tuple[int, int, int, int, int]]:
+    """Reference pure-Python 5x5 BFS returning sorted (count, left, top, right, bottom) tuples."""
+    rows, cols = np.nonzero(mask)
+    points = set(zip(cols.tolist(), rows.tolist(), strict=True))
+    stats: list[tuple[int, int, int, int, int]] = []
+    while points:
+        piece = [points.pop()]
+        for x, y in piece:
+            near = {(x + dx, y + dy) for dx in range(-2, 3) for dy in range(-2, 3)} & points
+            points -= near
+            piece.extend(near)
+        left = min(x for x, _ in piece)
+        right = max(x for x, _ in piece) + 1
+        top = min(y for _, y in piece)
+        bottom = max(y for _, y in piece) + 1
+        stats.append((len(piece), left, top, right, bottom))
+    return sorted(stats)
+
+
+def _vectorized_pieces(mask: np.ndarray) -> list[tuple[int, int, int, int, int]]:
+    rows, cols = np.nonzero(mask)
+    counts, lefts, tops, rights, bottoms = _pieces(rows, cols, mask.shape[1])
+    return sorted(
+        zip(
+            counts.tolist(),
+            lefts.tolist(),
+            tops.tolist(),
+            rights.tolist(),
+            bottoms.tolist(),
+            strict=True,
+        )
+    )
+
+
+def test_pieces_matches_reference_bfs_on_edge_cases() -> None:
+    # 0 pixels
+    assert _vectorized_pieces(np.zeros((10, 10), dtype=bool)) == []
+
+    # 1 pixel at top-left and bottom-right corners
+    single_tl = np.zeros((10, 10), dtype=bool)
+    single_tl[0, 0] = True
+    assert _vectorized_pieces(single_tl) == [(1, 0, 0, 1, 1)]
+
+    single_br = np.zeros((10, 10), dtype=bool)
+    single_br[9, 9] = True
+    assert _vectorized_pieces(single_br) == [(1, 9, 9, 10, 10)]
+
+    # Exact Chebyshev distance <= 2 vs == 3 boundaries (horizontal, vertical, diagonal)
+    for coords, expected_groups in [
+        ([(4, 4), (4, 6)], 1),  # horizontal gap of 1 px (dx=2) connects
+        ([(4, 4), (4, 7)], 2),  # horizontal gap of 2 px (dx=3) stays separate
+        ([(4, 4), (6, 4)], 1),  # vertical gap of 1 px (dy=2) connects
+        ([(4, 4), (7, 4)], 2),  # vertical gap of 2 px (dy=3) stays separate
+        ([(4, 4), (6, 6)], 1),  # diagonal radius=2 (dx=2, dy=2) connects
+        ([(4, 6), (6, 4)], 1),  # anti-diagonal radius=2 (dx=-2, dy=2) connects
+        ([(4, 4), (6, 7)], 2),  # (dx=3, dy=2) stays separate
+        ([(4, 4), (7, 6)], 2),  # (dx=2, dy=3) stays separate
+    ]:
+        mask = np.zeros((12, 12), dtype=bool)
+        for r, c in coords:
+            mask[r, c] = True
+        got = _vectorized_pieces(mask)
+        assert len(got) == expected_groups
+        assert got == _reference_pieces(mask)
+
+    # Opposite border pixels across consecutive rows must never wrap/alias
+    border = np.zeros((6, 6), dtype=bool)
+    border[0, 5] = True
+    border[1, 0] = True
+    border[3, 5] = True
+    border[4, 0] = True
+    assert _vectorized_pieces(border) == _reference_pieces(border)
+    assert len(_vectorized_pieces(border)) == 4
+
+    # Narrow 1-column and 2-column masks
+    narrow1 = np.zeros((10, 1), dtype=bool)
+    narrow1[[0, 2, 5, 6, 9], 0] = True
+    assert _vectorized_pieces(narrow1) == _reference_pieces(narrow1)
+
+    narrow2 = np.zeros((10, 2), dtype=bool)
+    narrow2[0, 1] = True
+    narrow2[2, 0] = True
+    narrow2[5, 1] = True
+    assert _vectorized_pieces(narrow2) == _reference_pieces(narrow2)
+
+    # Winding S-shaped chain requiring multiple union-find compression steps
+    snake = np.zeros((15, 15), dtype=bool)
+    for c in range(0, 14, 2):
+        snake[0, c] = True
+        snake[6, c] = True
+        snake[12, c] = True
+    for r in range(0, 7, 2):
+        snake[r, 12] = True
+    for r in range(6, 13, 2):
+        snake[r, 0] = True
+    got_snake = _vectorized_pieces(snake)
+    assert len(got_snake) == 1
+    assert got_snake == _reference_pieces(snake)
+
+
+def test_pieces_matches_reference_bfs_on_randomized_masks() -> None:
+    rng = np.random.default_rng(12345)
+    cases = [
+        (5, 5, 0.25),
+        (12, 1, 0.4),
+        (1, 15, 0.4),
+        (20, 20, 0.05),
+        (20, 20, 0.15),
+        (20, 20, 0.35),
+        (48, 64, 0.03),
+        (48, 64, 0.10),
+        (48, 64, 0.25),
+        (60, 80, 0.02),
+    ]
+    for height, width, density in cases:
+        for _ in range(3):
+            mask = rng.random((height, width)) < density
+            assert _vectorized_pieces(mask) == _reference_pieces(mask)
+
+
+def test_measure_preserves_5000_pixel_fast_path_boundary() -> None:
+    # 5000 pixels (100x50 block) still filters an adjacent blinking caret
+    def at_threshold(canvas: ImageDraw.ImageDraw) -> None:
+        canvas.rectangle((300, 200, 300, 217), fill="black")  # 18 px caret
+        canvas.rectangle((500, 300, 599, 347), fill="black")  # 100x48 = 4800 px block
+
+    assert changed_box(shot(), shot(at_threshold)) == (500, 300, 100, 48)
+    assert difference(shot(), shot(at_threshold)) == 4800 / (800 * 600)
+
+    # 5001 pixels crosses _LARGE and takes the full-bounds fast path
+    def over_threshold(canvas: ImageDraw.ImageDraw) -> None:
+        canvas.rectangle((300, 200, 300, 217), fill="black")  # 18 px
+        canvas.rectangle((500, 300, 599, 349), fill="black")  # 100x50 = 5000 px (total 5018 > 5000)
+
+    assert changed_box(shot(), shot(over_threshold)) == (300, 200, 300, 150)
+    assert difference(shot(), shot(over_threshold)) == 5018 / (800 * 600)

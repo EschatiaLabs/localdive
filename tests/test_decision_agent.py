@@ -11,7 +11,13 @@ from PIL import Image
 from fake_desktop import Clock, Desktop, Pane
 from localdive.a11y.types import Element, Snapshot
 from localdive.agent.commands import Command
-from localdive.agent.decision import ActionOption, DecisionLoop, build_options
+from localdive.agent.decision import (
+    ActionOption,
+    DecisionLoop,
+    _relevance,
+    build_options,
+    rank_elements,
+)
 from localdive.agent.executor import Executor, StepResult
 from localdive.agent.scope import ScopedWindows
 from localdive.decide.types import Decision, FieldResult
@@ -1039,3 +1045,107 @@ def test_time_used_up_by_routing_starts_no_more_model_work(
     assert len(decider.calls) == 1
     assert brain.calls == []
     assert actuator.events == []
+
+
+def test_rank_elements_and_build_options_match_reference_on_edge_cases() -> None:
+    import difflib
+    import re
+
+    from localdive.agent.targets import normal
+
+    words_re = re.compile(r"[a-z0-9]+")
+
+    def ref_relevance(element: Element, goal: str, text_to_type: str) -> float:
+        query = f"{goal} {text_to_type}".strip().lower()
+        label = f"{element.role} {element.name}".strip().lower()
+        q_toks = set(words_re.findall(query))
+        l_toks = set(words_re.findall(label))
+        overlap = len(q_toks & l_toks) / max(len(l_toks), 1)
+        ratio = difflib.SequenceMatcher(None, query, label).ratio()
+        return overlap * 2 + ratio + (0.05 if element.focused else 0.0)
+
+    def ref_rank(elements: tuple[Element, ...], goal: str, text_to_type: str) -> list[Element]:
+        enabled = [element for element in elements if element.enabled]
+        return sorted(
+            enabled,
+            key=lambda element: (
+                -ref_relevance(element, goal, text_to_type),
+                element.box[1],
+                element.box[0],
+                element.id,
+            ),
+        )
+
+    def ref_named(element: Element, goal: str, text_to_type: str) -> bool:
+        name = normal(element.name or "")
+        wanted = normal(f"{goal} {text_to_type}".strip())
+        return bool(name) and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", wanted) is not None
+
+    elements = (
+        Element(10, "button", "Save", None, (100, 50, 80, 24), enabled=True),
+        Element(11, "button", "Save", None, (20, 50, 80, 24), enabled=True),  # same y, smaller x
+        Element(12, "button", "Save", None, (20, 50, 80, 24), enabled=True),  # same x,y, higher id
+        Element(13, "button", "Save", None, (200, 90, 80, 24), enabled=True, focused=True),
+        Element(14, "button", "Save", None, (0, 0, 80, 24), enabled=False),  # disabled
+        Element(15, "button", "", None, (-10, 10, 40, 20), enabled=True),
+        Element(16, "button", "", None, (-20, 10, 40, 20), enabled=True),
+        Element(17, "textbox", "Search", "", (10, 20, 120, 24), enabled=True),
+        Element(18, "checkbox", "Dark mode", None, (10, 60, 20, 20), checked=False, enabled=True),
+        Element(19, "button", "Cancel", None, (10, 80, 80, 24), enabled=True),
+        Element(20, "button", "Apply", None, (10, 100, 80, 24), enabled=True),
+        Element(21, "button", "Settings", None, (10, 120, 80, 24), enabled=True),
+        Element(22, "button", "Open file", None, (10, 140, 80, 24), enabled=True),
+    )
+
+    scenarios = [
+        ("click save", "", "uia", True),
+        ("click save", "", "uia", False),
+        ("click save", "", "none", True),
+        ("type hello into search", "hello", "uia", True),
+        ("click settings", "", "uia", True),
+        ("", "", "uia", True),
+        ("unrelated zzz qqq", "", "uia", True),
+    ]
+    for goal, text_to_type, source, eyes_available in scenarios:
+        for element in elements:
+            assert _relevance(element, goal, text_to_type) == ref_relevance(
+                element, goal, text_to_type
+            )
+        expected_ranked = ref_rank(elements, goal, text_to_type)
+        assert rank_elements(elements, goal, text_to_type) == expected_ranked
+
+        snapshot = Snapshot("App", "Window", elements, source)
+        options = build_options(snapshot, goal, text_to_type, eyes_available=eyes_available)
+        element_options = [opt.element for opt in options if opt.element is not None]
+        assert element_options == expected_ranked[:9]
+
+        expected_relevant = sum(
+            ref_relevance(element, goal, text_to_type) >= 0.45 for element in expected_ranked
+        )
+        expected_named = any(ref_named(element, goal, text_to_type) for element in expected_ranked)
+        expected_eyes = eyes_available and (
+            expected_relevant < 3 or not expected_named or source == "none"
+        )
+        assert ("eyes" in {opt.value for opt in options}) is expected_eyes
+
+
+def test_build_options_scores_each_unique_label_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    import localdive.agent.decision as decision_mod
+
+    calls = 0
+    original = decision_mod._label_relevance
+
+    def counting(label: str, query_tokens: set[str], matcher: Any) -> float:
+        nonlocal calls
+        calls += 1
+        return original(label, query_tokens, matcher)
+
+    monkeypatch.setattr(decision_mod, "_label_relevance", counting)
+    elements = tuple(
+        Element(i, "button", f"Action {i}", None, (0, i * 20, 80, 20)) for i in range(25)
+    )
+    snapshot = Snapshot("App", "Win", elements, "uia")
+
+    build_options(snapshot, "click action 12", "")
+
+    assert calls == 25

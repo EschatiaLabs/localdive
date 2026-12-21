@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
+from numpy.typing import NDArray
 from PIL import ImageChops
 
 from localdive.interfaces import Shot
@@ -49,7 +50,12 @@ def _measure(
     if edges is None:
         return 0.0, None
     size = changes.width * changes.height
-    changed = np.asarray(changes.crop(edges)).max(axis=2) > _NOISE
+    crop = changes.crop(edges)
+    bands = crop.split()
+    peak = bands[0]
+    for band in bands[1:]:
+        peak = ImageChops.lighter(peak, band)
+    changed = np.asarray(peak) > _NOISE
     count = int(changed.sum())
     if count == 0:
         return 0.0, None
@@ -64,28 +70,30 @@ def _measure(
             offset_y + edges[1] + int(rows.max()) + 1,
         )
         return count / size, bounds
-    points = set(zip((columns + edges[0]).tolist(), (rows + edges[1]).tolist(), strict=True))
-    count = 0
-    min_x, min_y = after.image.width, after.image.height
-    max_x, max_y = 0, 0
-    for piece in _pieces(points):
-        left, right = min(x for x, _ in piece), max(x for x, _ in piece) + 1
-        top, bottom = min(y for _, y in piece), max(y for _, y in piece) + 1
-        width, height = (right - left) / ui_scale, (bottom - top) / ui_scale
-        low, high = _CARET_HEIGHT
-        if width <= _CARET_WIDTH and low <= height <= high:
-            continue
-        in_bar = bottom <= _TOP_BAR * ui_scale or top >= after.image.height - _BOTTOM_BAR * ui_scale
-        if box is None and in_bar and width <= _CLOCK_WIDTH and height <= _CLOCK_HEIGHT:
-            continue
-        count += len(piece)
-        min_x = min(min_x, offset_x + left)
-        min_y = min(min_y, offset_y + top)
-        max_x = max(max_x, offset_x + right)
-        max_y = max(max_y, offset_y + bottom)
-    if count == 0:
+    counts, lefts, tops, rights, bottoms = _pieces(rows, columns, changed.shape[1])
+    lefts = lefts + edges[0]
+    rights = rights + edges[0]
+    tops = tops + edges[1]
+    bottoms = bottoms + edges[1]
+    widths = (rights - lefts) / ui_scale
+    heights = (bottoms - tops) / ui_scale
+    low, high = _CARET_HEIGHT
+    keep = ~((widths <= _CARET_WIDTH) & (heights >= low) & (heights <= high))
+    if box is None:
+        in_bar = (bottoms <= _TOP_BAR * ui_scale) | (
+            tops >= after.image.height - _BOTTOM_BAR * ui_scale
+        )
+        keep &= ~(in_bar & (widths <= _CLOCK_WIDTH) & (heights <= _CLOCK_HEIGHT))
+    if not keep.any():
         return 0.0, None
-    return count / size, (min_x, min_y, max_x, max_y)
+    count = int(counts[keep].sum())
+    bounds = (
+        offset_x + int(np.min(lefts[keep])),
+        offset_y + int(np.min(tops[keep])),
+        offset_x + int(np.max(rights[keep])),
+        offset_y + int(np.max(bottoms[keep])),
+    )
+    return count / size, bounds
 
 
 def difference(
@@ -200,14 +208,88 @@ def _pixels(box: tuple[int, int, int, int], shot: Shot) -> tuple[int, int, int, 
     )
 
 
-def _pieces(points: set[tuple[int, int]]) -> list[list[tuple[int, int]]]:
-    """Split changed pixels into connected pieces. Gaps of one pixel still connect."""
-    pieces = []
-    while points:
-        piece = [points.pop()]
-        for x, y in piece:
-            near = {(x + dx, y + dy) for dx in range(-2, 3) for dy in range(-2, 3)} & points
-            points -= near
-            piece.extend(near)
-        pieces.append(piece)
-    return pieces
+def _pieces(
+    rows: NDArray[np.intp],
+    columns: NDArray[np.intp],
+    width: int,
+) -> tuple[
+    NDArray[np.intp],
+    NDArray[np.intp],
+    NDArray[np.intp],
+    NDArray[np.intp],
+    NDArray[np.intp],
+]:
+    """Split changed pixels into 5x5-connected pieces and return per-piece counts and bounds.
+
+    Gaps of one pixel still connect (Chebyshev distance <= 2). Expects ``rows`` and ``columns``
+    in row-major order (as returned by ``np.nonzero``) with ``0 <= columns < width``.
+    """
+    n = len(rows)
+    if n == 0:
+        empty = np.empty(0, dtype=np.intp)
+        return empty, empty, empty, empty, empty
+    xs = columns.astype(np.intp, copy=False)
+    ys = rows.astype(np.intp, copy=False)
+    if n == 1:
+        return np.ones(1, dtype=np.intp), xs, ys, xs + 1, ys + 1
+
+    # Stride with 4-column padding so +/-2 column offsets never alias adjacent rows.
+    stride = width + 4
+    keys = rows.astype(np.int64) * stride + columns.astype(np.int64)
+    # Row-major order guarantees every undirected 5x5 edge has a positive forward offset.
+    deltas = np.array(
+        (
+            1,
+            2,
+            stride - 2,
+            stride - 1,
+            stride,
+            stride + 1,
+            stride + 2,
+            2 * stride - 2,
+            2 * stride - 1,
+            2 * stride,
+            2 * stride + 1,
+            2 * stride + 2,
+        ),
+        dtype=np.int64,
+    )
+    targets = keys[:, None] + deltas[None, :]
+    sentinel = np.empty(n + 1, dtype=np.int64)
+    sentinel[:n] = keys
+    sentinel[n] = keys[-1] + 2 * stride + 3
+    idx = np.searchsorted(keys, targets)
+    matched = sentinel[idx] == targets
+    u, _ = np.nonzero(matched)
+    v = idx[matched]
+
+    parent = np.arange(n, dtype=np.intp)
+    while u.size:
+        pu = parent[u]
+        pv = parent[v]
+        diff = pu != pv
+        if not diff.any():
+            break
+        pu_d = pu[diff]
+        pv_d = pv[diff]
+        parent[np.maximum(pu_d, pv_d)] = np.minimum(pu_d, pv_d)
+        while True:
+            nxt = parent[parent]
+            if np.array_equal(nxt, parent):
+                break
+            parent = nxt
+        u = u[diff]
+        v = v[diff]
+
+    roots, inv, counts = np.unique(parent, return_inverse=True, return_counts=True)
+    k = len(roots)
+    info = np.iinfo(np.intp)
+    lefts = np.full(k, info.max, dtype=np.intp)
+    tops = np.full(k, info.max, dtype=np.intp)
+    rights = np.full(k, info.min, dtype=np.intp)
+    bottoms = np.full(k, info.min, dtype=np.intp)
+    np.minimum.at(lefts, inv, xs)
+    np.maximum.at(rights, inv, xs)
+    np.minimum.at(tops, inv, ys)
+    np.maximum.at(bottoms, inv, ys)
+    return counts, lefts, tops, rights + 1, bottoms + 1

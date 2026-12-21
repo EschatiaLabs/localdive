@@ -95,15 +95,54 @@ def _tokens(text: str) -> set[str]:
     return set(_WORDS.findall(text.lower()))
 
 
+def _label_relevance(
+    label: str,
+    query_tokens: set[str],
+    matcher: difflib.SequenceMatcher[str],
+) -> float:
+    label_tokens = _tokens(label)
+    overlap = len(query_tokens & label_tokens) / max(len(label_tokens), 1)
+    matcher.set_seq2(label)
+    return overlap * 2 + matcher.ratio()
+
+
 def _relevance(element: Element, goal: str, text_to_type: str) -> float:
     query = f"{goal} {text_to_type}".strip().lower()
     label = f"{element.role} {element.name}".strip().lower()
-    query_tokens = _tokens(query)
-    label_tokens = _tokens(label)
-    overlap = len(query_tokens & label_tokens) / max(len(label_tokens), 1)
-    ratio = difflib.SequenceMatcher(None, query, label).ratio()
+    base = _label_relevance(label, _tokens(query), difflib.SequenceMatcher(None, query, ""))
     focused_boost = 0.05 if element.focused else 0.0
-    return overlap * 2 + ratio + focused_boost
+    return base + focused_boost
+
+
+def _rank_scored(
+    elements: tuple[Element, ...],
+    goal: str,
+    text_to_type: str = "",
+) -> list[tuple[float, Element]]:
+    query = f"{goal} {text_to_type}".strip().lower()
+    query_tokens = _tokens(query)
+    matcher = difflib.SequenceMatcher(None, query, "")
+    base_scores: dict[str, float] = {}
+    scored: list[tuple[float, Element]] = []
+    for element in elements:
+        if not element.enabled:
+            continue
+        label = f"{element.role} {element.name}".strip().lower()
+        base = base_scores.get(label)
+        if base is None:
+            base = _label_relevance(label, query_tokens, matcher)
+            base_scores[label] = base
+        focused_boost = 0.05 if element.focused else 0.0
+        scored.append((base + focused_boost, element))
+    scored.sort(
+        key=lambda item: (
+            -item[0],
+            item[1].box[1],
+            item[1].box[0],
+            item[1].id,
+        ),
+    )
+    return scored
 
 
 def rank_elements(
@@ -112,23 +151,22 @@ def rank_elements(
     text_to_type: str = "",
 ) -> list[Element]:
     """Rank enabled elements by goal overlap, fuzzy similarity and reading order."""
-    enabled = [element for element in elements if element.enabled]
-    return sorted(
-        enabled,
-        key=lambda element: (
-            -_relevance(element, goal, text_to_type),
-            element.box[1],
-            element.box[0],
-            element.id,
-        ),
-    )
+    return [element for _, element in _rank_scored(elements, goal, text_to_type)]
 
 
-def _named_in(element: Element, goal: str, text_to_type: str) -> bool:
+def _named_in(
+    element: Element,
+    goal: str,
+    text_to_type: str,
+    *,
+    wanted: str | None = None,
+) -> bool:
     """Whether the goal says the name of the control."""
     name = normal(element.name or "")
-    wanted = normal(f"{goal} {text_to_type}".strip())
-    return bool(name) and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", wanted) is not None
+    if not name:
+        return False
+    target = normal(f"{goal} {text_to_type}".strip()) if wanted is None else wanted
+    return re.search(rf"(?<!\w){re.escape(name)}(?!\w)", target) is not None
 
 
 def _quoted_text(goal: str) -> str:
@@ -163,19 +201,27 @@ def build_options(
     *,
     eyes_available: bool = True,
 ) -> list[ActionOption]:
-    ranked = rank_elements(snapshot.elements, goal, text_to_type)
-    options = [_element_option(element, text_to_type) for element in ranked[:9]]
-    relevant = sum(_relevance(element, goal, text_to_type) >= 0.45 for element in ranked)
-    named = any(_named_in(element, goal, text_to_type) for element in ranked)
-    if eyes_available and (relevant < 3 or not named or snapshot.source == "none"):
-        options.append(
-            ActionOption(
-                "eyes",
-                "click what the vision model points to for the goal",
-                "eyes",
-                target=goal,
+    scored = _rank_scored(snapshot.elements, goal, text_to_type)
+    options = [_element_option(element, text_to_type) for _, element in scored[:9]]
+    if eyes_available:
+        relevant = sum(score >= 0.45 for score, _ in scored)
+        wanted = normal(f"{goal} {text_to_type}".strip())
+        needs_eyes = (
+            relevant < 3
+            or snapshot.source == "none"
+            or not any(
+                _named_in(element, goal, text_to_type, wanted=wanted) for _, element in scored
             )
         )
+        if needs_eyes:
+            options.append(
+                ActionOption(
+                    "eyes",
+                    "click what the vision model points to for the goal",
+                    "eyes",
+                    target=goal,
+                )
+            )
 
     focused = next((element for element in snapshot.elements if element.focused), None)
     if (
