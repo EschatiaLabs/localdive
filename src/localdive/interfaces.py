@@ -1,3 +1,4 @@
+import math
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
@@ -10,10 +11,25 @@ if TYPE_CHECKING:
 
 @dataclass
 class Shot:
+    """One captured monitor frame.
+
+    scale is captured pixels per mouse unit (for example 2.0 on macOS Retina, 1.0 on DPI-aware
+    Windows and X11). display_scale is captured pixels per logical UI unit (the monitor's OS
+    display scaling on Windows and X11, and at least scale on macOS Retina).
+    """
+
     image: Image.Image
     monitor: int
     origin: tuple[int, int]
     scale: float
+    display_scale: float = 1.0
+
+    def __post_init__(self) -> None:
+        self.display_scale = float(self.display_scale)
+        if not math.isfinite(self.display_scale) or self.display_scale <= 0:
+            raise ValueError("display_scale must be a positive finite number.")
+        if self.display_scale < self.scale:
+            self.display_scale = float(self.scale)
 
 
 @dataclass

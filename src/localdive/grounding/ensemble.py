@@ -161,7 +161,8 @@ class EnsembleGrounder:
 
         assert primary_point is not None and advisor_point is not None
         distance = math.hypot(primary_point.x - advisor_point.x, primary_point.y - advisor_point.y)
-        if distance <= self.agree_px:
+        agree_radius = self.agree_px * (shot.display_scale / shot.scale)
+        if distance <= agree_radius:
             return primary_point
         return self._arbitrate(shot, target, primary_point, advisor_point)
 

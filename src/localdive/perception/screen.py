@@ -1,8 +1,13 @@
 import base64
+import ctypes
+import math
+import os
+import subprocess
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
+from functools import cache
 from io import BytesIO
 from typing import Any
 
@@ -11,6 +16,20 @@ from PIL import Image
 
 from localdive.interfaces import Shot
 from localdive.perception.windows import make_windows
+
+_STANDARD_DPI = 96.0
+_MONITOR_DEFAULTTONEAREST = 2
+_MDT_EFFECTIVE_DPI = 0
+_REAL_WINDLL = getattr(ctypes, "WinDLL", None)
+
+
+class _WinRect(ctypes.Structure):
+    _fields_ = [
+        ("left", ctypes.c_int32),
+        ("top", ctypes.c_int32),
+        ("right", ctypes.c_int32),
+        ("bottom", ctypes.c_int32),
+    ]
 
 
 @dataclass(frozen=True)
@@ -22,10 +41,144 @@ class WindowInfo:
 def enable_dpi_awareness() -> None:
     if sys.platform != "win32":
         return
-    import ctypes
-
     with suppress(AttributeError, OSError):
         ctypes.windll.shcore.SetProcessDpiAwareness(2)
+
+
+def _load_win32_dpi_functions(windll_cls: Any) -> tuple[Any, Any] | None:
+    if windll_cls is None:
+        return None
+    try:
+        user32 = windll_cls("user32")
+        shcore = windll_cls("shcore")
+        monitor_from_rect = user32.MonitorFromRect
+        get_dpi_for_monitor = shcore.GetDpiForMonitor
+    except (AttributeError, OSError):
+        return None
+    with suppress(AttributeError, TypeError):
+        monitor_from_rect.argtypes = [ctypes.POINTER(_WinRect), ctypes.c_uint32]
+        monitor_from_rect.restype = ctypes.c_void_p
+        get_dpi_for_monitor.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_int32,
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        get_dpi_for_monitor.restype = ctypes.c_int32
+    return monitor_from_rect, get_dpi_for_monitor
+
+
+@cache
+def _cached_win32_dpi_functions() -> tuple[Any, Any] | None:
+    return _load_win32_dpi_functions(_REAL_WINDLL)
+
+
+def _windows_display_scale(area: dict[str, int]) -> float:
+    windll_cls = getattr(ctypes, "WinDLL", None)
+    if windll_cls is None:
+        return 1.0
+    funcs = (
+        _cached_win32_dpi_functions()
+        if windll_cls is _REAL_WINDLL and _REAL_WINDLL is not None
+        else _load_win32_dpi_functions(windll_cls)
+    )
+    if funcs is None:
+        return 1.0
+    monitor_from_rect, get_dpi_for_monitor = funcs
+    left = int(area["left"])
+    top = int(area["top"])
+    rect = _WinRect(left, top, left + max(1, int(area["width"])), top + max(1, int(area["height"])))
+    try:
+        monitor = monitor_from_rect(ctypes.byref(rect), _MONITOR_DEFAULTTONEAREST)
+        if not monitor:
+            return 1.0
+        dpi_x = ctypes.c_uint32()
+        dpi_y = ctypes.c_uint32()
+        status = get_dpi_for_monitor(
+            monitor,
+            _MDT_EFFECTIVE_DPI,
+            ctypes.byref(dpi_x),
+            ctypes.byref(dpi_y),
+        )
+    except (AttributeError, OSError, TypeError, ctypes.ArgumentError):
+        return 1.0
+    if status != 0 or dpi_x.value == 0:
+        return 1.0
+    scale = dpi_x.value / _STANDARD_DPI
+    return scale if math.isfinite(scale) and scale >= 1.0 else 1.0
+
+
+def _read_x11_resources() -> str | None:
+    if not os.environ.get("DISPLAY"):
+        return None
+    try:
+        from Xlib import Xatom, display  # type: ignore[import-untyped]
+
+        conn = display.Display()
+        try:
+            prop = conn.screen().root.get_full_property(Xatom.RESOURCE_MANAGER, Xatom.STRING)
+        finally:
+            conn.close()
+        if prop is None or not prop.value:
+            return ""
+        raw = prop.value
+        return raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else str(raw)
+    except Exception:
+        pass
+    try:
+        result = subprocess.run(
+            ["xrdb", "-query"],
+            capture_output=True,
+            text=True,
+            timeout=1.0,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
+def _parse_xft_dpi(resources: str) -> float | None:
+    dpi: float | None = None
+    for line in resources.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("!"):
+            continue
+        key, sep, value = stripped.partition(":")
+        if not sep:
+            continue
+        if key.strip() in {"Xft.dpi", "*Xft.dpi", "*.Xft.dpi"}:
+            with suppress(ValueError):
+                parsed = float(value.strip())
+                if math.isfinite(parsed) and parsed > 0:
+                    dpi = parsed
+    return dpi
+
+
+def _env_display_scale() -> float | None:
+    for name in ("GDK_SCALE", "QT_SCALE_FACTOR"):
+        raw = os.environ.get(name)
+        if not raw:
+            continue
+        with suppress(ValueError):
+            parsed = float(raw.strip())
+            if math.isfinite(parsed) and parsed > 1.0:
+                return parsed
+    return None
+
+
+def _x11_display_scale() -> float:
+    resources = _read_x11_resources()
+    if resources:
+        dpi = _parse_xft_dpi(resources)
+        if dpi is not None:
+            scale = dpi / _STANDARD_DPI
+            if math.isfinite(scale) and scale > 1.0:
+                return scale
+    env_scale = _env_display_scale()
+    if env_scale is not None:
+        return env_scale
+    return 1.0
 
 
 def _cursor_position() -> tuple[int, int]:
@@ -79,6 +232,7 @@ class MSSScreen:
         self._backend = backend
         self._cursor = cursor or _cursor_position
         self.pinned_monitor: int | None = monitor
+        self._x11_scale: float | None = None
 
     @property
     def backend(self) -> Any:
@@ -116,7 +270,23 @@ class MSSScreen:
         )
         scale = captured.width / area["width"]
         origin = (round(area["left"] * scale), round(area["top"] * scale))
-        return Shot(image=image, monitor=selected, origin=origin, scale=scale)
+        display_scale = self._resolve_display_scale(area, scale)
+        return Shot(
+            image=image,
+            monitor=selected,
+            origin=origin,
+            scale=scale,
+            display_scale=display_scale,
+        )
+
+    def _resolve_display_scale(self, area: dict[str, int], scale: float) -> float:
+        if scale > 1.0 or sys.platform == "darwin":
+            return max(1.0, float(scale))
+        if sys.platform == "win32":
+            return _windows_display_scale(area)
+        if self._x11_scale is None:
+            self._x11_scale = _x11_display_scale()
+        return self._x11_scale
 
     def _monitor_under_cursor(self, monitors: list[dict[str, int]]) -> int:
         try:

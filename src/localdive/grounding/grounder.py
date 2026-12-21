@@ -83,7 +83,13 @@ def close_up(shot: Shot, box: tuple[int, int, int, int]) -> Shot | None:
     if right - left < 32 or bottom - top < 32:
         return None
     origin = (shot.origin[0] + left, shot.origin[1] + top)
-    return Shot(shot.image.crop((left, top, right, bottom)), shot.monitor, origin, shot.scale)
+    return Shot(
+        shot.image.crop((left, top, right, bottom)),
+        shot.monitor,
+        origin,
+        shot.scale,
+        display_scale=shot.display_scale,
+    )
 
 
 class VLMLocator:

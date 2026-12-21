@@ -15,7 +15,7 @@ from localdive.interfaces import Shot
 _NOISE = 12
 #: Above this many changed pixels it cannot be a caret or a clock.
 _LARGE = 5000
-#: Sizes in the units the mouse uses. The bars are the places where systems show the time.
+#: Sizes in logical UI units (scaled by Shot.display_scale). The bars are where systems show time.
 _CARET_WIDTH, _CARET_HEIGHT = 3, (8, 80)
 _TOP_BAR, _BOTTOM_BAR = 38, 48
 _CLOCK_WIDTH, _CLOCK_HEIGHT = 200, 24
@@ -48,7 +48,9 @@ def _measure(
     if count == 0:
         return 0.0, None
     rows, columns = np.nonzero(changed)
-    if count > _LARGE:
+    ui_scale = after.display_scale
+    scale_ratio = ui_scale / after.scale
+    if count > _LARGE * scale_ratio * scale_ratio:
         bounds = (
             offset_x + edges[0] + int(columns.min()),
             offset_y + edges[1] + int(rows.min()),
@@ -63,14 +65,11 @@ def _measure(
     for piece in _pieces(points):
         left, right = min(x for x, _ in piece), max(x for x, _ in piece) + 1
         top, bottom = min(y for _, y in piece), max(y for _, y in piece) + 1
-        width, height = (right - left) / after.scale, (bottom - top) / after.scale
+        width, height = (right - left) / ui_scale, (bottom - top) / ui_scale
         low, high = _CARET_HEIGHT
         if width <= _CARET_WIDTH and low <= height <= high:
             continue
-        in_bar = (
-            bottom <= _TOP_BAR * after.scale
-            or top >= after.image.height - _BOTTOM_BAR * after.scale
-        )
+        in_bar = bottom <= _TOP_BAR * ui_scale or top >= after.image.height - _BOTTOM_BAR * ui_scale
         if box is None and in_bar and width <= _CLOCK_WIDTH and height <= _CLOCK_HEIGHT:
             continue
         count += len(piece)

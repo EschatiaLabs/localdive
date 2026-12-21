@@ -13,8 +13,19 @@ from localdive.grounding.ensemble import EnsembleGrounder
 from localdive.interfaces import BrainReply, ModelError, Point, Shot
 
 
-def _shot(size: tuple[int, int] = (400, 300)) -> Shot:
-    return Shot(Image.new("RGB", size, (240, 240, 240)), monitor=1, origin=(0, 0), scale=1.0)
+def _shot(
+    size: tuple[int, int] = (400, 300),
+    *,
+    scale: float = 1.0,
+    display_scale: float = 1.0,
+) -> Shot:
+    return Shot(
+        Image.new("RGB", size, (240, 240, 240)),
+        monitor=1,
+        origin=(0, 0),
+        scale=scale,
+        display_scale=display_scale,
+    )
 
 
 class StubGrounder:
@@ -157,3 +168,75 @@ def test_ensemble_rejects_invalid_mode() -> None:
     g = StubGrounder(Point(0, 0, found=False))
     with pytest.raises(ValueError, match="Unknown advisor mode"):
         EnsembleGrounder(g, g, mode="bogus")  # type: ignore[arg-type]
+
+
+def test_parallel_mode_scales_agree_radius_with_display_scale() -> None:
+    primary = StubGrounder(Point(100, 100, found=True))
+    advisor_100 = StubGrounder(Point(200, 100, found=True))
+
+    # At 100% scaling, 100 px > 64 px so the referee arbitrates.
+    ref_100 = StubReferee('{"choice": "B"}')
+    res_100 = EnsembleGrounder(
+        primary, advisor_100, mode="parallel", agree_px=64.0, referee=ref_100
+    ).locate(_shot(scale=1.0, display_scale=1.0), "Save")
+    assert res_100 == Point(200, 100, found=True)
+    assert ref_100.calls == 1
+
+    # At 200% Windows/X11 scaling (scale=1.0, display_scale=2.0), agree radius grows to 128 px.
+    ref_200 = StubReferee('{"choice": "B"}')
+    res_200 = EnsembleGrounder(
+        primary, advisor_100, mode="parallel", agree_px=64.0, referee=ref_200
+    ).locate(_shot(scale=1.0, display_scale=2.0), "Save")
+    assert res_200 == Point(100, 100, found=True)
+    assert ref_200.calls == 0
+
+    # Still arbitrates past the 128 px scaled radius.
+    advisor_140 = StubGrounder(Point(240, 100, found=True))
+    ref_200_far = StubReferee('{"choice": "B"}')
+    res_200_far = EnsembleGrounder(
+        primary, advisor_140, mode="parallel", agree_px=64.0, referee=ref_200_far
+    ).locate(_shot(scale=1.0, display_scale=2.0), "Save")
+    assert res_200_far == Point(240, 100, found=True)
+    assert ref_200_far.calls == 1
+
+    # At 150% scaling (agree radius = 96 px): 90 px agrees, 100 px arbitrates.
+    advisor_90 = StubGrounder(Point(190, 100, found=True))
+    ref_150_near = StubReferee('{"choice": "B"}')
+    res_150_near = EnsembleGrounder(
+        primary, advisor_90, mode="parallel", agree_px=64.0, referee=ref_150_near
+    ).locate(_shot(scale=1.0, display_scale=1.5), "Save")
+    assert res_150_near == Point(100, 100, found=True)
+    assert ref_150_near.calls == 0
+
+    ref_150_far = StubReferee('{"choice": "B"}')
+    res_150_far = EnsembleGrounder(
+        primary, advisor_100, mode="parallel", agree_px=64.0, referee=ref_150_far
+    ).locate(_shot(scale=1.0, display_scale=1.5), "Save")
+    assert res_150_far == Point(200, 100, found=True)
+    assert ref_150_far.calls == 1
+
+
+def test_parallel_mode_does_not_double_scale_macos_retina() -> None:
+    primary = StubGrounder(Point(100, 100, found=True))
+    advisor_100 = StubGrounder(Point(200, 100, found=True))
+    advisor_50 = StubGrounder(Point(150, 100, found=True))
+
+    # Both default display_scale and explicit display_scale=2.0 on scale=2.0 Retina stay 64 pt.
+    retina_default = Shot(Image.new("RGB", (800, 600)), monitor=1, origin=(0, 0), scale=2.0)
+    retina_explicit = _shot((800, 600), scale=2.0, display_scale=2.0)
+    assert retina_default.display_scale == 2.0
+
+    for retina_shot in (retina_default, retina_explicit):
+        ref_far = StubReferee('{"choice": "B"}')
+        res_far = EnsembleGrounder(
+            primary, advisor_100, mode="parallel", agree_px=64.0, referee=ref_far
+        ).locate(retina_shot, "Save")
+        assert res_far == Point(200, 100, found=True)
+        assert ref_far.calls == 1
+
+        ref_near = StubReferee('{"choice": "B"}')
+        res_near = EnsembleGrounder(
+            primary, advisor_50, mode="parallel", agree_px=64.0, referee=ref_near
+        ).locate(retina_shot, "Save")
+        assert res_near == Point(100, 100, found=True)
+        assert ref_near.calls == 0

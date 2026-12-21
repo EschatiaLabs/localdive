@@ -15,10 +15,11 @@ def shot(
     size: tuple[int, int] = (800, 600),
     origin: tuple[int, int] = (0, 0),
     scale: float = 1.0,
+    display_scale: float = 1.0,
 ) -> Shot:
     image = Image.new("RGB", size, "white")
     draw(ImageDraw.Draw(image))
-    return Shot(image, 1, origin, scale)
+    return Shot(image, 1, origin, scale, display_scale=display_scale)
 
 
 def test_same_picture_is_no_change() -> None:
@@ -199,3 +200,75 @@ def test_changed_box_handles_large_changes_and_mismatched_frames() -> None:
     assert changed_box(shot(), shot(large_with_noise)) == (100, 120, 150, 100)
     assert changed_box(shot(), shot(size=(640, 480))) == (0, 0, 640, 480)
     assert changed_box(shot(), shot(origin=(800, 0))) == (800, 0, 800, 600)
+
+
+@pytest.mark.parametrize(("width", "height"), [(4, 36), (6, 36), (6, 150)])
+def test_display_scale_200_filters_caret_at_double_pixel_size(width: int, height: int) -> None:
+    def draw_caret(canvas: ImageDraw.ImageDraw) -> None:
+        canvas.rectangle((300, 200, 299 + width, 199 + height), fill="black")
+
+    # At 100% display scaling, a 4-6 px wide or 150 px tall bar is too large to be a caret.
+    assert difference(shot(), shot(draw_caret)) > 0
+
+    # At 200% display scaling with scale=1.0 (Windows/X11), the same pixel bar is a caret.
+    before = shot(scale=1.0, display_scale=2.0)
+    after = shot(draw_caret, scale=1.0, display_scale=2.0)
+    assert difference(before, after) == 0
+    assert difference(before, after, (100, 80, 400, 400)) == 0
+    assert changed_box(before, after) is None
+
+    # Exceeding the 200% caret width limit (7 > 3 * 2.0) still counts as a real change.
+    wide = shot(
+        lambda canvas: canvas.rectangle((300, 200, 306, 235), fill="black"),
+        scale=1.0,
+        display_scale=2.0,
+    )
+    assert difference(before, wide) > 0
+    assert changed_box(before, wide) == (300, 200, 7, 36)
+
+
+def test_display_scale_200_filters_taskbar_and_top_bar_clocks_at_double_pixel_size() -> None:
+    # Taskbar clock at 200% scaling: sits inside the 96 px bottom bar (y=520..559, outside 1x 48 px)
+    # and spans 260x40 px (exceeding 1x 200x24 clock bounds and 1x 5000 px fast-path limit).
+    def draw_taskbar_clock(canvas: ImageDraw.ImageDraw) -> None:
+        canvas.rectangle((500, 520, 759, 559), fill="black")
+
+    # Top bar clock at 200% scaling: sits inside the 76 px top bar (y=24..63, outside 1x 38 px).
+    def draw_top_clock(canvas: ImageDraw.ImageDraw) -> None:
+        canvas.rectangle((520, 24, 759, 63), fill="black")
+
+    assert difference(shot(), shot(draw_taskbar_clock)) > 0
+    assert difference(shot(), shot(draw_top_clock)) > 0
+
+    before = shot(scale=1.0, display_scale=2.0)
+    taskbar = shot(draw_taskbar_clock, scale=1.0, display_scale=2.0)
+    top_bar = shot(draw_top_clock, scale=1.0, display_scale=2.0)
+
+    assert difference(before, taskbar) == 0
+    assert changed_box(before, taskbar) is None
+    assert difference(before, taskbar, (490, 510, 280, 60)) > 0
+
+    assert difference(before, top_bar) == 0
+    assert changed_box(before, top_bar) is None
+
+    # A control below the 200% top bar margin (y=80..119) is still detected with mouse-unit bounds.
+    toolbar = shot(
+        lambda canvas: canvas.rectangle((200, 80, 249, 119), fill="lightblue"),
+        scale=1.0,
+        display_scale=2.0,
+    )
+    assert difference(before, toolbar) > 0
+    assert changed_box(before, toolbar) == (200, 80, 50, 40)
+
+
+def test_macos_retina_keeps_large_fast_path_threshold_at_5000_pixels() -> None:
+    # A 150x40 (6,000 px > 5,000) block in the top bar on 2x Retina must keep upstream's
+    # fast-path behavior instead of expanding _LARGE to 20,000 px.
+    before = shot(size=(2880, 1800), scale=2.0)
+    after = shot(
+        lambda canvas: canvas.rectangle((1000, 10, 1149, 49), fill="black"),
+        size=(2880, 1800),
+        scale=2.0,
+    )
+    assert difference(before, after) == pytest.approx(6000 / (2880 * 1800))
+    assert changed_box(before, after) == (500, 5, 75, 20)
