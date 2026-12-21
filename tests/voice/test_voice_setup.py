@@ -384,3 +384,10 @@ def test_models_toml_voice_presets_match_code_fallbacks_and_drive_resolve_voice(
     assert config_mod.resolve_voice({"language": "tr", "profile": "balanced"})["stt"] == (
         "stt-whisper-tiny"
     )
+
+
+def test_microphone_silent_helper_has_expected_code_and_message() -> None:
+    error = voice_setup.microphone_silent()
+    assert isinstance(error, VoiceUnavailable)
+    assert error.code == "microphone_silent"
+    assert "silence" in str(error).lower()
