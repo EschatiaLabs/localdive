@@ -1,6 +1,9 @@
+import os
+import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 import localdive
@@ -69,3 +72,116 @@ def test_dependency_markers_and_extras() -> None:
         assert set(extras[extra]) <= set(extras["all"])
     assert set(extras["voice"]) == {"sherpa-onnx>=2.0.4", "sounddevice>=0.5"}
     assert set(extras["ui"]) == {"PySide6>=6.7"}
+
+
+def _subprocess_env() -> dict[str, str]:
+    src_root = str(Path(localdive.__file__).resolve().parents[1])
+    env = dict(os.environ)
+    existing = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = f"{src_root}{os.pathsep}{existing}" if existing else src_root
+    return env
+
+
+def test_python_m_localdive_version_avoids_heavy_imports() -> None:
+    env = _subprocess_env()
+    direct = subprocess.run(
+        [sys.executable, "-m", "localdive", "--version"],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert direct.returncode == 0, direct.stderr
+    assert direct.stdout.strip() == f"localdive {localdive.__version__}"
+
+    heavy = (
+        "numpy",
+        "httpx",
+        "PIL",
+        "mss",
+        "PySide6",
+        "localdive.api",
+        "localdive.providers",
+        "localdive.doctor",
+        "localdive.session.duplex",
+    )
+    for flag in ("--version", "--help"):
+        probe = (
+            "import json, sys; from localdive import cli; "
+            f"sys.argv = ['localdive', {flag!r}];\n"
+            "try:\n"
+            "    cli.main()\n"
+            "except SystemExit as exc:\n"
+            "    assert exc.code in (0, None), exc.code\n"
+            f"loaded = [m for m in {heavy!r} if m in sys.modules]\n"
+            "print('LOADED:' + json.dumps(loaded))\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", probe],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+        marker = next(line for line in result.stdout.splitlines() if line.startswith("LOADED:"))
+        assert marker == "LOADED:[]", f"{flag} eagerly imported {marker}"
+
+
+@pytest.mark.parametrize(
+    "module_name",
+    [
+        "localdive.cli",
+        "localdive.api",
+        "localdive.interfaces",
+        "localdive.session.instance",
+        "localdive.safety.killswitch",
+    ],
+)
+def test_lightweight_imports_avoid_heavy_dependencies(module_name: str) -> None:
+    heavy = ("numpy", "httpx", "PIL", "mss", "PySide6")
+    probe = (
+        f"import importlib, json, sys; importlib.import_module({module_name!r}); "
+        f"print(json.dumps([m for m in {heavy!r} if m in sys.modules]))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", probe],
+        capture_output=True,
+        text=True,
+        env=_subprocess_env(),
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "[]", f"{module_name} eagerly imported {result.stdout.strip()}"
+
+
+def test_lazy_module_exports_resolve_cleanly() -> None:
+    probe = (
+        "import sys\n"
+        "from localdive import cli, safety, session\n"
+        "assert 'localdive.api' not in sys.modules\n"
+        "assert cli.api.__name__ == 'localdive.api'\n"
+        "for name in cli._LAZY_IMPORTS:\n"
+        "    assert name in dir(cli)\n"
+        "    assert getattr(cli, name) is not None\n"
+        "for module in (session, safety):\n"
+        "    for name in module.__all__:\n"
+        "        assert name in dir(module)\n"
+        "        assert getattr(module, name) is not None\n"
+        "missing = '_nonexistent_lazy_export_'\n"
+        "for module in (cli, session, safety):\n"
+        "    try:\n"
+        "        getattr(module, missing)\n"
+        "    except AttributeError:\n"
+        "        pass\n"
+        "    else:\n"
+        "        raise AssertionError(f'{module.__name__} resolved missing attribute')\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", probe],
+        capture_output=True,
+        text=True,
+        env=_subprocess_env(),
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
