@@ -17,6 +17,7 @@ from localdive.voice.echo import EchoFilter
 
 if TYPE_CHECKING:
     from localdive.voice.stt import Utterance
+    from localdive.voice.wake import WakeGate
 
 BEFORE = 0.5
 """Seconds from before the first detected sound that belong to a sentence."""
@@ -52,9 +53,10 @@ class Recognizer(Protocol):
 class Sentences:
     """Cuts a stream of audio blocks into sentences and reports them with ``on_event``:
 
-    ``level`` (loudness of a block), ``start`` (loudness, somebody speaks), ``partial`` (text so
-    far) and ``final`` (text, empty when it was noise). All times are measured in audio, so a
-    busy computer cuts a sentence at the same place as a fast one.
+    ``level`` (loudness of a block), ``wake`` (the wake word was said), ``start`` (loudness,
+    somebody speaks), ``partial`` (text so far) and ``final`` (text, empty when it was noise). All
+    times are measured in audio, so a busy computer cuts a sentence at the same place as a fast
+    one. With a wake ``gate`` hands-free listening starts a sentence only after the wake word.
     """
 
     def __init__(
@@ -65,7 +67,9 @@ class Sentences:
         *,
         hands_free: bool = True,
         complete: Callable[[str], bool] = lambda text: False,
+        wake: WakeGate | None = None,
     ) -> None:
+        self._wake = wake
         self._recognizer = recognizer
         self._detector = detector
         self._on_event = on_event
@@ -88,7 +92,9 @@ class Sentences:
         if self._utterance is None:
             self._before.append(block)
             _keep(self._before, BEFORE)
-            if self._hands_free and speech:
+            if self._hands_free and self._wake is not None and not self._held:
+                self._wait_for_wake(block, speech)
+            elif self._hands_free and speech:
                 self._begin()
             return
         self._listen(block)
@@ -126,6 +132,18 @@ class Sentences:
         self._utterance = None
         self._before.clear()
         self._detector.reset()
+        if self._wake is not None:
+            self._wake.close()
+
+    def _wait_for_wake(self, block: np.ndarray, speech: bool) -> None:
+        assert self._wake is not None
+        if not self._wake.open:
+            if self._wake.hears(block):
+                # The sentence starts after the wake word, which is not part of it.
+                self._before.clear()
+                self._on_event("wake", self._wake.phrase)
+        elif self._wake.waits(block) and speech:
+            self._begin()
 
     def _begin(self) -> None:
         self._utterance = self._recognizer.begin()
@@ -159,6 +177,8 @@ class Sentences:
         origin = ledger.Origin(zero, "spoken", self._quiet, self._stt_seconds, self._stt_began)
         ledger.default.heard(origin)
         self._utterance = None
+        if self._wake is not None and self._hands_free:
+            self._wake.sentence(text)
         self._on_event("final", text)
 
 

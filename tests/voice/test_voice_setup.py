@@ -54,6 +54,19 @@ def test_missing_models_follow_the_configuration(installed: set[str]) -> None:
     assert [info.key for info in VoiceSetup(config).missing(["reply"])] == ["tts-piper-amy"]
 
 
+def test_the_keyword_spotter_is_wanted_only_with_a_wake_word(installed: set[str]) -> None:
+    installed.update({"stt-moonshine-tiny-en", "vad-silero"})
+    assert VoiceSetup({}).missing(["listen"]) == []
+    assert VoiceSetup({"listen": {"wake_word": "  "}}).missing(["listen"]) == []
+    config = {"listen": {"wake_word": "hey computer"}}
+    assert [info.key for info in VoiceSetup(config).missing(["listen"])] == [
+        "kws-zipformer-zh-en"
+    ]
+    assert VoiceSetup(config).missing(["reply"]) != []
+    installed.add("kws-zipformer-zh-en")
+    assert VoiceSetup(config).missing(["listen"]) == []
+
+
 def test_voxcpm_needs_no_model_of_ours_to_speak(installed: set[str]) -> None:
     assert VoiceSetup({"tts": {"engine": "voxcpm"}}).missing(["reply"]) == []
 

@@ -23,7 +23,7 @@ from platformdirs import user_cache_dir
 
 RELEASE = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
 
-Kind = Literal["stt", "tts", "vad", "data"]
+Kind = Literal["stt", "tts", "vad", "kws", "data"]
 
 Progress = Callable[[str, int, int | None], None]
 """Called with (key, bytes so far, total bytes or None)."""
@@ -174,6 +174,17 @@ _MODELS = (
         license="MIT",
     ),
     ModelInfo(
+        key="kws-zipformer-zh-en",
+        kind="kws",
+        name="Zipformer keyword spotter, English and Chinese, 3M",
+        url=f"{RELEASE}/kws-models/sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20.tar.bz2",
+        size=32_885_699,
+        sha256="68447f4fbc67e70eee3a93961f36e81e98f47aef73ce7e7ca00885c6cd3616a6",
+        license="Not stated in the release assets, sherpa-onnx itself is Apache-2.0",
+        languages="en zh",
+        engine="zipformer_kws",
+    ),
+    ModelInfo(
         key="lexicon-en-us",
         kind="data",
         name="English lexicon, text frontend for the TTS models",
@@ -206,6 +217,7 @@ DEFAULT_TTS = "tts-kokoro-en"
 DEFAULT_TTS_LIGHT = "tts-piper-amy"
 DEFAULT_TTS_MULTILINGUAL = "tts-supertonic-3"
 DEFAULT_VAD = "vad-silero"
+DEFAULT_KWS = "kws-zipformer-zh-en"
 
 _lock = threading.RLock()
 

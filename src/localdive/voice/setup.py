@@ -84,7 +84,7 @@ class VoiceSetup:
     ) -> None:
         """Get the missing models. on_model reports the bytes of each one."""
         for info in self.missing(parts):
-            role = "listen" if info.kind in {"stt", "vad"} else "reply"
+            role = "listen" if info.kind in {"stt", "vad", "kws"} else "reply"
             event = {"role": role, "model": info.name}
 
             def progress(
@@ -112,7 +112,7 @@ class VoiceSetup:
         from localdive.voice.audio import AudioError
         from localdive.voice.listener import Listener, Sentences
 
-        recognizer, detector = self._part("listen", self._load_recognizer, on_model)
+        recognizer, detector, wake = self._part("listen", self._load_recognizer, on_model)
         detector.reset()
         sentences = Sentences(
             recognizer,
@@ -120,6 +120,7 @@ class VoiceSetup:
             on_event,
             hands_free=hands_free,
             complete=lambda text: fixed_request(text) is not None,
+            wake=wake,
         )
         try:
             return Listener(
@@ -166,6 +167,10 @@ class VoiceSetup:
         return packages
 
     @property
+    def _wake_word(self) -> str:
+        return str(self._listen.get("wake_word") or "").strip()
+
+    @property
     def _voxcpm(self) -> bool:
         return self._engine.get("engine") == "voxcpm"
 
@@ -177,6 +182,8 @@ class VoiceSetup:
         keys = []
         if "listen" in parts:
             keys += [resolved["stt"], models.DEFAULT_VAD]
+            if self._wake_word:
+                keys.append(models.DEFAULT_KWS)
         if "reply" in parts and not self._voxcpm:
             keys.append(resolved["tts"])
         return keys
@@ -208,8 +215,10 @@ class VoiceSetup:
     def _load_recognizer(self):
         from localdive.voice.stt import load_stt
         from localdive.voice.vad import SpeechDetector
+        from localdive.voice.wake import KeywordSpotter, WakeGate
 
         resolved = self._resolved_voice()
+        phrase = self._wake_word
         return (
             load_stt(
                 resolved["stt"],
@@ -217,6 +226,9 @@ class VoiceSetup:
                 partial_interval=float(self._listen.get("partial_interval", 0.6)),
             ),
             SpeechDetector(models.ensure_model(models.DEFAULT_VAD)),
+            WakeGate(KeywordSpotter(models.ensure_model(models.DEFAULT_KWS), phrase), phrase)
+            if phrase
+            else None,
         )
 
     def _load_speaker(self):

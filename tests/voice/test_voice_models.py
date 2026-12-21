@@ -129,6 +129,11 @@ def test_registry_entries_are_complete() -> None:
                 assert "lexicon-en-us" in info.requires
 
 
+def test_the_keyword_spotter_is_registered() -> None:
+    assert models.MODELS[models.DEFAULT_KWS].kind == "kws"
+    assert models.MODELS[models.DEFAULT_KWS].languages.split() == ["en", "zh"]
+
+
 def test_defaults_point_at_the_right_kinds() -> None:
     assert models.MODELS[models.DEFAULT_STT].kind == "stt"
     assert models.MODELS[models.DEFAULT_STT].languages == "en"
