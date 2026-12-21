@@ -89,6 +89,8 @@ While a confirmation is open, only a short, explicit yes such as "yes" or "go ah
 
 localdive subtracts its own reply speech from the microphone signal with a partitioned frequency-domain echo filter (`src/localdive/voice/echo.py`) that covers a 0.4 second tail. Its quality has not been measured. Automatic barge-in also uses a higher VAD threshold during TTS and drops transcripts that closely match the sentence being played. Use headphones for reliable hands-free interruption. See [duplex sessions](duplex.md) for settings, event order and current limits.
 
+You can adjust microphone sensitivity and gain in `config.toml` or from the **Audio & Microphone** tab in the desktop settings dialog: `listen.vad_threshold` tunes Silero VAD sensitivity (`0.05` to `0.95`), `listen.input_gain_db` applies static gain (`-12.0` to `+24.0` dB), and `listen.agc = true` enables software automatic gain control with a noise-floor gate so quiet voices are boosted without amplifying background silence. See [configuration](configuration.md) for all settings.
+
 ## Model downloads and cache
 
 Download the speech models before the first use:

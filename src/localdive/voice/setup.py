@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable, Sequence
 from typing import Any, Literal, TypeVar
 
-from localdive.config import resolve_voice
+from localdive.config import clamp_input_gain_db, clamp_vad_threshold, resolve_voice
 from localdive.report import INSTALL, describe_error
 from localdive.voice import models
 from localdive.voice.commands import fixed_request
@@ -53,7 +53,8 @@ class VoiceSetup:
         self._listen: dict[str, Any] = config.get("listen", {})
         self._reply: dict[str, Any] = config.get("reply", {})
         self._engine: dict[str, Any] = config.get("tts", {})
-        self._echo = EchoFilter()
+        self._echo_enabled = bool(self._listen.get("echo_cancellation", True))
+        self._echo: EchoFilter | None = EchoFilter() if self._echo_enabled else None
         self._parts: dict[str, Any] = {}
         self._lock = threading.Lock()
 
@@ -123,7 +124,11 @@ class VoiceSetup:
         )
         try:
             return Listener(
-                sentences, on_event, self._echo, device=self._listen.get("input_device")
+                sentences,
+                on_event,
+                self._echo,
+                device=self._configured_device(self._listen.get("input_device")),
+                agc=self._make_agc(),
             )
         except AudioError as error:
             raise microphone_unavailable(describe_error(error)) from error
@@ -205,6 +210,27 @@ class VoiceSetup:
                 on_model({**event, "phase": "ready", "seconds": seconds})
             return self._parts[part]
 
+    @staticmethod
+    def _configured_device(value: object) -> int | str | None:
+        if value is None or isinstance(value, bool):
+            return None
+        if isinstance(value, int):
+            return value
+        cleaned = str(value).strip()
+        return cleaned or None
+
+    def _vad_threshold(self) -> float:
+        return clamp_vad_threshold(self._listen.get("vad_threshold", 0.5))
+
+    def _make_agc(self):
+        enabled = bool(self._listen.get("agc", False))
+        gain_db = clamp_input_gain_db(self._listen.get("input_gain_db", 0.0))
+        if not enabled and gain_db == 0.0:
+            return None
+        from localdive.voice.agc import AutoGainControl
+
+        return AutoGainControl(enabled=enabled, input_gain_db=gain_db)
+
     def _load_recognizer(self):
         from localdive.voice.stt import load_stt
         from localdive.voice.vad import SpeechDetector
@@ -216,7 +242,10 @@ class VoiceSetup:
                 language=resolved["language"],
                 partial_interval=float(self._listen.get("partial_interval", 0.6)),
             ),
-            SpeechDetector(models.ensure_model(models.DEFAULT_VAD)),
+            SpeechDetector(
+                models.ensure_model(models.DEFAULT_VAD),
+                threshold=self._vad_threshold(),
+            ),
         )
 
     def _load_speaker(self):
@@ -224,12 +253,18 @@ class VoiceSetup:
         from localdive.voice.tts import make_tts
 
         resolved = self._resolved_voice()
+        device = self._configured_device(self._reply.get("output_device"))
+        player = (
+            AudioPlayer(device, self._echo.played)
+            if self._echo is not None
+            else AudioPlayer(device)
+        )
         return make_tts(
             self._engine,
             key=resolved["tts"],
             voice=self._reply.get("voice_name") or None,
             language=resolved["language"],
-            player=AudioPlayer(self._reply.get("output_device"), self._echo.played),
+            player=player,
         )
 
 

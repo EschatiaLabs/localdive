@@ -49,6 +49,12 @@ class Recognizer(Protocol):
     def begin(self) -> Utterance: ...
 
 
+class GainProcessor(Protocol):
+    def process(self, block: np.ndarray) -> np.ndarray: ...
+
+    def reset(self) -> None: ...
+
+
 class Sentences:
     """Cuts a stream of audio blocks into sentences and reports them with ``on_event``:
 
@@ -174,15 +180,17 @@ class Listener:
         self,
         sentences: Sentences,
         on_event: OnEvent,
-        echo: EchoFilter,
+        echo: EchoFilter | None = None,
         *,
         device: int | str | None = None,
+        agc: GainProcessor | None = None,
     ) -> None:
         self._sentences = sentences
         self._on_event = on_event
         self._echo = echo
+        self._agc = agc
         self._inbox: queue.SimpleQueue[
-            Callable[[], None] | tuple[np.ndarray, np.ndarray] | None
+            Callable[[], None] | tuple[np.ndarray, np.ndarray | None] | None
         ] = queue.SimpleQueue()
         self._microphone = Microphone(self._on_block, device)
         self._muted = False
@@ -212,7 +220,8 @@ class Listener:
         self._inbox.put(None)
 
     def _on_block(self, block: np.ndarray) -> None:
-        self._inbox.put((block, self._echo.reference(block.size)))
+        reference = self._echo.reference(block.size) if self._echo is not None else None
+        self._inbox.put((block, reference))
 
     def _reset_silence(self, *, notify: bool = False) -> None:
         self._silent_seconds = 0.0
@@ -236,6 +245,8 @@ class Listener:
         self._muted = muted
         self._reset_silence(notify=True)
         self._sentences.reset()
+        if self._agc is not None:
+            self._agc.reset()
         if muted:
             self._microphone.close()
         else:
@@ -258,8 +269,16 @@ class Listener:
                 if self._lost:
                     self._lost = False
                     self._on_event("microphone", "")
-                self._track_silence(item[0])
-                for block in self._echo.clean(*item):
+                heard, reference = item
+                self._track_silence(heard)
+                blocks = (
+                    self._echo.clean(heard, reference)
+                    if self._echo is not None and reference is not None
+                    else [heard]
+                )
+                for block in blocks:
+                    if self._agc is not None:
+                        block = self._agc.process(block)
                     self._sentences.feed(block)
 
     def _revive(self) -> None:

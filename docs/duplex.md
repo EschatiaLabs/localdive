@@ -72,9 +72,9 @@ The actuator checks cancellation between actions. A blocking operating-system ca
 
 ## Echo handling
 
-localdive subtracts its own reply speech from the microphone signal with a partitioned frequency-domain echo filter (`src/localdive/voice/echo.py`) that covers a 0.4 second tail. Its quality has not been measured. During TTS playback it also raises the VAD gate in automatic mode and compares the final transcript with the sentence being spoken. A transcript with token overlap of 0.6 or more is treated as speaker echo and dropped.
+localdive subtracts its own reply speech from the microphone signal with a partitioned frequency-domain echo filter (`src/localdive/voice/echo.py`) that covers a 0.4 second tail. It is on by default; its quality has not been measured. During TTS playback it also raises the VAD gate in automatic mode and compares the final transcript with the sentence being spoken. A transcript with token overlap of 0.6 or more is treated as speaker echo and dropped.
 
-Use headphones for reliable hands-free interruption. Speakers, room acoustics and microphone placement can still cause false interruptions or missed speech.
+Use headphones for the most reliable hands-free interruption. Speakers, room acoustics and microphone placement can still cause false interruptions or missed speech; set `listen.echo_cancellation = false` if you already use hardware echo cancellation or headphones.
 
 ## Event contract
 

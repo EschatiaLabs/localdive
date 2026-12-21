@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import re
 import sys
@@ -22,6 +23,8 @@ ROLES = ("brain", "eyes", "decider", "stt", "tts")
 # Enough for a screenshot, or for a plan with a long list of controls. Larger sizes cost memory:
 # qwen3.5:4b needs 3.7 GB with 8,192 tokens and 5.6 GB with 32,768.
 CONTEXTS = {"brain": 8192, "decider": 8192, "eyes": 4096}
+INPUT_GAIN_DB_RANGE = (-12.0, 24.0)
+VAD_THRESHOLD_RANGE = (0.05, 0.95)
 
 _DEFAULTS: dict[str, Any] = {
     "profile": "balanced",
@@ -49,8 +52,16 @@ _DEFAULTS: dict[str, Any] = {
         "barge_in": "auto",
         "partial_transcripts": True,
         "partial_interval": 0.6,
+        "input_device": "",
+        "agc": False,
+        "input_gain_db": 0.0,
+        "vad_threshold": 0.5,
+        "echo_cancellation": True,
     },
-    "reply": {"voice": True},
+    "reply": {
+        "voice": True,
+        "output_device": "",
+    },
     "hotkeys": {
         "push_to_talk": "ctrl+alt+space",
         "text_box": "ctrl+alt+l",
@@ -379,6 +390,58 @@ def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     return merged
 
 
+def clamp_input_gain_db(value: object, default: float = 0.0) -> float:
+    """Clamp ``listen.input_gain_db`` to the supported decibel range."""
+    if isinstance(value, bool):
+        return default
+    try:
+        numeric = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(numeric):
+        return default
+    low, high = INPUT_GAIN_DB_RANGE
+    return max(low, min(high, numeric))
+
+
+def clamp_vad_threshold(value: object, default: float = 0.5) -> float:
+    """Clamp ``listen.vad_threshold`` to the supported Silero VAD range."""
+    if isinstance(value, bool):
+        return default
+    try:
+        numeric = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(numeric):
+        return default
+    low, high = VAD_THRESHOLD_RANGE
+    return max(low, min(high, numeric))
+
+
+def _normalize_device_setting(value: object) -> int | str:
+    """Normalize a configured PortAudio device identifier for TOML storage."""
+    if value is None or isinstance(value, bool):
+        return ""
+    if isinstance(value, int):
+        return value
+    return str(value).strip()
+
+
+def _normalize_audio_settings(config: dict[str, Any]) -> dict[str, Any]:
+    """Validate and clamp ``[listen]`` and ``[reply]`` audio fields in place."""
+    listen = config.get("listen")
+    if isinstance(listen, dict):
+        listen["input_device"] = _normalize_device_setting(listen.get("input_device", ""))
+        listen["agc"] = bool(listen.get("agc", False))
+        listen["input_gain_db"] = clamp_input_gain_db(listen.get("input_gain_db", 0.0))
+        listen["vad_threshold"] = clamp_vad_threshold(listen.get("vad_threshold", 0.5))
+        listen["echo_cancellation"] = bool(listen.get("echo_cancellation", True))
+    reply = config.get("reply")
+    if isinstance(reply, dict):
+        reply["output_device"] = _normalize_device_setting(reply.get("output_device", ""))
+    return config
+
+
 def load_config(path: Path | None = None) -> dict[str, Any]:
     selected = path or config_path()
     stored: dict[str, Any] = {}
@@ -387,7 +450,7 @@ def load_config(path: Path | None = None) -> dict[str, Any]:
             stored = tomllib.load(handle)
     profile = str(stored.get("profile", _DEFAULTS["profile"]))
     defaults = profile_config(profile)
-    return _merge(defaults, _drop_old_defaults(stored, profile))
+    return _normalize_audio_settings(_merge(defaults, _drop_old_defaults(stored, profile)))
 
 
 def _drop_old_defaults(stored: dict[str, Any], profile: str) -> dict[str, Any]:
@@ -444,7 +507,8 @@ def save_config(config: dict[str, Any], path: Path | None = None) -> Path:
     """Save the profile and what differs from it, so new defaults reach the user later."""
     selected = path or config_path()
     profile = str(config.get("profile", _DEFAULTS["profile"]))
-    stored = {"profile": profile, **_changes(config, profile_config(profile))}
+    normalized = _normalize_audio_settings(deepcopy(config))
+    stored = {"profile": profile, **_changes(normalized, profile_config(profile))}
     removed: list[str] = []
     stored = _scrub_api_keys(stored, "", removed)
     for section in removed:

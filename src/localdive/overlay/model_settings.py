@@ -47,6 +47,7 @@ from PySide6.QtWidgets import (
     QStyle,
     QStyledItemDelegate,
     QStyleOptionViewItem,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -55,6 +56,7 @@ from localdive import config as config_module
 from localdive import gpu as gpu_module
 from localdive import install as install_module
 from localdive.overlay import strings, theme
+from localdive.overlay.audio_settings import AudioSettingsPanel, settings_tab_stylesheet
 from localdive.providers.detect import RuntimeInfo, detect_runtimes
 
 _ADAPTERS = ("deixis", "holo", "uitars", "qwen2.5-vl", "os-atlas", "generic-json")
@@ -652,24 +654,32 @@ class ModelSettingsDialog(QDialog):
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(10)
 
-        self.hint = QLabel(strings.text(self._locale, "settings_hint"), self)
+        self.tabs = QTabWidget(self)
+        models_tab = QWidget(self)
+        models_tab_layout = QVBoxLayout(models_tab)
+        models_tab_layout.setContentsMargins(0, 0, 0, 0)
+        models_tab_layout.setSpacing(10)
+
+        self.hint = QLabel(strings.text(self._locale, "settings_hint"), models_tab)
         self.hint.setObjectName("description")
         self.hint.setWordWrap(True)
-        layout.addWidget(self.hint)
+        models_tab_layout.addWidget(self.hint)
 
         runtime_bar = QHBoxLayout()
         runtime_bar.setContentsMargins(0, 0, 0, 0)
         runtime_bar.setSpacing(8)
-        self.runtime_status = QLabel("", self)
+        self.runtime_status = QLabel("", models_tab)
         self.runtime_status.setObjectName("description")
         self.runtime_status.setWordWrap(True)
         runtime_bar.addWidget(self.runtime_status, 1)
-        self.refresh_button = QPushButton(strings.text(self._locale, "settings_refresh"), self)
+        self.refresh_button = QPushButton(
+            strings.text(self._locale, "settings_refresh"), models_tab
+        )
         self.refresh_button.clicked.connect(self.refresh_runtimes)
         runtime_bar.addWidget(self.refresh_button)
-        layout.addLayout(runtime_bar)
+        models_tab_layout.addLayout(runtime_bar)
 
-        profile_card = QFrame(self)
+        profile_card = QFrame(models_tab)
         profile_card.setObjectName("settingsCard")
         profile_layout = QVBoxLayout(profile_card)
         profile_layout.setContentsMargins(14, 10, 14, 10)
@@ -707,9 +717,9 @@ class ModelSettingsDialog(QDialog):
         self.hardware_hint.setWordWrap(True)
         self.hardware_hint.setVisible(False)
         profile_layout.addWidget(self.hardware_hint)
-        layout.addWidget(profile_card)
+        models_tab_layout.addWidget(profile_card)
 
-        models_card = QFrame(self)
+        models_card = QFrame(models_tab)
         models_card.setObjectName("settingsCard")
         models_layout = QVBoxLayout(models_card)
         models_layout.setContentsMargins(14, 12, 14, 14)
@@ -800,12 +810,28 @@ class ModelSettingsDialog(QDialog):
             if role == "eyes":
                 model.currentTextChanged.connect(self._match_eyes_adapter)
 
-        layout.addWidget(models_card, 1)
+        models_tab_layout.addWidget(models_card, 1)
 
-        self.check_hint = QLabel(strings.text(self._locale, "settings_check_hint"), self)
+        self.check_hint = QLabel(strings.text(self._locale, "settings_check_hint"), models_tab)
         self.check_hint.setObjectName("description")
         self.check_hint.setWordWrap(True)
-        layout.addWidget(self.check_hint)
+        models_tab_layout.addWidget(self.check_hint)
+
+        self.audio_panel = AudioSettingsPanel(
+            self._locale,
+            self._config,
+            self,
+            palette=self._palette,
+        )
+        self.tabs.addTab(
+            models_tab,
+            strings.text(self._locale, "settings_tab_models").replace("&", "&&"),
+        )
+        self.tabs.addTab(
+            self.audio_panel,
+            strings.text(self._locale, "settings_tab_audio").replace("&", "&&"),
+        )
+        layout.addWidget(self.tabs, 1)
 
         button_row = QHBoxLayout()
         button_row.setContentsMargins(0, 4, 0, 0)
@@ -831,6 +857,7 @@ class ModelSettingsDialog(QDialog):
         layout.addLayout(button_row)
 
         _apply_dialog_theme(self, self._palette)
+        self.setStyleSheet(self.styleSheet() + settings_tab_stylesheet(self._palette))
 
         self.profile.currentIndexChanged.connect(self._load_profile)
         self._populate(self._config)
@@ -1337,6 +1364,7 @@ class ModelSettingsDialog(QDialog):
                 config.pop("decider", None)
             else:
                 config["decider"] = decider
+        self.audio_panel.apply_to_config(config)
         return config
 
     def _validate_models(self) -> bool:
@@ -1388,6 +1416,7 @@ class ModelSettingsDialog(QDialog):
         self.accept()
 
     def _teardown(self) -> None:
+        self.audio_panel.stop_mic_test()
         self._scan_timer.stop()
         self._scan_state.close()
         if self._check_dialog is not None:
