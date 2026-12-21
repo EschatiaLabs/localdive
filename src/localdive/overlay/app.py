@@ -216,6 +216,36 @@ class TrayController(QObject):
         return label
 
 
+class _TakeoverSlot:
+    """Thread-safe latest-value takeover slot decoupled from QObject."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._closed = False
+        self._pending: bool | None = None
+
+    def open(self) -> None:
+        with self._lock:
+            self._closed = False
+            self._pending = None
+
+    def put(self, active: bool) -> None:
+        with self._lock:
+            if not self._closed:
+                self._pending = bool(active)
+
+    def take(self) -> bool | None:
+        with self._lock:
+            value = self._pending
+            self._pending = None
+            return value
+
+    def close(self) -> None:
+        with self._lock:
+            self._closed = True
+            self._pending = None
+
+
 class _GlideState:
     """Thread-safe glide queue and lifecycle state decoupled from the QObject."""
 
@@ -434,6 +464,8 @@ class OverlayApp(QObject):
             queue.SimpleQueue()
         )
         self._events = session.bus.subscribe()
+        self._takeover_slot = _TakeoverSlot()
+        self._takeover = False
         self._started = False
         self._closing = False
         self._settings_open = False
@@ -547,11 +579,19 @@ class OverlayApp(QObject):
         self._started = True
         self._closing = False
         self._actions.reopen()
+        self._takeover_slot.open()
         actions = self._actions
+        takeover_slot = self._takeover_slot
         if self._application_bus is not None:
             self._unsubscribers = [
                 self._application_bus.on("instance.show", lambda **_: actions.post("show")),
                 self._application_bus.on("instance.stop", lambda **_: actions.post("quit")),
+                self._application_bus.on(
+                    "takeover",
+                    lambda active=False, **_: takeover_slot.put(bool(active)),
+                ),
+                self._application_bus.on("done", lambda **_: takeover_slot.put(False)),
+                self._application_bus.on("stop", lambda **_: takeover_slot.put(False)),
             ]
         if not self.pointer.layers:
             self.pointer.sync_screens()
@@ -572,6 +612,7 @@ class OverlayApp(QObject):
         self._actions.close()
         self._poll.stop()
         self._idle_timer.stop()
+        self._takeover_slot.close()
         active_dialog = self._active_dialog
         if active_dialog is not None:
             reject = getattr(active_dialog, "reject", None)
@@ -580,6 +621,8 @@ class OverlayApp(QObject):
         for unsubscribe in self._unsubscribers:
             unsubscribe()
         self._unsubscribers.clear()
+        self._takeover = False
+        self.pill.set_takeover(False)
         for child in self.findChildren(SessionOverlay):
             child.close()
         self.pointer.hide()
@@ -729,6 +772,9 @@ class OverlayApp(QObject):
         if self._closing:
             return
         self._drain_hotkey_results()
+        pending_takeover = self._takeover_slot.take()
+        if pending_takeover is not None:
+            self._set_takeover(pending_takeover)
         while True:
             try:
                 event = self._events.get_nowait()
@@ -773,10 +819,14 @@ class OverlayApp(QObject):
                 mic_muted=self._session_state["mic_muted"],
                 reply_voice=self._session_state["reply_voice"],
             )
-            if self._session_state["speaking"] or self._session_state["acting"]:
+            if "paused" in data:
+                self._set_takeover(bool(data["paused"]))
+            if self._session_state["speaking"] or self._session_state["acting"] or self._takeover:
                 self._wake()
             else:
                 self._schedule_idle()
+        elif event_type == "takeover":
+            self._set_takeover(bool(data.get("active", False)))
         elif event_type == "notice":
             message = str(data.get("message", ""))
             if message:
@@ -799,6 +849,7 @@ class OverlayApp(QObject):
             self._wake()
             self.pill.set_transcript(str(data.get("text", "")), final=True)
         elif event_type == "response.created":
+            self._set_takeover(False)
             self._wake()
             self.pill.begin_response(
                 str(data.get("response_id", "")),
@@ -840,11 +891,13 @@ class OverlayApp(QObject):
             self.pill.close_confirm(str(data.get("response_id", "")))
         elif event_type == "response.done":
             status = str(data.get("status", "completed"))
+            self._set_takeover(False)
             self.pill.finish_response(status)
             if status != "failed":
                 self._restore_state()
             self._schedule_idle()
         elif event_type == "error":
+            self._set_takeover(False)
             self._wake()
             self.pill.set_state("error")
             if not self.pill.reply.isVisible():
@@ -853,6 +906,20 @@ class OverlayApp(QObject):
                 str(data.get("message", strings.text(self.locale, "unknown_error")))
             )
             self.pill.finish_response("failed")
+
+    def _set_takeover(self, active: bool) -> None:
+        active = bool(active)
+        if active == self._takeover:
+            return
+        self._takeover = active
+        if active:
+            self._wake()
+            self.pill.set_takeover(True)
+        else:
+            self.pill.set_takeover(False)
+            self._restore_state()
+            if not (self._session_state["speaking"] or self._session_state["acting"]):
+                self._schedule_idle()
 
     def _restore_state(self) -> None:
         self.pill.set_session_state(**self._session_state)

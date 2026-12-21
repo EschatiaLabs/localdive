@@ -262,3 +262,21 @@ def test_a_new_request_clears_a_previous_stop(runtime: FakeRuntime) -> None:
     backend = LocalBackend(runtime)
     backend.reset_stop()
     assert not runtime.stop.stopped
+
+
+def test_takeover_events_forward_only_while_a_task_runs(
+    runtime: FakeRuntime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def run_task(goal: str, **_: Any) -> dict[str, Any]:
+        runtime.bus.emit("takeover", active=True)
+        runtime.bus.emit("takeover", active=False)
+        return {"ok": True, "summary": "Done"}
+
+    monkeypatch.setattr(api, "run_task", run_task)
+    _, events = run(LocalBackend(runtime))
+    assert events == [
+        ("takeover", {"active": True}),
+        ("takeover", {"active": False}),
+    ]
+    runtime.bus.emit("takeover", active=True)
+    assert len(events) == 2

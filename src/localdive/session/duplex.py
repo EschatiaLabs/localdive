@@ -70,7 +70,7 @@ class Backend(Protocol):
         confirm: Confirm | None,
         cancelled: threading.Event,
     ) -> dict[str, Any]:
-        """Act or show. emit reports command, result, pointer and say."""
+        """Act or show. emit reports command, result, pointer, say and takeover."""
 
     def answer(
         self, text: str, route: str, turns: Sequence[Turn], cancelled: threading.Event
@@ -196,6 +196,7 @@ class DuplexSession:
         self._speech: _Speech | None = None
 
         self._active: _Request | None = None
+        self._takeover = False
         self._waiting: deque[_Request] = deque()
         self._turns: deque[Turn] = deque(maxlen=HISTORY_TURNS)
         self._questions: list[_Question] = []
@@ -297,6 +298,7 @@ class DuplexSession:
             ),
             "thinking": request is not None and not acting and not request.response,
             "acting": acting,
+            "paused": self._takeover,
             "mic_muted": self._muted,
             "reply_voice": self.reply_voice,
             "voice": self._voice_state,
@@ -565,6 +567,7 @@ class DuplexSession:
     def _next_request(self) -> None:
         # A cancelled task may still hold the mouse, so the next one waits until it has ended.
         if self._active is None and self._waiting and not self._closing.is_set():
+            self._set_takeover(False)
             self._active = self._waiting.popleft()
             self._active.turns = tuple(self._turns)
             reset_stop = getattr(self.backend, "reset_stop", None)
@@ -632,6 +635,7 @@ class DuplexSession:
 
     def _ended(self) -> None:
         self._active = None
+        self._set_takeover(False)
         self._next_request()
 
     def _routed(self, request: _Request, route: str) -> None:
@@ -657,6 +661,16 @@ class DuplexSession:
             self._show(request, f"{data['text']}\n")
             self._say(request, data["text"])
             self._end_reply(request)
+        elif kind == "takeover":
+            self._set_takeover(bool(data.get("active", False)))
+
+    def _set_takeover(self, active: bool) -> None:
+        active = bool(active)
+        if active == self._takeover:
+            return
+        self._takeover = active
+        self._publish("takeover", active=active)
+        self._publish_state()
 
     def _ran(self, request: _Request, result: dict[str, Any]) -> None:
         ok, code = result.get("ok"), result.get("code")
@@ -707,6 +721,7 @@ class DuplexSession:
 
     def _finish(self, request: _Request, status: str) -> None:
         request.done = True
+        self._set_takeover(False)
         self._publish("response.done", response_id=request.response_id, status=status)
         self._publish_state()
 

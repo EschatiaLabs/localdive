@@ -553,6 +553,7 @@ def test_longest_locale_keeps_every_visible_control_and_label_in_bounds(qapp) ->
         "status_listening",
         "status_thinking",
         "status_acting",
+        "status_paused",
         "status_speaking",
         "status_error",
         "input_placeholder",
@@ -744,3 +745,140 @@ def test_the_places_of_the_bar_leave_out_its_empty_part(pill: Pill, pump) -> Non
     pill.move(pill.x() + 30, pill.y() - 20)
     assert pill.places.window[:2] == (window[0] + 30, window[1] - 20)
     assert pill.places.parts[0][:2] == (parts[0][0] + 30, parts[0][1] - 20)
+
+
+def test_takeover_pill_shows_distinct_paused_state_and_restores_previous_state(
+    pill: Pill,
+) -> None:
+    pill.set_state("acting")
+    assert not pill.takeover_active
+    assert not pill.takeover_pill.isVisible()
+
+    pill.set_takeover(True)
+    QTest.qWait(20)
+
+    assert pill.takeover_active is True
+    assert pill.in_use is True
+    assert pill.state == "paused"
+    assert pill._status_label.text() == "Paused"
+    assert pill._dot._color.name() == pill._p.paused.name()
+    assert pill._dot._color.name() != pill._p.acting.name()
+    assert pill.takeover_pill.isVisible()
+    assert pill.takeover_pill.text == "Paused (you are in control)"
+    assert pill.takeover_pill.accessibleName() == "Paused (you are in control)"
+    assert pill.takeover_pill.geometry().bottom() < pill._bar.geometry().top()
+    assert pill.mask().contains(pill.takeover_pill.geometry().center())
+
+    # Repeating set_takeover(True) is idempotent and keeps the saved resume state.
+    pill.set_takeover(True)
+    # Updating the underlying session state while paused does not flicker the visible state.
+    pill.set_session_state(
+        listening=True, speaking=False, acting=False, mic_muted=False, reply_voice=True
+    )
+    assert pill.state == "paused"
+    assert pill.takeover_pill.isVisible()
+
+    pill.set_takeover(False)
+    QTest.qWait(20)
+
+    assert pill.takeover_active is False
+    assert not pill.takeover_pill.isVisible()
+    assert pill.state == "listening"
+    assert pill._dot._color.name() == pill._p.listening.name()
+    assert not pill.mask().contains(pill.takeover_pill.geometry().center())
+
+
+def test_takeover_pill_anchors_above_reply_card_without_overlap(pill: Pill) -> None:
+    pill.begin_response("r1", "act")
+    pill.append_response_text("I found Send and will click it now.")
+    pill.set_actions([{"id": "c1", "kind": "click", "label": "Click Send"}])
+    pill.set_takeover(True)
+    QTest.qWait(20)
+
+    assert pill.reply.isVisible()
+    assert pill.takeover_pill.isVisible()
+    assert pill.takeover_pill.geometry().bottom() < pill.reply.geometry().top()
+    assert pill.reply.geometry().bottom() < pill._bar.geometry().top()
+    assert pill.rect().contains(pill.takeover_pill.geometry())
+
+    # When the reply card closes, the takeover pill settles cleanly above the bar.
+    pill.reply.reset()
+    QTest.qWait(20)
+    assert not pill.reply.isVisible()
+    assert pill.takeover_pill.isVisible()
+    assert pill.takeover_pill.geometry().bottom() < pill._bar.geometry().top()
+    assert pill._bar.geometry().top() - pill.takeover_pill.geometry().bottom() <= 6
+
+
+def test_takeover_pill_never_overlaps_a_tall_reply_card(qapp) -> None:
+    theme.set_reduced_motion(True)
+    widget = Pill(palette=theme.Palette.for_mode("dark"))
+    widget.place(FakeScreen(800, 340))
+    widget.show()
+    try:
+        widget.begin_response("r1", "answer")
+        widget.finish_response_text("Long line of response text. " * 40)
+        widget.reply._toggle_expanded()
+        widget.show_confirm("r1", "Proceed with this risky action?", ["Allow", "Deny"])
+        widget.set_takeover(True)
+        QTest.qWait(20)
+
+        assert widget.reply.isVisible()
+        assert widget.takeover_pill.isVisible()
+        assert widget.takeover_pill.geometry().bottom() < widget.reply.geometry().top()
+        assert not widget.takeover_pill.geometry().intersects(widget.reply.geometry())
+        assert widget.rect().contains(widget.takeover_pill.geometry())
+
+        # Also verify downward opening (when bar is near the top of the window).
+        widget._opens_up = False
+        widget._bar_top = 0
+        widget._arrange()
+        QTest.qWait(20)
+
+        assert widget.reply.geometry().bottom() < widget.takeover_pill.geometry().top()
+        assert not widget.takeover_pill.geometry().intersects(widget.reply.geometry())
+        assert widget.rect().contains(widget.takeover_pill.geometry())
+    finally:
+        widget.hide()
+        widget.deleteLater()
+        theme.set_reduced_motion(None)
+
+
+@pytest.mark.parametrize("locale", strings.SUPPORTED_LOCALES)
+def test_takeover_pill_localizes_and_fits_in_every_supported_locale(qapp, locale: str) -> None:
+    theme.set_reduced_motion(True)
+    widget = Pill(palette=theme.Palette.for_mode("dark"))
+    widget.set_locale(locale)
+    widget.place(FakeScreen())
+    widget.show()
+    widget.set_takeover(True)
+    QTest.qWait(20)
+
+    tp = widget.takeover_pill
+    expected_pill = strings.text(locale, "takeover_paused")
+    expected_status = strings.text(locale, "status_paused")
+    assert tp.isVisible()
+    assert tp.text == expected_pill
+    assert tp.accessibleName() == expected_pill
+    assert widget._status_label.text() == expected_status
+    assert widget.rect().contains(tp.geometry())
+
+    icon_box = tp.icon_rect()
+    text_box = tp.text_rect()
+    assert tp.body_rect.contains(icon_box)
+    assert tp.body_rect.contains(text_box)
+    assert not icon_box.intersects(text_box)
+    if tp.layoutDirection() is Qt.LayoutDirection.RightToLeft:
+        assert icon_box.left() > text_box.right()
+    else:
+        assert icon_box.right() < text_box.left()
+
+    # Compact screen still keeps the takeover pill inside the window width.
+    widget.place(FakeScreen(390, 844))
+    QTest.qWait(20)
+    assert tp.geometry().left() >= 0
+    assert tp.geometry().right() <= widget.width()
+
+    widget.hide()
+    widget.deleteLater()
+    theme.set_reduced_motion(None)
