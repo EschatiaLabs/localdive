@@ -906,9 +906,8 @@ class Executor:
             e for e in scene.elements
             if e.role in _FIELDS and any(SAME.get(w) == SEARCH for w in normal(e.name).split())
         ]  # fmt: skip
-        browser = scene.window is not None and _is_browser(scene.window)
         spot = spot_of(fields[0]) if fields else None
-        if spot is None and scene.window is not None and (command.target or not browser):
+        if spot is None and scene.window is not None:
             spot = self.finder.seen("search field", scene)[0]
         if spot is None and command.target:
             raise self.finder.missing("search field", scene)

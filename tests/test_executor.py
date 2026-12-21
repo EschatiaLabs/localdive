@@ -785,6 +785,42 @@ def test_text_goes_into_the_field(bench: Any) -> None:
     assert pane.controls[1].value == "Ada Lovelace"
 
 
+@pytest.mark.parametrize(
+    ("app", "title"),
+    [
+        ("Spotify", "Spotify"),
+        *(
+            (browser, page)
+            for browser in ("Chrome", "Firefox", "Edge")
+            for page in ("Spotify", "YouTube", "Gmail", "WhatsApp", "Facebook")
+        ),
+    ],
+)
+def test_search_uses_a_page_field_that_is_not_named_search(
+    bench: Any, app: str, title: str
+) -> None:
+    pane = Pane(1, title, app=app)
+    field = Control("textbox", "Find", (20, 10, 200, 30))
+    pane.controls.append(field)
+
+    def enter(keys: tuple[str, ...]) -> None:
+        if keys == ("enter",):
+            pane.typed = "results"
+
+    pane.on_key = enter
+    desk = bench(pane)
+    desk.desktop.sees["search field"] = (
+        pane.box[0] + field.box[0] + field.box[2] // 2,
+        pane.box[1] + field.box[1] + field.box[3] // 2,
+    )
+
+    result = desk.executor().run(Command("search", text="funny videos"))
+
+    assert result.ok
+    assert field.value == "funny videos"
+    assert pane.typed == "results"
+
+
 def labelled(desk: Bench, pane: Pane, label: str, control: Control) -> None:
     """Without a control tree: the bare name is the text beside the control, as on most pages."""
     x, y, width, height = control.box
