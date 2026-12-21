@@ -29,6 +29,9 @@ The last line sums it up. The exit code is `1` when there is something to fix.
 |---|---|
 | `System` | Your system, Python and localdive version. Put this line in a bug report. |
 | `Display` | Linux only. Use an X11 session. Wayland lets localdive see and control only a part of the desktop. |
+| `X11 compositor` | Linux/X11 only. Install and start a compositing manager such as `picom` or `xcompmgr` for translucent overlay windows. |
+| `Model of the brain`, `Model of the eyes`, `Model of the decider` | With `--quick`, a missing model is not installed. Run `localdive models pull <profile>` to install the configured profile. |
+| `Voice` | Only checked with `--voice`. Run `localdive doctor --voice` to check voice models and microphone. |
 | `Windows input` | Windows only. Apps that run as administrator ignore localdive unless it runs as administrator too. |
 | `Overlay` | Qt starts. The fix names the missing package or system library. |
 | `Configuration` | The config file cannot be read. Correct the line it names, or run `localdive setup --yes`. Your old file is kept next to the new one. |
