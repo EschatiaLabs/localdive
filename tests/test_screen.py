@@ -1,16 +1,25 @@
 import base64
 import ctypes
 import sys
+from contextlib import contextmanager
 from io import BytesIO
 from types import ModuleType, SimpleNamespace
+from typing import Any
 
 import pytest
 from PIL import Image
 
 from localdive.grounding.answer import point_from
 from localdive.grounding.grounder import close_up
+from localdive.interfaces import Shot
 from localdive.perception import screen
-from localdive.perception.screen import MSSScreen, capture_for, downscale, png_base64
+from localdive.perception.screen import (
+    MSSScreen,
+    capture_for,
+    capture_place,
+    downscale,
+    png_base64,
+)
 from localdive.perception.windows import NoWindows, Window
 
 
@@ -88,6 +97,50 @@ def test_capture_for_chooses_the_monitor_of_the_window() -> None:
 
     pinned = MSSScreen(backend=backend, cursor=lambda: (0, 0), monitor=1)
     assert capture_for(pinned, window).monitor == 1
+
+
+class CountingMSS(MSSScreen):
+    """Counts how many mss sessions a capture opens."""
+
+    def __init__(self, backend: FakeMSS) -> None:
+        super().__init__(backend=backend, cursor=lambda: (0, 0))
+        self.sessions = 0
+
+    @contextmanager
+    def _session(self) -> Any:
+        self.sessions += 1
+        with super()._session() as backend:
+            yield backend
+
+
+def test_capture_at_uses_one_mss_session() -> None:
+    client = CountingMSS(FakeMSS())
+
+    shot = client.capture_at((2000, 100))
+
+    assert shot.monitor == 2
+    assert client.sessions == 1
+
+
+def test_capture_place_works_for_screens_without_monitor_at() -> None:
+    class GenericScreen:
+        pinned_monitor = None
+
+        def __init__(self) -> None:
+            self.requested: list[int | None] = []
+
+        def capture(self, monitor: int | None = None) -> Shot:
+            self.requested.append(monitor)
+            if monitor == 2:
+                return Shot(Image.new("RGB", (1920, 1080), "white"), 2, (1920, 0), 1.0)
+            return Shot(Image.new("RGB", (1920, 1080), "white"), 1, (0, 0), 1.0)
+
+    client = GenericScreen()
+
+    shot = capture_place(client, (2000, 100))
+
+    assert shot.monitor == 2
+    assert client.requested == [None, 1, 2]
 
 
 def test_downscale_returns_model_coordinate_factor() -> None:

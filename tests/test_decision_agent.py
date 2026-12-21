@@ -3,7 +3,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from PIL import Image
@@ -62,6 +62,9 @@ class FakeElements:
 
 
 class FakeScreen:
+    def monitor_at(self, place: tuple[int, int]) -> int:
+        return 1
+
     def capture(self, monitor: int | None = None) -> Shot:
         return Shot(Image.new("RGB", (100, 100), "white"), 1, (0, 0), 1.0)
 
@@ -81,6 +84,23 @@ class FakeGrounder:
 class FakeWindows:
     def target(self) -> Window | None:
         return Window(7, title="Editor", app="TestApp", box=(0, 0, 400, 300))
+
+
+class MonitorScreen(FakeScreen):
+    def __init__(self) -> None:
+        self.requested: list[int | None] = []
+
+    def monitor_at(self, place: tuple[int, int]) -> int:
+        return 2
+
+    def capture(self, monitor: int | None = None) -> Shot:
+        self.requested.append(monitor)
+        return Shot(Image.new("RGB", (100, 100), "white"), monitor or 1, (0, 0), 1.0)
+
+
+class MonitorWindows(FakeWindows):
+    def target(self) -> Window | None:
+        return Window(7, title="Editor", app="TestApp", box=(2000, 100, 400, 300))
 
 
 class RecordingActuator:
@@ -164,13 +184,15 @@ def make_loop(
     bus: EventBus | None = None,
     policy: SafetyPolicy | None = None,
     log_path: Path | None = None,
+    screen: FakeScreen | None = None,
+    windows: Any = None,
 ) -> tuple[DecisionLoop, RecordingActuator, FakeDecider]:
     decider = FakeDecider(choices, confidence)
     actuator = RecordingActuator()
     loop = DecisionLoop(
         decider=decider,
         elements=source,
-        screen=FakeScreen(),
+        screen=screen or FakeScreen(),
         grounder=grounder or FakeGrounder(),
         actuator=actuator,
         brain=brain,
@@ -181,7 +203,7 @@ def make_loop(
         policy=policy,
         sleep=lambda seconds: None,
         log_path=log_path,
-        windows=FakeWindows(),
+        windows=cast(Any, windows or FakeWindows()),
     )
     return loop, actuator, decider
 
@@ -205,6 +227,20 @@ def test_dark_mode_switch_uses_accessibility_element() -> None:
     assert decider.calls[1][1]["e0"] == 'turn off switch "Dark mode"'
     assert decider.calls[0][0]["step"] == "1 of 25"
     assert decider.images[0] is not None
+
+
+def test_decision_loop_captures_the_monitor_of_the_active_window() -> None:
+    button = Element(0, "button", "Compose", None, (10, 20, 30, 40))
+    source = FakeElements(snapshot_with(button))
+    screen = MonitorScreen()
+    loop, _, _ = make_loop(
+        source, ["e0", "done"], screen=screen, windows=MonitorWindows()
+    )
+
+    result = loop.run("Click Compose")
+
+    assert result.ok
+    assert screen.requested[0] == 2
 
 
 def test_accessibility_click_publishes_point_before_input() -> None:

@@ -44,6 +44,7 @@ from localdive.grounding.ensemble import EnsembleGrounder
 from localdive.grounding.grounder import VLMLocator
 from localdive.interfaces import Grounder, ModelError, Screen, Shot
 from localdive.perception.change import difference, wait_until_still
+from localdive.perception.screen import capture_place
 from localdive.perception.windows import Window, WindowSource
 from localdive.safety.killswitch import KillSwitch
 
@@ -51,7 +52,6 @@ How = Literal["", "accessibility", "eyes", "keyboard", "system"]
 
 _LOOKS = 3
 _AGAIN_S = 1.0
-_MONITORS = 16
 #: The ring of localdive covers a whole monitor and lets every click through. Its bar does not.
 _RING_SIZE = 600_000
 
@@ -219,19 +219,7 @@ class Finder:
 
     def _aim(self, place: Place | None) -> Shot:
         """Take this picture and the next ones on the monitor that shows the place."""
-        pinned = getattr(self.screen, "pinned_monitor", None)
-        if pinned is not None:
-            shot = self.screen.capture(pinned)
-            self.capture = partial(self.screen.capture, shot.monitor)
-            return shot
-        shot = self.screen.capture()
-        for monitor in range(1, _MONITORS):
-            if place is None or holds(desktop_box(shot), place):
-                break
-            try:
-                shot = self.screen.capture(monitor)
-            except ValueError:
-                break
+        shot = capture_place(self.screen, place)
         self.capture = partial(self.screen.capture, shot.monitor)
         return shot
 
