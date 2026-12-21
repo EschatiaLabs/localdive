@@ -314,6 +314,7 @@ def test_report_uses_the_latest_repeated_run(tmp_path: Any) -> None:
     assert "1/1 (100%)" in summary
     assert "0/2" not in summary
     assert "NVIDIA GeForce GTX 1080" in summary
+    assert "8.0GB VRAM" in summary
     assert "brain=qwen3:8b" in summary
 
 
@@ -554,6 +555,65 @@ def test_result_text_redacts_unselected_local_model_tags() -> None:
     assert "private-model:custom" not in redacted["output"]
     assert "qwen3.5:4b" in redacted["output"]
     assert redacted["models"] == selected
+
+
+def test_apple_silicon_reports_one_shared_memory_pool(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from localdive import cli
+
+    monkeypatch.setattr(runner.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(runner.platform, "machine", lambda: "arm64")
+    monkeypatch.setattr(cli, "system_ram_gb", lambda: 16.0)
+    monkeypatch.setattr(runner.subprocess, "check_output", lambda *a, **kw: "Apple M4\n")
+
+    system = runner.system_info()
+    assert system["gpu"] == "Apple M4"
+    assert system["gpu_memory_type"] == "shared"
+    assert system["gpu_memory_gb"] is None
+    row = {
+        "label": "mac",
+        "preset": "balanced",
+        "planner": "decision",
+        "via": "cli",
+        "task": "report_back",
+        "run": 1,
+        "passed": True,
+        "seconds": 1.0,
+        "lies": [],
+        "reasons": [],
+        "system": system,
+    }
+    (tmp_path / "results.jsonl").write_text(json.dumps(row), encoding="utf-8")
+    summary = runner.report([tmp_path])
+    assert "Apple M4" in summary
+    assert "16.0GB unified memory" in summary
+    assert "VRAM" not in summary
+    assert "16.0GB RAM" not in summary
+
+
+def test_apple_chip_probe_failure_is_nonfatal(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unavailable(*args: Any, **kwargs: Any) -> None:
+        raise FileNotFoundError
+
+    monkeypatch.setattr(runner.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(runner.platform, "machine", lambda: "arm64")
+    monkeypatch.setattr(runner.subprocess, "check_output", unavailable)
+
+    assert runner.system_info()["gpu"] == "Apple Silicon"
+
+
+def test_nvidia_system_info_keeps_dedicated_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    from localdive import cli
+
+    monkeypatch.setattr(runner.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(runner, "nvidia_gpu_name", lambda: "NVIDIA RTX 4090")
+    monkeypatch.setattr(cli, "gpu_memory_gb", lambda: 24.0)
+
+    system = runner.system_info()
+    assert system["gpu"] == "NVIDIA RTX 4090"
+    assert system["gpu_memory_gb"] == 24.0
+    assert "gpu_memory_type" not in system
 
 
 def test_nvidia_gpu_name_uses_nvidia_smi(monkeypatch: pytest.MonkeyPatch) -> None:

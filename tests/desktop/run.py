@@ -383,21 +383,42 @@ def processor_name() -> str:
 
 def system_info() -> dict[str, Any]:
     """Collect OS, CPU, RAM, and GPU memory details for a benchmark row."""
+    os_name = platform.system().lower()
+    apple = os_name == "darwin" and platform.machine() == "arm64"
     ram_gb = 0.0
     gpu_gb = 0.0
     with contextlib.suppress(Exception):
         from localdive.cli import gpu_memory_gb, system_ram_gb
 
         ram_gb = float(system_ram_gb())
-        gpu_gb = float(gpu_memory_gb())
-    return {
-        "os": platform.system().lower(),
+        if not apple:
+            gpu_gb = float(gpu_memory_gb())
+    info: dict[str, Any] = {
+        "os": os_name,
         "os_version": platform.version(),
         "cpu": processor_name(),
         "ram_gb": round(ram_gb, 1),
-        "gpu": nvidia_gpu_name(),
-        "gpu_memory_gb": round(gpu_gb, 1),
+        "gpu": apple_chip_name() if apple else nvidia_gpu_name(),
+        "gpu_memory_gb": None if apple else round(gpu_gb, 1),
     }
+    if apple:
+        # The GPU shares the memory already counted in ram_gb.
+        info["gpu_memory_type"] = "shared"
+    return info
+
+
+def apple_chip_name() -> str:
+    """Identify the integrated GPU by its Apple Silicon chip."""
+    try:
+        name = subprocess.check_output(
+            ["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return "Apple Silicon"
+    return name.strip() or "Apple Silicon"
 
 
 def nvidia_gpu_name() -> str | None:
@@ -777,9 +798,11 @@ def report(folders: list[Path]) -> str:
             hardware_parts.extend(
                 str(system[key]) for key in ("cpu", "gpu") if system.get(key)
             )
+            shared = system.get("gpu_memory_type") == "shared"
             if system.get("ram_gb"):
-                hardware_parts.append(f"{system['ram_gb']}GB RAM")
-            if system.get("gpu_memory_gb"):
+                label = "unified memory" if shared else "RAM"
+                hardware_parts.append(f"{system['ram_gb']}GB {label}")
+            if not shared and system.get("gpu_memory_gb"):
                 hardware_parts.append(f"{system['gpu_memory_gb']}GB VRAM")
             hardware = " / ".join(hardware_parts)
             models = row.get("models") or {}
