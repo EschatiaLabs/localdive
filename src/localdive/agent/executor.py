@@ -61,7 +61,16 @@ from localdive.agent.targets import (
     window_named,
 )
 from localdive.events import EventBus
-from localdive.interfaces import Actuator, Brain, Grounder, Overlay, Point, Screen, Shot
+from localdive.interfaces import (
+    Actuator,
+    Brain,
+    Grounder,
+    ModelError,
+    Overlay,
+    Point,
+    Screen,
+    Shot,
+)
 from localdive.perception.change import difference, wait_until_still
 from localdive.perception.screen import downscale
 from localdive.perception.windows import Window, WindowSource
@@ -902,13 +911,20 @@ class Executor:
     def _do_search(self, command: Command) -> StepResult:
         """Use the search field of the window. Without one, search the web."""
         scene, text = self._look(), command.text
+        browser = scene.window is not None and _is_browser(scene.window)
         fields = [
             e for e in scene.elements
             if e.role in _FIELDS and any(SAME.get(w) == SEARCH for w in normal(e.name).split())
         ]  # fmt: skip
         spot = spot_of(fields[0]) if fields else None
-        if spot is None and scene.window is not None:
-            spot = self.finder.seen("search field", scene)[0]
+        has_field = any(e.role in _FIELDS for e in scene.elements)
+        if spot is None and scene.window is not None and (
+            not browser or command.target or has_field
+        ):
+            try:
+                spot = self.finder.seen("search field", scene)[0]
+            except ModelError:
+                spot = None
         if spot is None and command.target:
             raise self.finder.missing("search field", scene)
         if self.policy.dry_run:
