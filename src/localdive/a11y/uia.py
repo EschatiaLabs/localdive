@@ -24,6 +24,7 @@ from localdive.a11y.types import Element, Snapshot
 from localdive.perception.windows import Window, WindowSource, make_windows
 
 _CHECKED_ROLES = {"checkbox", "radio", "switch"}
+_SELECTED_ROLES = {"tab", "listitem", "treeitem"}
 _VALUE_ROLES = {"combobox", "slider", "textbox"}
 _CACHE_PROPERTIES = (
     "UIA_NamePropertyId",
@@ -320,13 +321,21 @@ class UiaSource:
             enabled=enabled,
             focused=focused,
             checked=self._checked(node, role),
+            selected=self._selected(node, role),
             visible=visible,
             closes_window=in_title_bar and is_title_bar_close(role, name),
         )
 
-    def _property(self, node: Any, name: str) -> Any | None:
+    def _property(self, node: Any, name: str, *, ignore_default: bool = False) -> Any | None:
         try:
-            return node.GetCachedPropertyValue(getattr(self._definitions, name))
+            property_id = getattr(self._definitions, name)
+            if ignore_default and hasattr(node, "GetCachedPropertyValueEx"):
+                value = node.GetCachedPropertyValueEx(property_id, True)
+                not_supported = getattr(self._automation, "ReservedNotSupportedValue", None)
+                if not_supported is not None and value == not_supported:
+                    return None
+                return value
+            return node.GetCachedPropertyValue(property_id)
         except Exception:
             return None
 
@@ -344,5 +353,15 @@ class UiaSource:
             return bool(state)
         selected = self._property(node, "UIA_SelectionItemIsSelectedPropertyId")
         if selected in {False, True}:
+            return bool(selected)
+        return None
+
+    def _selected(self, node: Any, role: str) -> bool | None:
+        if role not in _SELECTED_ROLES:
+            return None
+        selected = self._property(
+            node, "UIA_SelectionItemIsSelectedPropertyId", ignore_default=True
+        )
+        if isinstance(selected, int) and selected in {0, 1}:
             return bool(selected)
         return None
