@@ -609,6 +609,110 @@ def test_model_settings_dialog_is_parented_to_the_pill(qapp, backdrop, monkeypat
     pill.deleteLater()
 
 
+def test_open_model_settings_guards_reentrancy_closing_pill_collapse_and_cleanup(
+    qapp, backdrop, monkeypatch
+) -> None:
+    app, _session = idle_app(backdrop)
+    opened: list[str] = []
+    deleted: list[str] = []
+    in_use_during_settings: list[bool] = []
+    collapsed_during_settings: list[bool] = []
+
+    class StubSettings:
+        quick_check_requested = True
+
+        def __init__(self, _locale: str, _parent: QWidget) -> None:
+            opened.append("settings")
+
+        def exec(self) -> int:
+            in_use_during_settings.append(app.pill.in_use)
+            # Re-entrant call while settings is open must be ignored.
+            app._open_model_settings()
+            app._fold_when_unused()
+            collapsed_during_settings.append(app.pill.is_collapsed)
+            return 1
+
+        def deleteLater(self) -> None:  # noqa: N802
+            deleted.append("settings")
+
+    class StubCheck:
+        def __init__(self, _locale: str, _parent: QWidget) -> None:
+            opened.append("check")
+
+        def exec(self) -> int:
+            in_use_during_settings.append(app.pill.in_use)
+            return 0
+
+        def deleteLater(self) -> None:  # noqa: N802
+            deleted.append("check")
+
+    monkeypatch.setattr(model_settings, "ModelSettingsDialog", StubSettings)
+    monkeypatch.setattr(model_settings, "ModelCheckDialog", StubCheck)
+
+    app._open_model_settings()
+
+    assert opened == ["settings", "check"]
+    assert deleted == ["settings", "check"]
+    assert in_use_during_settings == [True, True]
+    assert collapsed_during_settings == [False]
+    assert app._settings_open is False
+
+    # Closing aborts opening settings and prevents follow-up check launch.
+    opened.clear()
+    app.close()
+    app._open_model_settings()
+    assert opened == []
+
+
+def test_cross_thread_hotkey_and_bus_callbacks_drain_safely(qapp, backdrop, pump) -> None:
+    bus = ApplicationEventBus()
+    session = FakeSession()
+    hotkeys: list[FakeHotkeys] = []
+
+    def make_hotkeys(toggle, cancel):
+        instance = FakeHotkeys(toggle, cancel)
+        hotkeys.append(instance)
+        return instance
+
+    pill = Pill()
+    app = OverlayApp(
+        session,
+        pill=pill,
+        pointer=PointerOverlay(screens=[FakeScreen()], parent=backdrop),
+        application_bus=bus,
+        hotkeys_factory=make_hotkeys,
+    )
+    app.start()
+    pump(0.05)
+
+    worker_errors: list[BaseException] = []
+
+    def fire_from_worker() -> None:
+        try:
+            hotkeys[0].toggle()
+            hotkeys[0].cancel()
+            bus.emit("instance.show")
+        except BaseException as exc:  # noqa: BLE001
+            worker_errors.append(exc)
+
+    thread = threading.Thread(target=fire_from_worker, daemon=True)
+    thread.start()
+    thread.join(2)
+    wait_for(
+        lambda: session.cancel_count == 1 and pill.isVisible(),
+        pump,
+        "cross-thread control actions were not drained",
+    )
+    assert worker_errors == []
+
+    app.close()
+    # Late worker callbacks after close must be safely ignored.
+    late = threading.Thread(target=hotkeys[0].cancel, daemon=True)
+    late.start()
+    late.join(2)
+    assert session.cancel_count == 1
+
+
 def test_late_hotkey_start_does_not_touch_a_closed_overlay(
     qapp, backdrop, monkeypatch
 ) -> None:

@@ -1,5 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import httpx
 
@@ -9,6 +9,7 @@ class RuntimeInfo:
     runtime: str
     base_url: str
     models: list[str]
+    model_sizes: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -61,4 +62,16 @@ def _ask(client: httpx.Client, spec: _RuntimeSpec) -> RuntimeInfo | None:
     if spec.name == "llama.cpp" and (not entries or "loaded" in entries[0]):
         server = replace(server, runtime="mlx-vlm")
     names = [entry[name_key] for entry in entries if isinstance(entry.get(name_key), str)]
-    return replace(server, models=names)
+    sizes = (
+        {
+            entry[name_key]: entry["size"]
+            for entry in entries
+            if isinstance(entry.get(name_key), str)
+            and isinstance(entry.get("size"), int)
+            and not isinstance(entry.get("size"), bool)
+            and entry["size"] > 0
+        }
+        if spec.name == "ollama"
+        else {}
+    )
+    return replace(server, models=names, model_sizes=sizes)

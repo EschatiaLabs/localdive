@@ -54,6 +54,8 @@ def test_bar_has_the_duplex_controls_and_accessible_names(pill: Pill) -> None:
     assert pill._mic.accessibleName() == "Mute microphone"
     assert pill._voice.accessibleName() == "Reply voice"
     assert pill._settings.accessibleName() == strings.text(pill._locale, "settings_models")
+    assert pill._settings.toolTip() == strings.text(pill._locale, "settings_title")
+    assert not pill._settings.icon().isNull()
     assert pill._field.accessibleName() == "Message localdive"
     assert pill._close.accessibleName() == "Close localdive"
     assert pill._field.placeholderText() == "Type a request"
@@ -63,6 +65,34 @@ def test_bar_has_the_duplex_controls_and_accessible_names(pill: Pill) -> None:
     pill.settings_requested.connect(lambda: opened.append(True))
     pill._settings.click()
     assert opened == [True]
+
+
+def test_settings_button_paints_custom_gear_instead_of_qt_logo(qapp) -> None:
+    for mode in ("dark", "light"):
+        widget = Pill(palette=theme.Palette.for_mode(mode))
+        qt_logo = (
+            widget.style()
+            .standardIcon(QStyle.StandardPixmap.SP_TitleBarMenuButton)
+            .pixmap(18, 18)
+            .toImage()
+        )
+        gear = widget._settings.icon().pixmap(18, 18).toImage()
+        assert not gear.isNull()
+        assert gear != qt_logo
+        widget.set_locale("de")
+        assert widget._settings.toolTip() == strings.text("de", "settings_title")
+        widget.deleteLater()
+
+
+def test_open_modal_dialog_keeps_pill_in_use_and_blocks_collapse(pill: Pill) -> None:
+    pill.set_dialog_open(True)
+    assert pill.in_use is True
+    pill.collapse_to_orb()
+    assert pill.is_collapsed is False
+
+    pill.set_dialog_open(False)
+    pill.collapse_to_orb()
+    assert pill.is_collapsed is True
 
 
 def test_compact_bar_keeps_settings_and_hides_transcript(qapp) -> None:
