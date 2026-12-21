@@ -76,7 +76,7 @@ Check the expected loopback endpoint:
 - Ollama: port `11434`.
 - LM Studio: port `1234`.
 - llama.cpp or mlx-vlm: port `8080`.
-- vLLM: port `8000`.
+- vLLM or Rapid-MLX: port `8000`.
 
 Only one runtime can be detected at a shared port. For a server on another port, set `brain.base_url` and `eyes.base_url` in the configuration. Confirm that each model identifier matches the server exactly.
 

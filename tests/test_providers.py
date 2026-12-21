@@ -289,6 +289,26 @@ def test_the_two_servers_on_port_8080_are_told_apart(
     )
 
 
+@pytest.mark.parametrize(
+    ("answer", "runtime"),
+    [
+        ({"data": [{"id": "org/a", "owned_by": "vllm"}]}, "vllm"),
+        ({"data": [{"id": "org/a-4bit", "owned_by": "rapid-mlx"}]}, "rapid-mlx"),
+    ],
+)
+def test_the_two_servers_on_port_8000_are_told_apart(answer: dict[str, Any], runtime: str) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.port == 8000:
+            return httpx.Response(200, json=answer)
+        raise httpx.ConnectError("offline", request=request)
+
+    found = detect_runtimes(transport=httpx.MockTransport(handler))
+
+    assert [(item.runtime, item.base_url, item.models) for item in found] == [
+        (runtime, "http://127.0.0.1:8000/v1", [answer["data"][0]["id"]])
+    ]
+
+
 def test_all_ports_are_asked_at_the_same_time() -> None:
     together = threading.Barrier(4, timeout=5)
 
@@ -314,6 +334,21 @@ def test_an_address_works_without_http_in_front(runtime: str) -> None:
 
     assert caught.value.kind == "unreachable"
     assert hosts == ["http://192.0.2.7:1234"]
+
+
+def test_rapid_mlx_runtime_defaults_to_its_port() -> None:
+    hosts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        hosts.append(f"{request.url.scheme}://{request.url.netloc.decode()}")
+        raise httpx.ConnectError("down", request=request)
+
+    settings = {"runtime": "rapid-mlx", "model": "a"}
+    with pytest.raises(ProviderError) as caught:
+        make_brain(settings, transport=httpx.MockTransport(handler)).step([], [])
+
+    assert caught.value.kind == "unreachable"
+    assert set(hosts) == {"http://127.0.0.1:8000"}
 
 
 @pytest.mark.parametrize(

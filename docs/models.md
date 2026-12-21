@@ -207,6 +207,9 @@ localdive detects these loopback servers:
 | llama.cpp | `http://127.0.0.1:8080/v1` |
 | mlx-vlm | `http://127.0.0.1:8080/v1` |
 | vLLM | `http://127.0.0.1:8000/v1` |
+| Rapid-MLX | `http://127.0.0.1:8000/v1` |
+
+vLLM and Rapid-MLX share port `8000`; localdive tells them apart by the `owned_by` field of `/v1/models`. Start Rapid-MLX with `rapid-mlx --no-telemetry serve <model> --port 8000`. `--no-telemetry` turns off its anonymous usage metadata for that run.
 
 For another server, open the configuration with `localdive config edit` and set `base_url` explicitly. The model value must match the identifier served by that endpoint.
 

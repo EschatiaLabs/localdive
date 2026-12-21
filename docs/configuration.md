@@ -153,7 +153,7 @@ The `brain` section configures the language client. With the default decision pl
 | `brain.prefer_ipv4` | Boolean, `false` | Bind outbound HTTP sockets to IPv4 (`0.0.0.0`) to avoid IPv6 connect-timeout stalls on dual-stack hosts with unreachable AAAA records |
 | `brain.timeout` | Float, `60.0` | Request timeout in seconds |
 
-Known runtime names are `ollama`, `lmstudio`, `llama.cpp`, `mlx-vlm` and `vllm`. A custom runtime requires `base_url`.
+Known runtime names are `ollama`, `lmstudio`, `llama.cpp`, `mlx-vlm`, `vllm` and `rapid-mlx`. A custom runtime requires `base_url`.
 
 ## Eyes keys
 
