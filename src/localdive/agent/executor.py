@@ -645,11 +645,15 @@ class Executor:
             self._hit(scene, spot)
         ready = _in_front(self.finder.now())
         after = self._write(ready, text)
-        if after is None:
+        fallback = after is None
+        if fallback:
             # Some windows (Spotify's search field) update without a picture change that the
             # change detector sees, so look at what is actually on screen once more.
             after = self.finder.now()
-        if after is None or (spot is not None and not self._arrived(ready, after, spot, text)):
+        if after is None or (
+            spot is not None
+            and not self._arrived(ready, after, spot, text, fallback=fallback)
+        ):
             raise _unproven(
                 f"I typed into {where}, but the text did not arrive there.",
                 "The field may not take text right now, or it changes what is typed.",
@@ -658,13 +662,23 @@ class Executor:
             True, f"Typed {_quoted(text)} into {where}.", changed=True, how=how, point=point
         )
 
-    def _arrived(self, before: Scene, after: Scene, spot: Spot, text: str) -> bool:
+    def _arrived(
+        self, before: Scene, after: Scene, spot: Spot, text: str, *, fallback: bool = False
+    ) -> bool:
         """Whether a text is in its field now. It can also land in the field that had the caret."""
         value = self._value(spot, after)
-        if value is not None:
-            return _contains(value, text)
-        if any(element.value and _contains(element.value, text) for element in after.elements):
+        if value is not None and _contains(value, text):
             return True
+        if fallback and any(
+            element.role in _FIELDS
+            and element.focused
+            and element.value is not None
+            and _contains(element.value, text)
+            for element in after.elements
+        ):
+            return True
+        if value is not None:
+            return False
         left, _, width, _ = after.box or desktop_box(after.shot)
         line = spot.box or (left, spot.place[1] - 14, width, 28)
         if difference(before.shot, after.shot, line):

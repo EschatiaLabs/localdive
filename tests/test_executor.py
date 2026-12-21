@@ -940,6 +940,55 @@ def test_text_that_does_not_arrive_is_no_success(bench: Any) -> None:
     assert (result.ok, result.code) == (False, "unverified")
 
 
+def test_silent_field_update_is_accepted_from_a_fresh_read(bench: Any) -> None:
+    pane = form()
+    desk = bench(pane)
+    executor = desk.executor()
+
+    def write(scene: Any, text: str) -> None:
+        pane.controls[1].value = text
+        return None
+
+    executor._write = write
+    commands = parse("Type Ada into the City field")
+    assert commands
+    result = executor.run(commands[0])
+
+    assert result.ok
+    assert pane.controls[1].value == "Ada"
+
+
+def test_silent_update_in_the_focused_field_is_accepted(bench: Any) -> None:
+    pane = form()
+    desk = bench(pane)
+    executor = desk.executor()
+
+    def write(scene: Any, text: str) -> None:
+        pane.focused = pane.controls[0]
+        pane.controls[0].value = text
+        return None
+
+    executor._write = write
+    commands = parse("Type Ada into the City field")
+    assert commands
+    result = executor.run(commands[0])
+
+    assert result.ok
+    assert pane.controls[0].value == "Ada"
+
+
+def test_other_text_on_screen_is_not_a_typed_field(bench: Any) -> None:
+    pane = form()
+    pane.controls.append(Control("textbox", "Notes", (20, 340, 200, 30), value="Ada"))
+    desk = bench(pane)
+    desk.desktop.type_text = lambda text: None
+
+    result = desk.say("Type Ada into the City field")
+
+    assert (result.ok, result.code) == (False, "unverified")
+    assert pane.controls[1].value == ""
+
+
 def test_a_field_is_replaced_and_emptied(bench: Any) -> None:
     pane = form()
     desk = bench(pane)
