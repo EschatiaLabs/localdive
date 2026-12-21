@@ -200,7 +200,7 @@ Prueba una tarea:
 localdive do "Open https://github.com/EschatiaLabs/localdive in my browser"
 ```
 
-Consulta la [guía de instalación](../install.md) para conocer los permisos del sistema operativo, las notas sobre X11 y Wayland y las opciones de los instaladores.
+Consulta la [guía de instalación](es/install.md) para conocer los permisos del sistema operativo, las notas sobre X11 y Wayland y las opciones de los instaladores.
 
 ## Habla con tu ordenador
 
@@ -410,7 +410,7 @@ Sin telemetría ni cuenta. Con endpoints locales, las capturas, el audio y los p
 
 ## Documentación
 
-- [Instalación](../install.md)
+- [Instalación](es/install.md)
 - [Modelos](../models.md)
 - [Voz](../voice.md)
 - [Sesiones dúplex](../duplex.md)
@@ -440,7 +440,7 @@ localdive es gratuito y tiene licencia Apache-2.0. Usa modelos en tu hardware y 
 
 ### ¿Funciona en Windows?
 
-Sí. Las aplicaciones estándar de Windows son compatibles. Para controlar una aplicación con privilegios elevados, localdive también debe ejecutarse en una ventana elevada. La [guía de instalación](../install.md) explica este límite de permisos.
+Sí. Las aplicaciones estándar de Windows son compatibles. Para controlar una aplicación con privilegios elevados, localdive también debe ejecutarse en una ventana elevada. La [guía de instalación](es/install.md) explica este límite de permisos.
 
 ### ¿Escucha todo el tiempo?
 
