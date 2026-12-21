@@ -66,3 +66,48 @@ def test_synthetic_png_replay_accepts_reencoding_but_rejects_changed_pixels():
     assert expected == key("red", 9)
     assert expected != key("blue", 9)
     assert expected != key("red", 9, prompt="different")
+
+
+def test_synthetic_openai_png_replay_preserves_non_image_request_fields():
+    import base64
+    import io
+
+    from PIL import Image
+
+    from model_http_fixture import request_key
+
+    def key(
+        compression=0, *, color="red", role="user", model="test", text="describe", detail="low"
+    ):
+        output = io.BytesIO()
+        Image.new("RGB", (8, 8), color).save(output, format="PNG", compress_level=compression)
+        data_url = "data:image/png;base64," + base64.b64encode(output.getvalue()).decode()
+        request = httpx.Request(
+            "POST",
+            "http://synthetic.invalid/v1/chat/completions",
+            json={
+                "model": model,
+                "messages": [
+                    {
+                        "role": role,
+                        "content": [
+                            {"type": "text", "text": text},
+                            {"type": "image_url", "image_url": {"url": data_url, "detail": detail}},
+                        ],
+                    }
+                ],
+            },
+        )
+        return request_key(request, compare_openai_png_pixels=True)
+
+    assert key() == key(9)
+    assert all(
+        key() != key(**changes)
+        for changes in (
+            {"color": "blue"},
+            {"role": "system"},
+            {"model": "other"},
+            {"text": "other"},
+            {"detail": "high"},
+        )
+    )

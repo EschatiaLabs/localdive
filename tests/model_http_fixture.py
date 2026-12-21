@@ -9,25 +9,43 @@ import httpx
 from PIL import Image
 
 
+def _rgb_png_key(encoded):
+    with Image.open(io.BytesIO(base64.b64decode(encoded, validate=True))) as image:
+        if image.format != "PNG" or image.mode != "RGB":
+            raise ValueError("expected a synthetic RGB PNG")
+        return [*image.size, hashlib.sha256(image.tobytes()).hexdigest()]
+
+
 def _ollama_png_pixels(body):
     for message in body.get("messages", []) if isinstance(body, dict) else ():
         if "images" not in message:
             continue
-        keys = []
-        for encoded in message["images"]:
-            with Image.open(io.BytesIO(base64.b64decode(encoded, validate=True))) as image:
-                if image.format != "PNG" or image.mode != "RGB":
-                    raise ValueError("expected a synthetic RGB PNG")
-                keys.append([*image.size, hashlib.sha256(image.tobytes()).hexdigest()])
-        message["images"] = keys
+        message["images"] = [_rgb_png_key(encoded) for encoded in message["images"]]
 
 
-def request_key(request, *, compare_png_pixels=False):
+def _openai_png_pixels(body):
+    for message in body.get("messages", []) if isinstance(body, dict) else ():
+        content = message.get("content")
+        if not isinstance(content, list):
+            continue
+        for part in content:
+            if part.get("type") != "image_url":
+                continue
+            image_url = part["image_url"]
+            prefix = "data:image/png;base64,"
+            url = image_url["url"]
+            if isinstance(url, str) and url.startswith(prefix):
+                image_url["url"] = _rgb_png_key(url[len(prefix) :])
+
+
+def request_key(request, *, compare_png_pixels=False, compare_openai_png_pixels=False):
     # Test fixture identity only. Hashing is not a substitute for using synthetic input.
     raw = request.read()
     body = json.loads(raw) if raw else None
     if compare_png_pixels:
         _ollama_png_pixels(body)
+    if compare_openai_png_pixels:
+        _openai_png_pixels(body)
     canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return [request.method, request.url.path, hashlib.sha256(canonical.encode()).hexdigest()]
 
