@@ -617,14 +617,62 @@ def test_several_controls_with_one_name_are_a_question(bench: Any) -> None:
 
 def test_hidden_duplicate_control_is_not_an_ambiguous_name(bench: Any) -> None:
     pane = Pane(1, "App")
-    pane.controls.append(Control("button", "Search", (10, 10, 50, 24), visible=False))
     pane.controls.append(
         Control("button", "Search", (100, 10, 80, 24), lambda: setattr(pane, "typed", "search"))
     )
     desk = bench(pane)
+    desk.desktop.snapshot = lambda *args, **kwargs: Snapshot(
+        "App",
+        "App",
+        (
+            Element(1, "button", "Search", None, (150, 50, 80, 24)),
+            Element(2, "button", "Search", None, (150, 120, 80, 24), visible=False),
+        ),
+        "fake",
+    )
 
     assert desk.say("Click Search").ok
     assert pane.typed == "search"
+
+
+def test_offscreen_delete_duplicate_still_asks(bench: Any) -> None:
+    pane = Pane(1, "App")
+    pane.controls.append(Control("button", "Delete", (100, 10, 80, 24)))
+    desk = bench(pane)
+    desk.desktop.snapshot = lambda *args, **kwargs: Snapshot(
+        "App",
+        "App",
+        (
+            Element(1, "button", "Delete", None, (150, 50, 80, 24)),
+            Element(2, "button", "Delete", None, (150, 120, 80, 24), visible=False),
+        ),
+        "fake",
+    )
+
+    result = desk.say("Click Delete")
+
+    assert (result.ok, result.code) == (False, "needs_user")
+    assert "2 controls named Delete" in result.summary
+    assert desk.desktop.input() == []
+
+
+@pytest.mark.parametrize(
+    "request_",
+    ["Click the second Search button", "Click the Search button at the bottom"],
+)
+def test_ordinal_and_place_count_a_disabled_duplicate(bench: Any, request_: str) -> None:
+    pane = Pane(1, "App")
+    pane.controls.append(
+        Control("button", "Search", (10, 10, 80, 24), lambda: setattr(pane, "typed", "first"))
+    )
+    pane.controls.append(Control("button", "Search", (10, 50, 80, 24), enabled=False))
+    desk = bench(pane)
+
+    result = desk.say(request_)
+
+    assert (result.ok, result.code) == (False, "not_found")
+    assert "greyed out" in result.summary
+    assert pane.typed == ""
 
 
 def test_disabled_duplicate_control_does_not_block_the_enabled_one(bench: Any) -> None:
