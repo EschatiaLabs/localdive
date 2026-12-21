@@ -772,7 +772,165 @@ Escreva olá aqui
 Clique no botão ao lado
 """
 
-TABLES = (ENGLISH, TURKISH, GERMAN, SPANISH, FRENCH, ITALIAN, PORTUGUESE)
+JAPANESE = """
+設定を開いて                                         => open 設定
+設定を開いてください。                               => open 設定
+まず設定を開く                                       => open 設定
+Firefoxを開いて                                      => open Firefox
+Firefoxを起動して                                    => open Firefox
+Visual Studio Codeを起動してください                 => open Visual Studio Code
+GitHub Desktopを開いて                               => open GitHub Desktop
+report.txtを開いて                                   => open report.txt
+「My Notes」を開いて                                 => open My Notes
+example.comを開いて                                  => go to https://example.com
+example.comに移動して                                => go to https://example.com
+https://example.com/docs?a=1を開いて                 => go to https://example.com/docs?a=1
+localhost:8000を開いて                               => go to http://localhost:8000
+ダウンロードへ移動                                   => open ダウンロード
+Google を開いて                                      => open Google
+OKをクリック                                         => click OK
+OKボタンをクリックしてください                       => click OKボタン
+保存ボタンをクリックして                             => click 保存ボタン
+続行をタップして                                     => click 続行
+「名前を付けて保存」をクリック                       => click 名前を付けて保存
+「保存して閉じる」ボタンをクリック                   => click 保存して閉じるボタン
+Search をクリック                                    => click Search
+次を3回クリックして                                  => click 次 | click 次 | click 次
+report.txtをダブルクリックして                       => double click report.txt
+デスクトップを右クリック                             => right click デスクトップ
+Notes.mdを右クリックして共有を選択                   => right click Notes.md | select 共有
+ファイルメニューから新規作成をクリック               => click ファイルメニュー | click 新規作成
+はいをクリック                                       => click はい
+Enterを押して                                        => press enter
+エンターキーを押してください                         => press enter
+エスケープを押して                                   => press esc
+Ctrl+Cを押して                                       => press ctrl+c
+コマンド＋Cを押して                                  => press cmd+c
+コントロールとCを押して                              => press ctrl+c
+Ctrl+Shift+Tを押して                                 => press ctrl+shift+t
+Tabを3回押して                                       => press tab 3 times
+Tabを３回押して                                      => press tab 3 times
+下矢印を2回押して                                    => press down 2 times
+TabとEnterを押して                                   => press tab | press enter
+F5を押して                                           => press f5
+7を押して                                            => press 7
+保存ボタンを押して                                   => click 保存ボタン
+次を押して                                           => click 次
+「  猫と犬  」と入力して、Enterを押して             => type "  猫と犬  " | press enter
+こんにちはと入力して                                 => type "こんにちは"
+Hello Worldと入力してください                        => type "Hello World"
+「こんにちは、世界。」と入力して                     => type "こんにちは、世界。"
+「設定を開いて、Enterを押す」と入力して              => type "設定を開いて、Enterを押す"
+『まずOKをクリック、それから保存』と入力             => type "まずOKをクリック、それから保存"
+検索欄に「猫と犬」と入力して                         => type "猫と犬" into 検索欄
+検索ボックスに"OpenAI API"を入力して                 => type "OpenAI API" into 検索ボックス
+メッセージ欄にこんにちはと入力                       => type "こんにちは" into メッセージ欄
+名前フィールドにAda Lovelaceと入力して               => type "Ada Lovelace" into 名前フィールド
+金額欄に42と入力                                     => type "42" into 金額欄
+塩と胡椒と入力して                                   => type "塩と胡椒"
+「Enter」と入力して                                  => type "Enter"
+下にスクロール                                       => scroll down 5
+下にスクロールして                                   => scroll down 5
+少し下にスクロールして                               => scroll down 3
+上に少しスクロールして                               => scroll up 3
+下に大きくスクロール                                 => scroll down 15
+下に3回スクロールして                                => scroll down 15
+下に三回スクロールして                               => scroll down 15
+下に2ページスクロール                                => scroll down 20
+右にスクロールして                                   => scroll right 5
+左にスクロール                                       => scroll left 5
+一番下までスクロールして                             => scroll to the bottom
+ページの一番上までスクロール                         => scroll to the top
+サイドバーを下にスクロールして                       => scroll down 5 in サイドバー
+リストを下にスクロールして                           => scroll down 5
+レビューまでスクロールして                           => scroll to レビュー
+保存ボタンはどこ？                                   => point at 保存ボタン
+保存ボタンはどこですか？                             => point at 保存ボタン
+保存ボタンはどこにありますか                         => point at 保存ボタン
+保存ボタンの場所を教えて                             => point at 保存ボタン
+保存ボタンを指して                                   => point at 保存ボタン
+保存ボタンを見せて                                   => point at 保存ボタン
+検索欄をハイライトして                               => point at 検索欄
+言語はどこで変更できますか？                         => point at 言語
+コピーして                                           => press mod+c
+貼り付けて                                           => press mod+v
+元に戻して                                           => press mod+z
+すべて選択してコピーして                             => press mod+a | press mod+c
+保存して                                             => press Save or mod+s
+新しいタブを開いて                                   => press mod+t
+このタブを閉じて                                     => press mod+w
+ページを再読み込みして                               => press mod+r
+戻って                                               => go back
+2回戻って                                            => go back | go back
+進んで                                               => go forward
+ダークモードをオンにして                             => turn on ダークモード
+Bluetoothをオフにして                                => turn off Bluetooth
+Firefoxに切り替えて                                  => switch to Firefox
+プライバシータブに切り替えて                         => click プライバシータブ
+ウィンドウを閉じて                                   => close the window
+Firefoxを閉じて                                      => close Firefox
+メニューを閉じて                                     => press esc
+ウィンドウを最小化して                               => minimize the window
+猫を検索して                                         => search for "猫"
+YouTubeで猫を検索して                                => go to https://www.youtube.com/results?search_query=%E7%8C%AB
+3秒待って                                            => wait 3 seconds
+設定を開いて、外観をクリックして、ダークモードをオンにして => open 設定 | click 外観 | turn on ダークモード
+設定を開いて、それからプライバシーをクリックしてください => open 設定 | click プライバシー
+検索欄をクリックして「こんにちは、世界。」と入力してEnterを押して => click 検索欄 | type "こんにちは、世界。" | press enter
+検索欄に「A、B。それからC→D」と入力してEnterを押して => type "A、B。それからC→D" into 検索欄 | press enter
+メモ帳を開いてから「牛乳を買う、それから帰る」と入力して保存して => open メモ帳 | type "牛乳を買う、それから帰る" | press Save or mod+s
+Firefoxを開いてexample.comに移動して                 => open Firefox | go to https://example.com
+電卓を開いて7を押して                                => open 電卓 | press 7
+検索欄をクリックして、そこにAdaと入力して            => click 検索欄 | type "Ada"
+3秒待ってからOKをクリックして                        => wait 3 seconds | click OK
+設定を開く。プライバシーをクリック。戻る。           => open 設定 | click プライバシー | go back
+設定を開く → 外観 → ダークモード                    => open 設定 | click 外観 | click ダークモード
+こんにちはと入力してEnterを押して                    => type "こんにちは" | press enter
+保存して、閉じるボタンをクリック                     => press Save or mod+s | click 閉じるボタン
+"""
+
+JAPANESE_NONE = """
+今日の天気は？
+海についての詩を書いて
+Annaにメールを書いて
+自分の名前を入力して
+パスワードを入力して
+それを入力して
+OKをクリックしないで
+設定を開かないで
+ボタンを押して
+ボタンをクリックして
+それをクリックして
+すべてのチェックボックスをクリックして
+昨日編集したファイルを開いて
+最新のファイルを開いて
+青いのをクリックして
+Enterと入力して
+検索欄に入力して
+保存して閉じるボタンをクリック
+ニュースを見せて
+私はどこ？
+私の注文はどこ？
+何かキーを押して
+Shiftを押し続けて
+パソコンをオフにして
+PCを閉じて
+こんにちは
+ありがとう
+設定
+「こんにちは
+そこにこんにちはと入力して
+隣のボタンをクリックして
+Spotifyを開いて、音楽を再生して
+設定を開いて、天気はどう？
+もしチェックされていたらオフにして
+OKをクリックしてどうなるか教えて
+Wordにこんにちはと入力して
+ボタンをクリックして、そこにAdaと入力して
+プライバシーのタブを閉じて
+"""
+
+TABLES = (ENGLISH, TURKISH, GERMAN, SPANISH, FRENCH, ITALIAN, PORTUGUESE, JAPANESE)
 UNCLEAR = (
     ENGLISH_NONE,
     TURKISH_NONE,
@@ -781,6 +939,7 @@ UNCLEAR = (
     FRENCH_NONE,
     ITALIAN_NONE,
     PORTUGUESE_NONE,
+    JAPANESE_NONE,
 )
 CASES = [
     tuple(part.strip() for part in line.split(" => "))

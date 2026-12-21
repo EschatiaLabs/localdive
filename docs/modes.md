@@ -10,6 +10,8 @@ At or above `act_min_confidence`, localdive applies the safety policy and perfor
 
 A language model writes answers, unquoted text to type and spoken status lines. It does not choose actions in the default decision loop. The loop stops on `done`, `fail`, the step limit, the time limit set by `max_seconds`, a stop event or three consecutive failures.
 
+Clear single-action and multi-step requests in English, Turkish, German, Spanish, French, Italian, Portuguese and Japanese (for example `設定を開いて、外観をクリックして、ダークモードをオンにして`) are parsed directly into desktop commands without a model call; ambiguous requests still fall through to the model.
+
 ```sh
 localdive do "Open https://github.com/EschatiaLabs/localdive in my browser"
 ```

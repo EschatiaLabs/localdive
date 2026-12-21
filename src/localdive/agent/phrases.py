@@ -1,4 +1,4 @@
-"""The words of the instant commands in seven languages.
+"""The words of the instant commands in eight languages.
 
 Every value is a regular expression for text without accents in lower case, because commands.fold
 prepares the request like that. commands.py puts the words into its sentence patterns.
@@ -1167,6 +1167,116 @@ TURKISH_STEMS = (
     "|temizle|degistir"
 )
 
+# Japanese puts the verb last and marks roles with explicit particles (を, に, へ, で, と, は).
+JAPANESE = {
+    "the": "(?!)",
+    "please": r"すみません(?:が)?|まず(?:は)?|最初に|今すぐ|ねえ|あの|localdive",
+    "thanks": r"お願いします|ありがとう(?:ございます)?",
+    "then": r"それから|次に|そのあと(?:に)?|その後(?:に)?|続いて|そして|最後に|あとで",
+    "and": "と|&",
+    "at": "(?!)",
+    "req": r"(?:ください|下さい|くれますか|もらえますか|くれる|ほしい|ね)?",
+    "suru": r"(?:し(?:て@req|ます|ろ|せよ)?|する|をお願い(?:します)?)?",
+    "never": (
+        r"(?:し|開か|開け|押さ|打た|書か|閉じ|消さ|戻ら|進ま)ないで|しないでください"
+        r"|(?:し|開き|押し)ません|するな|やめて"
+    ),
+    "pronoun": (
+        r"これ|それ|あれ|ここ|そこ|あそこ|こちら|そちら|あちら|私|わたし|僕|ぼく|あなた"
+        r"|彼|彼女|みんな|何か|なんでも|全部|すべて|全て"
+    ),
+    "in_it": r"(?:そこに|ここに|その中に|中へ|中に)",
+    "by_it": r"(?:(?:その|この|あの)?(?:隣|横|上|下|中|後ろ|前)の)",
+    "over_there": r"(?:そこ|ここ|あそこ)に?",
+    "unsure": (
+        r"もし|けれど|けど|でも|しかし|または|あるいは|以外|代わり|すべて|全て|全部|どの|どれ"
+        r"|どちら|何|なに|誰|だれ|どう|なぜ|いつ|昨日|さっき|最近の|最新の|私の|自分の|別の"
+        r"|他の|全部の"
+    ),
+    "no_name": (
+        r"ボタン|リンク|タブ|メニュー|チェックボックス|スイッチ|入力欄|テキストボックス"
+        r"|ボックス|アイコン|ファイル|フォルダ|ウィンドウ|アプリ|項目|ページ|画面|リスト"
+        r"|スライダー|ダイアログ|ポップアップ|キー"
+    ),
+    "no_text": (
+        r"(?:これ|それ|あれ|何か|全部|すべて|全て|自分の.+|私の.+|パスワード|ユーザー名"
+        r"|ユーザ名|名前|住所|日付|時間|コード|答え|結果|メッセージ|メール|件名|タイトル)"
+    ),
+    "no_note": r".*(?:メール|手紙|詩|小説|記事|コード|プログラム|レポート|文章)",
+    "copy": r"(?:(?:これ|それ|テキスト|選択範囲)を)?コピー@suru",
+    "paste": (
+        r"(?:(?:これ|それ|ここに|テキスト)を?)?"
+        r"(?:ペースト@suru|貼り付(?:けて@req|ける|けます|け))"
+    ),
+    "cut": r"(?:(?:これ|それ|選択範囲)を)?(?:カット@suru|切り取(?:って@req|る|ります|れ))",
+    "undo": (
+        r"(?:(?:これ|さっきの操作|直前の操作)を)?(?:元に戻(?:して@req|す|します|せ)"
+        r"|アンドゥ@suru|取り消(?:して@req|す|します|せ))"
+    ),
+    "redo": r"やり直(?:して@req|す|します|せ)|リドゥ@suru",
+    "save": r"(?:(?:これ|ファイル|ドキュメント|変更|ページ)を)?保存@suru",
+    "select_all": r"(?:すべて|全て|全部|全テキスト)を?選択@suru|全選択@suru",
+    "new_tab": r"新しいタブを?@open|新規タブ(?:を?@open)?",
+    "close_tab": r"(?:この|現在の)?タブを@close",
+    "reload": r"(?:(?:この)?ページを)?(?:再読み込み|リロード|更新)@suru",
+    "go_back": r"戻(?:って@req|る|ります|れ)",
+    "back": r"(?:前の(?:ページ|画面)に)?@go_back",
+    "go_forward": r"進(?:んで@req|む|みます|め)",
+    "forward": r"(?:次の(?:ページ|画面)に)?@go_forward",
+    "click": r"(?:左)?(?:クリック|タップ)@suru",
+    "double": r"ダブル(?:クリック|タップ)@suru",
+    "right": r"右(?:クリック|タップ)@suru",
+    "pick": r"選択@suru|選(?:んで@req|ぶ|びます|べ)",
+    "press": r"押(?:して@req|す|します|せ)",
+    "key": r"キー",
+    "turn_on": r"(?:オン|有効)にし(?:て@req|ます)|(?:オン|有効)にする",
+    "turn_off": r"(?:オフ|無効)にし(?:て@req|ます)|(?:オフ|無効)にする",
+    "type": r"入力@suru|打(?:って@req|つ|ちます|て)",
+    "note": r"書(?:いて@req|く|きます|け)",
+    "enter": r"入力@suru",
+    "put": r"入れ(?:て@req|る|ます|ろ)",
+    "field": (
+        r"(?:入力欄|検索欄|テキストボックス|検索ボックス|メッセージ欄|金額欄|名前欄|欄|ボックス"
+        r"|フィールド|バー|エディタ|フォーム|チャット|ターミナル|メモ帳)"
+    ),
+    "control": (
+        r"(?:ボタン|リンク|タブ|メニュー|チェックボックス|スイッチ|入力欄|検索欄|テキストボックス"
+        r"|ボックス|フィールド|アイコン|リスト|スライダー|欄)"
+    ),
+    "word": r"(?:文字|単語|テキスト)",
+    "search": r"検索@suru|探(?:して@req|す|します|せ)",
+    "web": r"(?:ネット|ウェブ|web|インターネット)",
+    "here": r"(?:この|現在の)?(?:ページ|サイト|画面|ウィンドウ|リスト|ドキュメント)(?:内)?",
+    "open": r"開(?:いて@req|く|きます|け(?:て@req|る|ます|ろ)?)|起動@suru",
+    "goto": r"移動@suru|行(?:って@req|く|きます|け)",
+    "switch": r"切り替(?:えて@req|える|えます|えろ)",
+    "close": r"閉(?:じて@req|じる|じます|じろ)|終了@suru",
+    "minimize": r"最小化@suru",
+    "window": r"(?:この|現在の|アクティブな)?ウィンドウ",
+    "popup": r"(?:メニュー|ポップアップ|ダイアログ)",
+    "scroll": r"スクロール@suru",
+    "scroll_move": (
+        r"スクロール@suru|移動@suru|行(?:って@req|く|きます|け)|戻(?:って@req|る|ります|れ)"
+    ),
+    "scroll_area": r"(?:この)?(?:ページ|画面|リスト|ウィンドウ)",
+    "bottom": r"一番下|最下部|最後|末尾",
+    "top": r"一番上|最上部|先頭|最初",
+    "some": r"少し|ちょっと|もう少し",
+    "many": r"大きく|たくさん|ぐっと|ずっと",
+    "wait": r"待(?:って@req|つ|ちます|て)|待機@suru",
+    "moment": r"(?:少し|ちょっと|しばらく)?@wait|ページの読み込みを@wait",
+    "show": r"見せ(?:て@req|る|ます|ろ)",
+    "tell": r"教え(?:て@req|る|ます|ろ)",
+    "point_verb": r"指し示(?:して@req|す|します|せ)|指(?:して@req|す|します|せ)|ハイライト@suru",
+    "not": "(?!)",
+}
+
+# Te-form verb endings that can end a clause in a multi-step Japanese request.
+JAPANESE_TE = (
+    "して|開いて|開けて|押して|打って|書いて|閉じて|戻って|進んで|行って|選んで|切り替えて"
+    "|待って|探して|見せて|教えて|指して|消して|入れて|貼り付けて|切り取って"
+)
+
 LANGUAGES = {
     "en": ENGLISH,
     "tr": TURKISH,
@@ -1175,21 +1285,22 @@ LANGUAGES = {
     "fr": FRENCH,
     "it": ITALIAN,
     "pt": PORTUGUESE,
+    "ja": JAPANESE,
 }
 
 NUMBERS = {
     word: value
     for value, words in {
-        1: "one a an bir ein eine einen uno una un une um uma",
-        2: "two iki zwei dos deux due dois duas",
-        3: "three uc drei tres trois tre",
-        4: "four dort vier cuatro quatre quattro quatro",
-        5: "five bes funf cinco cinq cinque",
-        6: "six alti sechs seis sei",
-        7: "seven yedi sieben siete sept sette sete",
-        8: "eight sekiz acht ocho huit otto oito",
-        9: "nine dokuz neun nueve neuf nove",
-        10: "ten on zehn diez dix dieci dez",
+        1: "one a an bir ein eine einen uno una un une um uma 一",
+        2: "two iki zwei dos deux due dois duas 二",
+        3: "three uc drei tres trois tre 三",
+        4: "four dort vier cuatro quatre quattro quatro 四",
+        5: "five bes funf cinco cinq cinque 五",
+        6: "six alti sechs seis sei 六",
+        7: "seven yedi sieben siete sept sette sete 七",
+        8: "eight sekiz acht ocho huit otto oito 八",
+        9: "nine dokuz neun nueve neuf nove 九",
+        10: "ten on zehn diez dix dieci dez 十",
         15: "fifteen fifteen funfzehn quince quinze quindici",
         20: "twenty yirmi zwanzig veinte vingt venti vinte",
         30: "thirty otuz dreissig dreißig treinta trente trenta trinta",
@@ -1197,31 +1308,36 @@ NUMBERS = {
     for word in words.split()
 }
 
-# Names of keys in the seven languages. The values are the names that the input layer knows.
+# Names of keys in the eight languages. The values are the names that the input layer knows.
 KEYS = {
     word: key
     for key, words in {
-        "ctrl": "ctrl control strg steuerung kontrol",
-        "shift": "shift umschalt umschalttaste mayus maiusc",
-        "alt": "alt option opt",
-        "cmd": "cmd command kommando comando commande",
-        "win": "win windows super meta",
+        "ctrl": "ctrl control strg steuerung kontrol コントロール",
+        "shift": "shift umschalt umschalttaste mayus maiusc シフト",
+        "alt": "alt option opt オルト",
+        "cmd": "cmd command kommando comando commande コマンド",
+        "win": "win windows super meta ウィンドウズ",
         "mod": "mod",
-        "enter": "enter return eingabe eingabetaste entertaste intro entree invio giris",
-        "esc": "esc escape echap kacis",
-        "tab": "tab tabulator tabulatortaste tabulador tabulation",
-        "space": "space spacebar leertaste leerzeichen espacio espace spazio espaco bosluk",
-        "backspace": "backspace rucktaste retroceso",
-        "delete": "delete del entf entfernen suprimir supr suppr canc",
+        "enter": (
+            "enter return eingabe eingabetaste entertaste intro entree invio giris"
+            " エンター リターン 改行"
+        ),
+        "esc": "esc escape echap kacis エスケープ",
+        "tab": "tab tabulator tabulatortaste tabulador tabulation タブ",
+        "space": (
+            "space spacebar leertaste leerzeichen espacio espace spazio espaco bosluk スペース"
+        ),
+        "backspace": "backspace rucktaste retroceso バックスペース",
+        "delete": "delete del entf entfernen suprimir supr suppr canc デリート",
         "insert": "insert ins einfg",
-        "home": "home pos1",
-        "end": "end ende fin fine",
-        "page_up": "pageup pgup",
-        "page_down": "pagedown pgdn",
-        "up": "up arrowup uparrow",
-        "down": "down arrowdown downarrow",
-        "left": "left arrowleft leftarrow",
-        "right": "right arrowright rightarrow",
+        "home": "home pos1 ホーム",
+        "end": "end ende fin fine エンド",
+        "page_up": "pageup pgup ページアップ",
+        "page_down": "pagedown pgdn ページダウン",
+        "up": "up arrowup uparrow 上 上矢印",
+        "down": "down arrowdown downarrow 下 下矢印",
+        "left": "left arrowleft leftarrow 左 左矢印",
+        "right": "right arrowright rightarrow 右 右矢印",
         "caps_lock": "capslock",
         "print_screen": "printscreen prtsc",
         "+": "plus arti",
@@ -1235,21 +1351,23 @@ KEYS = {
 
 # Key names of more than one word, replaced before the keys are read.
 LONG_KEYS = {
-    r"page up|bild nach oben|page haut": "pageup",
-    r"page down|bild nach unten|page bas": "pagedown",
+    r"page up|bild nach oben|page haut|ページ ?アップ": "pageup",
+    r"page down|bild nach unten|page bas|ページ ?ダウン": "pagedown",
     r"caps lock": "capslock",
     r"print screen": "printscreen",
-    r"space ?bar|barra espaciadora|barre d'espace|barra spaziatrice|barra de espaco": "space",
-    r"retour arriere": "backspace",
+    r"space ?bar|barra espaciadora|barre d'espace|barra spaziatrice|barra de espaco"
+    r"|スペース ?(?:バー|キー)": "space",
+    r"retour arriere|バック ?スペース": "backspace",
     r"(?:arrow up|up arrow|pfeil (?:nach )?oben|pfeiltaste (?:nach )?oben|flecha (?:hacia )?arriba"
-    r"|fleche (?:du |vers le )?haut|freccia (?:in )?su|seta para cima|yukari ok)": "up",
+    r"|fleche (?:du |vers le )?haut|freccia (?:in )?su|seta para cima|yukari ok"
+    r"|上(?:矢印|カーソル)(?:キー)?)": "up",
     r"(?:arrow down|down arrow|pfeil (?:nach )?unten|pfeiltaste (?:nach )?unten"
     r"|flecha (?:hacia )?abajo|fleche (?:du |vers le )?bas|freccia (?:in )?giu|seta para baixo"
-    r"|asagi ok)": "down",
+    r"|asagi ok|下(?:矢印|カーソル)(?:キー)?)": "down",
     r"(?:arrow left|left arrow|pfeil (?:nach )?links|flecha izquierda|fleche gauche"
-    r"|freccia (?:a )?sinistra|seta para a esquerda|sol ok)": "left",
+    r"|freccia (?:a )?sinistra|seta para a esquerda|sol ok|左(?:矢印|カーソル)(?:キー)?)": "left",
     r"(?:arrow right|right arrow|pfeil (?:nach )?rechts|flecha derecha|fleche droite"
-    r"|freccia (?:a )?destra|seta para a direita|sag ok)": "right",
+    r"|freccia (?:a )?destra|seta para a direita|sag ok|右(?:矢印|カーソル)(?:キー)?)": "right",
 }
 
 MODIFIERS = {"ctrl", "shift", "alt", "cmd", "win", "mod"}
