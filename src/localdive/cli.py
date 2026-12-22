@@ -290,6 +290,59 @@ def benchmark_duplex(
         raise typer.Exit(1)
 
 
+@benchmark_app.command("grounding")
+def benchmark_grounding(
+    dataset: Annotated[
+        Path | None,
+        typer.Option(
+            "--dataset",
+            "-d",
+            help="Folder of screenshots and <image>.json box labels.",
+        ),
+    ] = None,
+    output: Annotated[
+        Path,
+        typer.Option("--output", "-o", help="Destination JSON report."),
+    ] = Path("grounding-benchmark.json"),
+) -> None:
+    """Score the configured eyes model against a folder of labeled screenshots."""
+    from localdive.benchmark.grounding import default_dataset_dir, run_grounding_benchmark
+
+    config = _load_cli_config()
+    folder = dataset if dataset is not None else default_dataset_dir()
+    try:
+        data = run_grounding_benchmark(folder, config)
+    except (FileNotFoundError, ValueError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from None
+    except ProviderError as exc:
+        typer.echo(describe_error(exc), err=True)
+        raise typer.Exit(7) from None
+    except OSError as exc:
+        typer.echo(describe_error(exc), err=True)
+        raise typer.Exit(1) from None
+
+    try:
+        output.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    except OSError as exc:
+        typer.echo(f"Could not write the report: {exc}", err=True)
+        raise typer.Exit(1) from None
+
+    typer.echo(f"Model: {data['model'] or '(none)'} (adapter: {data['adapter']})")
+    typer.echo(f"{'Image':26} {'Target':24} {'Result':6} {'Time ms':>10}")
+    for row in data["rows"]:
+        status = "hit" if row["hit"] else "miss"
+        typer.echo(f"{row['image'][:26]:26} {row['target'][:24]:24} {status:6} {row['ms']:>10.2f}")
+
+    summary = data["summary"]
+    rate_pct = summary["hit_rate"] * 100
+    median = f"{summary['median_ms']:.2f} ms" if summary["median_ms"] is not None else "-"
+    typer.echo(
+        f"\nHits: {summary['hits']}/{summary['targets']} ({rate_pct:.1f}%)  Median time: {median}"
+    )
+    typer.echo(f"Report written to {output}")
+
+
 @app.command("up")
 def up_command(
     headless: bool = typer.Option(

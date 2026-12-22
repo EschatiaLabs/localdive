@@ -1,0 +1,40 @@
+{
+  "targets": [
+    {
+      "target": "New file button",
+      "box": [
+        20,
+        14,
+        116,
+        40
+      ]
+    },
+    {
+      "target": "Open button",
+      "box": [
+        152,
+        14,
+        96,
+        40
+      ]
+    },
+    {
+      "target": "Export button",
+      "box": [
+        264,
+        14,
+        110,
+        40
+      ]
+    },
+    {
+      "target": "Search input box",
+      "box": [
+        500,
+        14,
+        280,
+        40
+      ]
+    }
+  ]
+}

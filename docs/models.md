@@ -57,6 +57,8 @@ The tested models ran in Ollama 0.40.24 on Hugging Face Jobs with localdive's ow
 - `plan`: the model sees a small editor window and the goal "Click the Export button". It passes when it answers with one click on that button.
 - `point`: the model looks for five controls in two screenshots. The score counts the answers that land inside the control.
 
+To benchmark an eyes model locally on labeled screenshots, run `localdive benchmark grounding` (see the [grounding benchmark guide](grounding-benchmark.md)).
+
 `plan` uses the tool-call loop (`planner = "llm"`). The default decision planner was not part of these tests. The Vision and Tool calls columns show what Ollama reports for the tag. The role follows the tests: a brain passed `plan`, and eyes hit at least four of the five controls. For a tag that is not tested yet, the role follows what Ollama reports. A tag is in the 8 GB list when its download and the memory Ollama reported for it both stay under 3 GB, and in the 16 GB list when both stay under 10 GB. That leaves room for the system, a browser and localdive's speech models.
 
 ### 8 GB RAM
