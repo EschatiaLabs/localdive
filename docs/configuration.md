@@ -116,10 +116,10 @@ The CLI flags `localdive up --listen`, `--voice` and `--no-voice` override these
 
 ## Decider keys
 
-Each profile can have a `[<profile>.decider]` table. `tiny`, `balanced` and `max` reuse their brain model for decisions. The `hermes` profile needs a separate download of `qwen3.5:4b` to choose actions. This example selects the trained Deem-4B model and its built-in calibration for the balanced profile:
+Each profile has a `[<profile>.decider]` table in the packaged `models.toml`. `tiny`, `balanced` and `max` reuse their brain model for decisions. The `hermes` profile needs a separate download of `qwen3.5:4b` to choose actions. In your `config.toml`, use the top-level `[decider]` table. This example selects the trained Deem-4B model and its built-in calibration:
 
 ```toml
-[balanced.decider]
+[decider]
 runtime = "ollama"
 model = "mertkayacs/deem-4b"
 calibration = "builtin:deem-4b"
@@ -127,13 +127,13 @@ calibration = "builtin:deem-4b"
 
 | Key | Type and default | Meaning |
 |---|---|---|
-| `<profile>.decider.runtime` | String, `ollama` in shipped profiles | Decision runtime: `ollama` or `openai` |
-| `<profile>.decider.model` | String, `qwen3.5:4b` for `hermes`, otherwise the profile brain model | Model that scores the labeled action options |
-| `<profile>.decider.calibration` | String, unset | Optional calibration JSON path or `builtin:deem-4b` |
-| `<profile>.decider.base_url` | String, runtime default | Optional decision endpoint override |
-| `<profile>.decider.api_key_env` | String, unset | Environment variable name holding the Bearer token (inherited from `brain` when sharing the runtime; a literal `api_key` takes precedence over `api_key_env`) |
-| `<profile>.decider.prefer_ipv4` | Boolean, `false` | Bind outbound HTTP sockets to IPv4 (`0.0.0.0`, inherited from `brain` when sharing the runtime) |
-| `<profile>.decider.context` | Integer, `8192` | Requested context window in tokens; larger values need more model memory |
+| `decider.runtime` | String, `ollama` in shipped profiles | Decision runtime: `ollama` or `openai` |
+| `decider.model` | String, `qwen3.5:4b` for `hermes`, otherwise the profile brain model | Model that scores the labeled action options |
+| `decider.calibration` | String, unset | Optional calibration JSON path or `builtin:deem-4b` |
+| `decider.base_url` | String, runtime default | Optional decision endpoint override |
+| `decider.api_key_env` | String, unset | Environment variable name holding the Bearer token (inherited from `brain` when sharing the runtime; a literal `api_key` takes precedence over `api_key_env`) |
+| `decider.prefer_ipv4` | Boolean, `false` | Bind outbound HTTP sockets to IPv4 (`0.0.0.0`, inherited from `brain` when sharing the runtime) |
+| `decider.context` | Integer, `8192` | Requested context window in tokens; larger values need more model memory |
 
 Ollama 0.12.11 or newer is required because the decider reads first-token logprobs. Scores are calibrated only when a fitted temperature is applied. See [models](models.md) for Deem-4B's fitting data and calibration scope.
 
@@ -176,7 +176,7 @@ See [models](models.md) for a custom server example. The runtime API can also re
 
 The context window is the maximum token budget for one model request, not long-term memory. These are localdive's requested defaults; the model and runtime must also support the requested size, and larger contexts use more memory.
 
-Ollama's global context setting does not replace these request-specific values. To use 4K for every role, set `context = 4096` in the relevant `[brain]`, `[eyes]` and `[<profile>.decider]` sections. The settings quick check uses the saved per-role values.
+Ollama's global context setting does not replace these request-specific values. To use 4K for every role, set `context = 4096` in the relevant `[brain]`, `[eyes]` and `[decider]` sections. The settings quick check uses the saved per-role values.
 
 ## Profile verification metadata
 
