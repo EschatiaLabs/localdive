@@ -1273,6 +1273,14 @@ class FakeScreen:
         return Shot(Image.new("RGB", (4, 2), "white"), 1, (0, 0), 1.0)
 
 
+class FakeActuator:
+    """Without it the runtime makes the real mouse, and the test clicks on the desktop."""
+
+    def move(self, x: int, y: int, glide: float = 0.0) -> None: ...
+
+    def click(self, x: int, y: int, button: str = "left", double: bool = False) -> None: ...
+
+
 class FakeGrounder:
     def locate(self, shot: Shot, target: str, window: Window | None = None) -> Point:
         return Point(25, 50)
@@ -1301,6 +1309,7 @@ def test_every_way_to_run_a_request_is_logged_once(
     runtime = api.Runtime(
         profile_config("tiny"),
         screen=FakeScreen(),
+        actuator=FakeActuator(),
         grounder=FakeGrounder(),
         elements=FakeElements(),
         windows=NoWindows("no desktop in tests"),
