@@ -14,6 +14,7 @@ class Shot:
     monitor: int
     origin: tuple[int, int]
     scale: float
+    display_scale: float = 1.0
 
 
 @dataclass

@@ -60,16 +60,17 @@ def _measure(
     count = 0
     min_x, min_y = after.image.width, after.image.height
     max_x, max_y = 0, 0
+    ui_scale = after.scale * after.display_scale
     for piece in _pieces(points):
         left, right = min(x for x, _ in piece), max(x for x, _ in piece) + 1
         top, bottom = min(y for _, y in piece), max(y for _, y in piece) + 1
-        width, height = (right - left) / after.scale, (bottom - top) / after.scale
+        width, height = (right - left) / ui_scale, (bottom - top) / ui_scale
         low, high = _CARET_HEIGHT
         if width <= _CARET_WIDTH and low <= height <= high:
             continue
         in_bar = (
-            bottom <= _TOP_BAR * after.scale
-            or top >= after.image.height - _BOTTOM_BAR * after.scale
+            bottom <= _TOP_BAR * ui_scale
+            or top >= after.image.height - _BOTTOM_BAR * ui_scale
         )
         if box is None and in_bar and width <= _CLOCK_WIDTH and height <= _CLOCK_HEIGHT:
             continue

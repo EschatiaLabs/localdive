@@ -116,7 +116,8 @@ class MSSScreen:
         )
         scale = captured.width / area["width"]
         origin = (round(area["left"] * scale), round(area["top"] * scale))
-        return Shot(image=image, monitor=selected, origin=origin, scale=scale)
+        display_scale = _detect_display_scale(area) if scale == 1.0 else 1.0
+        return Shot(image=image, monitor=selected, origin=origin, scale=scale, display_scale=display_scale)
 
     def _monitor_under_cursor(self, monitors: list[dict[str, int]]) -> int:
         try:
@@ -130,6 +131,46 @@ class MSSScreen:
             ):
                 return index
         return 1
+
+
+def _detect_display_scale(area: dict[str, int]) -> float:
+    """Return the monitor DPI scale (1.0 = 96 DPI) on Windows and X11; 1.0 elsewhere."""
+    import sys
+
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            user32 = ctypes.windll.user32
+            shcore = ctypes.windll.shcore
+            cx = area["left"] + area["width"] // 2
+            cy = area["top"] + area["height"] // 2
+            point = wintypes.POINT(cx, cy)
+            hmon = user32.MonitorFromPoint(point, 2)  # MONITOR_DEFAULTTONEAREST
+            if hmon:
+                dpi_x = ctypes.c_uint()
+                dpi_y = ctypes.c_uint()
+                if shcore.GetDpiForMonitor(hmon, 0, ctypes.byref(dpi_x), ctypes.byref(dpi_y)) == 0:
+                    if dpi_x.value > 0:
+                        return dpi_x.value / 96.0
+        except Exception:
+            return 1.0
+    elif sys.platform.startswith("linux"):
+        try:
+            import subprocess
+
+            out = subprocess.check_output(
+                ["xrdb", "-query"], text=True, stderr=subprocess.DEVNULL, timeout=1
+            )
+            for line in out.splitlines():
+                if line.lower().startswith("xft.dpi:"):
+                    dpi = float(line.split(":", 1)[1].strip())
+                    if dpi > 0:
+                        return dpi / 96.0
+        except Exception:
+            return 1.0
+    return 1.0
 
 
 def active_window() -> WindowInfo:
