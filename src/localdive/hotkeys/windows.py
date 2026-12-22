@@ -27,6 +27,7 @@ _user32.ToUnicodeEx.argtypes = [
 ]
 
 _MODIFIERS = {"alt": 1, "ctrl": 2, "shift": 4, "cmd": 8}
+_SHIFT_STATES = {"shift": 1, "ctrl": 2, "alt": 4}  # the high byte of VkKeyScanW
 _NO_REPEAT = 0x4000
 _WM_QUIT, _WM_HOTKEY = 0x0012, 0x0312
 _ALREADY_REGISTERED = 1409
@@ -47,12 +48,13 @@ class Registration:
         self, hotkey: Hotkey, on_press: Callback, on_release: Callback | None = None
     ) -> None:
         self._on_press, self._on_release = on_press, on_release
-        self._code = _code(hotkey)
-        if hotkey.modifiers >= {"ctrl", "alt"}:
-            character = _typed_with_alt_gr(self._code, "shift" in hotkey.modifiers)
+        self._code, needed = _code(hotkey)
+        modifiers = hotkey.modifiers | needed
+        if modifiers >= {"ctrl", "alt"}:
+            character = _typed_with_alt_gr(self._code, "shift" in modifiers)
             if character:
                 raise HotkeyError("hotkey_types", key=hotkey.text, character=character)
-        self._modifiers = sum(_MODIFIERS[name] for name in hotkey.modifiers)
+        self._modifiers = sum(_MODIFIERS[name] for name in modifiers)
         self._closing = threading.Event()
         registered: Future[int] = Future()
         # Windows sends the shortcut to the thread that registered it.
@@ -94,20 +96,23 @@ class Registration:
 
 def key_state(key: str) -> Callable[[], bool]:
     """Return a function that tells whether the key is down."""
-    code = _code(Hotkey(key, key, frozenset()))
+    code, _ = _code(Hotkey(key, key, frozenset()))
     return lambda: _is_down(code)
 
 
-def _code(hotkey: Hotkey) -> int:
+def _code(hotkey: Hotkey) -> tuple[int, frozenset[str]]:
+    """The key, and the modifiers that its character needs: Shift for + on US keyboards."""
     key = hotkey.key
     if key in _KEYS:
-        return _KEYS[key]
+        return _KEYS[key], frozenset()
     if key.isascii() and key.isalnum():
-        return ord(key.upper())
+        return ord(key.upper()), frozenset()
     code = _user32.VkKeyScanW(key) if len(key) == 1 else -1
     if code == -1:
         raise HotkeyError("hotkey_missing_key", key=hotkey.text)
-    return int(code & 0xFF)
+    state = code >> 8
+    needed = frozenset(name for name, bit in _SHIFT_STATES.items() if state & bit)
+    return int(code & 0xFF), needed
 
 
 def _typed_with_alt_gr(code: int, shift: bool) -> str:
