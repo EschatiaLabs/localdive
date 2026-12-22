@@ -850,6 +850,34 @@ def test_browser_search_falls_back_when_the_eyes_fail(bench: Any) -> None:
     assert desk.desktop.looks == ["search field"]
 
 
+def test_browser_search_target_keeps_model_error(bench: Any) -> None:
+    pane = Pane(1, "Web page", app="Chrome")
+    pane.controls.append(Control("textbox", "Entry", (20, 10, 200, 30)))
+    desk = bench(pane)
+    desk.desktop.sees["search field"] = ModelError(
+        "Ollama does not answer.", "unreachable", "Start it."
+    )
+
+    result = desk.say("search for cats on this page")
+
+    assert (result.ok, result.code) == (False, "model_error")
+    assert result.summary == "Ollama does not answer."
+
+
+def test_native_search_keeps_model_error(bench: Any) -> None:
+    pane = Pane(1, "Spotify", app="Spotify")
+    pane.controls.append(Control("textbox", "Entry", (20, 10, 200, 30)))
+    desk = bench(pane)
+    desk.desktop.sees["search field"] = ModelError(
+        "Ollama does not answer.", "unreachable", "Start it."
+    )
+
+    result = desk.say("search for cats")
+
+    assert (result.ok, result.code) == (False, "model_error")
+    assert result.summary == "Ollama does not answer."
+
+
 def labelled(desk: Bench, pane: Pane, label: str, control: Control) -> None:
     """Without a control tree: the bare name is the text beside the control, as on most pages."""
     x, y, width, height = control.box

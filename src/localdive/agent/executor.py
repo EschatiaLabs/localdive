@@ -924,6 +924,8 @@ class Executor:
             try:
                 spot = self.finder.seen("search field", scene)[0]
             except ModelError:
+                if not browser or command.target:
+                    raise
                 spot = None
         if spot is None and command.target:
             raise self.finder.missing("search field", scene)
