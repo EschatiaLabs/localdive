@@ -31,11 +31,11 @@ By default localdive starts a sentence whenever it hears someone speak. Set a wa
 wake_word = "hey computer"
 ```
 
-Say the phrase, pause briefly, then give your request. One sentence can start within 8 seconds of the phrase, and then localdive goes back to waiting for the phrase. The wake word applies to always-listening mode. The talk key and push-to-talk mode work without it.
+Say the phrase, pause briefly, then give your request. One sentence can start within 8 seconds of the phrase, and then localdive goes back to waiting for the phrase. The wake word applies to always-listening mode. The talk key, push-to-talk mode and the MCP `listen` tool work without it. Answering a confirmation by voice needs the phrase first, so that a stray "yes" in the room approves nothing; the buttons work without it.
 
 Every word of the phrase has to be in the English lexicon of the model. If one is missing, localdive says which. With a wake word set, saying "stop" during a reply also needs the phrase first.
 
-The phrase is spotted on your machine by the sherpa-onnx keyword spotter, and audio never leaves it. The model is `kws-zipformer-zh-en` (Zipformer keyword spotter, English and Chinese, 33 MB, checksum-verified). Its release does not state a license, and sherpa-onnx itself is Apache-2.0. `localdive models pull voice` downloads it only when `listen.wake_word` is set.
+The phrase is spotted on your machine by the sherpa-onnx keyword spotter, and audio never leaves it. The model is `kws-zipformer-zh-en` (Zipformer keyword spotter, English and Chinese, 31 MB, checksum-verified). Its author publishes it under Apache-2.0 on the [model card](https://www.modelscope.cn/models/pkufool/icefall-kws-zipformer-zh-en-3M-2025-12-20), and a sherpa-onnx collaborator [confirmed that this covers the whole model folder](https://github.com/k2-fsa/sherpa-onnx/issues/3802#issuecomment-7663255872). The release archive itself has no license file, and the training data is not stated. `localdive models pull voice` downloads it only when `listen.wake_word` is set.
 
 When the phrase is heard and no sentence follows, localdive writes one line to the log with the reason. The sound around that moment is kept in memory for the session and is never saved.
 

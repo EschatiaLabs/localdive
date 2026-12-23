@@ -180,7 +180,10 @@ _MODELS = (
         url=f"{RELEASE}/kws-models/sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20.tar.bz2",
         size=32_885_699,
         sha256="68447f4fbc67e70eee3a93961f36e81e98f47aef73ce7e7ca00885c6cd3616a6",
-        license="Not stated in the release assets, sherpa-onnx itself is Apache-2.0",
+        # No license file in the archive. Apache-2.0 is stated upstream:
+        # https://www.modelscope.cn/models/pkufool/icefall-kws-zipformer-zh-en-3M-2025-12-20
+        # https://github.com/k2-fsa/sherpa-onnx/issues/3802#issuecomment-7663255872
+        license="Apache-2.0",
         languages="en zh",
         engine="zipformer_kws",
     ),

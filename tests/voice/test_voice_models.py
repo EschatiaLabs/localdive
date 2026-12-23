@@ -131,6 +131,7 @@ def test_registry_entries_are_complete() -> None:
 
 def test_the_keyword_spotter_is_registered() -> None:
     assert models.MODELS[models.DEFAULT_KWS].kind == "kws"
+    assert models.MODELS[models.DEFAULT_KWS].license == "Apache-2.0"
     assert models.MODELS[models.DEFAULT_KWS].languages.split() == ["en", "zh"]
 
 
