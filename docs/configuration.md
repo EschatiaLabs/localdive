@@ -183,6 +183,25 @@ Ollama's global context setting does not replace these request-specific values. 
 
 The `verified` key appears inside `brain`, `eyes`, `stt` and `tts` in shipped profiles. It is a boolean source-verification marker from `models.toml`. Each section also preserves this value in the effective configuration. It does not change runtime behavior.
 
+## Browser keys
+
+With a `[browser]` section, localdive controls web pages through the [Playwright MCP server](https://github.com/microsoft/playwright-mcp) and finds controls by name in the page instead of on a screenshot. It needs Node.js 20 or newer and an installed browser, and uses no extra model. Without the section, the browser tools do not exist.
+
+```toml
+[browser]
+command = "npx"
+args = ["-y", "@playwright/mcp@latest"]
+```
+
+| Key | Type and default | Meaning |
+|---|---|---|
+| `browser.command` | String, unset | Program that starts the Playwright MCP server on stdio. Setting it turns the browser tools on |
+| `browser.args` | List of strings, `[]` | Its arguments, for example `--headless`, `--browser=firefox` or `--executable-path=/usr/bin/chromium`. Use absolute paths, because the server runs in a temporary folder |
+
+The browser starts with the first page and closes when localdive exits. Its profile is temporary: localdive adds `--isolated`, so cookies and logins are not kept. To use another profile or a running browser, pass `--user-data-dir`, `--cdp-endpoint`, `--extension` or `--endpoint` in `args`. localdive then acts with the logins of that browser.
+
+The tools are available to [MCP clients](mcp.md) and to tasks with `planner = "llm"`. The default `decision` planner does not use them.
+
 ## Voice keys
 
 With the default `sherpa-onnx` engine, localdive resolves speech models from `language`, `listen.model`, `reply.model`, and `reply.voice_name`.

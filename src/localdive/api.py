@@ -20,6 +20,8 @@ from localdive.agent.instant import carry_out
 from localdive.agent.loop import AgentLoop
 from localdive.agent.result import AgentResult, CommandFailed, ConfirmationUnavailable, failure
 from localdive.agent.scope import ScopedWindows, scoped
+from localdive.browser import BrowserSession, BrowserTools, is_configured
+from localdive.browser import Server as BrowserServer
 from localdive.config import load_config, resolve_model
 from localdive.decide.types import Decider
 from localdive.events import EventBus
@@ -61,6 +63,7 @@ class Runtime:
         decider: Decider | None = None,
         elements: ElementSource | None = None,
         windows: WindowSource | None = None,
+        browser: BrowserServer | None = None,
     ) -> None:
         self.config = config
         self.windows = windows or make_windows()
@@ -77,6 +80,7 @@ class Runtime:
         self._grounder = grounder
         self._decider = decider
         self._elements = elements
+        self._browser = browser
         self._voice: VoiceSetup | None = None
         ledger.configure(config, _log_path(self))
 
@@ -170,6 +174,12 @@ class Runtime:
 
             self._elements = make_source()
         return self._elements
+
+    def get_browser(self) -> BrowserServer | None:
+        """The browser of the configured Playwright MCP server, or None without one."""
+        if self._browser is None and is_configured(self.config):
+            self._browser = BrowserSession(self.config["browser"])
+        return self._browser
 
     def get_voice(self) -> "VoiceSetup":
         """The microphone and the voice. Each part loads when it is used for the first time."""
@@ -505,6 +515,55 @@ def point(target: str, note: str = "") -> dict[str, Any]:
     return _act(lambda executor: executor.run(command), x=0, y=0, note=note)
 
 
+def has_browser() -> bool:
+    """Whether a Playwright MCP server is configured. Reading this starts nothing."""
+    if _runtime is not None:
+        return is_configured(_runtime.config)
+    try:
+        return is_configured(_config if _config is not None else load_config())
+    except (OSError, ValueError):
+        # The first tool call reports what is wrong with the configuration.
+        return False
+
+
+def _browse(work: Callable[[BrowserTools], StepResult], **details: Any) -> dict[str, Any]:
+    session = _get_runtime().get_browser()
+    if session is None:
+        return _failed(
+            CommandFailed(
+                "No browser is configured.",
+                "error",
+                fix="Add a [browser] section with the command of a Playwright MCP server.",
+            ),
+            **details,
+        )
+    answer = _act(lambda executor: work(BrowserTools(session, executor)), **details)
+    page = session.page
+    return {
+        **answer,
+        "url": page.url if page else "",
+        "title": page.title if page else "",
+        "controls": page.listing() if page else [],
+    }
+
+
+def browser_navigate(url: str) -> dict[str, Any]:
+    return _browse(lambda browser: browser.navigate(url))
+
+
+def browser_click(target: str) -> dict[str, Any]:
+    return _browse(lambda browser: browser.click(target), target=target)
+
+
+def browser_type(text: str, target: str, enter: bool = False) -> dict[str, Any]:
+    return _browse(
+        lambda browser: browser.type_text(text, target, enter),
+        target=target,
+        characters=len(text),
+        enter=enter,
+    )
+
+
 def say(text: str) -> dict[str, Any]:
     try:
         runtime = _get_runtime()
@@ -650,7 +709,11 @@ def _loop(
     executor = _executor(windows)
     hands = (runtime.screen, runtime.get_grounder(), runtime.get_actuator())
     if planner == "llm" and mode != "auto":
-        return AgentLoop(runtime.get_brain(), *hands, executor=executor, **common)
+        session = runtime.get_browser()
+        browser = BrowserTools(session, executor) if session is not None else None
+        return AgentLoop(
+            runtime.get_brain(), *hands, executor=executor, browser=browser, **common
+        )
     return DecisionLoop(
         runtime.get_decider(),
         runtime.get_elements(),

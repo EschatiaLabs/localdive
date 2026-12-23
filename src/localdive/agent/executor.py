@@ -214,6 +214,12 @@ class Executor:
         """Find a control without touching it."""
         return self._uninterrupted(lambda: self.finder.find(target, self._look(False))[1])
 
+    def perform(
+        self, action: str, arguments: dict[str, Any], work: Callable[[], StepResult]
+    ) -> StepResult:
+        """Do something that is not on the desktop, with the same reports, log and errors."""
+        return self._reported(action, arguments, work)
+
     def _uninterrupted(self, work: Callable[[], Any]) -> Any:
         while True:
             self.stop.wait()
@@ -326,17 +332,21 @@ class Executor:
                     "Try again when the window stays as it is.",
                 )
             self._reasked = True
+        self.confirm(question, judged.reason)
+        self._approved, self._asked_on = question, now
+        if spot is not None:
+            self._open_again(spot.place)
+        raise _LookAgain
+
+    def confirm(self, question: str, reason: str) -> None:
+        """Ask the user. Anything but a yes ends the command."""
         action, arguments = self._doing
         self.bus.emit("confirm_request", prompt=question, action=action, arguments=arguments)
         with ledger.span("confirm_wait"):
             approved = self.ask(question)
         self.bus.emit("confirm_reply", approved=approved, action=action)
         if not approved:
-            raise CommandFailed("You said no, so nothing was done.", "declined", judged.reason)
-        self._approved, self._asked_on = question, now
-        if spot is not None:
-            self._open_again(spot.place)
-        raise _LookAgain
+            raise CommandFailed("You said no, so nothing was done.", "declined", reason)
 
     def _open_again(self, place: Place) -> None:
         """A question takes the focus, and that closes a menu. Open it the same way once more.

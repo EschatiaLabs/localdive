@@ -85,7 +85,7 @@ def _seconds(data: dict[str, Any]) -> str:
 
 
 def _action_target(arguments: dict[str, Any]) -> str:
-    for key in ("target", "what", "direction", "seconds"):
+    for key in ("target", "what", "url", "direction", "seconds"):
         if arguments.get(key):
             return str(arguments[key])
     if arguments.get("keys"):
