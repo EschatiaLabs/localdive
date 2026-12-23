@@ -82,7 +82,9 @@ Use headphones for reliable hands-free interruption. Speakers, room acoustics an
 
 | Event | Data |
 |---|---|
-| `session.state` | `listening`, `speaking`, `stopping`, `acting`, `mic_muted`, `reply_voice` booleans |
+| `session.state` | `listening`, `speaking`, `stopping`, `thinking`, `acting`, `mic_muted`, `reply_voice` booleans, and `voice`, a state name (`off`, `loading`, `ready` or `unavailable`) |
+| `shortcuts` | One field per action with a working shortcut (`push_to_talk`, `text_box`, `stop`), set to its key combination |
+| `model` | `role`, `model`, `phase`, and optionally `seconds`, `done` and `total` |
 | `input_audio.level` | `rms`, from 0 to 1 |
 | `input_audio.speech_started` | `item_id` |
 | `input_audio.speech_stopped` | `item_id` |
@@ -98,13 +100,18 @@ Use headphones for reliable hands-free interruption. Speakers, room acoustics an
 | `computer.command.results` | `response_id`, `results` |
 | `pointer.show` | `x`, `y`, `label` in global screen pixels |
 | `pointer.hide` | Empty data object |
+| `drawings.clear` | Empty data object |
 | `confirm.request` | `response_id`, `prompt`, `options` |
+| `confirm.closed` | `response_id`, `choice` (empty when nobody answered) |
 | `response.done` | `response_id`, `status` (`completed`, `cancelled`, `failed` or `asked`) |
+| `notice` | `code`, `message`, `values` (an object; model errors add `kind`) |
 | `error` | `message` |
 
 Each item in `computer.commands.commands` has `id`, `kind` and `label`. Optional fields are `x`, `y`, `text` and `confidence`. Command kinds are `click`, `double_click`, `right_click`, `type`, `key`, `scroll`, `wait`, `eyes`, `done` and `ask`.
 
 Each item in `computer.command.results.results` has `id` and `ok`. Failed commands can add `error`.
+
+`model` reports model downloads, loading and calls. `phase` is `loading`, then `ready` with the load time in `seconds`. Language and vision models set `role` to `brain`, `eyes` or `decider` and also send `call` with the call time in `seconds`. A language model that fails to load sends a `notice` instead of a `model` event. Voice models set `role` to `listen` or `reply`. A download sends `download` with `done` and `total` bytes (`total` is null when the size is unknown), then `unpacking`. A voice model whose download or loading fails sends `failed`.
 
 ## Headless event stream
 
