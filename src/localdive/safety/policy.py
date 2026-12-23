@@ -5,6 +5,7 @@ What counts is the control that gets pressed, not the title of the window or the
 """
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -370,6 +371,39 @@ class SafetyPolicy:
         return PolicyDecision(
             bool(reason), (bool(reason) and not self.yolo) or reason in _ALWAYS, reason
         )
+
+    def judge_page_click(
+        self, name: str, role: str, around: Iterable[tuple[str, str]], window: Window
+    ) -> PolicyDecision:
+        """Judge a click on a web page. around has the name and role of controls it can land on."""
+        if not name.strip():
+            # A page can leave out the name of an icon. The desktop asks about such a click too.
+            return PolicyDecision(True, not self.yolo, _UNIDENTIFIED)
+        for label, kind in ((name, role), *around):
+            judged = self.judge("press", name=label, role=kind, window=window)
+            if judged.risky:
+                return judged
+        return PolicyDecision(False, False)
+
+    def judge_page_enter(
+        self, name: str, role: str, buttons: Iterable[tuple[str, str]], window: Window
+    ) -> PolicyDecision:
+        """Judge Enter in a field of a web page, which presses the submit button of its form.
+
+        A page does not tell which button that is, so every button of the page counts.
+        """
+        judged = self.judge("keys", name=name, role=role, keys=("enter",), window=window)
+        if judged.risky:
+            return judged
+        for label, kind in buttons:
+            if kind != "button":
+                continue
+            reason = press_risk(label, kind) if label.strip() else _UNIDENTIFIED
+            if reason:
+                shown = f'"{label}"' if label.strip() else "a button without a name"
+                reason = f"Enter can press {shown} on this page. {reason}"
+                return PolicyDecision(True, not self.yolo, reason)
+        return PolicyDecision(False, False)
 
     def _press(
         self,

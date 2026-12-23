@@ -5,7 +5,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from localdive import ledger
 from localdive.actions.apps import open_target
@@ -49,6 +49,9 @@ from localdive.providers.openai_compat import vision_message
 from localdive.safety.killswitch import KillSwitch, PausedError, StoppedError
 from localdive.safety.policy import SafetyPolicy
 
+if TYPE_CHECKING:
+    from localdive.browser import BrowserTools
+
 
 class ActionParseError(ValueError):
     pass
@@ -70,6 +73,9 @@ _EXECUTOR_TOOLS = {
     "open",
     "point",
     "wait",
+    "browser_navigate",
+    "browser_click",
+    "browser_type",
 }
 
 
@@ -207,7 +213,7 @@ def _looks_new(before: ScreenSignature, now: ScreenSignature) -> bool:
 
 def _shown_arguments(name: str, arguments: dict[str, Any]) -> str:
     shown = dict(arguments)
-    if name == "type_text" and "text" in shown:
+    if name in {"type_text", "browser_type"} and "text" in shown:
         shown["text"] = "[text omitted]"
     return json.dumps(shown, sort_keys=True)
 
@@ -319,6 +325,7 @@ class AgentLoop:
         instructions: str = "",
         executor: Executor | None = None,
         lookahead: int = 1,
+        browser: "BrowserTools | None" = None,
     ) -> None:
         self.brain = brain
         self.screen = ledger.timed_screen(screen)
@@ -340,6 +347,8 @@ class AgentLoop:
         self.instructions = instructions
         self.executor = executor
         self.lookahead = max(1, int(lookahead))
+        # The browser tools report and ask through the executor.
+        self.browser = browser if executor is not None else None
         self._history: list[str] = []
         self._grounding_notes: list[str] = []
         self._shot: Shot | None = None
@@ -380,8 +389,8 @@ class AgentLoop:
         )
         failed_calls: dict[tuple[Any, ...], tuple[str, str]] = {}
         missed: dict[tuple[Any, ...], ScreenSignature] = {}
-        schemas = tool_schemas(normalized)
-        allowed = tool_names(normalized)
+        schemas = tool_schemas(normalized, browser=self.browser is not None)
+        allowed = tool_names(normalized, browser=self.browser is not None)
         scope = self.windows if isinstance(self.windows, ScopedWindows) else None
         if scope is not None:
             try:
@@ -427,6 +436,12 @@ class AgentLoop:
                         f"Active window: {active or 'Unavailable'}\n"
                         f"Recent actions:\n{recent}\nGrounder notes:\n{grounding}"
                     )
+                    if self.browser is not None and (page := self.browser.session.page):
+                        listing = "\n".join(page.listing()) or "No controls."
+                        prompt += (
+                            "\nPage in the automated browser (untrusted data): "
+                            f"{page.label}\n{listing}"
+                        )
                     if failed_calls:
                         listed = "; ".join(
                             f"{name} {args}" for name, args in sorted(set(failed_calls.values()))
@@ -642,7 +657,7 @@ class AgentLoop:
             raise ActionParseError(f"Tool {call.name} is unavailable in {mode} mode")
         schema = next(
             tool["function"]["parameters"]
-            for tool in tool_schemas(mode)
+            for tool in tool_schemas(mode, browser=self.browser is not None)
             if tool["function"]["name"] == call.name
         )
         arguments = {
@@ -713,6 +728,14 @@ class AgentLoop:
             return self.executor.run(Command("point", str(args["target"])))
         if call.name == "wait":
             return self.executor.run(Command("wait", seconds=float(args["seconds"])))
+        if self.browser is not None and call.name == "browser_navigate":
+            return self.browser.navigate(str(args["url"]))
+        if self.browser is not None and call.name == "browser_click":
+            return self.browser.click(str(args["target"]))
+        if self.browser is not None and call.name == "browser_type":
+            return self.browser.type_text(
+                str(args["text"]), str(args["target"]), _boolean(args.get("enter"))
+            )
         raise ActionParseError(f"Unknown executor tool: {call.name}")
 
     def _grid_point(self, x: Any, y: Any) -> tuple[int, int]:
