@@ -761,3 +761,11 @@ def test_check_device_rate_and_list_devices_kind_and_rate_metadata(pa: FakePortA
     assert audio.check_device_rate(0, "input", 48_000) is True
     probed = list_devices("input", samplerate=16_000)
     assert probed[0].rate_supported is False
+
+
+def test_output_blocks_are_long_enough_for_a_busy_computer(pa: FakePortAudio) -> None:
+    player = AudioPlayer()
+    player.begin()
+    player.enqueue(np.ones(10, dtype=np.float32), 24_000)
+    assert pa.outputs[0].kwargs["blocksize"] == 480
+    player.close()
