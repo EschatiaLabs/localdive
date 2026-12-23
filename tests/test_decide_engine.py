@@ -226,11 +226,9 @@ def test_schema_answer_orders_are_unique(count: int) -> None:
     criteria = {f"value-{index}": str(index) for index in range(count - 1)}
     server = FakeServer("no table", *['{"answer": "A"}'] * 3)
 
-    field = (
-        server.decider("lmstudio")
-        .decide({}, {"field": Question(type="choice", criteria=criteria)})
-        .fields["field"]
-    )
+    field = server.decider("lmstudio").decide(
+        {}, {"field": Question(type="choice", criteria=criteria)}
+    ).fields["field"]
 
     prompts = [body["messages"][1]["content"] for body in server.bodies[1:]]
     assert len(prompts) == len(set(prompts))

@@ -399,7 +399,9 @@ class ActionThenComplete:
             value = "yes"
         else:
             criteria = questions[field].criteria
-            value = next(key for key, text in criteria.items() if 'button "OK"' in text)
+            value = next(
+                key for key, text in criteria.items() if 'button "OK"' in text
+            )
         result = FieldResult(value, {value: 1.0}, 1.0)
         return Decision({field: result}, "fake", 0.0, False)
 

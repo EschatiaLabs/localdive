@@ -1,4 +1,4 @@
-"""Ordered HTTP fixtures for synthetic, transport-only test runs."""
+"""Record model replies once and replay them in order, without a model server."""
 
 import base64
 import hashlib
@@ -91,3 +91,55 @@ class ReplayFixture(httpx.BaseTransport):
     def verify_consumed(self):
         if self.offset != len(self.entries):
             raise AssertionError(f"{len(self.entries) - self.offset} unconsumed responses")
+
+
+LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+
+
+def _kept_reply(reply):
+    """The part of a reply the code reads. Ids, timings and model paths stay out of the file."""
+    if "error" in reply:
+        return {"error": reply["error"]}
+    if "choices" not in reply:
+        raise ValueError("only chat completions and errors are recorded")
+    choices = []
+    for choice in reply["choices"]:
+        message = choice["message"]
+        kept = {"finish_reason": choice.get("finish_reason")}
+        if choice.get("logprobs"):
+            kept["logprobs"] = {"content": choice["logprobs"]["content"]}
+        kept["message"] = {k: message[k] for k in ("content", "tool_calls") if message.get(k)}
+        choices.append(kept)
+    return {"choices": choices}
+
+
+class RoleRecorder:
+    """Pass the brain, eyes and decider through to a local model and keep what was said."""
+
+    def __init__(self):
+        self.entries = []
+
+    def transport(self, role, inner):
+        return _RecordingTransport(self.entries, role, inner)
+
+
+class _RecordingTransport(httpx.BaseTransport):
+    def __init__(self, entries, role, inner):
+        self.entries = entries
+        self.role = role
+        self.inner = inner
+
+    def handle_request(self, request):
+        if request.url.host not in LOOPBACK or request.url.query:
+            raise ValueError("record only from a model server on this computer")
+        # The key is a method, a path and a hash of the body, so no header reaches the file.
+        key = [self.role, *request_key(request, compare_openai_png_pixels=True)]
+        response = self.inner.handle_request(request)
+        response.read()
+        reply = _kept_reply(response.json())
+        self.entries.append({"request": key, "status": response.status_code, "reply": reply})
+        # The task runs on the trimmed reply, so a field that is missing fails here, not in CI.
+        return httpx.Response(response.status_code, json=reply)
+
+    def close(self):
+        self.inner.close()
