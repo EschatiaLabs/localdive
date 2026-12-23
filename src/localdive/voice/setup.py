@@ -106,13 +106,23 @@ class VoiceSetup:
                     reason=describe_error(error),
                 ) from error
 
-    def listener(self, on_event: OnEvent, on_model: OnModel = _ignore, hands_free: bool = True):
-        """Open the microphone. See voice/listener.py for the events."""
+    def listener(
+        self,
+        on_event: OnEvent,
+        on_model: OnModel = _ignore,
+        hands_free: bool = True,
+        *,
+        wake: bool = True,
+    ):
+        """Open the microphone. See voice/listener.py for the events.
+
+        With ``wake`` off the configured wake word is not waited for.
+        """
         self.require(["listen"])
         from localdive.voice.audio import AudioError
         from localdive.voice.listener import Listener, Sentences
 
-        recognizer, detector, wake = self._part("listen", self._load_recognizer, on_model)
+        recognizer, detector, gate = self._part("listen", self._load_recognizer, on_model)
         detector.reset()
         sentences = Sentences(
             recognizer,
@@ -120,7 +130,7 @@ class VoiceSetup:
             on_event,
             hands_free=hands_free,
             complete=lambda text: fixed_request(text) is not None,
-            wake=wake,
+            wake=gate if wake else None,
         )
         try:
             return Listener(
@@ -137,7 +147,7 @@ class VoiceSetup:
     def hear(self, seconds: float) -> str:
         """Wait up to ``seconds`` for the user to say something and return the whole sentence."""
         events: queue.SimpleQueue[tuple[str, Any]] = queue.SimpleQueue()
-        listener = self.listener(lambda kind, value: events.put((kind, value)))
+        listener = self.listener(lambda kind, value: events.put((kind, value)), wake=False)
         deadline = time.monotonic() + seconds
         speaking = False
         try:

@@ -193,13 +193,18 @@ def test_hear_returns_the_first_sentence(
     voice = VoiceSetup({})
     made: list[FakeListener] = []
 
-    def listener(on_event: Any) -> FakeListener:
+    asked: list[dict[str, Any]] = []
+
+    def listener(on_event: Any, **options: Any) -> FakeListener:
+        asked.append(options)
         made.append(FakeListener(on_event, script))
         return made[0]
 
     monkeypatch.setattr(voice, "listener", listener)
     assert voice.hear(0.3) == text
     assert made[0].closed
+    # Whoever calls hear() is asking for an answer now, so no wake word is waited for.
+    assert asked == [{"wake": False}]
 
 
 @pytest.mark.parametrize(
