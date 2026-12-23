@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -14,6 +15,7 @@ from localdive.agent.commands import Command
 from localdive.agent.decision import ActionOption, DecisionLoop, build_options
 from localdive.agent.executor import Executor, StepResult
 from localdive.agent.scope import ScopedWindows
+from localdive.decide.log import DecisionLog
 from localdive.decide.types import Decision, FieldResult
 from localdive.events import EventBus
 from localdive.interfaces import BrainReply, Point, Shot
@@ -1039,3 +1041,19 @@ def test_time_used_up_by_routing_starts_no_more_model_work(
     assert len(decider.calls) == 1
     assert brain.calls == []
     assert actuator.events == []
+
+
+def test_auto_mode_logs_the_routing_and_every_step(tmp_path: Path) -> None:
+    log = DecisionLog(tmp_path / "decisions.jsonl")
+    source = FakeElements(snapshot_with(Element(0, "button", "Save", None, (10, 10, 10, 20))))
+    loop, _, _ = make_loop(source, ["act", "e0", "done"])
+    loop._decision_log = log
+
+    assert loop.run("please put the letter away", mode="auto").ok
+
+    rows = [json.loads(line) for line in log.path.read_text(encoding="utf-8").splitlines()]
+    assert [(row["question"], row["chosen"], row["step"]) for row in rows] == [
+        ("intent", "act", 0),
+        ("action", "e0", 1),
+        ("action", "done", 2),
+    ]

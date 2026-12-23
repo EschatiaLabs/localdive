@@ -30,6 +30,7 @@ from localdive.agent.result import (
 from localdive.agent.route import route
 from localdive.agent.scope import ScopedWindows
 from localdive.agent.targets import normal
+from localdive.decide.log import DecisionLog
 from localdive.decide.types import UNKNOWN, Decider, Decision, FieldResult, Question
 from localdive.events import EventBus
 from localdive.interfaces import TTS, Actuator, Brain, Grounder, Overlay, Point, Screen, Shot
@@ -256,6 +257,7 @@ class DecisionLoop:
         max_side: int = 1280,
         sleep: Callable[[float], None] = time.sleep,
         log_path: Path | None = None,
+        decision_log: DecisionLog | None = None,
         instructions: str = "",
         windows: WindowSource | None = None,
         executor: Executor | None = None,
@@ -280,6 +282,7 @@ class DecisionLoop:
         self.max_side = max_side
         self._sleep = sleep
         self._log_path = log_path
+        self._decision_log = decision_log
         self.instructions = instructions
         self.executor = executor
         self._context = ""
@@ -377,6 +380,8 @@ class DecisionLoop:
                             image=model_image,
                         )
                     )
+                if self._decision_log is not None:
+                    self._decision_log.write("action", "choice", decision, step)
                 field = decision.fields["action"]
                 self._emit_decision("action", options, field, decision)
                 option = self._selected_option(options, field)
@@ -618,6 +623,8 @@ class DecisionLoop:
                 # The action was already proved. Recheck completion on the fresh screen after
                 # the person is done, without running the action a second time.
                 continue
+        if self._decision_log is not None:
+            self._decision_log.write("goal_complete", "noul", decision, step)
         field = decision.fields["goal_complete"]
         self.bus.emit(
             "decision",
@@ -650,6 +657,7 @@ class DecisionLoop:
                     self.decider,
                     self.bus,
                     can_answer=self.brain is not None,
+                    decision_log=self._decision_log,
                 )
             )
             # Routing can use up the time. Then no branch may start more model work.
