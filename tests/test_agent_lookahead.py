@@ -33,6 +33,9 @@ class FakeScreen:
     def __init__(self) -> None:
         self.captures = 0
 
+    def monitor_at(self, place: tuple[int, int]) -> int:
+        return 1
+
     def capture(self, monitor: int | None = None) -> Shot:
         self.captures += 1
         return Shot(Image.new("RGB", (100, 100), "white"), 1, (0, 0), 1.0)
@@ -138,6 +141,32 @@ def test_a_failed_planned_step_replans_instead_of_failing() -> None:
     assert result.ok
     assert len(brain.calls) == 2
     assert len(executor.events) == 2
+
+
+def test_a_failed_first_action_discards_the_plan_and_replans() -> None:
+    brain = FakeBrain(
+        [
+            BrainReply(
+                tool_calls=[
+                    native("press_keys", {"keys": ["enter"]}),
+                    native("click", {"target": "Search"}),
+                ]
+            ),
+            BrainReply(tool_calls=[native("click", {"target": "Search"})]),
+            BrainReply(tool_calls=[native("done", {"summary": "Done"})]),
+        ]
+    )
+    executor = FakeExecutor(fail_run=True)
+    loop, _, _ = make_loop(brain, executor, lookahead=2)
+
+    result = loop.run("Do two things")
+
+    assert result.ok
+    assert len(brain.calls) == 3
+    assert executor.events == [
+        ("press", "", ("enter",)),
+        ("click", "Search", "left", "False"),
+    ]
 
 
 def test_lookahead_is_off_by_default_and_survives_an_invalid_second_call() -> None:
