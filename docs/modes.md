@@ -121,7 +121,7 @@ localdive do "Open the report" --profile tiny
 localdive do "Submit the form" --yolo
 ```
 
-`--yolo` removes a safety boundary. Use it only when you accept every action the agent may take. The MCP server has a separate `--allow-risky` flag described in [safety](safety.md).
+`--yolo` removes a safety boundary, except that money and credential actions still ask for a yes. Use it only when you accept every action the agent may take. The MCP server has a separate `--allow-risky` flag described in [safety](safety.md).
 
 ## Start the desktop interface
 
