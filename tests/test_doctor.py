@@ -1,4 +1,5 @@
 import json
+import re
 import sys
 from types import SimpleNamespace
 from typing import Any
@@ -452,7 +453,11 @@ def test_doctor_ping_and_quick_do_not_fit(monkeypatch: pytest.MonkeyPatch) -> No
     result = run_doctor(monkeypatch, "--ping", "--quick")
 
     assert result.exit_code == 2
-    assert "does not fit with --quick" in result.output
+    # The error panel wraps at narrow terminal widths, so compare the message
+    # with styling and box borders removed.
+    text = re.sub(r"\x1b\[[0-9;]*m", "", result.output)
+    text = re.sub(r"[┌┐└┘─│╭╮╰╯]", "", text)
+    assert "does not fit with --quick" in " ".join(text.split())
 
 
 def test_key_checks_name_the_environment_variable_but_never_the_key(
