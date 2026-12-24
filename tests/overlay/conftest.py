@@ -1,4 +1,5 @@
 import os
+import time
 from collections.abc import Callable
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -51,6 +52,28 @@ def pump() -> Callable[[float], None]:
         QTest.qWait(int(seconds * 1000))
 
     return run
+
+
+def wait_for(
+    condition: Callable[[], bool],
+    pump: Callable[[float], None],
+    message: str,
+    timeout: float = 1.0,
+) -> None:
+    """Wait up to ``timeout`` seconds for ``condition`` while the event loop runs.
+
+    This is our equivalent of pytest-qt's ``qtbot.waitUntil``: never sleep a fixed
+    amount after an asynchronous trigger and then assert. OverlayApp delivers bus
+    events and queued actions through timer polls (``EVENT_POLL_MS``), so a state
+    change lands only after one or two poll ticks — usually within a fixed pump,
+    but not reliably on loaded CI runners. Poll the condition instead and fail with
+    ``message`` when the deadline passes.
+    """
+    deadline = time.monotonic() + timeout
+    while not condition():
+        if time.monotonic() >= deadline:
+            pytest.fail(message)
+        pump(0.01)
 
 
 class Backdrop(QWidget):

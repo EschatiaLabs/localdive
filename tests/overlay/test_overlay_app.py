@@ -7,6 +7,7 @@ from PySide6.QtGui import QCursor
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QWidget
 
+from conftest import wait_for  # same directory, placed on sys.path by pytest
 from localdive.events import EventBus as ApplicationEventBus
 from localdive.interfaces import Point
 from localdive.overlay import model_settings, strings, theme
@@ -48,14 +49,6 @@ class FakeAutostart:
 
 
 REPLACED = "ctrl+alt+l is not free on this computer, so localdive uses ctrl+shift+space"
-
-
-def wait_for(condition, pump, message: str) -> None:
-    deadline = time.monotonic() + 1
-    while not condition():
-        if time.monotonic() >= deadline:
-            raise AssertionError(message)
-        pump(0.01)
 
 
 class FakeHotkeys:
@@ -462,11 +455,7 @@ def test_controls_call_the_duplex_session(qapp, backdrop, pump) -> None:
         prompt="Send this message?",
         options=["Allow", "Deny"],
     )
-    for _ in range(100):
-        if app.pill.reply.confirm is not None:
-            break
-        pump(0.01)
-    assert app.pill.reply.confirm is not None
+    wait_for(lambda: app.pill.reply.confirm is not None, pump, "confirmation card never arrived")
     app.pill.reply.confirm.buttons[0].click()
 
     assert session.submitted_text == ["open settings"]
@@ -538,10 +527,7 @@ def test_tray_controls_resident_session_lifecycle(qapp, backdrop, pump, monkeypa
     assert app.tray.settings_action.text() == strings.text(app.locale, "settings_models")
     assert app.tray.mute_action.isCheckable()
     assert app.tray.voice_action.isChecked()
-    for _ in range(100):
-        if session.shortcuts:
-            break
-        pump(0.01)
+    wait_for(lambda: bool(session.shortcuts), pump, "shortcut registration never arrived")
     assert session.shortcuts == [(hotkeys[0].active, [REPLACED])]
     session.emit("shortcuts", text_box="ctrl+shift+space")
     shortcut_tip = f'{strings.text(app.locale, "show_localdive")} (Ctrl+Shift+Space)'
@@ -811,17 +797,11 @@ def test_idle_session_collapses_then_speech_expands(qapp, backdrop, pump) -> Non
         mic_muted=False,
         reply_voice=True,
     )
-    for _ in range(100):
-        if app.pill.is_collapsed:
-            break
-        pump(0.01)
+    wait_for(lambda: app.pill.is_collapsed, pump, "bar did not collapse while idle")
     assert app.pill.is_collapsed is True
 
     session.emit("input_audio.speech_started", item_id="i1")
-    for _ in range(100):
-        if not app.pill.is_collapsed:
-            break
-        pump(0.01)
+    wait_for(lambda: not app.pill.is_collapsed, pump, "bar did not expand for the speech")
     assert app.pill.is_collapsed is False
     app.close()
 
