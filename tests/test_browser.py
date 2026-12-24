@@ -2,6 +2,7 @@ import asyncio
 import json
 import sys
 import textwrap
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -58,12 +59,13 @@ class FakeServer:
         self.error: CommandFailed | None = None
         self.snapshots = 0
         self.change_at = 0
+        self.change = ('"Send order" [ref=e5]', '"Delete all" [ref=e9]')
 
     def call(self, name: str, arguments: dict[str, Any], stop: KillSwitch | None = None) -> str:
         if name == "browser_snapshot":
             self.snapshots += 1
             if self.snapshots == self.change_at:
-                self.body = self.body.replace('"Send order" [ref=e5]', '"Delete all" [ref=e9]')
+                self.body = self.body.replace(*self.change)
             return snapshot(self.body, self.title)
         self.calls.append((name, arguments))
         if self.error is not None:
@@ -258,6 +260,53 @@ def test_a_control_that_changed_during_the_question_is_not_clicked(tmp_path: Pat
     result, asked = ask(True, lambda: api.browser_click("Send order"))
     assert len(asked) == 1 and "changed while you were asked" in result["error"]
     assert server.calls == []
+
+
+CARD = """
+- link "Card" [ref=e1]:
+  - button "Send" [ref=e2]
+"""
+
+
+@pytest.mark.parametrize(
+    ("body", "change", "call"),
+    [
+        (CARD, ('"Send" [ref=e2]', '"Delete" [ref=e2]'), lambda: api.browser_click("e1")),
+        (
+            CARD,
+            ('"Send" [ref=e2]', '"Send" [ref=e2]\n  - button "Pay" [ref=e3]'),
+            lambda: api.browser_click("e1"),
+        ),
+        (
+            FORM,
+            ('"Send order" [ref=e5]', '"Delete all" [ref=e5]'),
+            lambda: api.browser_type("Ada", "Name", enter=True),
+        ),
+        (
+            FORM,
+            ('"Next" [ref=e4]', '"Delete all" [ref=e4]'),
+            lambda: api.browser_type("Ada", "Name", enter=True),
+        ),
+    ],
+    ids=["click, other button", "click, more buttons", "Enter, other button", "Enter, second risk"],
+)
+def test_a_yes_does_not_cover_controls_that_changed_around_the_target(
+    tmp_path: Path, body: str, change: tuple[str, str], call: Any
+) -> None:
+    server = FakeServer(body)
+    server.change_at, server.change = 2, change
+    use(tmp_path, server)
+    result, asked = ask(True, call)
+    assert len(asked) == 1 and "changed while you were asked" in result["error"]
+    assert server.calls == []
+
+
+def test_a_yes_still_counts_when_only_other_text_changed(tmp_path: Path) -> None:
+    server = FakeServer(FORM + '- text: "Offer ends in 10 s"\n')
+    server.change_at, server.change = 2, ("10 s", "9 s")
+    use(tmp_path, server)
+    result, asked = ask(True, lambda: api.browser_type("Ada", "Name", enter=True))
+    assert len(asked) == 1 and result["ok"] and server.calls[0][0] == "browser_type"
 
 
 @pytest.mark.parametrize(
@@ -529,3 +578,13 @@ def test_a_server_that_cannot_start_says_so(tmp_path: Path) -> None:
     api._get_runtime()._browser = BrowserSession({"command": str(tmp_path / "missing")})
     result = api.browser_navigate("https://example.com")
     assert "did not start" in result["error"] and "Node.js" in result["fix"]
+
+
+def test_closing_after_the_server_thread_ended_its_loop_is_quiet() -> None:
+    browser = BrowserSession({"command": "unused"})
+    browser._loop, browser._end = asyncio.new_event_loop(), asyncio.Event()
+    browser._loop.close()
+    browser._thread = threading.Thread(target=time.sleep, args=(0.2,))
+    browser._thread.start()
+    browser.close()
+    assert browser._thread is None
