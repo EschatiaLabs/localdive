@@ -5,12 +5,14 @@ not completely clear gives None and a model decides, because a wrong command is 
 one. The words of each language are in phrases.py, the sentences in this file.
 """
 
+import copy
 import re
 import sys
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import cache
+from itertools import islice
 from urllib.parse import quote_plus
 
 from localdive.agent.phrases import (
@@ -138,6 +140,22 @@ _QUOTE = re.compile(r"\"([^\"]+)\"|(?<!\w)'(.+?)'(?!\w)|`([^`]+)`|「([^」]+)�
 _END = r"(?P<end>[\s.!?…。？！]*)"
 _JA_SCRIPT = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 _JA_KANA = re.compile(r"[\u3040-\u30ff]")
+_ZH_SCRIPT = re.compile(r"[\u4e00-\u9fff]")
+# Questions, conditions and choices go to the model, wherever they stand in the request.
+_ZH_DOUBT = re.compile(r"[?？]|吗|呢|如果|要是|假如|除非|的话|万一|还是|或|要么|是否")
+# Without spaces a name can swallow the next step: "打开记事本输入你好", "点击确定关闭窗口".
+# A verb first or right before 按钮, 键, 框 or 栏 is part of the name: "退出登录", "保存按钮".
+_ZH_BAD_NAME = (
+    r"[，。！？；、]|(?:了|的|吗|呢|吧)$|^(?:某|一个|随便|任意)"
+    r"|(?<=\S)(?:@click|@double|@right|@pick|按(?!钮)|敲|@type|@open|@goto|@switch|@close"
+    r"|@turn_on|@turn_off|@copy|@paste|@cut|@save|@scroll|等待|稍等"
+    r"|等(?=\d|[一二两三四五六七八九十]))(?!按钮|键|框|栏)"
+)
+# A clause holds at most this many connectors: one in "点击再来一局", a few in typed text such as
+# "你好，世界". More go to the model, which keeps a long "输入a、b、c…" from taking k² steps.
+_ZH_MOST = 8
+# 打开 and 关闭 also mean "turn on" and "turn off": "关闭蓝牙" is no window to close.
+_ZH_SETTING = re.compile(r"蓝牙|通知|模式|wi-?fi|声音|开关")
 _JA_BAD_NAME = re.compile(
     r"[、。！？を]|(?:です|ます|した|ている|てる|ない|ません|ですか|ますか|の)$"
     r"|(?:入力|クリック|タップ|スクロール|検索|選択|コピー|ペースト|貼り付け)して"
@@ -158,7 +176,7 @@ _NEW = re.compile(r"(?:an?|bir|eine?n?|une?|una|uma?|yeni) ")
 _PERCENT = re.compile(r"(\d+(?:[.,]\d+)?) ?(?:%|percent|prozent|por ciento|pour cent)")
 _COMPUTER = re.compile(
     r"(?:computer|pc|laptop|mac|bilgisayar|rechner|ordenador|ordinateur|computador"
-    r"|パソコン|コンピューター?)"
+    r"|パソコン|コンピューター?|电脑|计算机)"
 )
 _CONTEXT_MENU = re.compile(r"(?:(?:context|right[- ]click|kontext) ?)?menu(?: context\w+)?")
 # "7 artı 5 yap" is a calculation and no setting.
@@ -176,12 +194,15 @@ class _Language:
 
     def __init__(self, code: str) -> None:
         self.code = code
+        self.memo: dict[tuple[str, tuple[Command, bool] | None], tuple[Command, ...] | None] = {}
         self.words = LANGUAGES[code]
         rules = (
             _TURKISH
             if code == "tr"
             else _JAPANESE
             if code == "ja"
+            else _CHINESE
+            if code == "zh"
             else (*(_GERMAN if code == "de" else ()), *_RULES)
         )
         self.rules = [
@@ -192,6 +213,9 @@ class _Language:
         if code == "ja":
             self.start = self.compile(r"(?:[\s、,]*@please[\s、,]*)*[\s、,]*")
             self.thanks = self.compile(r"(?:[\s、,]*@thanks)+(?=[\s.!?…。？！]*$)")
+        elif code == "zh":
+            self.start = self.compile(r"(?:[\s、，,]*@please[\s、，,]*)*[\s、，,]*")
+            self.thanks = self.compile(r"(?:[\s、，,]*@thanks)+(?=[\s.!?…。？！]*$)")
         else:
             self.start = self.compile(r"(?:[¿¡\s]*@please(?=[\s,:])[\s,:]*)*[¿¡\s]*")
             self.thanks = self.compile(r"(?:[\s,]+@thanks)+(?=[\s.!?…]*$)")
@@ -200,24 +224,29 @@ class _Language:
         self.pronoun = self.compile(f"@pronoun|{LANGUAGES['en']['pronoun']}")
         self.vague = self.compile("@vague")
         self.unsure = self.compile(
-            "@unsure" if code == "ja" else r"(?<!\w)@unsure(?!\w)|(?<=[\w,] )(?<!do )@not(?!\w)"
+            "@unsure"
+            if code in ("ja", "zh")
+            else r"(?<!\w)@unsure(?!\w)|(?<=[\w,] )(?<!do )@not(?!\w)"
         )
         self.no_name = self.compile(r"@no_name|@no_name\s.*|@and(?:\s.*)?")
         self.no_text = self.compile("@no_text")
         self.no_note = self.compile("@no_note")
+        self.bad_name = self.compile(_ZH_BAD_NAME if code == "zh" else "(?!)")
         self.field = self.compile(r"(?:^|.*[\s-])@field(?!\w).*")
-        # Turkish and Japanese say these words first, every other language last.
-        sov = code in ("tr", "ja")
+        # Turkish, Japanese and Chinese say these words first, every other language last.
+        sov = code in ("tr", "ja", "zh")
         self.in_it = self.compile(
             r"@in_it[\s、,]*"
             if code == "ja"
+            else r"@in_it[\s、，,]*"
+            if code == "zh"
             else r"@in_it\s+"
             if code == "tr"
             else r"[\s,]+@in_it(?=[\s.!?…]*$)"
         )
         self.by_it = self.compile(
             r"^(?:@by_it|@over_there)"
-            if code == "ja"
+            if code in ("ja", "zh")
             else r"^(?:@by_it|@over_there)\s"
             if sov
             else r"(?:^|[\s'])(?:@by_it|@over_there)$"
@@ -230,6 +259,8 @@ class _Language:
         self.text_step = self.compile(
             rf".+(?:を|と)(?:{steps})"
             if code == "ja"
+            else rf"(?:{steps}) ?.+"
+            if code == "zh"
             else rf".+ (?:{steps})"
             if code == "tr"
             else rf"(?:@please )*(?:{steps})[ :].+"
@@ -243,6 +274,11 @@ class _Language:
                 rf"|(?:[\s、,]+|(?:{te}))@then[\s、,]*)[\s、,]*)"
                 rf"|[\s]*[、,][\s]*(?:@then[\s、,]*)?"
                 rf"|(?:{te}){not_suffix}[\s]*"
+            )
+        elif code == "zh":
+            self.connector = self.compile(
+                r"(?P<strong>\s*(?:[;；。！]|[-=]*>|→|(?<!\s)[.!](?=\s)|[，,、]?\s*@then)[\s，,]*)"
+                r"|\s*[，,、]\s*"
             )
         else:
             stems = TURKISH_STEMS.split("|") if code == "tr" else []
@@ -273,8 +309,16 @@ class _Language:
         plain = fold(text)
         if self.code == "ja" and not _JA_SCRIPT.search(plain):
             return None
-        for split in self.connector.finditer(plain):
+        if self.code == "zh" and (
+            not _ZH_SCRIPT.search(plain) or _JA_KANA.search(plain) or _ZH_DOUBT.search(plain)
+        ):
+            return None
+        for count, split in enumerate(self.connector.finditer(plain)):
             left, right = text[: split.start()], text[split.end() :]
+            if self.code == "zh" and count > _ZH_MOST:
+                break  # every later left side is crowded too, see read_clause
+            if self.code == "zh" and self.split_up(plain[: split.start()]):
+                break  # every later left side holds the same marks
             if self.thanks.match(plain, split.start()) or left.count("(") > left.count(")"):
                 continue
             first = self.clause(left, before)
@@ -297,12 +341,55 @@ class _Language:
                 # "type salt and press enter" is two steps, "type stop and go back" may be text.
                 return None
             return first + rest
+        if self.code == "zh" and self.split_up(plain, whole=True):
+            # Not one clause either. Reading it as one at every depth made long requests slow.
+            return None
         return self.clause(text, before)
+
+    def split_up(self, plain: str, whole: bool = False) -> bool:
+        """Whether folded Chinese holds a ，, ； or 。 that no single clause can hold.
+
+        The marks count after "首先，" and before a final 。. Names and unquoted text refuse
+        them, only the whole of "在搜索框中输入你好，世界" types them. A second step with 在
+        after the mark, as in "在搜索框中输入你好，在消息框中输入世界", is left to the model.
+        """
+        begin = self.start.match(plain).end()  # type: ignore[union-attr]
+        polite = self.thanks.search(plain, begin)
+        body = plain[begin : polite.start() if polite else len(plain)].rstrip(" .!?…。？！")
+        mark = re.search("[，；。]", body)
+        if not mark:
+            return False
+        then = self.words["then"]
+        again = re.search(rf"(?:[，；。、,]|{then})\s*(?:(?:{then})\s*)?在", body[mark.start() :])
+        return not (whole and body.startswith("在") and not again)
+
+    def fresh(self) -> "_Language":
+        """This language with an empty memo, for one parse() call and one thread only."""
+        lang = copy.copy(self)
+        lang.memo = {}
+        return lang
 
     def clause(
         self, text: str, before: tuple[Command, bool] | None = None
     ) -> list[Command] | None:
         """The command of one clause. before is the command in front of it, for "then X"."""
+        # steps() and typed() read the same clause again for every split around it, 2^k times
+        # in "在搜索框中输入a、b、c…". The result depends only on text and before (commands are
+        # frozen), so each is read once, in a memo that lives as long as one parse() call.
+        key = (text, before)
+        if key not in self.memo:
+            found = self.read_clause(text, before)
+            self.memo[key] = None if found is None else tuple(found)
+        kept = self.memo[key]
+        return None if kept is None else list(kept)
+
+    def read_clause(
+        self, text: str, before: tuple[Command, bool] | None = None
+    ) -> list[Command] | None:
+        if self.code == "zh":
+            crowded = islice(self.connector.finditer(fold(text)), _ZH_MOST, None)
+            if next(crowded, None):
+                return None  # more than _ZH_MOST connectors
         verb = re.match(r"\s*\S+(?: sie)?", fold(text))
         if verb and (filler := self.filler.match(fold(text), verb.end())):
             text = text[: filler.start()] + text[filler.end() :]
@@ -313,7 +400,7 @@ class _Language:
         begin = self.start.match(plain).end()  # type: ignore[union-attr]
         polite = self.thanks.search(plain, begin)
         end = polite.start() if polite else len(plain)
-        find = self.in_it.match if self.code in ("tr", "ja") else self.in_it.search
+        find = self.in_it.match if self.code in ("tr", "ja", "zh") else self.in_it.search
         if found := find(plain, begin, end):
             # "click the Name field and type Ada into it": the caret is there after the first step.
             without = text[: found.start()] + text[found.end() :]
@@ -349,6 +436,9 @@ class _Language:
         at = self.at.match(fold(text))
         if last.action == "press" and strong and (keys := self.keys(text)):
             return keys
+        if self.code == "zh":
+            # Without spaces "打开Spotify，播放音乐" would click 播放音乐.
+            return None
         if last.action not in ("click", "open") or not (strong or at):
             return None
         name = self.name(text[at.end() :] if at else text, "dative")
@@ -381,6 +471,7 @@ class _Language:
             or (self.code == "ja" and _JA_BAD_NAME.search(plain))
             # "Chrome'da Ayarlar" is Ayarlar in Chrome, not a control with that whole name.
             or (self.code == "tr" and re.search(r"\w'[dt][ae](?:ki)? ", plain))
+            or (self.code == "zh" and self.bad_name.search(plain))
         ):
             return None
         if split := self.and_.search(plain):
@@ -421,6 +512,10 @@ class _Language:
             plain = unicodedata.normalize("NFKC", plain)
             plain = re.sub(r" ?キー$", "", plain)
             plain = plain.replace("と", " ")
+        elif self.code == "zh":
+            plain = unicodedata.normalize("NFKC", plain)
+            plain = re.sub(r" ?键$", "", plain)
+            plain = re.sub(r"(?<=\S)(?:和|加|跟)(?=\S)", " ", plain)
         plain = re.sub(rf"^(?:{self.words['the']})(?=\S\S)", "", plain)
         plain = re.sub(rf"^(?:{self.words['key']}) | (?:{self.words['key']})$", "", plain)
         for long, key in LONG_KEYS.items():
@@ -435,7 +530,7 @@ class _Language:
             if (
                 not key
                 and re.fullmatch(r".|f\d\d?", word)
-                and (self.code != "ja" or word.isascii())
+                and (self.code not in ("ja", "zh") or word.isascii())
             ):
                 key = word
             elif not key and word in NUMBERS:
@@ -517,6 +612,11 @@ def _clicks(lang: _Language, part: Part) -> Made:
     name = lang.name(part["target"], "dative")
     times = int(_number(part["number"]))
     return [Command("click", name)] * times if name and times <= 20 else None
+
+
+def _clicks_more(lang: _Language, part: Part) -> Made:
+    """ "点击允许一次" clicks Allow once: without spaces 一次 belongs to the name."""
+    return _clicks(lang, part) if _number(part["number"]) >= 2 else None
 
 
 def _press(lang: _Language, part: Part) -> Made:
@@ -618,6 +718,12 @@ def _type_free(lang: _Language, part: Part) -> Made:
     elif lang.code == "ja":
         ja_place = re.match(r"[A-Za-z0-9\u30a0-\u30ff\u4e00-\u9fff]+に\S", text)
         place = ja_place or _JA_BAD_NAME.search(text)
+    elif lang.code == "zh":
+        # "输入你好按回车" may be one text or two steps, and "在Word里" is a place.
+        place = re.search(
+            r"[，。；]|按|点击|单击|双击|右键|打开|关闭|切换|滚动|(?:到|进|在).{1,12}(?:里|中|内)$",
+            text,
+        )
     else:
         place = re.search(
             rf" (?:{lang.words['in']}|{lang.words['into']}) ((?:{lang.words['the']})?)"
@@ -695,7 +801,9 @@ def _open(lang: _Language, part: Part) -> Made:
     raw = part["target"].strip() + part["end"].strip(" .!…")
     candidate = _without_case(raw, "dative") if lang.code == "tr" else raw
     address = (
-        None if (lang.code == "ja" and _JA_SCRIPT.search(candidate)) else _URL.fullmatch(candidate)
+        None
+        if (lang.code in ("ja", "zh") and _JA_SCRIPT.search(candidate))
+        else _URL.fullmatch(candidate)
     )
     if address:
         if address["explicit"]:
@@ -707,6 +815,8 @@ def _open(lang: _Language, part: Part) -> Made:
         return None
     # "Privacy and security" is one page, "spotify and play some music" are two wishes.
     if re.search(rf" (?:{lang.words['and']}) \S+ [a-z]", name):
+        return None
+    if lang.code == "zh" and _ZH_SETTING.search(fold(name)):
         return None
     return Command("open", name)
 
@@ -727,10 +837,12 @@ def _switch(lang: _Language, part: Part) -> Made:
 def _close(lang: _Language, part: Part) -> Made:
     name = lang.name(part["target"], part.get("case", "accusative"))
     if not name or re.search(
-        r"(?<!\w)(?:tab|sekme\w*|pestana|onglet|scheda|aba)$|タブ$", fold(name)
+        r"(?<!\w)(?:tab|sekme\w*|pestana|onglet|scheda|aba)$|タブ$|标签页?$", fold(name)
     ):
         return None
     if _COMPUTER.fullmatch(fold(name)):
+        return None
+    if lang.code == "zh" and _ZH_SETTING.search(fold(name)):
         return None
     return Command("close", name) if len(name.split()) <= 5 else None
 
@@ -1065,6 +1177,71 @@ _JAPANESE: tuple[tuple[str, Command | Callable[[_Language, Part], Made]], ...] =
     ("@Tを@open", _open),
 )
 
+_ZH_HOW = r"(?:(?P<some>@some)|(?P<many>@many)|@N ?(?:(?P<times>次|下)|(?P<pages>页|屏))?)?"
+_ZH_WAYS = (("下", "down"), ("上", "up"), ("左", "left"), ("右", "right"))
+# Simplified Chinese: the verb first and no spaces, so " ?" allows "点击 确定" as well.
+_CHINESE: tuple[tuple[str, Command | Callable[[_Language, Part], Made]], ...] = (
+    *(
+        (f"@{name}", Command("press", keys=keys))
+        for name, keys in {
+            "copy": ("mod", "c"),
+            "paste": ("mod", "v"),
+            "cut": ("mod", "x"),
+            "undo": ("mod", "z"),
+            "redo": _REDO,
+            "select_all": ("mod", "a"),
+            "new_tab": ("mod", "t"),
+            "close_tab": ("mod", "w"),
+            "next_tab": ("ctrl", "tab"),
+            "previous_tab": ("ctrl", "shift", "tab"),
+            "reload": ("mod", "r"),
+        }.items()
+    ),
+    ("@save", Command("press", "Save", keys=("mod", "s"))),
+    ("@back", Command("goto", "back")),
+    ("@go_back ?@N ?次", _back),
+    ("@forward", Command("goto", "forward")),
+    ("@moment", Command("wait")),
+    ("@T", _key_alone),
+    ("@close ?@popup", Command("press", keys=("esc",))),
+    ("@close ?@window", Command("close")),
+    ("@scroll_move ?到 ?(?:@scroll_area的?)?@bottom", _scroll_end("down", "bottom")),
+    ("@scroll_move ?到 ?@T的@bottom", _scroll_end("down", "bottom")),
+    ("@scroll_move ?到 ?(?:@scroll_area的?)?@top", _scroll_end("up", "top")),
+    ("@scroll_move ?到 ?@T的@top", _scroll_end("up", "top")),
+    ("@scroll_move ?到 ?@T", _scroll_to),
+    *((rf"(?P<some>@some)(?:向|往)?{word}@scroll", _scroll(way)) for word, way in _ZH_WAYS),
+    *((rf"(?:向|往)?{word}@scroll{_ZH_HOW}", _scroll(way)) for word, way in _ZH_WAYS),
+    *(
+        (rf"在 ?@T ?(?:中|里|内)?(?:向|往)?{word}@scroll{_ZH_HOW}", _scroll(way))
+        for word, way in _ZH_WAYS
+    ),
+    ("@scroll", Command("scroll", direction="down", amount=5)),
+    ("@wait ?@N ?秒钟?", _wait(1)),
+    ("@wait ?@N ?分钟", _wait(60)),
+    ("@double ?@T", _on("double_click")),
+    ("@right ?@T", _on("right_click")),
+    ("@click ?@T ?@N ?(?:次|遍)", _clicks_more),
+    ("@click ?@T", _on("click")),
+    ("@pick ?@T", _on("click", on=True)),
+    ("@press ?@T ?@N ?(?:次|下|遍)", _press),
+    ("@press ?@N ?(?:次|下) ?@T", _press),
+    ("@press ?@T", _press),
+    ("@turn_on ?@T", _toggle(True)),
+    ("@turn_off ?@T", _toggle(False)),
+    ("在 ?@T ?(?:中|里|内)? ?@type ?@Q", _type),
+    ("在 ?(?P<target>.+?@field) ?(?:中|里|内)? ?@type ?@X", _type),
+    ("@type ?@Q", _type),
+    ("@type ?@X", _type_free),
+    # After 写 Chinese describes the text ("写一段自我介绍"), so only quoted text is typed.
+    ("@note ?@Q", _type),
+    ("@switch ?(?P<target>.+?标签页?)", _on("click")),
+    ("@switch ?@T", _switch),
+    ("@close ?@T", _close),
+    ("@goto ?@T", _go),
+    ("@open ?@T", _open),
+)
+
 
 @cache
 def _language(code: str) -> _Language:
@@ -1097,11 +1274,19 @@ def parse(text: str) -> list[Command] | None:
         return None
     hidden = re.sub(r"\s+", " ", hidden)
     hidden = _KEY_SIGN.sub(lambda sign: sign[0][:-1] + chr(0xF000 + ord(sign[1])), hidden)
-    by_code = {code: steps for code in LANGUAGES if (steps := _language(code).steps(hidden))}
+    by_code = {
+        code: steps for code in LANGUAGES if (steps := _language(code).fresh().steps(hidden))
+    }
     if not by_code:
         return None
     if "ja" in by_code and _JA_KANA.search(hidden):
         steps = by_code["ja"]
+    elif "zh" in by_code:
+        # Chinese characters without kana, maybe with Latin words. Japanese written only in kanji
+        # can parse too: when the two read it differently, a model decides.
+        if "ja" in by_code and by_code["ja"] != by_code["zh"]:
+            return None
+        steps = by_code["zh"]
     else:
         # "Busca" is Spanish and Portuguese. Pick the language leaving the fewest words over.
         steps = min(by_code.values(), key=lambda steps: sum(map(_leftover, steps)))
