@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import partial
-from typing import Literal
+from typing import Any, Literal
 
 from PIL import Image
 
@@ -103,9 +103,7 @@ class Finder:
         self.bar = bar
         self.capture: Callable[[], Shot] = screen.capture
         self._seen = cache if cache is not None else RadixCache()
-        self._snapshot: (
-            tuple[tuple[int, tuple[int, int, int, int], str] | None, Snapshot] | None
-        ) = None
+        self._snapshot: tuple[tuple[Any, ...] | None, Snapshot] | None = None
         self.recent_change: Box | None = None
         self._recent_meta: tuple[int, tuple[int, int], tuple[int, int], int | None] | None = None
 
@@ -181,11 +179,12 @@ class Finder:
         if window is not None:
             # The title may be a new one by now.
             window = next((other for other in listed if other.id == window.id), window)
-        return Scene(window, listed, self.snapshot(window), shot)
+        return Scene(window, listed, self.snapshot(window, shot), shot)
 
-    def snapshot(self, window: Window | None) -> Snapshot:
-        """The controls of this window, reused until the window or an action changes."""
-        key = (window.id, window.box, window.title) if window is not None else None
+    def snapshot(self, window: Window | None, shot: Shot | None = None) -> Snapshot:
+        """The controls of this window, reused only while its view is the same."""
+        view = (shot.monitor, shot.origin, shot.scale, _view_tag(shot)) if shot is not None else ()
+        key = (window.id, window.box, window.title, view) if window is not None else None
         if self._snapshot is not None and self._snapshot[0] == key:
             return self._snapshot[1]
         with ledger.span("a11y_read"):

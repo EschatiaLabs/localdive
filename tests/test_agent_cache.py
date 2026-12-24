@@ -15,6 +15,9 @@ class _Screen:
     def __init__(self) -> None:
         self.shots = 0
 
+    def monitor_at(self, place: tuple[int, int]) -> int:
+        return 1
+
     def capture(self, monitor=None) -> Shot:
         self.shots += 1
         image = Image.new("RGB", (100, 100), (self.shots, 0, 0))
@@ -128,4 +131,20 @@ def test_snapshot_cache_reuses_a_window_until_invalidated() -> None:
 
     finder.invalidate()
     finder.read(window, _Screen().capture())
+    assert elements.calls == 2
+
+
+def test_snapshot_refreshes_when_the_view_changes_without_window_changes() -> None:
+    finder, elements, _ = _finder()
+    scene = finder.look()
+    assert [element.name for element in scene.elements] == ["Save"]
+
+    elements.elements = (Element(2, "button", "Publish", None, (10, 10, 60, 30)),)
+    changed = replace(
+        scene,
+        shot=replace(scene.shot, image=Image.new("RGB", (100, 100), "blue")),
+    )
+    refreshed = finder.read(scene.window, changed.shot)
+
+    assert [element.name for element in refreshed.elements] == ["Publish"]
     assert elements.calls == 2
