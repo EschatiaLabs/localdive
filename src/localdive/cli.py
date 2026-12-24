@@ -11,6 +11,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
+from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated, Any, TextIO
 
@@ -30,7 +31,7 @@ from localdive.config import (
     resolve_voice,
     save_config,
 )
-from localdive.doctor import Check, prove, prove_models
+from localdive.doctor import Check, ping_models, prove, prove_models
 from localdive.gpu import adapter_memory_gb
 from localdive.install import (
     NoRuntime,
@@ -1112,10 +1113,55 @@ def _runtime_checks(config: dict[str, Any], quick: bool) -> Iterator[Check]:
             )
 
 
+def _key_state(settings: dict[str, Any]) -> tuple[str, str]:
+    """(state, env name) of one role's API key, never the key itself."""
+    if isinstance(settings.get("api_key"), str) and settings["api_key"].strip():
+        return "set", ""
+    env = str(settings.get("api_key_env") or "").strip()
+    if not env:
+        return "not needed", ""
+    return ("set", env) if os.environ.get(env, "").strip() else ("not set", env)
+
+
+def _key_checks(config: dict[str, Any]) -> Iterator[Check]:
+    """Say for every configured model whether its API key is available. Never the key."""
+    roles = (
+        ("brain", config.get("brain", {})),
+        ("eyes", config.get("eyes") or config.get("brain", {})),
+        ("decider", resolve_decider(config)),
+    )
+    seen: set[str] = set()
+    for _role, settings in roles:
+        if not settings or not settings.get("model"):
+            continue
+        model = str(settings["model"])
+        if model in seen:
+            continue
+        seen.add(model)
+        state, env = _key_state(settings)
+        name = f"Key of {model}"
+        if state == "set":
+            where = f" the environment variable {env}" if env else " the config file"
+            yield Check(name, "ok", f"API key is set in{where}")
+        elif state == "not needed":
+            yield Check(name, "ok", "No API key needed at this address")
+        else:
+            yield Check(
+                name,
+                "fix",
+                f"The config expects an API key in {env}, which is not set",
+                f"Set {env} in your environment, or remove api_key_env from the config.",
+            )
+
+
 def doctor_checks(
-    voice: bool = False, quick: bool = False, models_only: bool = False
+    voice: bool = False,
+    quick: bool = False,
+    models_only: bool = False,
+    ping: bool = False,
+    as_json: bool = False,
 ) -> Iterator[Check]:
-    if not models_only:
+    if not models_only and not ping:
         yield from _system_checks()
         yield _overlay_check()
     try:
@@ -1123,10 +1169,21 @@ def doctor_checks(
     except (OSError, ValueError) as error:
         yield _config_error(error)
         return
-    if not models_only:
+    if not models_only and not ping:
         yield from _runtime_checks(config, quick)
+    yield from _key_checks(config)
     runtime = api.Runtime(config)
-    print_events(runtime.bus, typer.echo)
+    # JSON on stdout must stay valid JSON, so events go to stderr in that mode.
+    events = (lambda text: typer.echo(text, err=True)) if as_json else typer.echo
+    print_events(runtime.bus, events)
+    if ping:
+        yield Check(
+            "Ping",
+            "note",
+            "A short text goes to each provider below, which can incur charges",
+        )
+        yield from ping_models(runtime)
+        return
     if models_only:
         yield from prove_models(runtime)
         return
@@ -1148,13 +1205,28 @@ def doctor(
         "--models-only",
         help="Check configured models without interacting with the desktop.",
     ),
+    ping: bool = typer.Option(
+        False,
+        "--ping",
+        help="Send one tiny request to each configured provider. Can incur charges.",
+    ),
+    as_json: bool = typer.Option(
+        False,
+        "--json",
+        help="Print the report as JSON for scripts and AI agents.",
+    ),
 ) -> None:
     """Use every part of localdive once and say what works and how to fix the rest."""
-    _report(doctor_checks(voice, quick, models_only))
+    if ping and quick:
+        raise typer.BadParameter("--ping asks the models, so it does not fit with --quick.")
+    _report(doctor_checks(voice, quick, models_only, ping, as_json), as_json)
 
 
-def _report(checks: Iterator[Check]) -> None:
+def _report(checks: Iterator[Check], as_json: bool = False) -> None:
     """Print each check as it ends, then what is left to do. Exit code 1 when something is."""
+    if as_json:
+        _report_json(checks)
+        return
     found: list[Check] = []
     fixes: set[str] = set()
     for check in checks:
@@ -1171,6 +1243,25 @@ def _report(checks: Iterator[Check]) -> None:
         typer.echo(f"To fix: {', '.join(broken)}")
         raise typer.Exit(1)
     typer.echo("Everything that was checked works.")
+
+
+def _report_json(checks: Iterator[Check]) -> None:
+    """The whole report as one JSON object, so scripts never parse prose. Never key values."""
+    found = list(checks)
+    broken = [check.name for check in found if check.status == "fix"]
+    typer.echo(
+        json.dumps(
+            {
+                "ready": not broken,
+                "checks": [asdict(check) for check in found],
+                "to_fix": broken,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    if broken:
+        raise typer.Exit(1)
 
 
 @models_app.command("list")
