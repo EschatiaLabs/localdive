@@ -1,4 +1,5 @@
 import atexit
+import ctypes
 import re
 import sys
 import time
@@ -106,6 +107,51 @@ def make_backend() -> InputBackend:
     return PynputBackend()
 
 
+#: A pointer move sent through Windows' input queue instead of SetCursorPos. Some apps, Paint
+#: among them, only take the move to be real when it arrives as an input event, not as a call
+#: that just rewrites the cursor position.
+_MOUSE_MOVE, _MOUSE_ABSOLUTE, _MOUSE_VIRTUAL_DESKTOP, _EVENT_MOUSE = 0x0001, 0x8000, 0x4000, 0
+
+
+class _MouseInput(ctypes.Structure):
+    _fields_ = [
+        ("dx", ctypes.c_long),
+        ("dy", ctypes.c_long),
+        ("mouseData", ctypes.c_ulong),
+        ("dwFlags", ctypes.c_ulong),
+        ("time", ctypes.c_ulong),
+        ("dwExtraInfo", ctypes.c_void_p),
+    ]
+
+
+class _InputEvent(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_ulong), ("mi", _MouseInput)]
+
+
+def _send_move(x: int, y: int) -> bool:
+    """Move the pointer through the Windows input queue. The position is absolute over the whole
+    virtual desktop, scaled to 0..65535 as SendInput wants. Returns False wherever SendInput is
+    missing or says no, so the caller can fall back to the plain position."""
+    try:
+        user32 = ctypes.windll.user32
+    except (AttributeError, OSError):
+        return False
+    left, top = user32.GetSystemMetrics(76), user32.GetSystemMetrics(77)
+    width, height = user32.GetSystemMetrics(78), user32.GetSystemMetrics(79)
+    if width < 2 or height < 2:
+        return False
+    event = _InputEvent()
+    event.type = _EVENT_MOUSE
+    event.mi.dx = round((x - left) * 65535 / (width - 1))
+    event.mi.dy = round((y - top) * 65535 / (height - 1))
+    event.mi.dwFlags = _MOUSE_MOVE | _MOUSE_ABSOLUTE | _MOUSE_VIRTUAL_DESKTOP
+    try:
+        sent = user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(event))
+    except OSError:
+        return False
+    return sent == 1
+
+
 class PynputBackend:
     def __init__(self) -> None:
         from pynput import keyboard, mouse
@@ -123,6 +169,10 @@ class PynputBackend:
         return round(x), round(y)
 
     def move_to(self, x: int, y: int) -> None:
+        # On Windows prefer the input queue, which apps that follow the pointer with drags
+        # actually see; the plain position stays as the fallback when that path is unavailable.
+        if sys.platform == "win32" and _send_move(x, y) and self.position() == (x, y):
+            return
         self._mouse.position = (x, y)
 
     def mouse_down(self, button: str, clicks: int = 1) -> None:
