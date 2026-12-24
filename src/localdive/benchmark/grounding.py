@@ -29,10 +29,7 @@ class LabeledTarget:
 
 def default_dataset_dir() -> Path:
     """Return the bundled grounding benchmark directory."""
-    local = Path("benchmarks") / "grounding"
-    if local.is_dir():
-        return local
-    return Path(__file__).resolve().parents[3] / "benchmarks" / "grounding"
+    return Path(__file__).resolve().parent / "grounding_data"
 
 
 def point_in_box(point: Point, box: tuple[int, int, int, int]) -> bool:

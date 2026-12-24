@@ -1,6 +1,11 @@
 from __future__ import annotations
 
+import importlib.util
 import json
+import shutil
+import subprocess
+import sys
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -162,3 +167,106 @@ def test_point_in_box_and_dataset_validation(tmp_path: Path) -> None:
         CliRunner().invoke(app, ["benchmark", "grounding", "--dataset", str(empty_dir)]).exit_code
         == 2
     )
+
+
+def _build_wheel(repo_root: Path, out_dir: Path) -> Path:
+    if (
+        importlib.util.find_spec("build") is not None
+        and importlib.util.find_spec("hatchling") is not None
+    ):
+        cmd = [
+            sys.executable,
+            "-m",
+            "build",
+            "--wheel",
+            "--no-isolation",
+            "--outdir",
+            str(out_dir),
+            str(repo_root),
+        ]
+    elif shutil.which("uv"):
+        cmd = ["uv", "build", "--wheel", "--out-dir", str(out_dir), str(repo_root)]
+    else:
+        cmd = [
+            sys.executable,
+            "-m",
+            "pip",
+            "wheel",
+            "--no-deps",
+            "--no-build-isolation",
+            "--wheel-dir",
+            str(out_dir),
+            str(repo_root),
+        ]
+    subprocess.run(cmd, cwd=repo_root, check=True, capture_output=True, text=True)
+    wheels = list(out_dir.glob("localdive-*.whl"))
+    assert len(wheels) == 1
+    return wheels[0]
+
+
+def test_built_wheel_runs_grounding_benchmark_outside_checkout(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    dist_dir = tmp_path / "dist"
+    dist_dir.mkdir()
+    wheel_path = _build_wheel(repo_root, dist_dir)
+
+    with zipfile.ZipFile(wheel_path) as zf:
+        names = set(zf.namelist())
+        assert "localdive/benchmark/grounding_data/01_settings_dialog.png" in names
+        assert "localdive/benchmark/grounding_data/01_settings_dialog.json" in names
+        site_dir = tmp_path / "site"
+        zf.extractall(site_dir)
+
+    outside_dir = tmp_path / "outside"
+    outside_dir.mkdir()
+    out_json = outside_dir / "wheel-report.json"
+
+    runner = "\n".join(
+        [
+            "import json, sys",
+            "from pathlib import Path",
+            f"site_dir = Path({str(site_dir)!r}).resolve()",
+            f"repo_src = Path({str(repo_root / 'src')!r}).resolve()",
+            f"repo_root = Path({str(repo_root)!r}).resolve()",
+            "sys.path[:] = [",
+            "    p for p in sys.path",
+            "    if p and Path(p).resolve() not in (repo_src, repo_root)",
+            "]",
+            "sys.path.insert(0, str(site_dir))",
+            "import localdive",
+            "import localdive.api as api",
+            "import localdive.cli as cli",
+            "from localdive.interfaces import BrainReply",
+            "from typer.testing import CliRunner",
+            "assert Path(localdive.__file__).resolve().is_relative_to(site_dir)",
+            "class _StubBrain:",
+            "    def step(self, messages, tools, *, schema=None, max_tokens=None):",
+            "        return BrainReply(content=json.dumps({'not_found': True}))",
+            "api.make_brain = lambda *a, **kw: _StubBrain()",
+            f"cfg_path = Path({str(outside_dir / 'config.toml')!r})",
+            "cfg_path.write_text(",
+            "    'profile = \"balanced\"\\n[eyes]\\nmodel = \"stub\"\\n',",
+            "    encoding='utf-8',",
+            ")",
+            "cli.config_path = lambda: cfg_path",
+            "cli.load_config = lambda: {",
+            "    'profile': 'balanced',",
+            "    'eyes': {'model': 'stub', 'adapter': 'deixis'},",
+            "}",
+            "res = CliRunner().invoke(",
+            f"    cli.app, ['benchmark', 'grounding', '--output', {str(out_json)!r}]",
+            ")",
+            "assert res.exit_code == 0, res.output",
+            "assert 'Hits: 0/11 (0.0%)' in res.stdout, res.stdout",
+        ]
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", runner],
+        cwd=outside_dir,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
+    report = json.loads(out_json.read_text(encoding="utf-8"))
+    assert report["summary"]["targets"] == 11

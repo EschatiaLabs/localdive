@@ -13,10 +13,12 @@ localdive benchmark grounding
 Point at a custom folder and destination JSON report:
 
 ```sh
-localdive benchmark grounding --dataset benchmarks/grounding --output grounding-benchmark.json
+localdive benchmark grounding --dataset path/to/screenshots --output grounding-benchmark.json
 ```
 
 Each evaluated target prints `hit` or `miss` along with its elapsed latency in milliseconds, followed by the overall hit rate and median target latency.
+
+> Note: Repeated runs against Ollama reuse a warm model cache in memory; unload the model between runs (`ollama stop <model>`) if measuring cold-start timing.
 
 ## Label format
 
