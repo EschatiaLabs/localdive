@@ -1145,6 +1145,39 @@ def test_text_that_does_not_arrive_is_no_success(bench: Any) -> None:
     assert (result.ok, result.code) == (False, "unverified")
 
 
+def test_text_cut_off_before_the_caret_is_no_success(bench: Any) -> None:
+    pane = form()
+    pane.focused = pane.controls[0]
+    desk = bench(pane)
+    desk.desktop.type_text = lambda text: setattr(pane.focused, "value", text[:10])
+
+    result = desk.say('Type "Ada Lovelace"')
+
+    assert (result.ok, result.code) == (False, "unverified")
+
+
+def test_whole_text_at_the_caret_is_a_success(bench: Any) -> None:
+    pane = form()
+    pane.focused = pane.controls[1]
+    desk = bench(pane)
+
+    result = desk.say('Type "Ada Lovelace"')
+
+    assert result.ok
+    assert pane.controls[1].value == "Ada Lovelace"
+
+
+def test_text_stays_trusted_when_the_focused_control_has_nothing_to_read(bench: Any) -> None:
+    pane = Pane(1, "Terminal")
+    pane.controls.append(Control("text", "buffer", (0, 0, 200, 300)))
+    pane.focused = pane.controls[0]
+    desk = bench(pane)
+
+    result = desk.say('Type "ls"')
+
+    assert result.ok
+
+
 def test_silent_field_update_is_accepted_from_a_fresh_read(bench: Any) -> None:
     pane = form()
     desk = bench(pane)

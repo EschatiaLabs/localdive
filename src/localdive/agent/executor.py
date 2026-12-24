@@ -665,7 +665,7 @@ class Executor:
         if after is None or (
             spot is not None
             and not self._arrived(ready, after, spot, text, fallback=fallback)
-        ):
+        ) or (spot is None and not _landed(text, after)):
             raise _unproven(
                 f"I typed into {where}, but the text did not arrive there.",
                 "The field may not take text right now, or it changes what is typed.",
@@ -1123,6 +1123,15 @@ def _for_the_user(window: Window | None, reason: str) -> CommandFailed:
         reason,
         "Answer it yourself, then tell me to go on.",
     )
+
+
+def _landed(text: str, after: Scene) -> bool:
+    """Whether a text typed with no named field arrived. The caret is the only witness: when the
+    focused control reads its content back and the text is nowhere, the typing was cut short.
+    When no focused control reads back, there is nothing to check, and the typing stays trusted."""
+    if not any(e.focused and e.value is not None for e in after.elements):
+        return True
+    return any(_contains(e.value, text) for e in after.elements if e.value is not None)
 
 
 def _field(scene: Scene) -> Spot | None:

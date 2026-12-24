@@ -17,7 +17,9 @@ if TYPE_CHECKING:
 #: Pauses in seconds. Some apps miss a press that is over at once.
 _HOLD_S, _SCROLL_S, _DRAG_S = 0.03, 0.015, 0.3
 #: Characters between two pauses. Without any, a stop would come after a long queue of them.
-_TYPE_GROUP, _TYPE_S = 10, 0.01
+#: A pause that is too short can lose what follows: 10 ms after every tenth character cut long
+#: texts off in Notepad on Windows 11, while 80 ms kept all of them whole.
+_TYPE_GROUP, _TYPE_S = 10, 0.08
 _TYPED_KEYS = {"\n": "enter", "\t": "tab"}
 #: What separates the keys of one shortcut. A separator after another, as in ctrl++, is a key.
 _PLUS = re.compile(r"(?<=[^\s+])\s*\+\s*")
