@@ -15,6 +15,7 @@ import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FutureTimeout
+from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 from urllib.parse import urlsplit
@@ -348,7 +349,9 @@ class BrowserSession:
         if thread is None or not thread.is_alive():
             return
         if self._loop is not None and self._end is not None:
-            self._loop.call_soon_threadsafe(self._end.set)
+            # A server that just failed closes the loop before its thread ends.
+            with suppress(RuntimeError):
+                self._loop.call_soon_threadsafe(self._end.set)
         thread.join(10)
         atexit.unregister(self.close)
 
@@ -394,7 +397,7 @@ class BrowserTools:
         page = self._read()
         node = find(page, target)
         if self._permit(click_question(self.executor.policy, page, node)):
-            page = self._still(node)
+            page = self._still(page, node)
         if self.executor.policy.dry_run:
             return StepResult(True, f"Would click {node.name}.")
         answer = self._act("browser_click", {"element": node.name, "target": node.ref})
@@ -405,7 +408,7 @@ class BrowserTools:
         page = self._read()
         node = find(page, target, fields=True)
         if self._permit(type_question(self.executor.policy, page, node, text, enter)):
-            page = self._still(node)
+            page = self._still(page, node, enter)
         if self.executor.policy.dry_run:
             return StepResult(True, f"Would type into {node.name}.")
         try:
@@ -446,14 +449,14 @@ class BrowserTools:
         self.session.page = page
         return page
 
-    def _still(self, node: Node) -> Page:
-        """The page while the user was thinking. A control that changed was not approved."""
+    def _still(self, before: Page, node: Node, enter: bool = False) -> Page:
+        """The page after the user said yes. The yes covers only what the policy judged."""
         page = self._snapshot()
-        if not any(
-            (now.ref, now.role, now.name) == (node.ref, node.role, node.name) for now in page.nodes
-        ):
+        now = next((other for other in page.nodes if other.ref == node.ref), None)
+        if now is None or judged_context(page, now, enter) != judged_context(before, node, enter):
             raise CommandFailed(
-                f"{node.name or node.ref} changed while you were asked, so nothing was done.",
+                f"The page around {node.name or node.ref} changed while you were asked, "
+                "so nothing was done.",
                 "unverified",
                 fix="Look at the page and try again.",
             )
@@ -562,6 +565,17 @@ def _window(page: Page) -> Window:
 
 def navigate_question(policy: SafetyPolicy, url: str) -> tuple[str, PolicyDecision]:
     return f"Open {url}", policy.judge("open", name=url)
+
+
+def judged_context(page: Page, node: Node, enter: bool) -> tuple[Any, ...]:
+    """Everything the policy looks at for this click, or for text and Enter in this field."""
+    others = page.controls if enter else page.around(node)
+    return (
+        page.url,
+        page.title,
+        (node.ref, node.role, node.name, node.enabled),
+        [(other.ref, other.role, other.name, other.enabled) for other in others],
+    )
 
 
 def click_question(policy: SafetyPolicy, page: Page, node: Node) -> tuple[str, PolicyDecision]:
