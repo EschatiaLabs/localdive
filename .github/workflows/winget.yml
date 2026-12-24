@@ -1,0 +1,162 @@
+name: winget packaging
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "packaging/winget/**"
+      - "packaging/aur/PKGBUILD"
+      - ".github/workflows/winget.yml"
+      - "pyproject.toml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.13"
+
+      - name: Download release wheel
+        shell: pwsh
+        run: |
+          $version = uv run --no-project python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])"
+          $wheel = "localdive-$version-py3-none-any.whl"
+          $url = "https://github.com/EschatiaLabs/localdive/releases/download/v$version/$wheel"
+
+          $wheelPath = Join-Path $env:RUNNER_TEMP $wheel
+          Invoke-WebRequest -Uri $url -OutFile $wheelPath
+
+          $pkgbuild = Get-Content packaging/aur/PKGBUILD -Raw
+          $expected = [regex]::Match($pkgbuild, "sha256sums=\('([a-f0-9]{64})'\)").Groups[1].Value
+          $actual = (Get-FileHash $wheelPath -Algorithm SHA256).Hash
+
+          if ($actual -ne $expected) {
+              throw "Release wheel checksum mismatch"
+          }
+
+          "APP_VERSION=$version" >> $env:GITHUB_ENV
+          "WHEEL_PATH=$wheelPath" >> $env:GITHUB_ENV
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+
+          if (-not (Test-Path $iscc)) {
+              choco install innosetup -y --no-progress
+
+              if ($LASTEXITCODE -ne 0) {
+                  throw "Inno Setup installation failed"
+              }
+          }
+
+          if (-not (Test-Path $iscc)) {
+              throw "Inno Setup compiler not found"
+          }
+
+          & $iscc "/DAppVersion=$env:APP_VERSION" "/DWheelPath=$env:WHEEL_PATH" "packaging/winget/localdive.iss"
+
+          if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+          }
+
+      - name: Calculate installer checksum
+        shell: pwsh
+        run: |
+          Get-FileHash packaging/winget/output/*.exe -Algorithm SHA256
+
+      - name: Test installer
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem packaging/winget/output/*.exe |
+              Select-Object -First 1
+
+          $process = Start-Process -FilePath $installer.FullName `
+              -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" `
+              -Wait -PassThru
+
+          if ($process.ExitCode -ne 0) {
+              throw "Installation failed: $($process.ExitCode)"
+          }
+
+          $appDir = Join-Path $env:LOCALAPPDATA "Programs\localdive"
+          $launcher = Join-Path $appDir "localdive.cmd"
+
+          if (-not (Test-Path $launcher)) {
+              throw "LocalDive launcher not found"
+          }
+          $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+
+          if (($userPath -split ";") -notcontains $appDir) {
+              throw "LocalDive was not registered in user PATH"
+          }
+
+          $env:Path = "$env:Path;$appDir"
+
+          $version = & localdive.cmd --version
+
+          if ($LASTEXITCODE -ne 0) {
+              throw "LocalDive version check failed"
+          }
+
+          if ($version -ne "localdive $env:APP_VERSION") {
+              throw "Unexpected version: $version"
+          }
+
+          Write-Host $version
+
+      - name: Test uninstallation
+        shell: pwsh
+        run: |
+          $appDir = Join-Path $env:LOCALAPPDATA "Programs\localdive"
+          $uninstaller = Join-Path $appDir "unins000.exe"
+
+          $process = Start-Process -FilePath $uninstaller `
+              -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" `
+              -Wait -PassThru
+
+          if ($process.ExitCode -ne 0) {
+              throw "Uninstallation failed"
+          }
+
+          if (Test-Path (Join-Path $appDir "localdive.cmd")) {
+              throw "Launcher remains after uninstallation"
+          }
+
+          $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+
+          if (($userPath -split ";") -contains $appDir) {
+              throw "LocalDive remains in user PATH"
+          }
+
+      - name: Generate winget manifest
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem packaging/winget/output/*.exe |
+              Select-Object -First 1
+
+          $url = "https://github.com/EschatiaLabs/localdive/releases/download/v$env:APP_VERSION/$($installer.Name)"
+
+          uv run --no-project python packaging/winget/generate_manifest.py `
+              $installer.FullName $url `
+              --output packaging/winget/output/EschatiaLabs.LocalDive.yaml
+
+          if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+          }
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: localdive-windows-installer
+          path: |
+            packaging/winget/output/*.exe
+            packaging/winget/output/*.yaml
+          if-no-files-found: error
