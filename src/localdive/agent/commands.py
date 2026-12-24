@@ -123,7 +123,16 @@ class Command:
         return f"{self.action.replace('_', ' ')} {name}"
 
 
-_HIDDEN = "[-]"
+_HIDDEN = "[-]"
+# The comma of "Cmd+," is a key and ends no clause, so parse() hides it like a quoted text.
+_SIGN = "[\uf000-\uf0ff]"
+_SHOW_SIGNS = {0xF000 + ord(sign): sign for sign in "+,.;!?"}
+_SIGN_KEYS = {**_SHOW_SIGNS, 0xF000 + ord("+"): "plus", 0xF000 + ord(","): "comma"}
+_KEY_SIGN = re.compile(
+    rf"(?<!\w)(?:{'|'.join(word for word, key in KEYS.items() if key in MODIFIERS)})"
+    r"(?:\+| \+ |-(?=[,.;]))([+,.;!?])",
+    re.IGNORECASE,
+)
 _STRAIGHT = str.maketrans("“”„‟«»‘’‚‛", "\"\"\"\"\"\"''''")
 _QUOTE = re.compile(r"\"([^\"]+)\"|(?<!\w)'(.+?)'(?!\w)|`([^`]+)`|「([^」]+)」|『([^』]+)』")
 _END = r"(?P<end>[\s.!?…。？！]*)"
@@ -403,6 +412,7 @@ class _Language:
     def keys(self, raw: str) -> list[Command] | None:
         """ "ctrl and c" is one chord, "tab and enter" are two keys, anything else is None."""
         plain = fold(raw.strip(" .,。、"))
+        plain = re.sub(f"-(?={_SIGN})", "+", plain).translate(_SIGN_KEYS)
         if self.code == "ja":
             plain = unicodedata.normalize("NFKC", plain)
             plain = re.sub(r" ?キー$", "", plain)
@@ -452,7 +462,7 @@ def _number(text: str) -> float:
 def _without_case(text: str, case: str) -> str:
     """Take the Turkish case ending off: "Ayarlar'a" is Ayarlar, "düğmesine" is düğmesi."""
     plain = fold(text)
-    if found := re.search(rf"(?:(?<=[\w)%])'|(?<={_HIDDEN})'?)\w{{1,5}}$", plain):
+    if found := re.search(rf"(?:(?<=[\w)%])'|(?<={_SIGN})'|(?<={_HIDDEN})'?)\w{{1,5}}$", plain):
         return text[: found.start()]
     if _KIND_WORDS.fullmatch(plain.rpartition(" ")[2]):
         return text
@@ -1075,6 +1085,7 @@ def parse(text: str) -> list[Command] | None:
     if not hidden or len(hidden) > 500 or re.search(r"[\"\n「」『』]", hidden):
         return None
     hidden = re.sub(r"\s+", " ", hidden)
+    hidden = _KEY_SIGN.sub(lambda sign: sign[0][:-1] + chr(0xF000 + ord(sign[1])), hidden)
     by_code = {code: steps for code in LANGUAGES if (steps := _language(code).steps(hidden))}
     if not by_code:
         return None
@@ -1085,7 +1096,8 @@ def parse(text: str) -> list[Command] | None:
         steps = min(by_code.values(), key=lambda steps: sum(map(_leftover, steps)))
 
     def show(value: str) -> str:
-        return re.sub(_HIDDEN, lambda char: quotes[ord(char[0]) - 0xE000], value)
+        value = re.sub(_HIDDEN, lambda char: quotes[ord(char[0]) - 0xE000], value)
+        return value.translate(_SHOW_SIGNS)
 
     shown = []
     for step in steps:
