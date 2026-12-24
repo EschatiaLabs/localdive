@@ -1081,6 +1081,8 @@ def _leftover(step: Command) -> int:
 
 def parse(text: str) -> list[Command] | None:
     """The commands of a request, or None when a model should read it."""
+    if re.search(f"{_HIDDEN}|{_SIGN}", text):
+        return None  # an icon font uses the characters that stand for hidden text here
     hidden, quotes = _hide_quotes(unicodedata.normalize("NFC", text).strip())
     if not hidden or len(hidden) > 500 or re.search(r"[\"\n「」『』]", hidden):
         return None

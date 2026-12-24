@@ -978,6 +978,12 @@ def test_a_shortcut_after_a_click_may_be_a_menu_item() -> None:
     assert (parse("copy that") or [])[0].target == ""
 
 
+def test_private_characters_are_not_taken_for_hidden_text() -> None:
+    assert plain(parse("click the \uf8ff menu")) == "click \uf8ff menu"  # the Apple logo
+    assert parse("type \ue0b0 here") is None
+    assert parse("type a \uf02c here") is None
+
+
 def test_random_words_never_break_the_parser() -> None:
     words = [word for sentence, _ in CASES for word in sentence.split()]
     choose = random.Random(7)
