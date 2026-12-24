@@ -131,3 +131,28 @@ def test_geometry_tokens_match_the_overlay_brief() -> None:
     assert theme.PILL_RADIUS == 28
     assert theme.CARD_RADIUS <= theme.PILL_RADIUS
     assert math.isfinite(theme.PANEL_MARGIN)
+
+
+@pytest.mark.parametrize("dark", [False, True])
+def test_high_contrast_palette_is_opaque_and_reaches_seven_to_one(dark: bool) -> None:
+    palette = Palette.for_mode("dark" if dark else "light", high_contrast=True)
+
+    assert palette.high_contrast
+    for surface in (palette.panel, palette.panel_alt, palette.panel_opaque, palette.callout_bg, palette.field):
+        assert surface.alpha() == 255, "high contrast panels must be opaque"
+    for panel in (palette.panel, palette.panel_alt):
+        assert _contrast(palette.text, panel) >= 7
+        assert _contrast(palette.text_dim, panel) >= 7
+        for status in Status:
+            assert _contrast(palette.for_status(status), panel) >= 7
+
+
+def test_high_contrast_override_drives_the_system_palette() -> None:
+    theme.set_high_contrast(True)
+    try:
+        assert theme.high_contrast() is True
+        assert Palette.system().high_contrast is True
+        assert Palette.system().panel.alpha() == 255
+    finally:
+        theme.set_high_contrast(None)
+    assert Palette.system().high_contrast is False
