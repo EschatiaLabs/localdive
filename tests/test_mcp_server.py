@@ -12,9 +12,10 @@ import pytest
 from mcp import Client, StdioServerParameters
 from mcp.types import ElicitResult, ImageContent, TextContent
 from PIL import Image
+from typer.testing import CliRunner
 
 from fake_desktop import Desktop, Pane
-from localdive import api, mcp_server
+from localdive import api, cli, mcp_server
 from localdive.a11y.base import NullSource
 from localdive.a11y.types import Element, Snapshot
 from localdive.agent.result import ConfirmationUnavailable
@@ -226,6 +227,7 @@ def test_mcp_tools_screenshot_and_risk_refusal(tmp_path: Path) -> None:
                 "listen",
                 "run_task",
                 "status",
+                "last_run",
             } <= names
 
             captured = await session.call_tool("screenshot", {"max_side": 1280})
@@ -643,9 +645,93 @@ def test_mcp_controls_without_a_tree_returns_an_empty_list_and_the_reason(
     assert note in result["note"]
 
 
-def test_mcp_controls_is_read_only() -> None:
+@pytest.fixture
+def run_log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "last-run.log"
+    monkeypatch.setattr("localdive.report.log_path", lambda: path)
+    return path
+
+
+def call_last_run() -> dict[str, Any]:
+    async def scenario() -> dict[str, Any]:
+        async with Client(create_server()) as session:
+            return structured(await session.call_tool("last_run", {}))
+
+    return asyncio.run(scenario())
+
+
+def test_mcp_last_run_is_empty_before_the_first_run(tmp_path: Path, run_log: Path) -> None:
+    letter_runtime(tmp_path)
+
+    assert call_last_run() == {"ok": True, "log": "", "note": "Nothing has been run yet."}
+    assert not run_log.exists()
+
+
+def test_mcp_last_run_returns_a_failed_task_as_logs_prints_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, run_log: Path
+) -> None:
+    desk = letter_runtime(tmp_path)
+    monkeypatch.setattr(cli, "load_config", lambda: api._get_runtime().config)
+
+    async def fail() -> dict[str, Any]:
+        async with Client(create_server(allow_risky=True)) as session:
+            goal = 'Type "my secret" into the Subject field'
+            return structured(await session.call_tool("run_task", {"goal": goal}))
+
+    failed = asyncio.run(fail())
+    result = call_last_run()
+
+    assert not failed["ok"]
+    assert result["ok"] and result["note"] == ""
+    assert 'Request: Type "[text omitted]" into the Subject field' in result["log"]
+    assert failed["error"] in result["log"]
+    assert "my secret" not in result["log"]
+    assert result["log"] == CliRunner().invoke(cli.app, ["logs"]).stdout
+    assert desk.input() == []
+
+
+def test_mcp_last_run_masks_keys_and_authorization_values(
+    monkeypatch: pytest.MonkeyPatch, run_log: Path
+) -> None:
+    monkeypatch.setenv("TEST_LAST_RUN_KEY", "sk-from-the-environment")
+    config = {
+        "brain": {"api_key": "sk-from-the-file"},
+        "decider": {"api_key_env": "TEST_LAST_RUN_KEY"},
+    }
+    monkeypatch.setattr(api, "_get_runtime", lambda: SimpleNamespace(config=config))
+    # A log from before the keys were in the configuration still has them.
+    run_log.write_text(
+        "    0.1  Problem: Authorization: Bearer sk-from-the-file\n"
+        "    0.2  Problem: rejected sk-from-the-environment\n",
+        encoding="utf-8",
+    )
+
+    assert call_last_run()["log"] == (
+        "    0.1  Problem: Authorization: Bearer ***\n    0.2  Problem: rejected ***\n"
+    )
+
+
+def test_mcp_last_run_reports_a_configuration_it_cannot_read(
+    monkeypatch: pytest.MonkeyPatch, run_log: Path
+) -> None:
+    def broken() -> Any:
+        raise ValueError("config.toml is invalid")
+
+    monkeypatch.setattr(api, "_get_runtime", broken)
+    run_log.write_text("    0.1  Problem: sk-unknown-key\n", encoding="utf-8")
+
+    result = call_last_run()
+
+    # Without the configuration nobody knows which keys to mask.
+    assert not result["ok"]
+    assert "config.toml is invalid" in result["error"]
+    assert "sk-unknown-key" not in str(result)
+
+
+@pytest.mark.parametrize("name", ["controls", "last_run"])
+def test_mcp_tools_that_only_look_are_read_only(name: str) -> None:
     tools = {tool.name: tool for tool in asyncio.run(create_server().list_tools())}
-    annotations = tools["controls"].annotations
+    annotations = tools[name].annotations
     assert annotations is not None
     assert annotations.read_only_hint
     assert annotations == tools["screenshot"].annotations

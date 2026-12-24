@@ -220,6 +220,18 @@ def log_path() -> Path:
     return Path(user_data_dir("localdive")) / "last-run.log"
 
 
+def last_run(config: dict[str, Any]) -> str | None:
+    """Return the log of the last run without the API keys of config, or None before the first run.
+
+    RunLog leaves them out while it writes. This also covers a log from before a key was set.
+    """
+    try:
+        content = log_path().read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    return redact_text(content, configured_secrets(config))
+
+
 class RunLog:
     """Keep the last run in a file for bug reports. Text that was typed is left out."""
 

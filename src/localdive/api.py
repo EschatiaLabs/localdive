@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 import numpy as np
 from platformdirs import user_data_dir
 
-from localdive import __version__, ledger
+from localdive import __version__, ledger, report
 from localdive.a11y.types import Element, ElementSource
 from localdive.agent import route as router
 from localdive.agent.commands import Command, parse
@@ -675,3 +675,14 @@ def status() -> dict[str, Any]:
         }
     except Exception as exc:
         return _failed(exc)
+
+
+def last_run() -> dict[str, Any]:
+    """Return what `localdive logs` prints. Before the first run the log is empty, with a note."""
+    try:
+        log = report.last_run(_get_runtime().config)
+    except Exception as exc:
+        return _failed(exc)
+    if log is None:
+        return {"ok": True, "log": "", "note": "Nothing has been run yet."}
+    return {"ok": True, "log": log, "note": ""}

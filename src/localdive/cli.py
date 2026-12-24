@@ -23,11 +23,9 @@ from localdive.agent.result import ConfirmationUnavailable
 from localdive.config import (
     available_profiles,
     config_path,
-    configured_secrets,
     load_config,
     profile_config,
     redact_secrets,
-    redact_text,
     resolve_decider,
     resolve_voice,
     save_config,
@@ -50,7 +48,7 @@ from localdive.providers.detect import detect_runtimes
 from localdive.report import (
     describe_error,
     failure,
-    log_path,
+    last_run,
     logged_run,
     print_events,
     use_safe_output,
@@ -797,13 +795,13 @@ def point(
 @app.command()
 def logs() -> None:
     """Print the last run for a bug report. Typed text and API keys are left out."""
-    try:
-        content = log_path().read_text(encoding="utf-8")
-    except FileNotFoundError:
-        typer.echo('Nothing has been run yet. Try: localdive do "Click the Back button"')
-        raise typer.Exit(1) from None
+    config: dict[str, Any] = {}
     with suppress(Exception):
-        content = redact_text(content, configured_secrets(load_config()))
+        config = load_config()
+    content = last_run(config)
+    if content is None:
+        typer.echo('Nothing has been run yet. Try: localdive do "Click the Back button"')
+        raise typer.Exit(1)
     typer.echo(content, nl=False)
 
 
