@@ -571,6 +571,30 @@ def test_the_language_model_never_repeats_a_proven_action(
     assert "before repeating click" in result["reason"]
 
 
+def test_a_followup_runs_the_remembered_command_without_a_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from localdive.agent import followup
+    from localdive.agent.commands import Command
+
+    install_runtime(tmp_path)
+    monkeypatch.setattr(followup, "_last", None)
+    monkeypatch.setattr(followup, "_last_at", 0.0)
+    ran: list[list[Command]] = []
+
+    def spy(commands: list[Command], executor: Any, *, show: bool = False) -> AgentResult:
+        ran.append(commands)
+        return AgentResult(True, "Scrolled down.", 1, code="done")
+
+    monkeypatch.setattr(api, "carry_out", spy)
+    followup.remember([Command("scroll", direction="down", amount=5)])
+
+    result = api.run_task("a little more")
+
+    assert result["ok"] and result["summary"] == "Scrolled down."
+    assert ran == [[Command("scroll", direction="down", amount=5)]]
+
+
 class BrokenBrain:
     vision = True
 

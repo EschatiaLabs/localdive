@@ -16,6 +16,7 @@ from localdive.agent import route as router
 from localdive.agent.commands import Command, parse
 from localdive.agent.decision import DecisionLoop
 from localdive.agent.executor import Executor, StepResult
+from localdive.agent.followup import follow_up, remember
 from localdive.agent.instant import carry_out
 from localdive.agent.loop import AgentLoop
 from localdive.agent.result import AgentResult, CommandFailed, ConfirmationUnavailable, failure
@@ -603,7 +604,11 @@ def run_task(
             if isinstance(windows, ScopedWindows):
                 # Before any model starts: an app without a window ends the task at once.
                 windows.bring_forward()
-            commands = parse(goal)
+            commands = follow_up(goal)
+            if commands is None:
+                commands = parse(goal)
+            if commands:
+                remember(commands)
             result = (
                 carry_out(commands, _executor(windows), show=mode == "show")
                 if commands
