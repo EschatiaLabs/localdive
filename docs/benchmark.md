@@ -162,7 +162,7 @@ The set `terppilot-48` is the public 48-job benchmark of [OnlyTerp/TerpPilot](ht
 A record holds, in this order: the schema version, the benchmark name and version with the job set checksum, the job id list, the per-job results, tool-level measurements and counts, the hardware, software and run settings blocks, the start and end timestamps, and the `sha256`.
 
 - **Outcomes** are `pass`, `fail` and `claimed_done_but_wrong`. The last one is a false "done" claim: the agent said it finished and the state check disagrees.
-- **Timings** are in milliseconds. `bench summarize` prints p50 and p90 per timing, separately for held-out and practice jobs, using linear interpolation between ranks.
+- **Timings** are in milliseconds. `bench summarize` prints p50 and p90 per timing, separately for held-out and practice jobs, using linear interpolation between ranks. It refuses the same record given twice, by path or as a copy.
 - **The checksum** is the sha256 of the canonical JSON (sorted keys, no spaces) of every field above it. `bench verify` recomputes it and fails on a mismatch. That catches an edit made without recomputing the checksum, such as a hand-edited outcome. Anyone can recompute it, so it is not a signature: a record that was edited and then resealed passes. It does not prove that the run happened either, so share the record and the exact command with any number.
 
 ### Publish the checksum

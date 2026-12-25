@@ -380,6 +380,11 @@ def summarize(records: Iterable[Mapping[str, Any]], *, allow_mixed: bool = False
     items = list(records)
     if not items:
         return "No records."
+    seals = [r["sha256"] for r in items]
+    repeated = sorted({seal for seal in seals if seals.count(seal) > 1})
+    if repeated:
+        # The same run given twice, by path or as a copy, would count its jobs twice.
+        raise RecordError(f"The record with sha256 {repeated[0]} was given more than once.")
     lines = [f"{len(items)} record(s)"]
     identities = {
         (r["benchmark"]["name"], r["benchmark"]["version"], r["benchmark"]["jobset_sha256"])

@@ -450,3 +450,17 @@ def test_docs_describe_no_job_runner_that_does_not_exist() -> None:
     assert "A runner judges each job" not in text
     assert "cannot be mixed up unnoticed" not in text
     assert "--allow-mixed" in text
+
+
+def test_summarize_refuses_the_same_record_twice(tmp_path: Path) -> None:
+    sealed = record()
+    with pytest.raises(RecordError, match="more than once"):
+        summarize([sealed, copy.deepcopy(sealed)])
+    path = written(tmp_path)
+    copied = tmp_path / "copy.json"
+    copied.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+    runner = CliRunner()
+    for args in ([str(path), str(path)], [str(path), str(copied)]):
+        result = runner.invoke(app, ["bench", "summarize", *args])
+        assert result.exit_code == 1
+        assert "more than once" in result.output
