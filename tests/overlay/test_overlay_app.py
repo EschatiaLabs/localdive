@@ -544,9 +544,8 @@ def test_tray_controls_resident_session_lifecycle(qapp, backdrop, pump, monkeypa
         pump(0.01)
     assert session.shortcuts == [(hotkeys[0].active, [REPLACED])]
     session.emit("shortcuts", text_box="ctrl+shift+space")
-    pump(0.01)
     shortcut_tip = f'{strings.text(app.locale, "show_localdive")} (Ctrl+Shift+Space)'
-    assert pill._orb.toolTip() == shortcut_tip
+    wait_for(lambda: pill._orb.toolTip() == shortcut_tip, pump, "the new key was not shown")
     assert app.tray.show_action.toolTip() == shortcut_tip
     if app.tray.icon is not None:
         assert app.tray.icon.toolTip() == shortcut_tip
