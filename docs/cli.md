@@ -98,6 +98,8 @@ localdive logs
 
 Text that localdive typed is left out. Your request and the names on the screen are in it, so read it before you share it.
 
+To see how long each stage of the last tasks took, run `localdive report`. Add `--json` for the numbers as JSON. See [latency ledger](latency.md).
+
 ## Setup and diagnostics
 
 | Command | What it does |

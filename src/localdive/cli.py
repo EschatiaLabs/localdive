@@ -16,7 +16,7 @@ from typing import Annotated, Any, TextIO
 
 import typer
 
-from localdive import __version__, api
+from localdive import __version__, api, ledger
 from localdive.agent.result import ConfirmationUnavailable
 from localdive.config import (
     available_profiles,
@@ -737,6 +737,28 @@ def logs() -> None:
     with suppress(Exception):
         content = redact_text(content, configured_secrets(load_config()))
     typer.echo(content, nl=False)
+
+
+@app.command("report")
+def latency_report(
+    log: Annotated[
+        Path | None, typer.Option("--log", help="Action log to read. Default: the configured one.")
+    ] = None,
+    last: Annotated[
+        int, typer.Option("--last", min=0, help="Tasks to list, newest last. 0 lists all.")
+    ] = 3,
+    as_json: Annotated[bool, typer.Option("--json", help="Print the numbers as JSON.")] = False,
+) -> None:
+    """Print how long each stage of the last tasks took: count, p50 and p95."""
+    path = log or api.action_log(load_config())
+    summary = ledger.summarize(ledger.load(path), last)
+    if as_json:
+        typer.echo(json.dumps(summary, indent=2))
+        return
+    if not path.exists():
+        typer.echo("Nothing has been run yet. Try: localdive do \"Click the Back button\"")
+        raise typer.Exit(1)
+    typer.echo("\n".join(ledger.render(summary)))
 
 
 @app.command()
