@@ -245,6 +245,19 @@ def test_the_first_action_after_turning_the_ledger_off_writes_nothing(
     assert not ledger.default.recent
 
 
+def test_action_log_false_means_no_file_and_the_spans_stay_in_memory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The live benchmark sets action_log = false and reads the spans from memory.
+    monkeypatch.setattr(ledger, "default", Ledger())
+    runtime = api.Runtime({"action_log": False}, screen=Desktop(Pane(1, "A")))
+    assert api._log_path(runtime) is None
+    assert ledger.default.path is None
+    with ledger.task(), ledger.span("capture"):
+        pass
+    assert [item["name"] for item in ledger.default.recent] == ["capture", "task_total"]
+
+
 def test_the_flag_is_on_by_default() -> None:
     from localdive.config import _DEFAULTS
 
