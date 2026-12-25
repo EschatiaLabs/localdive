@@ -16,7 +16,7 @@ from localdive.agent.commands import Command, parse
 from localdive.agent.executor import _FIELD, _SWITCH, _VALUE, Executor, StepResult
 from localdive.agent.instant import carry_out
 from localdive.agent.result import AgentResult, ConfirmationUnavailable
-from localdive.interfaces import BrainReply, ModelError, Point
+from localdive.interfaces import Bar, BrainReply, ModelError, Point
 from localdive.safety.killswitch import KillSwitch, StoppedError
 from localdive.safety.policy import SafetyPolicy
 
@@ -1665,3 +1665,31 @@ def test_clicking_at_a_bare_coordinate_asks_first(bench: Any) -> None:
     assert desk.questions == [
         'Click "200,150" in Downloads? This clicks a place localdive could not identify.'
     ]
+
+
+@pytest.mark.parametrize(
+    ("window", "part", "clicked"),
+    [
+        ((0, 0, 800, 640), (0, 560, 800, 80), True),
+        ((0, 0, 800, 640), (0, 0, 800, 640), False),
+        # Another window of localdive, such as its settings, takes the click.
+        ((500, 500, 300, 100), (500, 500, 300, 100), False),
+    ],
+    ids=["see-through part", "visible part", "other window"],
+)
+def test_the_bar_blocks_only_the_clicks_it_takes(
+    bench: Any, window: Any, part: Any, clicked: bool
+) -> None:
+    pane = practice("settings")
+    desk = bench(pane)
+    executor = desk.executor()
+    executor.finder.bar = lambda: Bar(window, (part,))
+    scene = executor.finder.look()
+    spot = executor.finder.named("Back", scene)
+    desk.desktop.panes.insert(0, Pane(9, "localdive", (0, 0, 800, 640), own=True))
+    desk.desktop.raise_ = lambda pane: None
+
+    if clicked:
+        assert executor.finder.window_at(spot.place).title == pane.title
+    else:
+        assert executor.finder.window_at(spot.place).title == "localdive"
