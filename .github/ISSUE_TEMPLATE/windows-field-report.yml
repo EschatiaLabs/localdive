@@ -1,7 +1,7 @@
 name: Windows field report
 description: Report reproducible Windows results across display scaling, monitors, audio and privilege levels.
 title: "[field-report]: "
-labels: ["platform"]
+labels: ["platform: windows"]
 body:
   - type: markdown
     attributes:
@@ -70,7 +70,7 @@ body:
         - Pointer alignment (`localdive point`, `--show` across scaling/monitors):
         - Click and type accuracy (`localdive do`):
         - Escape twice (`escape escape` stop within 600 ms):
-        - Tray actions (show/hide bar, mute mic, toggle voice replies, quit):
+        - Tray actions (Show localdive, Settings / Models, mute mic, toggle voice replies, Start at login, quit; Ctrl+Alt+L toggles show/hide):
         - Start at login (`localdive autostart enable` / `status` / `disable`):
         - Microphone mute (tray mute and `Ctrl+Alt+Space`):
         - Interruption during speech (speaking or saying `stop` during reply audio):
