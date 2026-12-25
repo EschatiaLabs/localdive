@@ -1,5 +1,7 @@
 """Turn what a run emits on the event bus into plain lines for the terminal and the run log."""
 
+import getpass
+import os
 import platform
 import re
 import sys
@@ -218,6 +220,69 @@ def print_events(
 
 def log_path() -> Path:
     return Path(user_data_dir("localdive")) / "last-run.log"
+
+
+_WIN_USER_PATH = re.compile(r"(?i)([a-z]:)(\\\\|\\|/)Users\2([^\\/\s\"',;<>|]+)")
+_POSIX_USER_PATH = re.compile(r"(?<![A-Za-z0-9._-])(/(?:Users|home)/)([^/\s\"',;<>|]+)")
+_UNC_PATH = re.compile(r"(?<![\w:])\\\\([A-Za-z0-9._-]+)\\([A-Za-z0-9$._-]+)")
+_GENERIC_USERNAMES = frozenset(
+    {
+        "admin",
+        "administrator",
+        "linux",
+        "localdive",
+        "macos",
+        "python",
+        "root",
+        "system",
+        "test",
+        "user",
+        "users",
+        "windows",
+    }
+)
+
+
+def redact_paths(
+    text: str,
+    *,
+    home: Path | None = None,
+    user: str | None = None,
+) -> str:
+    """Replace user home paths, UNC shares and OS usernames before sharing a field report log."""
+    cleaned = _WIN_USER_PATH.sub(
+        lambda m: f"{m.group(1)}{m.group(2)}Users{m.group(2)}<user>",
+        text,
+    )
+    cleaned = _POSIX_USER_PATH.sub(lambda m: f"{m.group(1)}<user>", cleaned)
+    cleaned = _UNC_PATH.sub(r"\\\\<server>\\<share>", cleaned)
+
+    resolved_home = home
+    if resolved_home is None:
+        try:
+            resolved_home = Path.home()
+        except RuntimeError:
+            resolved_home = None
+    if resolved_home is not None:
+        raw_home = str(resolved_home).rstrip("\\/")
+        if raw_home and len(raw_home) > 1:
+            for variant in dict.fromkeys(
+                (raw_home, raw_home.replace("\\", "\\\\"), raw_home.replace("\\", "/"))
+            ):
+                cleaned = cleaned.replace(variant, "<HOME>")
+
+    resolved_user = user
+    if resolved_user is None:
+        resolved_user = os.environ.get("USERNAME") or os.environ.get("USER") or ""
+        if not resolved_user:
+            try:
+                resolved_user = getpass.getuser()
+            except Exception:
+                resolved_user = ""
+    candidate = resolved_user.strip()
+    if len(candidate) >= 3 and candidate.casefold() not in _GENERIC_USERNAMES:
+        cleaned = re.sub(rf"(?<!\w){re.escape(candidate)}(?!\w)", "<user>", cleaned)
+    return cleaned
 
 
 class RunLog:

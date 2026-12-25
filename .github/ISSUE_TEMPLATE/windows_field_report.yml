@@ -1,0 +1,107 @@
+name: Windows field report
+description: Report reproducible Windows results across display scaling, monitors, audio and privilege levels.
+title: "[field-report]: "
+labels: ["platform"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Help expand the [Windows platform matrix](https://github.com/EschatiaLabs/localdive/blob/main/docs/windows-field-reports.md).
+        Record both passing and failing checks from a real Windows machine.
+        Remove private screen content, usernames and file paths before posting, and open a separate focused [bug report](https://github.com/EschatiaLabs/localdive/issues/new?template=bug.yml) for each confirmed defect.
+  - type: input
+    id: windows_build
+    attributes:
+      label: Windows edition and build
+      description: Run `winver` or `[Environment]::OSVersion` in PowerShell.
+      placeholder: "e.g. Windows 11 24H2 (10.0.26100.2605)"
+    validations:
+      required: true
+  - type: textarea
+    id: monitors
+    attributes:
+      label: Monitors and display scale
+      description: List resolution, display scale percentage, orientation and layout for every connected monitor, plus `monitor` in `config.toml` if set.
+      placeholder: |
+        Monitor 1 (primary): 2560x1440 @ 150% landscape
+        Monitor 2 (left of primary): 1920x1080 @ 100% landscape
+        config monitor = 0
+    validations:
+      required: true
+  - type: textarea
+    id: hardware_audio
+    attributes:
+      label: GPU and microphone device
+      description: Include GPU model and VRAM, microphone device and audio API (for example WASAPI), and whether playback uses speakers or headphones.
+      placeholder: |
+        GPU: NVIDIA GeForce RTX 4060 (8 GB VRAM)
+        Microphone: USB Condenser Mic (WASAPI)
+        Output: Wired headphones (WASAPI)
+    validations:
+      required: true
+  - type: textarea
+    id: app_privilege
+    attributes:
+      label: App name and privilege level
+      description: Name each target app, whether the target app runs elevated (Run as administrator), and whether `localdive` runs standard or elevated.
+      placeholder: |
+        Target app: Windows Settings / Notepad (standard) and Task Manager (elevated)
+        localdive shell: Standard PowerShell 7
+    validations:
+      required: true
+  - type: textarea
+    id: profile_voice
+    attributes:
+      label: localdive version, profile and voice setting
+      description: Include `localdive version`, runtime, profile (`tiny`, `balanced`, `max`, `hermes` or custom) and voice configuration (`listen.mode`, `reply.voice`, `listen.barge_in`, `language`).
+      placeholder: |
+        Version: localdive 0.2.5 (Ollama 0.12.11)
+        Profile: balanced
+        Voice: listen.mode = "always", reply.voice = true, listen.barge_in = "auto", language = "en"
+    validations:
+      required: true
+  - type: textarea
+    id: check_results
+    attributes:
+      label: Matrix check results
+      description: Mark each check you ran as `pass`, `fail` or `not tested`, with a brief note.
+      value: |
+        - Opening the bar (`localdive up`, `Ctrl+Alt+L`):
+        - Pointer alignment (`localdive point`, `--show` across scaling/monitors):
+        - Click and type accuracy (`localdive do`):
+        - Escape twice (`escape escape` stop within 600 ms):
+        - Tray actions (show/hide bar, mute mic, toggle voice replies, quit):
+        - Start at login (`localdive autostart enable` / `status` / `disable`):
+        - Microphone mute (tray mute and `Ctrl+Alt+Space`):
+        - Interruption during speech (speaking or saying `stop` during reply audio):
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Smallest reproduction steps
+      description: Give the smallest numbered steps that reproduce the result. Link any focused bug issues opened for confirmed defects.
+      placeholder: |
+        1. Set Monitor 1 to 150% and Monitor 2 (left) to 100%.
+        2. Open Notepad on Monitor 2 as a standard user.
+        3. Run `localdive point "Edit"` from a standard PowerShell window.
+        4. Observe ring alignment and click position.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted event log and doctor output
+      description: Paste `localdive doctor --voice` and `localdive logs --redact` (or redacted `localdive up --headless` JSONL) with private text, usernames and paths removed.
+      render: shell
+    validations:
+      required: true
+  - type: checkboxes
+    id: redaction
+    attributes:
+      label: Evidence and defect checklist
+      options:
+        - label: I removed private screen content, usernames and local file paths before uploading logs or screenshots.
+          required: true
+        - label: Each confirmed defect has been opened as (or linked to) a focused bug issue with minimal reproduction steps.
+          required: false
