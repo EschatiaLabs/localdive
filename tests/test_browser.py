@@ -345,6 +345,34 @@ def test_enter_that_can_submit_a_risky_form_asks(tmp_path: Path) -> None:
     assert server.calls[0][1]["submit"] is False
 
 
+@pytest.mark.parametrize(
+    ("body", "act"),
+    [
+        ('- button "Pay now" [ref=e1]', lambda: api.browser_click("e1")),
+        (
+            '- button "Delete" [ref=e1]:\n  - button "Pay now" [ref=e2]',
+            lambda: api.browser_click("e1"),
+        ),
+        (
+            '- textbox "Name" [ref=e1]\n- button "Send" [ref=e2]\n- button "Pay now" [ref=e3]',
+            lambda: api.browser_type("Ada", "Name", enter=True),
+        ),
+        (
+            '- textbox "Name" [ref=e1]\n- button "Pay now" [ref=e2]',
+            lambda: api.browser_type("sudo rm -rf /", "Name", enter=True),
+        ),
+    ],
+    ids=["the button", "behind a lesser risk", "with enter", "with enter after a risky text"],
+)
+def test_a_payment_asks_even_when_risky_actions_are_allowed(
+    tmp_path: Path, body: str, act: Any
+) -> None:
+    server = FakeServer(body)
+    use(tmp_path, server, allow_risky=True)
+    result, asked = ask(False, act)
+    assert len(asked) == 1 and result["code"] == "declined" and server.calls == []
+
+
 def test_enter_in_a_search_asks_nothing(tmp_path: Path) -> None:
     server = FakeServer(SAFE)
     use(tmp_path, server)
@@ -363,7 +391,8 @@ def test_a_password_needs_a_yes_and_is_never_logged_or_repeated(tmp_path: Path) 
     assert not failed["ok"]
     for text in (json.dumps(result), json.dumps(failed), log.read_text(), *asked):
         assert "w0rd" not in text and "hunter2" not in text
-    assert [json.loads(line)["status"] for line in log.read_text().splitlines()] == [
+    entries = [json.loads(line) for line in log.read_text().splitlines()]
+    assert [entry["status"] for entry in entries if entry.get("kind") != "span"] == [
         "planned", "done", "planned", "failed",
     ]  # fmt: skip
 

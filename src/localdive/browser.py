@@ -592,9 +592,10 @@ def type_question(
     judged = policy.judge("type", name=node.name, role=node.role, text=text, window=window)
     if enter:
         what += " and press Enter"
-        if not judged.risky:
+        if not judged.confirmation_required:
             buttons = [(other.name, other.role) for other in page.controls if other.enabled]
-            judged = policy.judge_page_enter(node.name, node.role, buttons, window)
+            pressed = policy.judge_page_enter(node.name, node.role, buttons, window)
+            judged = pressed if pressed.risky else judged
     return f"{what} on {page.label}", judged
 
 
