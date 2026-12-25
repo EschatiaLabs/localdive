@@ -439,6 +439,46 @@ def test_task_app_scope(command: str, monkeypatch: pytest.MonkeyPatch) -> None:
     assert "--app" in help_text
 
 
+@pytest.mark.parametrize("command", ["do", "run"])
+@pytest.mark.parametrize("seconds", [None, "0", "90", "2.5"])
+def test_task_time_limit(
+    command: str, seconds: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime = SimpleNamespace(bus=EventBus(), overlay=None)
+    calls: list[dict[str, Any]] = []
+
+    def run_task(goal: str, mode: str, max_steps: int, **options: Any) -> dict[str, Any]:
+        calls.append(options)
+        return {"ok": True, "summary": "Finished"}
+
+    monkeypatch.setattr(cli, "load_config", lambda: {"max_seconds": 600})
+    monkeypatch.setattr(api, "configure", lambda config: None)
+    monkeypatch.setattr(api, "_get_runtime", lambda: runtime)
+    monkeypatch.setattr(cli, "_attach_temporary_overlay", lambda current: None)
+    monkeypatch.setattr(api, "run_task", run_task)
+    args = [command, "Click Save"]
+    if seconds is not None:
+        args.extend(["--max-seconds", seconds])
+
+    result = CliRunner().invoke(cli.app, args)
+
+    assert result.exit_code == 0
+    # Without the option, run_task gets no max_seconds and uses the configured one.
+    assert calls == [{} if seconds is None else {"max_seconds": float(seconds)}]
+
+
+@pytest.mark.parametrize("command", ["do", "run"])
+def test_task_rejects_negative_time_limit(command: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(api, "configure", lambda config: pytest.fail("unexpected task"))
+    result = CliRunner().invoke(cli.app, [command, "Click Save", "--max-seconds", "-1"])
+    help_text = unstyle(CliRunner().invoke(cli.app, [command, "--help"]).output)
+
+    assert result.exit_code == 2
+    assert "--max-seconds" in unstyle(result.output)
+    assert "--max-seconds" in help_text
+    assert "removes the" in help_text
+
+
 def test_no_command_runs_up(monkeypatch: pytest.MonkeyPatch) -> None:
     called: list[bool] = []
     monkeypatch.setattr(cli, "up", lambda: called.append(True))
@@ -1394,6 +1434,7 @@ def test_up_does_not_blame_qt_for_a_voice_problem(monkeypatch: pytest.MonkeyPatc
     assert result.exit_code == 1
     assert "voice models are missing: vad-silero" in result.output
     assert "Qt" not in result.output
+
 def test_config_path_is_absolute_and_does_not_create_files(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
