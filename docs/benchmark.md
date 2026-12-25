@@ -126,6 +126,49 @@ Keep desktop task completion separate from visual grounding and game strategy. D
 
 For broader computer-use comparisons, [OSWorld](https://osworld-v1.xlang.ai/) provides reproducible real desktop and web tasks across operating systems. [Windows Agent Arena](https://github.com/microsoft/WindowsAgentArena) focuses on Windows workflows in a prepared Windows VM. These suites are useful external references, but their environments and agents are not directly comparable to a local run on a user's desktop. Only compare with Skydive when the task set, environment, settings and scoring are the same; do not infer a speed or success-rate advantage from unlike tests.
 
+## Records, job sets and the reaction test
+
+These tools produce numbers that anyone can check. They measure and record. Runs on real hardware are done separately, and a record shows only what its fields say.
+
+### What each tool measures
+
+- **`localdive bench reaction`** opens a window that paints a target at a random position and logs the monotonic time of the paint and of the first click inside it, then paints the next. The default is 200 trials. The seed, the target size and the hit and miss counts go into the record. The time runs from the end of the paint call to the click, so it includes pointer travel and ends before the display shows the frame. It measures the input and paint path of the machine, not a model.
+- **`localdive bench reaction --variant spoken`** shows a command as a label and logs the time from the end of a spoken command to the first change in the window. Until the ledger clock supplies the end of speech, the Space key marks it, and the first click or other key press counts as the change.
+- **Job sets** (`src/localdive/benchmark/jobs.py`) describe jobs as data: the spoken instruction, the start state, a machine-checkable done condition and a split. A runner judges each job from the state of the desktop and writes the outcome into a record.
+- **Records** (`src/localdive/benchmark/records.py`) are the output of every tool above. Each is one JSON file sealed with a sha256.
+
+```powershell
+uv run localdive bench reaction --gpu "GPU NAME" --vram-gb 8 --refresh-hz 60 --output reaction.json
+uv run localdive bench verify reaction.json
+uv run localdive bench summarize reaction.json
+```
+
+`bench reaction` detects the operating system, CPU, system memory and display. Pass `--gpu`, `--vram-gb`, `--ram-gb` and `--refresh-hz` for anything it cannot read. Use `--gpu none` on a machine without a graphics card. It refuses to write a record with a missing field.
+
+### Job sets and the held-out rule
+
+A job set is one `jobs.json` file under `benchmarks/jobsets/<name>/`. Each job has an `id`, a `title`, the `spoken` text, `tags`, a `start` description, a list of `done` conditions and a `split`. A done condition is one of `window_title_contains`, `control_value`, `file_exists` or `state`. Optional fields are `requires` (what the job needs that this repository does not provide), `followups` and `asks_first`.
+
+The `split` is `practice` or `heldout`, and it is fixed inside the file. **Held-out jobs are never used for prompt tuning or model selection.** Practice jobs are for building and tuning. Held-out jobs are for reporting only.
+
+The sha256 of the job file goes into every record as `benchmark.jobset_sha256`. Moving a job between splits, or editing a held-out job, changes that checksum, so records made before and after a change cannot be mixed up unnoticed, and a held-out set that was edited while tuning stands out. If a held-out job has been used for tuning, retire it and publish a new set version.
+
+The set `terppilot-48` is the public 48-job benchmark of [OnlyTerp/TerpPilot](https://github.com/OnlyTerp/TerpPilot) (Apache-2.0), rewritten into this format with the source commit and date recorded in `jobs.json` and `NOTICE`. Every job runs in practice windows that exist only in that repository, so every job carries `requires: ["terppilot-practice-windows"]`. The public 48 are all marked `practice`, because they are public and were used to repair that project. The project keeps a separate sealed second set for held-out use, which is not part of this import, so `terppilot-48` has no held-out jobs.
+
+### Read a record
+
+A record holds, in this order: the schema version, the benchmark name and version with the job set checksum, the job id list, the per-job results, tool-level measurements and counts, the hardware, software and run settings blocks, the start and end timestamps, and the `sha256`.
+
+- **Outcomes** are `pass`, `fail` and `claimed_done_but_wrong`. The last one is a false "done" claim: the agent said it finished and the state check disagrees.
+- **Timings** are in milliseconds. `bench summarize` prints p50 and p90 per timing, separately for held-out and practice jobs, using linear interpolation between ranks.
+- **The checksum** is the sha256 of the canonical JSON (sorted keys, no spaces) of every field above it. `bench verify` recomputes it and fails on a mismatch. It shows that a record was not edited after it was written. It does not prove that the run happened, so share the record and the exact command with any number.
+
+### Required hardware fields
+
+Every record needs these fields: `os`, `cpu`, `ram_gb`, `gpu`, `vram_gb`, `display_width`, `display_height`, `display_scale` and `refresh_hz`. Only `gpu` and `vram_gb` may be null, for a machine without a graphics card. The software block needs the localdive version and commit, every model with its quantization, the runtime name and version, and the brain provider. The settings block needs the seed, the planner mode and the flags.
+
+Published numbers must name the model, its quantization, the runtime and its version, and the display refresh rate.
+
 ## Current hardware reports
 
 Regenerate this section with the `--report` command above whenever a result folder is added or updated.

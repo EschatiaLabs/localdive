@@ -12,6 +12,7 @@ TOP_LEVEL = {
     "up",
     "stop",
     "autostart",
+    "bench",
     "benchmark",
     "do",
     "run",
@@ -27,6 +28,7 @@ TOP_LEVEL = {
 }
 SUBCOMMANDS = {
     "autostart": {"enable", "disable", "status"},
+    "bench": {"verify", "summarize", "reaction"},
     "benchmark": {"duplex"},
     "models": {"list", "pull"},
     "config": {"path", "show", "edit"},
