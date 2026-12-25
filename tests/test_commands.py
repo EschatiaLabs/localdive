@@ -448,6 +448,11 @@ açık olan uygulamalar neler
 dün çalıştığım belgeyi aç
 merhaba
 teşekkürler
+Drücke nicht Enter
+Drücke nicht Löschen
+Klicke nicht Löschen
+Scrolle nicht nach unten
+Drücke auf keinen Fall Enter
 hesap makinesini aç, 7 artı 5 yap
 hepsini işaretle
 diğer sekmeye geç
