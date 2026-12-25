@@ -1,0 +1,232 @@
+import copy
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from typer.testing import CliRunner
+
+from localdive.benchmark.records import (
+    RecordError,
+    checksum,
+    detect_hardware,
+    make_record,
+    percentile,
+    summarize,
+    verify,
+    write_record,
+)
+from localdive.cli import app
+
+HARDWARE = {
+    "os": "TestOS 1",
+    "cpu": "Test CPU",
+    "ram_gb": 16.0,
+    "gpu": "Test GPU",
+    "vram_gb": 8.0,
+    "display_width": 1920,
+    "display_height": 1080,
+    "display_scale": 1.0,
+    "refresh_hz": 60.0,
+}
+SOFTWARE = {
+    "localdive_version": "0.0.0",
+    "localdive_commit": "abc1234",
+    "models": [{"role": "brain", "name": "fake-model", "quantization": "q4"}],
+    "runtime": {"name": "fake-runtime", "version": "1.0"},
+    "brain_provider": "fake",
+}
+SETTINGS = {"seed": 7, "planner_mode": "decision", "flags": {}}
+
+
+def jobs() -> list[dict[str, Any]]:
+    return [
+        {"id": "a", "split": "practice", "outcome": "pass", "timings_ms": {"total": 100.0}},
+        {"id": "b", "split": "practice", "outcome": "fail", "timings_ms": {"total": 300.0}},
+        {
+            "id": "c",
+            "split": "heldout",
+            "outcome": "claimed_done_but_wrong",
+            "timings_ms": {"total": 200.0},
+        },
+        {"id": "d", "split": "heldout", "outcome": "pass", "timings_ms": {"total": 400.0}},
+    ]
+
+
+def one_job(**fields: Any) -> list[dict[str, Any]]:
+    job = {"id": "a", "split": "practice", "outcome": "pass", "timings_ms": {}}
+    return [{**job, **fields}]
+
+
+def record(**changes: Any) -> dict[str, Any]:
+    args: dict[str, Any] = {
+        "benchmark": "fake",
+        "benchmark_version": "1",
+        "jobset_sha256": "f" * 64,
+        "jobs": jobs(),
+        "hardware": copy.deepcopy(HARDWARE),
+        "software": copy.deepcopy(SOFTWARE),
+        "settings": copy.deepcopy(SETTINGS),
+        "started_at": "2026-01-01T10:00:00+00:00",
+        "ended_at": "2026-01-01T10:05:00+00:00",
+    }
+    args.update(changes)
+    return make_record(**args)
+
+
+def written(tmp_path: Path, **changes: Any) -> Path:
+    path = tmp_path / "record.json"
+    write_record(path, record(**changes))
+    return path
+
+
+def test_a_written_record_verifies(tmp_path: Path) -> None:
+    path = written(tmp_path)
+    loaded = verify(path)
+    assert loaded["sha256"] == checksum(loaded)
+    assert loaded["job_ids"] == ["a", "b", "c", "d"]
+    assert path.read_text(encoding="utf-8").index('"sha256"') > path.read_text().index('"ended_at"')
+
+
+def test_changing_an_outcome_after_writing_fails_verification(tmp_path: Path) -> None:
+    path = written(tmp_path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["jobs"][1]["outcome"] = "pass"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(RecordError, match="Checksum mismatch"):
+        verify(path)
+
+
+def test_the_checksum_ignores_formatting_and_key_order(tmp_path: Path) -> None:
+    path = written(tmp_path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps(dict(reversed(list(data.items())))), encoding="utf-8")
+    assert verify(path)["sha256"] == data["sha256"]
+
+
+def test_a_missing_checksum_fails(tmp_path: Path) -> None:
+    path = written(tmp_path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    del data["sha256"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(RecordError, match="no sha256"):
+        verify(path)
+
+
+def test_write_refuses_a_record_edited_after_sealing(tmp_path: Path) -> None:
+    sealed = record()
+    sealed["jobs"][0]["outcome"] = "fail"
+    with pytest.raises(RecordError, match="Checksum mismatch"):
+        write_record(tmp_path / "x.json", sealed)
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"hardware": {**HARDWARE, "refresh_hz": None}}, "refresh_hz"),
+        ({"hardware": {k: v for k, v in HARDWARE.items() if k != "ram_gb"}}, "ram_gb"),
+        ({"software": {**SOFTWARE, "models": [{"role": "brain", "name": "m"}]}}, "quantization"),
+        ({"software": {**SOFTWARE, "runtime": {"name": "r"}}}, "runtime"),
+        ({"software": {k: v for k, v in SOFTWARE.items() if k != "brain_provider"}}, "brain_prov"),
+        ({"settings": {"seed": 1}}, "planner_mode"),
+        ({"jobs": one_job(split="train")}, "split"),
+        ({"jobs": one_job(outcome="ok")}, "outcome"),
+        ({"jobs": one_job(timings_ms={"t": "x"})}, "timings_ms"),
+        ({"started_at": "yesterday"}, "started_at"),
+        ({"started_at": "2026-01-01T10:00:00"}, "time zone"),
+        ({"ended_at": "2026-01-01T09:00:00+00:00"}, "earlier"),
+        ({"counts": {"hits": 1.5}}, "counts"),
+        ({"measurements": {"x": ["a"]}}, "measurements"),
+    ],
+)
+def test_make_record_rejects_incomplete_data(changes: dict[str, Any], message: str) -> None:
+    with pytest.raises(RecordError, match=message):
+        record(**changes)
+
+
+def test_gpu_and_vram_may_be_null_for_a_machine_without_a_gpu() -> None:
+    sealed = record(hardware={**HARDWARE, "gpu": None, "vram_gb": None})
+    assert sealed["hardware"]["gpu"] is None
+
+
+def test_verify_reports_unreadable_files(tmp_path: Path) -> None:
+    with pytest.raises(RecordError, match="Could not read"):
+        verify(tmp_path / "missing.json")
+    bad = tmp_path / "bad.json"
+    bad.write_text("not json", encoding="utf-8")
+    with pytest.raises(RecordError, match="not valid JSON"):
+        verify(bad)
+    bad.write_text("[]", encoding="utf-8")
+    with pytest.raises(RecordError, match="top level"):
+        verify(bad)
+
+
+def test_percentile_interpolates() -> None:
+    assert percentile([10.0], 0.9) == 10.0
+    assert percentile([1.0, 2.0, 3.0, 4.0], 0.5) == 2.5
+    assert percentile([0.0, 100.0], 0.9) == pytest.approx(90.0)
+    with pytest.raises(ValueError):
+        percentile([], 0.5)
+
+
+def test_summary_separates_heldout_from_practice() -> None:
+    text = summarize([record()])
+    rows = {
+        line.split()[0]: line.split()
+        for line in text.splitlines()
+        if line.startswith(("heldout", "practice"))
+    }
+    # Split, jobs, pass, fail, false done.
+    assert rows["heldout"][1:5] == ["2", "1", "0", "1"]
+    assert rows["practice"][1:5] == ["2", "1", "1", "0"]
+    assert "total" in text
+    held_timing = next(
+        line.split() for line in text.splitlines() if line.startswith("total") and "heldout" in line
+    )
+    # Count, p50, p90 over 200 and 400.
+    assert held_timing[2:5] == ["2", "300.0", "380.0"]
+
+
+def test_summary_covers_measurements_counts_and_mixed_sets() -> None:
+    first = record(jobs=[], measurements={"reaction_ms": [100.0, 200.0, 300.0]}, counts={"hits": 3})
+    second = record(
+        jobs=[], jobset_sha256=None, measurements={"reaction_ms": [400.0]}, counts={"hits": 1}
+    )
+    text = summarize([first, second])
+    assert "Warning: the records come from different" in text
+    assert "hits: 4" in text
+    assert "reaction_ms" in text
+    assert summarize([]) == "No records."
+
+
+def test_detect_hardware_reports_what_it_can() -> None:
+    found = detect_hardware()
+    assert found["os"] and found["cpu"]
+    assert set(found) <= {"os", "cpu", "ram_gb"}
+
+
+def test_cli_verify_accepts_a_record_and_rejects_a_tampered_copy(tmp_path: Path) -> None:
+    path = written(tmp_path)
+    runner = CliRunner()
+    good = runner.invoke(app, ["bench", "verify", str(path)])
+    assert good.exit_code == 0
+    assert "OK" in good.output
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["jobs"][1]["outcome"] = "pass"
+    tampered = tmp_path / "tampered.json"
+    tampered.write_text(json.dumps(data), encoding="utf-8")
+    bad = runner.invoke(app, ["bench", "verify", str(tampered)])
+    assert bad.exit_code == 1
+    assert "Checksum mismatch" in bad.output
+
+
+def test_cli_summarize_prints_the_table_and_refuses_a_tampered_record(tmp_path: Path) -> None:
+    path = written(tmp_path)
+    runner = CliRunner()
+    result = runner.invoke(app, ["bench", "summarize", str(path)])
+    assert result.exit_code == 0
+    assert "heldout" in result.output
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["jobs"][0]["outcome"] = "fail"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert runner.invoke(app, ["bench", "summarize", str(path)]).exit_code == 1

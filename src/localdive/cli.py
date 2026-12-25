@@ -68,6 +68,8 @@ app.add_typer(config_app, name="config")
 app.add_typer(autostart_app, name="autostart")
 benchmark_app = typer.Typer(help="Measure localdive latency.")
 app.add_typer(benchmark_app, name="benchmark")
+bench_app = typer.Typer(help="Checksummed benchmark records and tools.")
+app.add_typer(bench_app, name="bench")
 _INSTALL_URL = "https://github.com/EschatiaLabs/localdive#install"
 
 
@@ -1306,3 +1308,33 @@ def version() -> None:
 def main() -> None:
     use_safe_output()
     app(prog_name="localdive")
+
+
+@bench_app.command("verify")
+def bench_verify(
+    record: Annotated[Path, typer.Argument(help="Benchmark record JSON file.")],
+) -> None:
+    """Check that a benchmark record was not changed after it was written."""
+    from localdive.benchmark.records import RecordError, verify
+
+    try:
+        data = verify(record)
+    except RecordError as exc:
+        typer.echo(f"FAILED: {exc}", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(f"OK: {record} sha256 {data['sha256']}")
+
+
+@bench_app.command("summarize")
+def bench_summarize(
+    records: Annotated[list[Path], typer.Argument(help="Benchmark record JSON files.")],
+) -> None:
+    """Print pass counts, false done claims and p50 and p90 timings of verified records."""
+    from localdive.benchmark.records import RecordError, summarize, verify
+
+    try:
+        loaded = [verify(path) for path in records]
+    except RecordError as exc:
+        typer.echo(f"FAILED: {exc}", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(summarize(loaded))
