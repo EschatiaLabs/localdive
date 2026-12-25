@@ -282,6 +282,41 @@ def test_action_records_carry_the_version(tmp_path: Path) -> None:
     assert (record["v"], record["kind"]) == (ledger.SCHEMA_VERSION, "action")
 
 
+def test_the_records_of_the_decision_and_llm_loops_carry_the_version_and_kind(
+    tmp_path: Path,
+) -> None:
+    from localdive.agent.decision import ActionOption
+    from localdive.agent.loop import AgentLoop
+
+    path = tmp_path / "actions.jsonl"
+    desktop = Desktop(Pane(1, "A"), tree=False)
+    unused: Any = object()
+    decision = DecisionLoop(
+        unused,
+        desktop,
+        desktop,
+        desktop,
+        desktop,
+        windows=desktop,
+        log_path=path,
+    )
+    decision._emit_action("planned", ActionOption("wait", "Wait", "wait"), 1)
+    decision._log_dropped_approval("click", 0)
+    llm = AgentLoop(
+        unused,
+        desktop,
+        desktop,
+        desktop,
+        vision=True,
+        windows=desktop,
+        log_path=path,
+    )
+    llm._emit_action("planned", "click", {"x": 1, "y": 2}, 1)
+    records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    assert len(records) == 3
+    assert all((item["v"], item["kind"]) == (ledger.SCHEMA_VERSION, "action") for item in records)
+
+
 def test_a_log_that_cannot_be_written_does_not_stop_the_task(tmp_path: Path) -> None:
     blocked = tmp_path / "file"
     blocked.write_text("x")
@@ -630,11 +665,12 @@ def test_input_that_a_loop_sends_itself_is_timed(
     led, _, path = made(tmp_path)
     monkeypatch.setattr(ledger, "default", led)
     desktop = Desktop(Pane(1, "A"), tree=False)
+    unused: Any = object()
     loop: Any
     if planner == "decision":
-        loop = DecisionLoop(object(), desktop, desktop, desktop, desktop, windows=desktop)  # type: ignore[arg-type]
+        loop = DecisionLoop(unused, desktop, desktop, desktop, desktop, windows=desktop)
     else:
-        loop = AgentLoop(object(), desktop, desktop, desktop, vision=True, windows=desktop)  # type: ignore[arg-type]
+        loop = AgentLoop(unused, desktop, desktop, desktop, vision=True, windows=desktop)
     with led.task():
         loop.actuator.click(5, 5)
         loop.actuator.type_text("hi")

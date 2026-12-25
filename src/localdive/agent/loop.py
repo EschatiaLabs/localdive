@@ -619,6 +619,8 @@ class AgentLoop:
         if "text" in logged:
             logged["text"] = "[text omitted]"
         record = {
+            "v": ledger.SCHEMA_VERSION,
+            "kind": "action",
             "time": datetime.now(timezone.utc).isoformat(),
             "status": status,
             "action": action,
