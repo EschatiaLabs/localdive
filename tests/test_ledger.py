@@ -8,8 +8,9 @@ import httpx
 import numpy as np
 import pytest
 
-from fake_desktop import Clock, Desktop, Pane
+from fake_desktop import Clock, Control, Desktop, Pane
 from localdive import api, ledger
+from localdive.agent.commands import parse
 from localdive.agent.decision import DecisionLoop
 from localdive.agent.executor import Executor
 from localdive.decide.types import Decision, FieldResult
@@ -571,3 +572,47 @@ def test_a_screen_without_capture_at_stays_without_it() -> None:
     assert getattr(screen, "capture_at", None) is None
     assert screen.capture() == "shot"
 
+
+def test_a_dropped_approval_times_the_wait_and_the_second_look_apart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    Clock(monkeypatch)
+    log = tmp_path / "actions.jsonl"
+    led = Ledger(path=log)
+    monkeypatch.setattr(ledger, "default", led)
+    pane = Pane(1, "Probe Notes")
+    closed: list[bool] = []
+    pane.button("close button", lambda: closed.append(True))
+    desktop = Desktop(pane)
+    questions: list[str] = []
+
+    def ask(question: str) -> bool:
+        questions.append(question)
+        if len(questions) == 1:
+            # The screen changes while the person is answering, then the yes comes.
+            pane.controls.append(Control("button", "Other", (300, 200, 150, 100)))
+        return True
+
+    executor = Executor(desktop, desktop, desktop, desktop, lambda: desktop, ask=ask, log_path=log)
+
+    with led.task():
+        executor.run(parse("Click close button")[0])
+
+    assert len(questions) == 2
+    assert closed == [True]
+    lines = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    assert "approval_dropped" in [line.get("status") for line in lines]
+    spans = sorted(spans_of(log), key=lambda row: row["t"])
+    waits = [row for row in spans if row["name"] == "confirm_wait"]
+    assert len(waits) == 2
+    first_end = waits[0]["t"] + waits[0]["dur"]
+    # The look that finds the changed screen follows the first yes and ends before the new question.
+    second_look = [
+        row for row in spans if row["name"] == "capture" and first_end <= row["t"] < waits[1]["t"]
+    ]
+    assert second_look
+    # No capture happens inside a wait on the person.
+    for wait in waits:
+        end = wait["t"] + wait["dur"]
+        inside = [row for row in spans if row["name"] == "capture" and wait["t"] <= row["t"] < end]
+        assert not inside
