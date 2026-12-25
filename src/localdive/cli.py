@@ -1316,13 +1316,19 @@ def bench_verify(
     expect: str | None = typer.Option(
         None, "--expect", help="sha256 the author published. Fails if the record differs."
     ),
+    jobset: Annotated[
+        Path | None,
+        typer.Option("--jobset", help="Job set directory or file. Checks the job ids and splits."),
+    ] = None,
 ) -> None:
     """Check a record's structure and checksum. The checksum is not a signature."""
+    from localdive.benchmark.jobs import JobSetError, load_jobset
     from localdive.benchmark.records import RecordError, verify
 
     try:
-        data = verify(record, expect=expect)
-    except RecordError as exc:
+        loaded_set = None if jobset is None else load_jobset(jobset)
+        data = verify(record, expect=expect, jobset=loaded_set)
+    except (RecordError, JobSetError) as exc:
         typer.echo(f"FAILED: {exc}", err=True)
         raise typer.Exit(1) from None
     typer.echo(f"OK: {record} sha256 {data['sha256']}")
@@ -1331,16 +1337,24 @@ def bench_verify(
 @bench_app.command("summarize")
 def bench_summarize(
     records: Annotated[list[Path], typer.Argument(help="Benchmark record JSON files.")],
+    jobset: Annotated[
+        Path | None,
+        typer.Option("--jobset", help="Job set directory or file. Checks the job ids and splits."),
+    ] = None,
 ) -> None:
     """Print pass counts, false done claims and p50 and p90 timings of verified records."""
+    from localdive.benchmark.jobs import JobSetError, load_jobset
     from localdive.benchmark.records import RecordError, summarize, verify
 
     try:
-        loaded = [verify(path) for path in records]
-    except RecordError as exc:
+        loaded_set = None if jobset is None else load_jobset(jobset)
+        loaded = [verify(path, jobset=loaded_set) for path in records]
+    except (RecordError, JobSetError) as exc:
         typer.echo(f"FAILED: {exc}", err=True)
         raise typer.Exit(1) from None
     typer.echo(summarize(loaded))
+    if loaded_set is None and any(record["jobs"] for record in loaded):
+        typer.echo("\nSplits are as each record states them. Pass --jobset to check them.")
 
 
 @bench_app.command("reaction")

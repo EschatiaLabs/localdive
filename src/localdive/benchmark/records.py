@@ -20,6 +20,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from localdive.benchmark.jobs import JobSet
+
 SCHEMA_VERSION = 1
 OUTCOMES = ("pass", "fail", "claimed_done_but_wrong")
 SPLITS = ("practice", "heldout")
@@ -148,11 +150,13 @@ def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return found
 
 
-def verify(path: Path | str, *, expect: str | None = None) -> dict[str, Any]:
+def verify(
+    path: Path | str, *, expect: str | None = None, jobset: JobSet | None = None
+) -> dict[str, Any]:
     """Return the record if its structure and checksum are right, else raise RecordError.
 
     `expect` is a sha256 the author published. A record edited and then resealed passes the
-    checksum but not this comparison.
+    checksum but not this comparison. `jobset` checks the record's jobs against the job set.
     """
     record = read_record(path)
     validate({key: value for key, value in record.items() if key != "sha256"})
@@ -161,7 +165,31 @@ def verify(path: Path | str, *, expect: str | None = None) -> dict[str, Any]:
         raise RecordError(
             f"The record sha256 {record['sha256']} is not the published sha256 {expect.strip()}."
         )
+    if jobset is not None:
+        check_jobset(record, jobset)
     return record
+
+
+def check_jobset(record: Mapping[str, Any], jobset: JobSet) -> None:
+    """Check the record's job set checksum, job ids and splits against the job set itself.
+
+    A record states each job's split. Only this check ties that split to the job set, so a
+    practice job relabelled held-out, or the other way round, is caught here.
+    """
+    stated = record["benchmark"]["jobset_sha256"]
+    if stated != jobset.sha256:
+        raise RecordError(
+            f"benchmark.jobset_sha256 {stated} is not the sha256 of the job set {jobset.sha256}."
+        )
+    splits = {job.id: job.split for job in jobset.jobs}
+    for job in record["jobs"]:
+        if job["id"] not in splits:
+            raise RecordError(f"The job {job['id']!r} is not in the job set {jobset.name}.")
+        if job["split"] != splits[job["id"]]:
+            raise RecordError(
+                f"The job {job['id']!r} has split {job['split']!r} in the record, "
+                f"but {splits[job['id']]!r} in the job set."
+            )
 
 
 def check_seal(record: Mapping[str, Any]) -> None:

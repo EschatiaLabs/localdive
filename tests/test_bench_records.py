@@ -351,3 +351,75 @@ def test_verify_rejects_a_duplicate_json_key(tmp_path: Path) -> None:
 def test_a_record_without_jobs_but_with_measurements_may_omit_the_job_set() -> None:
     sealed = record(jobs=[], jobset_sha256=None, measurements={"reaction_ms": [1.0]})
     assert sealed["benchmark"]["jobset_sha256"] is None
+
+
+def jobset_dir(tmp_path: Path, splits: dict[str, str]) -> tuple[Path, str]:
+    """A job set file with the given id to split mapping. Returns its directory and sha256."""
+    import hashlib
+
+    folder = tmp_path / "set"
+    folder.mkdir()
+    entries = [
+        {
+            "id": job_id,
+            "title": job_id,
+            "spoken": "do it",
+            "tags": [],
+            "start": "start",
+            "done": [{"kind": "file_exists", "path": "x"}],
+            "split": split,
+        }
+        for job_id, split in splits.items()
+    ]
+    data = {"schema_version": 1, "name": "fake", "version": "1", "jobs": entries}
+    raw = json.dumps(data).encode("utf-8")
+    (folder / "jobs.json").write_bytes(raw)
+    return folder, hashlib.sha256(raw).hexdigest()
+
+
+MATCHING = {"a": "practice", "b": "practice", "c": "heldout", "d": "heldout"}
+
+
+def test_verify_against_the_job_set_accepts_matching_splits(tmp_path: Path) -> None:
+    from localdive.benchmark.jobs import load_jobset
+
+    folder, sha = jobset_dir(tmp_path, MATCHING)
+    path = written(tmp_path, jobset_sha256=sha)
+    assert verify(path, jobset=load_jobset(folder))["benchmark"]["jobset_sha256"] == sha
+    result = CliRunner().invoke(app, ["bench", "verify", "--jobset", str(folder), str(path)])
+    assert result.exit_code == 0, result.output
+
+
+@pytest.mark.parametrize(
+    ("splits", "use_set_sha", "message"),
+    [
+        ({**MATCHING, "c": "practice"}, True, "split"),
+        ({"a": "practice", "b": "practice", "c": "heldout"}, True, "not in the job set"),
+        (MATCHING, False, "jobset_sha256"),
+    ],
+)
+def test_verify_against_the_job_set_rejects_a_wrong_split_or_set(
+    tmp_path: Path, splits: dict[str, str], use_set_sha: bool, message: str
+) -> None:
+    from localdive.benchmark.jobs import load_jobset
+
+    folder, sha = jobset_dir(tmp_path, splits)
+    path = written(tmp_path, jobset_sha256=sha if use_set_sha else "e" * 64)
+    with pytest.raises(RecordError, match=message):
+        verify(path, jobset=load_jobset(folder))
+    for command in ("verify", "summarize"):
+        result = CliRunner().invoke(app, ["bench", command, "--jobset", str(folder), str(path)])
+        assert result.exit_code == 1, result.output
+
+
+def test_summarize_says_splits_are_unchecked_without_a_job_set(tmp_path: Path) -> None:
+    path = written(tmp_path)
+    result = CliRunner().invoke(app, ["bench", "summarize", str(path)])
+    assert result.exit_code == 0
+    assert "--jobset" in result.output
+
+
+def test_docs_say_heldout_jobs_must_not_be_used() -> None:
+    text = (Path(__file__).parent.parent / "docs" / "benchmark.md").read_text(encoding="utf-8")
+    assert "are never used for prompt tuning" not in text
+    assert "must not be used for prompt tuning" in text

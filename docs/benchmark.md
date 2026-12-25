@@ -149,7 +149,9 @@ uv run localdive bench summarize reaction.json
 
 A job set is one `jobs.json` file under `benchmarks/jobsets/<name>/`. Each job has an `id`, a `title`, the `spoken` text, `tags`, a `start` description, a list of `done` conditions and a `split`. A done condition is one of `window_title_contains`, `control_value`, `file_exists` or `state`. Optional fields are `requires` (what the job needs that this repository does not provide), `followups` and `asks_first`.
 
-The `split` is `practice` or `heldout`, and it is fixed inside the file. **Held-out jobs are never used for prompt tuning or model selection.** Practice jobs are for building and tuning. Held-out jobs are for reporting only.
+The `split` is `practice` or `heldout`, and it is fixed inside the file. **Held-out jobs must not be used for prompt tuning or model selection.** Practice jobs are for building and tuning. Held-out jobs are for reporting only. Nothing in the tools can detect tuning on held-out jobs: the rule rests on the people who run them.
+
+A record also states the split of each of its jobs. `localdive bench verify --jobset benchmarks/jobsets/terppilot-48` checks that the record's `jobset_sha256` is the sha256 of that job set and that every job in the record is in the set with the same split. `bench summarize` takes the same `--jobset` option. Without it, the splits are what the record says.
 
 The sha256 of the job file goes into every record as `benchmark.jobset_sha256`. Moving a job between splits, or editing a held-out job, changes that checksum, so records made before and after a change cannot be mixed up unnoticed, and a held-out set that was edited while tuning stands out. If a held-out job has been used for tuning, retire it and publish a new set version.
 
