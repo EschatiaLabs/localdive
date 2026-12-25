@@ -38,7 +38,9 @@ A spoken or typed answer allows only when it is a short, explicit yes such as "y
 
 A yes belongs to the screen it was given for. When a confirmation is shown, localdive remembers the active window and a picture of it. After the yes it looks again before sending any input. If another window is in front, or more than 2 percent of the window changed (blinking carets, clocks and small animations stay below that), the yes is dropped, the action log records `approval_dropped`, and the question is asked once more. If the screen changes again, the task stops without acting.
 
-While a question waits for you, every other call that would send input, including MCP tool calls, is refused. No MCP tool can answer a question. Inside the overlay, keys and clicks that the program builds itself do not answer a question.
+While a question waits for you, localdive refuses every call that would send input or speak: click, type, press, scroll, open, point, `say` and whole tasks. This holds in the localdive process that asks and in every other localdive process of the same user, so the tools of `localdive mcp` wait for a question shown by `localdive up`, and the other way round. The asking process keeps a locked file in the user runtime folder while the question is open; the lock ends with the process, so a crash leaves nothing behind that blocks. Calls that only look, such as `screenshot`, `locate`, `controls` and `listen`, still run. A refused call ends with the code `waiting`. Inside the overlay, keys and clicks that the program builds itself do not answer a question.
+
+The check runs when a call starts. A call that was already sending input when the question opened is not stopped by it.
 
 localdive cannot tell input from a real keyboard or mouse from input that another program sends through the system, such as XTEST on X11, SendInput on Windows or synthetic events on macOS. Those look the same to the toolkit. Another program with that access can answer a question, so keep untrusted programs off the desktop you run localdive on.
 

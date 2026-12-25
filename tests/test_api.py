@@ -1,5 +1,8 @@
 import base64
 import json
+import os
+import subprocess
+import sys
 import threading
 from pathlib import Path
 from typing import Any
@@ -17,6 +20,7 @@ from localdive.grounding.grounder import MAX_SIDE
 from localdive.interfaces import BrainReply, ModelError, Point, Shot
 from localdive.perception.windows import NoWindows, Window
 from localdive.providers import OllamaBrain
+from localdive.safety import question
 from localdive.voice.setup import VoiceUnavailable
 
 
@@ -992,3 +996,70 @@ def test_a_task_scoped_to_an_app_without_a_window_does_nothing_and_names_it(
         assert "Calculator" in result["summary"]
         assert "Apps with a window now: Editor." in result["fix"]
     assert desk.events == []
+
+
+_PERSON_ASKED_ELSEWHERE = """
+import sys
+from localdive import api
+from localdive.safety import question
+
+question.user_runtime_dir = lambda *args, **kwargs: sys.argv[1]
+with api._question_open():
+    print("open", flush=True)
+    sys.stdin.readline()
+"""
+
+
+def _asking_process(folder: Path) -> "subprocess.Popen[str]":
+    source = str(Path(api.__file__).parents[1])
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([source, os.environ.get("PYTHONPATH", "")])}
+    child = subprocess.Popen(
+        [sys.executable, "-c", _PERSON_ASKED_ELSEWHERE, str(folder)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        env=env,
+    )
+    assert child.stdout is not None and child.stdout.readline().strip() == "open"
+    return child
+
+
+def test_a_question_in_another_localdive_process_refuses_input_and_speech_here(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """localdive mcp runs apart from localdive up, and its tools must wait for that question too."""
+    desk = desktop_runtime(tmp_path, monkeypatch)
+    tts = FakeTTS()
+    api._get_runtime().tts = tts
+    child = _asking_process(question.folder())
+    try:
+        results = [
+            api.click(x=30, y=60),
+            api.click(target="OK"),
+            api.press_keys(["enter"]),
+            api.type_text("yes", enter=True),
+            api.run_task("Click OK"),
+            api.say("yes"),
+        ]
+    finally:
+        assert child.stdin is not None
+        child.stdin.write("\n")
+        child.stdin.close()
+        child.wait(10)
+
+    assert [(r["ok"], r["code"]) for r in results] == [(False, "waiting")] * len(results)
+    assert desk.input() == [] and tts.spoken == []
+    assert api.click(target="OK")["ok"]
+    assert api.say("Done")["ok"] and tts.spoken == ["Done"]
+
+
+def test_a_question_left_by_a_process_that_died_refuses_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    desk = desktop_runtime(tmp_path, monkeypatch)
+    child = _asking_process(question.folder())
+    child.kill()
+    child.wait(10)
+
+    assert api.click(target="OK")["ok"]
+    assert desk.input() == [("left", "OK")]

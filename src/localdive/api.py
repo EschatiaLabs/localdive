@@ -30,6 +30,7 @@ from localdive.perception.screen import MSSScreen, downscale, png_base64
 from localdive.perception.windows import Window, WindowSource, make_windows
 from localdive.providers import make_brain
 from localdive.report import logged_run
+from localdive.safety import question
 from localdive.safety.killswitch import KillSwitch
 from localdive.safety.policy import SafetyPolicy
 from localdive.safety.takeover import TakeoverWatcher
@@ -200,8 +201,9 @@ _task_confirmer: ContextVar[Callable[[str], bool] | None] = ContextVar(
 )
 
 
-# A question waits for a person. Until it is answered, no other call may send input: a click
-# or a key that lands on the question would answer it.
+# A question waits for a person. Until it is answered, no other call may send input or speak:
+# a click, a key or a spoken "yes" that reaches the question would answer it. The mark in the
+# runtime folder carries this to the other localdive processes, such as localdive mcp.
 _questions = 0
 _questions_lock = threading.Lock()
 
@@ -211,15 +213,17 @@ def _question_open() -> Iterator[None]:
     global _questions
     with _questions_lock:
         _questions += 1
+    question.opened()
     try:
         yield
     finally:
+        question.closed()
         with _questions_lock:
             _questions -= 1
 
 
 def _refuse_while_asking() -> None:
-    if _questions:
+    if _questions or question.open_elsewhere():
         raise CommandFailed(
             "A question is waiting for the person, so nothing was done.",
             "waiting",
@@ -507,6 +511,7 @@ def point(target: str, note: str = "") -> dict[str, Any]:
 
 def say(text: str) -> dict[str, Any]:
     try:
+        _refuse_while_asking()
         runtime = _get_runtime()
         # The overlay shows the text, also where nothing can speak it.
         silent = runtime.overlay is not None and not runtime.has_voice()
