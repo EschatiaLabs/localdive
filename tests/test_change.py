@@ -318,3 +318,57 @@ def test_a_window_without_a_size_compares_the_whole_screen() -> None:
     nowhere = Window(1, "Editor", "Notes")
     assert sign(nowhere, shot()).box is None
     assert moved_on(sign(nowhere, shot()), sign(nowhere, shot(_block(1.0))))
+
+
+# The yes is also bound to the control it was given for
+
+_SEND = (300, 250, 80, 24)
+
+
+def _over_the_button(fill: str) -> Callable[[ImageDraw.ImageDraw], None]:
+    """A toast of 100 x 20 over the button: under 2 percent of the window."""
+    return lambda canvas: canvas.rectangle((290, 245, 389, 264), fill=fill)
+
+
+def _label(text: str) -> Callable[[ImageDraw.ImageDraw], None]:
+    return lambda canvas: canvas.text((310, 255), text, fill="black")
+
+
+def test_a_small_change_over_the_control_moves_on_where_the_window_share_does_not() -> None:
+    window, place = _window(), (340, 262)
+    toast = shot(_over_the_button("gray"))
+    relabelled = shot(_label("Pay"))
+    assert not moved_on(sign(window, shot()), sign(window, toast))
+    assert not moved_on(sign(window, shot(_label("Send"))), sign(window, relabelled))
+
+    asked = sign(window, shot(), place=place, control=("button", "Send", _SEND))
+    assert moved_on(asked, sign(window, toast, place=place, control=("button", "Send", _SEND)))
+    labelled = sign(window, shot(_label("Send")), place=place, control=("button", "Send", _SEND))
+    assert moved_on(
+        labelled, sign(window, relabelled, place=place, control=("button", "Send", _SEND))
+    )
+
+
+def test_another_control_at_the_place_moves_on() -> None:
+    window, place = _window(), (340, 262)
+    asked = sign(window, shot(), place=place, control=("button", "Send", _SEND))
+
+    assert moved_on(asked, sign(window, shot(), place=place, control=("button", "Pay", _SEND)))
+    moved = (300, 280, 80, 24)
+    assert moved_on(asked, sign(window, shot(), place=place, control=("button", "Send", moved)))
+    assert not moved_on(asked, sign(window, shot(), place=place, control=("button", "Send", _SEND)))
+
+
+def test_a_caret_next_to_the_control_still_holds_the_approval() -> None:
+    window, place = _window(), (340, 262)
+    caret = shot(lambda canvas: canvas.rectangle((385, 252, 386, 270), fill="black"))
+
+    asked = sign(window, shot(), place=place, control=("textbox", "To", _SEND))
+    assert not moved_on(asked, sign(window, caret, place=place, control=("textbox", "To", _SEND)))
+
+
+def test_one_new_digit_on_the_control_moves_on() -> None:
+    window, place, control = _window(), (340, 262), ("button", "Pay", _SEND)
+    asked = sign(window, shot(_label("Pay $100")), place=place, control=control)
+
+    assert moved_on(asked, sign(window, shot(_label("Pay $200")), place=place, control=control))

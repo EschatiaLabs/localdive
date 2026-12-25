@@ -309,7 +309,8 @@ class Executor:
         question = f"{what}? {judged.reason}"
         if not judged.confirmation_required or self.policy.dry_run:
             return
-        now = sign(scene.window, scene.shot)
+        control = (spot.role, spot.name, spot.element.box) if spot and spot.element else None
+        now = sign(scene.window, scene.shot, place=spot.place if spot else None, control=control)
         if question == self._approved:
             if self._asked_on is not None and not moved_on(self._asked_on, now):
                 return

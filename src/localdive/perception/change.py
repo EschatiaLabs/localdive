@@ -25,6 +25,15 @@ _CLOCK_WIDTH, _CLOCK_HEIGHT = 200, 24
 #: another screen. A spinner, a cursor or a ticking counter stays far below it, and carets and
 #: clocks are already left out of the share.
 APPROVAL_CHANGE_LIMIT = 0.02
+#: Around the control the yes is for, a toast, a new color or one new digit in its label is
+#: above this. A blinking caret is left out.
+TARGET_CHANGE_LIMIT = 0.001
+#: In logical UI units: the margin around a control, or the box around a bare place.
+_TARGET_PADDING, _TARGET_SIDE = 16, 64
+
+Box = tuple[int, int, int, int]
+#: role, name and box of a control in the accessibility tree.
+Control = tuple[str, str, Box]
 
 
 def _measure(
@@ -142,17 +151,59 @@ class ScreenSignature:
     title: str
     shot: Shot
     box: tuple[int, int, int, int] | None
+    target: Box | None = None
+    control: Control | None = None
 
 
-def sign(window: Window | None, shot: Shot) -> ScreenSignature:
-    """Remember the active window and the picture. No window size means the whole screen."""
+def target_box(place: tuple[int, int] | None, control: Control | None) -> Box | None:
+    """The control with a margin around it, or a box around the place when no control is known."""
+    if control is not None and control[2][2] > 0 and control[2][3] > 0:
+        x, y, width, height = control[2]
+        pad = _TARGET_PADDING
+        return x - pad, y - pad, width + 2 * pad, height + 2 * pad
+    if place is not None:
+        half = _TARGET_SIDE // 2
+        return place[0] - half, place[1] - half, _TARGET_SIDE, _TARGET_SIDE
+    return None
+
+
+def sign(
+    window: Window | None,
+    shot: Shot,
+    *,
+    place: tuple[int, int] | None = None,
+    control: Control | None = None,
+) -> ScreenSignature:
+    """Remember the active window and the picture. No window size means the whole screen.
+
+    place and control bind the yes to what it is for: the picture around it, and the role, name
+    and box the accessibility tree gives it.
+    """
     box = window.box if window is not None and window.box[2] > 0 and window.box[3] > 0 else None
-    return ScreenSignature(window.app if window else "", window.title if window else "", shot, box)
+    return ScreenSignature(
+        window.app if window else "",
+        window.title if window else "",
+        shot,
+        box,
+        target_box(place, control),
+        control,
+    )
 
 
 def moved_on(asked: ScreenSignature, now: ScreenSignature) -> bool:
-    """True when another window is in front or the window shows something else than before."""
+    """True when another window is in front or the window shows something else than before.
+
+    A yes for a control also moves on when another control is there now, or when the picture
+    around it changed at all.
+    """
     if (asked.app, asked.title) != (now.app, now.title):
+        return True
+    if asked.control is not None and now.control != asked.control:
+        return True
+    if (
+        asked.target is not None
+        and difference(asked.shot, now.shot, asked.target) > TARGET_CHANGE_LIMIT
+    ):
         return True
     return difference(asked.shot, now.shot, now.box) > APPROVAL_CHANGE_LIMIT
 
