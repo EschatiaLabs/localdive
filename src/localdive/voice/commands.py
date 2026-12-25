@@ -74,9 +74,9 @@ YES_PHRASES = (
     "نعم|أجل|أيوه|اسمح",
     "हाँ|हां|जी हाँ|जी हां|कर दो",
     "হ্যাঁ|হাঁ|করো",
-    "はい|うん|ええ|お願いします|許可",
-    "네|예|응|그래|허용|해줘",
-    "是|是的|对|允许|确定",
+    "はい|うん|お願いします|許可",
+    "네|예|응|허용|해줘",
+    "是|是的|允许|确定",
     "ndiyo|ruhusu",
 )
 # "ok" and its kin acknowledge. They may stand next to a yes phrase but never approve alone.
@@ -91,9 +91,9 @@ ACK_PHRASES = (
     "حسنا|موافق",
     "ठीक है|जी",
     "ঠিক আছে|জি",
-    "オーケー|いいよ|いいです",
-    "좋아",
-    "好|好的|行|可以",
+    "オーケー|いいよ|ええ",
+    "좋아|그래",
+    "好|好的|行|可以|对",
     "sawa|haya",
 )
 NO_PHRASES = (
@@ -253,6 +253,11 @@ def yes_or_no(text: str) -> bool | None:
         return False
     if is_question(text):
         return None
+    # Without its accent, "si" is Swahili for "is not". Only "sí" and "sì" say yes.
+    words = tuple(
+        "" if word == "si" and text[start:end].casefold() == "si" else word
+        for word, start, end in _tokens(text)
+    )
     found, parts = False, 0
     while words:
         for size in range(min(_LONGEST, len(words)), 0, -1):

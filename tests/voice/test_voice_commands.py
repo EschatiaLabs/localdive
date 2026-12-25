@@ -271,3 +271,27 @@ def test_requests_for_later_are_told_apart_from_corrections(text: str, later: bo
 )
 def test_own_voice_is_removed_from_a_transcript(heard: str, spoken: str, left: str) -> None:
     assert without_echo(heard, spoken) == left
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "그래",  # Korean "okay", or "really?" said without a mark
+        "对",  # Chinese "right", agreeing with what was said
+        "ええ",
+        "はい、いいです",  # "いいです" is often a polite "no thanks"
+        "si",  # Swahili "is not"; only "sí" and "sì" say yes
+        "Si",
+    ],
+)
+def test_a_weak_word_never_approves_alone(text: str) -> None:
+    assert yes_or_no(text) is None
+
+
+@pytest.mark.parametrize("text", ["sí", "Sí.", "sì", "그래 해줘", "对，确定", "ええ、お願いします"])
+def test_a_weak_word_next_to_an_explicit_yes_still_approves(text: str) -> None:
+    assert yes_or_no(text) is True
+
+
+def test_si_sasa_still_says_no() -> None:
+    assert yes_or_no("si sasa") is False
