@@ -1086,6 +1086,8 @@ TURKISH = {
     "kapat": r"kapat@do",
     "toggles": (
         r".*(?:\bmod(?:u|unu)?|\btema(?:yi|si|sini)?|bluetooth\S*|wi-?fi\S*|kablosuz(?: ag)?\S*"
+        # The sound, the microphone and the internet. "Ses'i aç" names something called Ses.
+        r"|\bsesi(?:ni)?|\bmikrofon(?:u|unu)|\binternet(?:i|ini)"
         r"|bildirimler\S*|konum\S*|ucak modu\S*|gece isigi\S*|duzen(?:i|ini)?)"
     ),
     "flip": r"tersine cevir@do",
