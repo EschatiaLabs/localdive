@@ -99,7 +99,9 @@ def test_a_spoken_request_clicks_the_button_once(
     # Another program can own the default shortcut. The bar shows the one that works.
     shortcut = overlay.wait("shortcuts", 60)["push_to_talk"]
     overlay.wait("session.state", 30, voice="ready", listening=False)
-    practice.open("--screen", "settings")
+    # The window of the bar is much larger than what it shows, and localdive does not click a
+    # control behind it. On a small screen only the left and right edges are free.
+    practice.open("--screen", "appearance", "--at", "0,40")
     wait_for(lambda: practice.read()["active"], 10, "the practice app is not in front")
     time.sleep(0.5)
     assert not overlay.events("input_audio.speech_started"), "it listened without the talk key"
@@ -115,6 +117,6 @@ def test_a_spoken_request_clicks_the_button_once(
     wait_for(lambda: practice.read()["events"], 5, "the click did not arrive")
     time.sleep(1)  # A second click would arrive by now.
     state = practice.read()
-    assert state["events"] == ["open:home"]
+    assert state["events"] == ["open:settings"]
     assert state["presses"] == 1
     assert len(overlay.events("transcript.final")) == 1
