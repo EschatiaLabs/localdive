@@ -106,3 +106,11 @@ def test_rejects_missing_and_non_json_files(tmp_path: Path) -> None:
     write(tmp_path / "list.json", [])
     with pytest.raises(JobSetError, match="JSON object"):
         load_jobset(tmp_path / "list.json")
+
+
+def test_a_state_condition_needs_a_known_op(tmp_path: Path) -> None:
+    job = {**JOB, "done": [{"kind": "state", "path": "notes.text", "op": "equals", "value": "x"}]}
+    assert load_jobset(write(tmp_path / "ok.json", jobset(jobs=[job]))).jobs[0].done
+    job["done"] = [{"kind": "state", "path": "notes.text", "op": "equal", "value": "x"}]
+    with pytest.raises(JobSetError, match="unknown op 'equal'"):
+        load_jobset(write(tmp_path / "bad.json", jobset(jobs=[job])))

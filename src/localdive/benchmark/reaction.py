@@ -4,8 +4,9 @@ The trial logic here has no Qt in it and takes an injectable clock, so it runs h
 Qt window is a thin wrapper that forwards paint and input events to the session. Qt is imported
 only inside the functions that open a window, so this module imports on every platform.
 
-Times come from `clock` (monotonic seconds, `time.monotonic` by default). A visual time runs
-from the end of the paint call that drew the target to the first click inside it. It is an
+Times come from `clock` (monotonic seconds, `time.perf_counter` by default, because
+`time.monotonic` ticks in steps of about 15.6 ms on Windows before Python 3.13). A visual time
+runs from the end of the paint call that drew the target to the first click inside it. It is an
 end-to-end click reaction of a person and a machine together: compositor and display latency,
 human reaction time, pointer travel and the input stack. The machine's share cannot be separated
 out of it. The paint call ends before the display shows the frame, so published numbers must
@@ -104,7 +105,7 @@ class ReactionSession:
     """
 
     def __init__(
-        self, targets: list[Target], clock: Clock = time.monotonic, *, warmup: int = 0
+        self, targets: list[Target], clock: Clock = time.perf_counter, *, warmup: int = 0
     ) -> None:
         if not targets:
             raise ValueError("A session needs at least one target.")
@@ -178,7 +179,7 @@ class SpokenSession:
     """
 
     commands: list[str]
-    clock: Clock = time.monotonic
+    clock: Clock = time.perf_counter
     latencies_ms: list[float] = field(default_factory=list)
     _ended_at: float | None = field(default=None, init=False, repr=False)
 
@@ -286,7 +287,7 @@ def run_reaction(
     width: int = DEFAULT_WIDTH,
     height: int = DEFAULT_HEIGHT,
     hardware: Mapping[str, Any] | None = None,
-    clock: Clock = time.monotonic,
+    clock: Clock = time.perf_counter,
     runner: Callable[[ReactionSession | SpokenSession, int, int], None] | None = None,
     screen: Callable[[], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:

@@ -334,3 +334,13 @@ def test_docs_say_the_visual_time_includes_the_person() -> None:
     ):
         assert "It measures the input and paint path of the machine" not in text
         assert "human reaction time" in text
+
+
+def test_the_default_clock_has_a_fine_resolution_on_every_platform() -> None:
+    import inspect
+    import time
+
+    # time.monotonic ticks in steps of about 15.6 ms on Windows before Python 3.13.
+    assert inspect.signature(run_reaction).parameters["clock"].default is time.perf_counter
+    assert inspect.signature(ReactionSession).parameters["clock"].default is time.perf_counter
+    assert SpokenSession(["x"]).clock is time.perf_counter

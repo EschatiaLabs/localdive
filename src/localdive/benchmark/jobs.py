@@ -23,6 +23,19 @@ CONDITION_FIELDS: dict[str, tuple[str, ...]] = {
     "file_exists": ("path",),
     "state": ("path", "op"),
 }
+# The ops a `state` condition may use. A misspelt op would otherwise pass and mean nothing.
+STATE_OPS = (
+    "anything",
+    "appended",
+    "custom",
+    "digits",
+    "equals",
+    "exactly",
+    "fields",
+    "number",
+    "says",
+    "unchanged_until_asked",
+)
 
 
 class JobSetError(ValueError):
@@ -143,6 +156,11 @@ def _check_condition(condition: object, label: str) -> None:
     for name in CONDITION_FIELDS[kind]:
         if name not in condition:
             raise JobSetError(f"A {kind} condition of the {label} needs the field {name!r}.")
+    if kind == "state" and condition["op"] not in STATE_OPS:
+        raise JobSetError(
+            f"A state condition of the {label} has the unknown op {condition['op']!r}. "
+            f"Known ops: {', '.join(STATE_OPS)}."
+        )
 
 
 def _text(data: dict[str, Any], key: str, label: str) -> str:
