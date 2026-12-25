@@ -145,7 +145,7 @@ A three-repetition pilot compared the shipped `balanced` and `tiny` profiles wit
 
 | Configuration | Core | Median core task | Visual | Median visual task | Combined |
 |---|---:|---:|---:|---:|---:|
-| `balanced`: `qwen3.5:4b` brain/decider, `mertkayacs/deixis-4b:q4_k_m` eyes (8K/4K) | 54/57 | 6.8 s | 9/12 | 13.2 s | 63/69 |
+| `balanced`: `qwen3.5:4b` brain/decider, `mertkayacs/deixis-4b:q4_k_m` eyes (8K/4K) | 53/57 | 6.8 s | 9/12 | 13.2 s | 62/69 |
 | `tiny`: `qwen3.5:2b` brain/decider, `mertkayacs/deixis-0.8b:q4_k_m` eyes (8K/4K) | 57/57 | 6.8 s | 9/12 | 7.7 s | 66/69 |
 | `lfm3-vl:2b` in all roles (4K) | 54/57 | 6.7 s | 12/12 | 7.2 s | 66/69 |
 | `qwen3.5:2b` brain/decider + `lfm3-vl:2b` eyes (4K) | 57/57 | 6.8 s | 9/12 | 7.8 s | 66/69 |

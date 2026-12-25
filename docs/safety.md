@@ -75,7 +75,7 @@ Moving the mouse while localdive is acting pauses the task automatically so you 
 
 ## Action log
 
-Tasks write JSON Lines to `actions.jsonl` below the localdive user data directory. Set `action_log` in [configuration](configuration.md) to choose another local path. Review and redact logs before sharing a bug report because action arguments can contain private text.
+Tasks write JSON Lines to `actions.jsonl` below the localdive user data directory. Set `action_log` in [configuration](configuration.md) to choose another local path. Typed text is not logged: the `text` argument is replaced with `[text omitted]`. Other arguments are logged as given, so review and redact logs before sharing a bug report.
 
 ## Security reports
 
