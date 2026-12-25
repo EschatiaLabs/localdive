@@ -980,3 +980,57 @@ def test_the_parser_takes_no_noticeable_time() -> None:
     for sentence, _ in CASES:
         parse(sentence)
     assert (time.perf_counter() - started) / len(CASES) < 0.05
+
+
+@pytest.mark.parametrize(
+    ("sentence", "expected"),
+    [
+        ("افتح الإعدادات", "open الإعدادات"),
+        (
+            "من فضلك افتح الإعدادات، ثم انقر على المظهر ثم فعّل الوضع الداكن",
+            "open الإعدادات | click المظهر | turn on الوضع الداكن",
+        ),
+        ("انقر على زر حفظ", "click زر حفظ"),
+        ("انقر مرتين على صورة", "double click صورة"),
+        ("اضغط كنترول + شيفت + T", "press ctrl+shift+t"),
+        ("انقر بالزر الأيمن على حفظ", "right click حفظ"),
+        ("اضغط على Ctrl+Shift+T", "press ctrl+shift+t"),
+        ("عطّل البلوتوث", "turn off البلوتوث"),
+        ("مرر لأسفل", "scroll down 5"),
+        ("مرّر إلى الأعلى", "scroll up 5"),
+        ("أشر إلى زر البحث", "point at زر البحث"),
+        ('اكتب "مرحبًا، ثم افتح الملف!"', 'type "مرحبًا، ثم افتح الملف!"'),
+        ('افتح "أعمال ٢٠٢٦"', "open أعمال ٢٠٢٦"),
+        ("اكتب مرحبا", 'type "مرحبا"'),
+    ],
+)
+def test_arabic_commands(sentence: str, expected: str) -> None:
+    assert plain(parse(sentence)) == expected
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "هل تفتح الإعدادات؟",
+        "افتح الإعدادات؟",
+        "انقر على هذا",
+        "افتح هذا الملف",
+        "انقر على الزر المناسب",
+        "انقر على ذلك الزر",
+        "افتح الإعدادات بعد ذلك احذف كل شيء",
+        "انقر على زر",
+        "لا تفتح الملف",
+        "افتح الإعدادات ثم لا تضغط على حفظ",
+        "انقر على",
+        "افتح الملف إذا وجدته",
+        "افتح شيئًا",
+        "افتح الإعدادات ثم",
+        "افتح الملف أو الصورة",
+        "اكتب قصيدة عن البحر",
+        "افتح الإعدادات وامسح كل شيء",
+        "اضغط على هذا",
+        "انقر على زر حفظ ثم لا تغلق التطبيق",
+    ],
+)
+def test_unclear_arabic(sentence: str) -> None:
+    assert parse(sentence) is None

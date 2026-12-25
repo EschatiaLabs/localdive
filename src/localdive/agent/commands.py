@@ -169,7 +169,9 @@ class _Language:
         self.code = code
         self.words = LANGUAGES[code]
         rules = (
-            _TURKISH
+            _ARABIC
+            if code == "ar"
+            else _TURKISH
             if code == "tr"
             else _JAPANESE
             if code == "ja"
@@ -262,6 +264,11 @@ class _Language:
     def steps(self, text: str, before: tuple[Command, bool] | None = None) -> list[Command] | None:
         """Every command of a sentence, split where both sides are commands."""
         plain = fold(text)
+        if self.code == "ar":
+            if not re.search(r"[\u0600-\u06ff]", plain):
+                return None
+            # Match Arabic commas at their original offsets, outside protected quotes.
+            plain = plain.replace("،", ",")
         if self.code == "ja" and not _JA_SCRIPT.search(plain):
             return None
         for split in self.connector.finditer(plain):
@@ -324,6 +331,9 @@ class _Language:
             part["polite"] = "yes" if polite else ""
             if made := make(self, part):
                 return made if isinstance(made, list) else [made]
+        if self.code == "ar":
+            # Require an explicit verb after ثم, never infer a click from a fragment.
+            return None
         return self.inherit(text[begin:end].rstrip(" .!?…。？！"), before) if before else None
 
     @staticmethod
@@ -960,6 +970,20 @@ _TURKISH: tuple[tuple[str, Command | Callable[[_Language, Part], Made]], ...] = 
     ("@T @quit", lambda lang, part: _close(lang, {**part, "case": "ablative"})),
     ("@T @goto", _go),
     ("@T @open", _open),
+)
+
+_ARABIC: tuple[tuple[str, Command | Callable[[_Language, Part], Made]], ...] = (
+    ("@open @T", _open),
+    ("@double @T", _on("double_click")),
+    ("@right @T", _on("right_click")),
+    ("@press @T", _press),
+    ("@click @T", _on("click")),
+    ("@type:? (?:@Q|@X)", _type),
+    ("@turn_on @T", _toggle(True)),
+    ("@turn_off @T", _toggle(False)),
+    ("@scroll_down", _scroll("down")),
+    ("@scroll_up", _scroll("up")),
+    ("@where @T", _point),
 )
 
 _JA_HOW = r"(?:(?P<some>@some)|(?P<many>@many)|@N(?:(?P<times>回)|(?P<pages>ページ|画面))?)?"

@@ -1,4 +1,4 @@
-"""The words of the instant commands in eight languages.
+"""The words of the instant commands in nine languages.
 
 Every value is a regular expression for text without accents in lower case, because commands.fold
 prepares the request like that. commands.py puts the words into its sentence patterns.
@@ -1277,7 +1277,42 @@ JAPANESE_TE = (
     "|待って|探して|見せて|教えて|指して|消して|入れて|貼り付けて|切り取って"
 )
 
+# Keep the definite article attached to Arabic labels, including app names.
+ARABIC = {
+    "the": "(?!)",
+    "please": "من فضلك|لو سمحت|رجاءً?",
+    "thanks": "شكرًا|شكرا",
+    "pronoun": "هذا|هذه|ذلك|تلك|هنا|هناك|عليه|عليها",
+    "vague": (
+        r"(?:شيء|شيئا|شيئًا|أي شيء|أي زر|واحد منها|هذا|هذه|ذلك|تلك"
+        r"|الزر المناسب|الزر الآخر|هناك)(?: |$)"
+    ),
+    "unsure": "إذا|اذا|إن|لو|عندما|ربما|أو|او|ثم|هل|كيف|متى|لماذا",
+    "not": "لا|ليس|بدون",
+    "no_name": "على|إلى|الى|(?:زر|الزر|الرابط|القائمة|الملف|ملف|التطبيق|برنامج)$",
+    "no_text": "شيئا|شيئًا|النص|هذا|هنا|(?:قصيدة|رسالة|قصة|مقالا|لي)(?: .*)?",
+    "never": (
+        r"[؟?،؛]|(?<!\w)(?:لا|ولا|ليس|بدون|إذا|اذا|هل|ثم|بعد ذلك|أو|او|و"
+        r"|و(?:افتح|انقر|اضغط|امسح|احذف|اكتب))(?!\w)"
+    ),
+    "and": "و",
+    "then": "ثم|بعد ذلك",
+    "key": "مفتاح",
+    "open": "افتح|إفتح",
+    "click": "(?:انقر|اضغط) على|انقر",
+    "double": "(?:انقر|اضغط) مرتين على",
+    "right": "انقر (?:بزر الفأرة الأيمن|بالزر الأيمن) على",
+    "press": "اضغط(?: على)?",
+    "type": "اكتب|أدخل",
+    "turn_on": "فعّ?ل|شغّ?ل",
+    "turn_off": "عطّ?ل|أوقف",
+    "scroll_down": "مرّ?ر (?:إلى الأسفل|للأسفل|لأسفل|أسفل)",
+    "scroll_up": "مرّ?ر (?:إلى الأعلى|للأعلى|لأعلى|أعلى)",
+    "where": "أشر إلى|اشر الى|حدّ?د موقع",
+}
+
 LANGUAGES = {
+    "ar": ARABIC,
     "en": ENGLISH,
     "tr": TURKISH,
     "de": GERMAN,
@@ -1308,12 +1343,12 @@ NUMBERS = {
     for word in words.split()
 }
 
-# Names of keys in the eight languages. The values are the names that the input layer knows.
+# Names of keys across languages. The values are the names that the input layer knows.
 KEYS = {
     word: key
     for key, words in {
-        "ctrl": "ctrl control strg steuerung kontrol コントロール",
-        "shift": "shift umschalt umschalttaste mayus maiusc シフト",
+        "ctrl": "ctrl control كنترول كونترول strg steuerung kontrol コントロール",
+        "shift": "shift شيفت umschalt umschalttaste mayus maiusc シフト",
         "alt": "alt option opt オルト",
         "cmd": "cmd command kommando comando commande コマンド",
         "win": "win windows super meta ウィンドウズ",

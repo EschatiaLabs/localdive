@@ -13,10 +13,13 @@ from localdive.perception.windows import Window
 # What people call a control, in text without accents, and the roles that fit first.
 KINDS = {
     "button": (
-        "button|btn|key|dugmesi|dugme|butonu|buton|tusu|tus|schaltflache|knopf|taste|boton|bouton"
+        "زر|الزر|button|btn|key|dugmesi|dugme|butonu|buton|tusu|tus|schaltflache|knopf|taste|boton|bouton"
         "|pulsante|bottone|tasto|botao|tecla"
     ),
-    "link": "link|hyperlink|linki|baglantisi|baglanti|verknupfung|enlace|vinculo|lien|collegamento",
+    "link": (
+        "رابط|الرابط|link|hyperlink|linki|baglantisi|baglanti|verknupfung|enlace"
+        "|vinculo|lien|collegamento"
+    ),
     "menuitem": (
         "menu (?:item|entry|option)|menu|menusu|menupunkt|menueintrag|menu ogesi|elemento del menu"
     ),
@@ -101,19 +104,23 @@ STATES = {"checkbox", "radio", "switch"}
 
 # The same control has another name in an app in another language. One line for each control.
 _SAME = """
-back, go back, geri, zuruck, atras, volver, retour, precedent, indietro, voltar
+back, رجوع, go back, geri, zuruck, atras, volver, retour, precedent, indietro, voltar
 forward, ileri, vorwarts, adelante, suivant, avanti, avancar
-next, sonraki, weiter, siguiente, suivante, successivo, proximo, seguinte
-settings, preferences, ayarlar, tercihler, einstellungen, ajustes, configuracion, parametres,
+next, التالي, sonraki, weiter, siguiente, suivante, successivo, proximo, seguinte
+settings, الإعدادات, إعدادات, preferences, ayarlar, tercihler, einstellungen, ajustes,
+  configuracion, parametres,
   reglages, impostazioni, configuracoes, definicoes
-appearance, gorunum, darstellung, erscheinungsbild, apariencia, apparence, aspetto, aparencia
-dark mode, dark theme, koyu mod, koyu tema, karanlik mod, karanlik tema, gece modu, dunkelmodus,
+appearance, المظهر, gorunum, darstellung, erscheinungsbild, apariencia, apparence,
+  aspetto, aparencia
+dark mode, الوضع الداكن, dark theme, koyu mod, koyu tema, karanlik mod, karanlik tema,
+  gece modu, dunkelmodus,
   dunkler modus, dunkles design, modo oscuro, tema oscuro, mode sombre, theme sombre,
   modalita scura, tema scuro, modo escuro, tema escuro
-search, find, ara, arama, suche, suchen, buscar, busqueda, rechercher, recherche, cerca, ricerca,
+search, بحث, البحث, find, ara, arama, suche, suchen, buscar, busqueda, rechercher,
+  recherche, cerca, ricerca,
   pesquisar, pesquisa, procurar
-save, kaydet, speichern, guardar, enregistrer, sauvegarder, salva, salvar
-cancel, iptal, vazgec, abbrechen, cancelar, annuler, annulla
+save, حفظ, kaydet, speichern, guardar, enregistrer, sauvegarder, salva, salvar
+cancel, إلغاء, iptal, vazgec, abbrechen, cancelar, annuler, annulla
 delete, sil, loschen, eliminar, borrar, supprimer, elimina, excluir, apagar
 send, gonder, senden, enviar, envoyer, invia
 close, kapat, schliessen, cerrar, fermer, chiudi, fechar
