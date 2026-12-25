@@ -14,6 +14,7 @@ from typing import Any
 
 from PIL import Image
 
+from localdive import ledger
 from localdive.a11y.types import Element, ElementSource, Snapshot
 from localdive.agent.commands import ACTIONS, Command
 from localdive.agent.executor import Executor, StepResult
@@ -259,12 +260,12 @@ class DecisionLoop:
         windows: WindowSource | None = None,
         executor: Executor | None = None,
     ) -> None:
+        self.screen = ledger.timed_screen(screen)
         self.windows = windows or make_windows()
         # A scoped source keeps every step in the windows of one app.
         self._scope = self.windows if isinstance(self.windows, ScopedWindows) else None
         self.decider = decider
         self.elements = elements
-        self.screen = screen
         self.grounder = grounder
         self.actuator = actuator
         self.brain = brain
@@ -367,14 +368,15 @@ class DecisionLoop:
                     abstain=True,
                 )
                 model_image, _ = downscale(shot.image, self.max_side)
-                decision = self.stop.during(
-                    partial(
-                        self.decider.decide,
-                        state,
-                        {"action": question},
-                        image=model_image,
+                with ledger.span("decide", tag="action"):
+                    decision = self.stop.during(
+                        partial(
+                            self.decider.decide,
+                            state,
+                            {"action": question},
+                            image=model_image,
+                        )
                     )
-                )
                 field = decision.fields["action"]
                 self._emit_decision("action", options, field, decision)
                 option = self._selected_option(options, field)
@@ -472,9 +474,10 @@ class DecisionLoop:
 
     def _snapshot(self, window: Window | None) -> Snapshot:
         """Read window, or the window the user means when there is no scope."""
-        if window is None:
-            return self.elements.snapshot()
-        return self.elements.snapshot(window=window)
+        with ledger.span("a11y_read"):
+            if window is None:
+                return self.elements.snapshot()
+            return self.elements.snapshot(window=window)
 
     def _propose_command(
         self,
@@ -601,14 +604,15 @@ class DecisionLoop:
             shot = capture_for(self.screen, self._scoped_window() or self.windows.target())
             image, _ = downscale(shot.image, self.max_side)
             try:
-                decision = self.stop.during(
-                    partial(
-                        self.decider.decide,
-                        state,
-                        {"goal_complete": Question(type="noul")},
-                        image=image,
+                with ledger.span("decide", tag="goal_check"):
+                    decision = self.stop.during(
+                        partial(
+                            self.decider.decide,
+                            state,
+                            {"goal_complete": Question(type="noul")},
+                            image=image,
+                        )
                     )
-                )
                 break
             except PausedError:
                 # The action was already proved. Recheck completion on the fresh screen after
@@ -764,12 +768,14 @@ class DecisionLoop:
         asked = sign(window or self.windows.target(), shot) if shot is not None else None
         for attempt in range(2):
             self.bus.emit("confirm_request", prompt=prompt, action=action, arguments={})
-            if self.confirm is not None:
-                approved = self.confirm(prompt)
-            elif self.overlay is not None and hasattr(self.overlay, "ask_confirm"):
-                approved = self.overlay.ask_confirm(prompt)
-            else:
-                approved = False
+            # Only the wait on the person is timed here. The re-look below is a capture span.
+            with ledger.span("confirm_wait"):
+                if self.confirm is not None:
+                    approved = self.confirm(prompt)
+                elif self.overlay is not None and hasattr(self.overlay, "ask_confirm"):
+                    approved = self.overlay.ask_confirm(prompt)
+                else:
+                    approved = False
             self.bus.emit("confirm_reply", approved=approved, action=action)
             if not approved or asked is None:
                 return approved

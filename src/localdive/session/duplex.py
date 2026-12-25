@@ -18,6 +18,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from localdive import ledger
 from localdive.interfaces import ModelError
 from localdive.report import describe_error
 from localdive.session.events import Event, EventBus
@@ -112,6 +113,7 @@ class _Request:
     item_id: str
     text: str
     turns: tuple[Turn, ...] = ()
+    origin: ledger.Origin | None = None
     route: str = ""
     response: str = ""
     unspoken: str = ""
@@ -504,9 +506,10 @@ class DuplexSession:
     def _typed(self, text: str) -> None:
         item_id = f"item-{next(self._item_ids)}"
         self._publish("input_text", item_id=item_id, text=text)
-        self._accept(item_id, text, next(self._order))
+        ledger.default.take_heard()
+        self._accept(item_id, text, next(self._order), typed=True)
 
-    def _accept(self, item_id: str, text: str, began: int) -> None:
+    def _accept(self, item_id: str, text: str, began: int, *, typed: bool = False) -> None:
         """Decide what new text does to what is going on."""
         meaning = fixed_request(text)
         if meaning == "clear":
@@ -533,7 +536,12 @@ class DuplexSession:
             if is_plain_no(text):
                 return  # A plain "no" means that this was not wanted.
         self._hush()
-        self._waiting.append(_Request(f"response-{next(self._response_ids)}", item_id, text))
+        origin = ledger.default.take_heard() or ledger.Origin(
+            ledger.default.now(), "typed" if typed else "api"
+        )
+        self._waiting.append(
+            _Request(f"response-{next(self._response_ids)}", item_id, text, origin=origin)
+        )
         self._next_request()
 
     def _next_request(self) -> None:
@@ -584,19 +592,21 @@ class DuplexSession:
 
         text, turns, cancelled = request.text, request.turns, request.cancelled
         try:
-            route = self.backend.route(text, turns)
-            report(self._routed, route)
-            if cancelled.is_set():
-                pass
-            elif route in {"act", "show"}:
-                ask = confirm if self.can_ask else None
-                report(self._ran, self.backend.run(text, route, turns, emit, ask, cancelled))
-            else:
-                for chunk in self.backend.answer(text, route, turns, cancelled):
-                    if cancelled.is_set():
-                        break
-                    report(self._wrote, chunk)
-                report(self._answered)
+            # One task for the route and the run, so that clock zero is where the request began.
+            with ledger.task(request.origin):
+                route = self.backend.route(text, turns)
+                report(self._routed, route)
+                if cancelled.is_set():
+                    pass
+                elif route in {"act", "show"}:
+                    ask = confirm if self.can_ask else None
+                    report(self._ran, self.backend.run(text, route, turns, emit, ask, cancelled))
+                else:
+                    for chunk in self.backend.answer(text, route, turns, cancelled):
+                        if cancelled.is_set():
+                            break
+                        report(self._wrote, chunk)
+                    report(self._answered)
         except Exception as error:
             log.warning("the request failed", exc_info=error)
             report(self._failed, error)

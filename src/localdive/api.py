@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 import numpy as np
 from platformdirs import user_data_dir
 
-from localdive import __version__
+from localdive import __version__, ledger
 from localdive.a11y.types import Element, ElementSource
 from localdive.agent import route as router
 from localdive.agent.commands import Command, parse
@@ -78,6 +78,7 @@ class Runtime:
         self._decider = decider
         self._elements = elements
         self._voice: VoiceSetup | None = None
+        ledger.configure(config, _log_path(self))
 
     def get_actuator(self) -> Actuator:
         if self._actuator is None:
@@ -286,9 +287,13 @@ def _ask(prompt: str) -> bool:
     )
 
 
-def _log_path(runtime: Runtime) -> Path:
+def action_log(config: dict[str, Any]) -> Path:
     default = Path(user_data_dir("localdive")) / "actions.jsonl"
-    return Path(str(runtime.config.get("action_log") or default))
+    return Path(str(config.get("action_log") or default))
+
+
+def _log_path(runtime: Runtime) -> Path:
+    return action_log(runtime.config)
 
 
 def _executor(windows: WindowSource | None = None) -> Executor:
@@ -347,7 +352,8 @@ def _act(work: Callable[[Executor], StepResult], **details: Any) -> dict[str, An
     """Let the executor do one thing and tell the caller what came of it."""
     try:
         _refuse_while_asking()
-        result = work(_executor())
+        with ledger.task():
+            result = work(_executor())
     except Exception as exc:
         return _failed(exc, **details)
     if result.point is not None and "x" in details:
@@ -536,15 +542,16 @@ def route(request: str, context: str = "") -> str:
     """
     runtime = _get_runtime()
     can_answer = runtime.get_optional_brain() is not None
-    return runtime.stop.during(
-        lambda: router.route(
-            request,
-            context,
-            runtime.get_decider(),
-            runtime.bus,
-            can_answer=can_answer,
+    with ledger.task():
+        return runtime.stop.during(
+            lambda: router.route(
+                request,
+                context,
+                runtime.get_decider(),
+                runtime.bus,
+                can_answer=can_answer,
+            )
         )
-    )
 
 
 def _watch_takeover(runtime: Runtime, mode: str) -> AbstractContextManager[Any]:
@@ -586,6 +593,7 @@ def run_task(
     with (
         logged_run(runtime.bus, goal, runtime.config, scope=app),
         _watch_takeover(runtime, mode),
+        ledger.task(),
     ):
         try:
             _refuse_while_asking()

@@ -18,6 +18,7 @@ from urllib.parse import quote_plus, urlsplit
 
 from PIL import Image
 
+from localdive import ledger
 from localdive.a11y.types import ElementSource
 from localdive.actions.apps import open_target
 from localdive.agent.commands import Command
@@ -178,7 +179,7 @@ class Executor:
 
     @property
     def hands(self) -> Actuator:
-        return self._hands()
+        return ledger.timed_actuator(self._hands())
 
     # One command
 
@@ -255,7 +256,10 @@ class Executor:
             return
         if "text" in arguments:
             record["arguments"] = {**arguments, "text": "[text omitted]"}
-        record = {"time": datetime.now(timezone.utc).isoformat(), **record}
+        record = {
+            "v": ledger.SCHEMA_VERSION, "kind": "action",
+            "time": datetime.now(timezone.utc).isoformat(), **record,
+        }  # fmt: skip
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         with self.log_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
@@ -272,7 +276,8 @@ class Executor:
         if self.overlay is not None:
             self.overlay.show_point(point, label)
             # The action at the point starts once the ghost cursor arrives there.
-            self.overlay.glide_to(point)
+            with ledger.span("pointer_glide", via="ghost"):
+                self.overlay.glide_to(point)
         return point
 
     def _permit(
@@ -322,7 +327,8 @@ class Executor:
             self._reasked = True
         action, arguments = self._doing
         self.bus.emit("confirm_request", prompt=question, action=action, arguments=arguments)
-        approved = self.ask(question)
+        with ledger.span("confirm_wait"):
+            approved = self.ask(question)
         self.bus.emit("confirm_reply", approved=approved, action=action)
         if not approved:
             raise CommandFailed("You said no, so nothing was done.", "declined", judged.reason)
@@ -383,16 +389,21 @@ class Executor:
         before = self.finder.settle(scene)
         act()
         end = time.monotonic() + seconds
-        while True:
-            shot = wait_until_still(self.finder.capture, check=self._unless_stopped, box=before.box)
-            after = self.finder.read(self.windows.target(), shot)
-            if changed(before, after, place):
-                self.finder.record_change(before, after)
-                if place is not None and not self._approved:
-                    self._opening = before, after, act, place
-                return after
-            if time.monotonic() >= end:
-                return None
+        with ledger.span("proof_wait", act=self._doing[0]) as proof:
+            while True:
+                shot = wait_until_still(
+                    self.finder.capture, check=self._unless_stopped, box=before.box
+                )
+                after = self.finder.read(self.windows.target(), shot)
+                if changed(before, after, place):
+                    self.finder.record_change(before, after)
+                    if place is not None and not self._approved:
+                        self._opening = before, after, act, place
+                    proof.set(ok=True)
+                    return after
+                if time.monotonic() >= end:
+                    proof.set(ok=False)
+                    return None
 
     def _unless_stopped(self) -> None:
         """A pause has to wait now. Starting again would do the same thing a second time."""

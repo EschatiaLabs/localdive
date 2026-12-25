@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from functools import partial
 from typing import Literal
 
+from localdive import ledger
 from localdive.a11y.types import Element, ElementSource
 from localdive.agent.result import CommandFailed
 from localdive.agent.scene import (
@@ -87,7 +88,7 @@ class Finder:
         bus: EventBus,
         clear_ring: Callable[[], None],
     ) -> None:
-        self.screen = screen
+        self.screen = ledger.timed_screen(screen)
         self.elements = elements
         self.windows = windows
         self.eyes = eyes
@@ -171,25 +172,28 @@ class Finder:
         if window is not None:
             # The title may be a new one by now.
             window = next((other for other in listed if other.id == window.id), window)
-        return Scene(window, listed, self.elements.snapshot(window=window), shot)
+        with ledger.span("a11y_read"):
+            snapshot = self.elements.snapshot(window=window)
+        return Scene(window, listed, snapshot, shot)
 
     def settle(self, scene: Scene) -> Scene:
         """The scene right before an action: hover colors are there, what moves alone is known.
 
         This has to be quick. A tooltip that comes up later would look like a change.
         """
-        shot = wait_until_still(
-            self.capture, timeout_s=0.5, still_s=0.15, check=self.stop.check, box=scene.box
-        )
-        if difference(scene.shot, shot, scene.box):
-            scene = self.read(scene.window, shot)
-        moving = None
-        for _ in range(4):
-            later = self.capture()
-            if not difference(shot, later, scene.box):
-                break
-            moving = moving_area(shot, later, moving)
-            time.sleep(0.05)
+        with ledger.span("settle_wait"):
+            shot = wait_until_still(
+                self.capture, timeout_s=0.5, still_s=0.15, check=self.stop.check, box=scene.box
+            )
+            if difference(scene.shot, shot, scene.box):
+                scene = self.read(scene.window, shot)
+            moving = None
+            for _ in range(4):
+                later = self.capture()
+                if not difference(shot, later, scene.box):
+                    break
+                moving = moving_area(shot, later, moving)
+                time.sleep(0.05)
         return replace(scene, shot=shot, moving=moving)
 
     def rest(self, seconds: float) -> None:
@@ -290,12 +294,15 @@ class Finder:
             if asked == question and same_view(before, scene):
                 return spot, ""
         focus = self._focus_for(scene)
-        if focus is not None and isinstance(self.eyes, (VLMLocator, EnsembleGrounder)):
-            point = self.stop.during(
-                lambda: self.eyes.locate(scene.shot, question, scene.window, focus=focus)
-            )
-        else:
-            point = self.stop.during(lambda: self.eyes.locate(scene.shot, question, scene.window))
+        with ledger.span("ground"):
+            if focus is not None and isinstance(self.eyes, (VLMLocator, EnsembleGrounder)):
+                point = self.stop.during(
+                    lambda: self.eyes.locate(scene.shot, question, scene.window, focus=focus)
+                )
+            else:
+                point = self.stop.during(
+                    lambda: self.eyes.locate(scene.shot, question, scene.window)
+                )
         place = (point.x, point.y)
         top = self.window_at(place) if point.found else None
         if point.found and (top is None or same_app(top, scene.window)):

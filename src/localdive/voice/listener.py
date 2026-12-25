@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import queue
 import threading
+import time
 from collections import deque
 from collections.abc import Callable
 from typing import Any, Protocol
 
 import numpy as np
 
+from localdive import ledger
 from localdive.voice.audio import SAMPLE_RATE, AudioError, Microphone, refresh_devices
 from localdive.voice.echo import EchoFilter
 from localdive.voice.stt import Utterance
@@ -70,6 +72,8 @@ class Sentences:
         self._text: str | None = None
         self._quiet = 0.0
         self._length = 0.0
+        self._stt_began = 0.0
+        self._stt_seconds = 0.0
 
     def feed(self, block: np.ndarray) -> None:
         loudness = _rms(block)
@@ -97,7 +101,7 @@ class Sentences:
         else:
             self._quiet += seconds
             if self._text is None and self._quiet >= PAUSE:
-                self._text = self._utterance.text()
+                self._text = self._timed_text()
                 if self._complete(self._text):
                     self._end()
             elif self._quiet >= LONG_PAUSE:
@@ -134,9 +138,20 @@ class Sentences:
             self._partial = text
             self._on_event("partial", text)
 
+    def _timed_text(self) -> str:
+        assert self._utterance is not None
+        self._stt_began = time.monotonic()
+        text = self._utterance.text()
+        self._stt_seconds = time.monotonic() - self._stt_began
+        return text
+
     def _end(self) -> None:
         assert self._utterance is not None
-        text = self._utterance.text() if self._text is None else self._text
+        text = self._timed_text() if self._text is None else self._text
+        # The quiet time is counted in audio, so the end of the speech is that long ago.
+        zero = time.monotonic() - self._quiet
+        origin = ledger.Origin(zero, "spoken", self._quiet, self._stt_seconds, self._stt_began)
+        ledger.default.heard(origin)
         self._utterance = None
         self._on_event("final", text)
 

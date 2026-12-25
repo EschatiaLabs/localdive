@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 from PIL import Image
 
+from localdive import ledger
 from localdive.config import redact_text
 from localdive.interfaces import BrainReply, ModelError
 
@@ -256,6 +257,7 @@ class OpenAICompatBrain:
         started = time.monotonic()
         with self._errors(f"waiting for {self.model} to answer", self.timeout):
             data = self._post(payload)
+            ledger.note_usage(data)
             message = data["choices"][0]["message"]
             content = strip_reasoning(message.get("content") or "")
             if schema is not None:
@@ -280,6 +282,7 @@ class OpenAICompatBrain:
             else:
                 body = {"logprobs": True, "top_logprobs": 20}
                 data = self._post({**self._payload(prompt, 1), **body})
+            ledger.note_usage(data)
             table = token_table(data["choices"][0].get("logprobs"))
         self._emit("call", time.monotonic() - started)
         return table

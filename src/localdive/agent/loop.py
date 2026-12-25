@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from localdive import ledger
 from localdive.actions.apps import open_target
 from localdive.agent.commands import Command
 from localdive.agent.executor import Executor, StepResult
@@ -156,7 +157,7 @@ class AgentLoop:
         executor: Executor | None = None,
     ) -> None:
         self.brain = brain
-        self.screen = screen
+        self.screen = ledger.timed_screen(screen)
         self.grounder = grounder
         self.actuator = actuator
         self.overlay = overlay
@@ -241,18 +242,19 @@ class AgentLoop:
                     "role": "user",
                     "content": prompt,
                 }
-                reply = self.stop.during(
-                    lambda message=message: self.brain.step(
-                        [
-                            {
-                                "role": "system",
-                                "content": system_prompt(normalized, self.instructions),
-                            },
-                            message,
-                        ],
-                        schemas,
+                with ledger.span("decide", tag="action"):
+                    reply = self.stop.during(
+                        lambda message=message: self.brain.step(
+                            [
+                                {
+                                    "role": "system",
+                                    "content": system_prompt(normalized, self.instructions),
+                                },
+                                message,
+                            ],
+                            schemas,
+                        )
                     )
-                )
                 calls = reply_calls(reply)
             except PausedError:
                 continue
@@ -476,16 +478,18 @@ class AgentLoop:
         return None
 
     def _confirm(self, prompt: str) -> bool:
-        if self.confirm is not None:
-            return self.confirm(prompt)
-        if self.overlay is None:
-            return False
-        return self.overlay.ask_confirm(prompt)
+        with ledger.span("confirm_wait"):
+            if self.confirm is not None:
+                return self.confirm(prompt)
+            if self.overlay is None:
+                return False
+            return self.overlay.ask_confirm(prompt)
 
     def _locate(self, target: str) -> Point:
         if self._shot is None:
             raise RuntimeError("No screenshot is available")
-        point = self.grounder.locate(self._shot, target, self._window)
+        with ledger.span("ground"):
+            point = self.grounder.locate(self._shot, target, self._window)
         self.bus.emit("point", point=point, target=target, note=point.note)
         note = point.note or ("Located" if point.found else "Target not found")
         location = f" at ({point.x}, {point.y})" if point.found else ""
