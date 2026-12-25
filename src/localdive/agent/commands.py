@@ -195,6 +195,7 @@ class _Language:
     def __init__(self, code: str) -> None:
         self.code = code
         self.memo: dict[tuple[str, tuple[Command, bool] | None], tuple[Command, ...] | None] = {}
+        self.folds: dict[str, str] = {}
         self.words = LANGUAGES[code]
         rules = (
             _TURKISH
@@ -306,7 +307,7 @@ class _Language:
 
     def steps(self, text: str, before: tuple[Command, bool] | None = None) -> list[Command] | None:
         """Every command of a sentence, split where both sides are commands."""
-        plain = fold(text)
+        plain = self.folded(text)
         if self.code == "ja" and not _JA_SCRIPT.search(plain):
             return None
         if self.code == "zh" and (
@@ -337,7 +338,7 @@ class _Language:
                 return None
             last = first[-1]
             free_text = last.action == "type" and not last.target and last.text[0] < "\ue000"
-            if free_text and not strong and not self.text_step.fullmatch(fold(right)):
+            if free_text and not strong and not self.text_step.fullmatch(self.folded(right)):
                 # "type salt and press enter" is two steps, "type stop and go back" may be text.
                 return None
             return first + rest
@@ -363,11 +364,22 @@ class _Language:
         again = re.search(rf"(?:[，；。、,]|{then})\s*(?:(?:{then})\s*)?在", body[mark.start() :])
         return not (whole and body.startswith("在") and not again)
 
-    def fresh(self) -> "_Language":
-        """This language with an empty memo, for one parse() call and one thread only."""
+    def fresh(self, folds: dict[str, str] | None = None) -> "_Language":
+        """This language with an empty memo, for one parse() call and one thread only.
+
+        folds is shared by the languages of that call: folding does not depend on the language.
+        """
         lang = copy.copy(self)
         lang.memo = {}
+        lang.folds = {} if folds is None else folds
         return lang
+
+    def folded(self, text: str) -> str:
+        """fold(text), once per parse() call: every language reads the same parts many times."""
+        plain = self.folds.get(text)
+        if plain is None:
+            plain = self.folds[text] = fold(text)
+        return plain
 
     def clause(
         self, text: str, before: tuple[Command, bool] | None = None
@@ -386,14 +398,15 @@ class _Language:
     def read_clause(
         self, text: str, before: tuple[Command, bool] | None = None
     ) -> list[Command] | None:
+        plain = self.folded(text)
         if self.code == "zh":
-            crowded = islice(self.connector.finditer(fold(text)), _ZH_MOST, None)
+            crowded = islice(self.connector.finditer(plain), _ZH_MOST, None)
             if next(crowded, None):
                 return None  # more than _ZH_MOST connectors
-        verb = re.match(r"\s*\S+(?: sie)?", fold(text))
-        if verb and (filler := self.filler.match(fold(text), verb.end())):
+        verb = re.match(r"\s*\S+(?: sie)?", plain)
+        if verb and (filler := self.filler.match(plain, verb.end())):
             text = text[: filler.start()] + text[filler.end() :]
-        plain = fold(text)
+            plain = self.folded(text)
         never = self.words.get("never")
         if never and re.search(never, text.lower()):
             return None
@@ -433,7 +446,7 @@ class _Language:
     def inherit(self, text: str, before: tuple[Command, bool]) -> list[Command] | None:
         """ "open Settings, then Appearance": the name alone means the same kind of step."""
         last, strong = before
-        at = self.at.match(fold(text))
+        at = self.at.match(self.folded(text))
         if last.action == "press" and strong and (keys := self.keys(text)):
             return keys
         if self.code == "zh":
@@ -451,14 +464,14 @@ class _Language:
     def name(self, raw: str, case: str = "", field: bool = False) -> str | None:
         """The name of one control, or None when the words may mean something else."""
         text = clean(raw).strip(" ,:;.、。")
-        article = self.articles.match(fold(text))
+        article = self.articles.match(self.folded(text))
         if article:
             text = text[article.end() :]
-        if self.pronoun.fullmatch(fold(text)) or self.vague.match(text):
+        if self.pronoun.fullmatch(self.folded(text)) or self.vague.match(text):
             return None
         if case and self.code == "tr":
             text = _without_case(text, case)
-        plain = fold(text)
+        plain = self.folded(text)
         if (
             not text
             or f"{plain} " in self.words["the"].split("|")
@@ -477,7 +490,11 @@ class _Language:
         if split := self.and_.search(plain):
             # "Terms and Conditions" is a name, "Save and go to the next page" is none.
             right = text[split.end() :]
-            if self.articles.search(fold(right)) or len(right.split()) > 3 or self.clause(right):
+            if (
+                self.articles.search(self.folded(right))
+                or len(right.split()) > 3
+                or self.clause(right)
+            ):
                 return None
         if field or plain in ("menu", "editor") or not nameless(text):
             return text
@@ -493,7 +510,7 @@ class _Language:
             if part["polite"]:
                 return None
             text += part["end"].strip() if part["end"].strip() != "." else ""
-        plain = fold(text)
+        plain = self.folded(text)
         key = KEYS.get(plain) in ("enter", "esc", "tab", "backspace")
         if self.no_text.fullmatch(plain) or (key and "word" not in part):
             return None
@@ -506,7 +523,7 @@ class _Language:
 
     def keys(self, raw: str) -> list[Command] | None:
         """ "ctrl and c" is one chord, "tab and enter" are two keys, anything else is None."""
-        plain = fold(raw.strip(" .,。、"))
+        plain = self.folded(raw.strip(" .,。、"))
         plain = re.sub(f"-(?={_SIGN})", "+", plain).translate(_SIGN_KEYS)
         if self.code == "ja":
             plain = unicodedata.normalize("NFKC", plain)
@@ -1274,8 +1291,9 @@ def parse(text: str) -> list[Command] | None:
         return None
     hidden = re.sub(r"\s+", " ", hidden)
     hidden = _KEY_SIGN.sub(lambda sign: sign[0][:-1] + chr(0xF000 + ord(sign[1])), hidden)
+    folds: dict[str, str] = {}
     by_code = {
-        code: steps for code in LANGUAGES if (steps := _language(code).fresh().steps(hidden))
+        code: steps for code in LANGUAGES if (steps := _language(code).fresh(folds).steps(hidden))
     }
     if not by_code:
         return None

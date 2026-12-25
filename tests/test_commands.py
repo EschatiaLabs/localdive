@@ -6,7 +6,8 @@ import time
 
 import pytest
 
-from localdive.agent.commands import ACTIONS, Command, parse
+from localdive.agent.commands import ACTIONS, Command, _language, parse
+from localdive.agent.phrases import LANGUAGES
 
 ENGLISH = """
 open Settings                                        => open Settings
@@ -1221,9 +1222,27 @@ def fastest(text: str) -> float:
 
 
 @pytest.mark.parametrize(
-    "step", ["在搜索框中输入你好、", "在搜索框中输入你好,", "在搜索框中输入你好然后"]
+    "step",
+    [
+        "在搜索框中输入你好、",
+        "在搜索框中输入你好,",
+        "在搜索框中输入你好, ",
+        "在搜索框中输入你好，",
+        "在搜索框中输入你好然后",
+        "在搜索框中输入你好，然后",
+        "在搜索框中输入你好",
+    ],
 )
-def test_chinese_typing_steps_without_a_comma_take_no_noticeable_time(step: str) -> None:
+def test_chinese_typing_steps_take_no_noticeable_time(step: str) -> None:
     # 12 steps: still seconds if every split were read again (2^k), far below the limit if not.
+    # The ASCII comma also splits in the other eight languages, which read every part too.
     assert parse(step * 12 + "按住Shift") is None
     assert fastest(step * 12 + "按住Shift") < 0.05
+
+
+def test_the_parser_keeps_nothing_between_requests() -> None:
+    # A memo kept from an earlier parse() would make the timing tests above measure nothing.
+    parse("在搜索框中输入你好," * 12 + "按住Shift")
+    for code in LANGUAGES:
+        assert not _language(code).memo
+        assert not _language(code).folds
