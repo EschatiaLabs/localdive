@@ -771,16 +771,18 @@ def test_late_hotkey_start_does_not_touch_a_closed_overlay(
 def test_the_key_of_the_bar_opens_a_folded_bar_at_once(qapp, backdrop, pump) -> None:
     """A folded bar is shown, so the key used to hide it first (#84)."""
     app, _session = idle_app(backdrop)
-    pump(0.1)
-    assert app.pill.isVisible() and app.pill.is_collapsed
+    wait_for(lambda: app.pill.is_collapsed, pump, "the bar did not fold")
+    assert app.pill.isVisible()
 
     app._toggle_requested.emit()
-    pump(0.05)
-    assert app.pill.isVisible() and not app.pill.is_collapsed
+    wait_for(
+        lambda: app.pill.isVisible() and not app.pill.is_collapsed,
+        pump,
+        "the key did not open the folded bar",
+    )
 
     app._toggle_requested.emit()
-    pump(0.05)
-    assert not app.pill.isVisible()
+    wait_for(lambda: not app.pill.isVisible(), pump, "the key did not hide the open bar")
     app.close()
 
 
