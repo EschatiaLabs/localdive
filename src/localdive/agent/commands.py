@@ -364,12 +364,12 @@ class _Language:
             not text
             or f"{plain} " in self.words["the"].split("|")
             or (self.no_name.fullmatch(plain) and not text[0].isupper())
+            # "Drücke nicht Enter" asks not to press it. "Nicht speichern" is the name of a button.
+            or (self.code == "de" and re.match(r"(?:nicht|nie|niemals|keine?[nrs]?)\b", text))
             or self.unsure.search(plain)
             or self.by_it.search(plain)
             or re.search("[,;]", plain)
             or (self.code == "ja" and _JA_BAD_NAME.search(plain))
-            # "Drücke nicht Enter" asks not to press it. "Nicht speichern" is the name of a button.
-            or (self.code == "de" and re.match(r"(?:nicht|nie|niemals|keine?[nrs]?)\b", text))
         ):
             return None
         if split := self.and_.search(plain):
