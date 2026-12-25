@@ -36,6 +36,9 @@ _DEFAULTS: dict[str, Any] = {
     "cursor_speed": 0.2,
     # Pause when the user moves the mouse during a task, then resume once still.
     "takeover": True,
+    # Direct accessibility actions (AT-SPI2 DoAction/EditableText/Value):
+    # "auto", "always", "turbo", or "off".
+    "a11y_actions": "auto",
     "dry_run": False,
     # Time every stage of a task and write the spans to the action log.
     "ledger": True,

@@ -311,6 +311,7 @@ def _executor(windows: WindowSource | None = None) -> Executor:
         overlay=runtime.overlay,
         brain=runtime.get_optional_brain(),
         log_path=_log_path(runtime),
+        a11y_actions=str(runtime.config.get("a11y_actions", "auto")),
     )
 
 

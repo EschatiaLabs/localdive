@@ -45,7 +45,7 @@ flowchart LR
 | `src/localdive/api.py` | Shared Python facade for the CLI and the MCP server |
 | `src/localdive/agent/` | Decision-loop orchestration and the older language-model planner |
 | `src/localdive/decide/` | Labeled option decisions, first-token probabilities and calibration |
-| `src/localdive/a11y/` | UI Automation, AX and AT-SPI element snapshots |
+| `src/localdive/a11y/` | UI Automation, AX and AT-SPI element snapshots and direct AT-SPI2 actions |
 | `src/localdive/perception/` | Monitor capture and display metadata |
 | `src/localdive/grounding/` | Model-specific target parsing and coordinate mapping |
 | `src/localdive/providers/` | Decision requests with logprobs, language and grounding requests, runtime discovery and Ollama model management |
@@ -135,7 +135,7 @@ Windows enables per-monitor DPI awareness at startup. Interacting with an elevat
 
 macOS needs Screen Recording, Accessibility and Microphone permissions for the application that starts localdive. The doctor names that application and the settings pane.
 
-Linux supports X11. Wayland capture and global input have session-dependent limits, so the doctor command explains the X11 or XWayland options.
+Linux supports X11. On Linux desktops with AT-SPI2, localdive can also invoke native controls, edit text fields and set sliders directly over D-Bus (`Action.DoAction`, `EditableText`, `Value`, controlled by `a11y_actions`), preferring direct actions automatically on Wayland and falling back to pointer/keyboard input when a control does not expose them. Wayland screen capture and global input still have session-dependent limits, so the doctor command explains the X11 or XWayland options.
 
 ## Local files
 
