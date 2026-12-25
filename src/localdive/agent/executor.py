@@ -179,7 +179,8 @@ class Executor:
 
     @property
     def hands(self) -> Actuator:
-        return ledger.timed_actuator(self._hands())
+        hands: Actuator = ledger.timed_actuator(self._hands())
+        return hands
 
     # One command
 
