@@ -106,7 +106,7 @@ def _notice(commit: str, stamp: str, count: int) -> str:
         "Only the spoken job text, the start description and the done conditions are included,\n"
         "rewritten into the localdive job set format. None of the TerpPilot harness code or\n"
         "practice windows is included. The practice windows exist only in the TerpPilot\n"
-        f"repository, so every job is marked requires: [\"{REQUIRES}\"].\n\n"
+        f'repository, so every job is marked requires: ["{REQUIRES}"].\n\n'
         "localdive is not affiliated with TerpPilot or endorsed by its authors.\n"
         "The full licence text is at the repository above.\n"
     )
@@ -334,8 +334,10 @@ def _start(windows: list[str], front: str | None) -> str:
         window, _, variants = entry.partition(":")
         parts.append(f"{window} (variants: {variants.replace(',', ', ')})" if variants else window)
     text = "Practice windows open: " + ", ".join(parts) + ". The first one is in front."
-    return text if front is None else text.replace(
-        "The first one is in front.", f"The window titled '{front}' is in front."
+    return (
+        text
+        if front is None
+        else text.replace("The first one is in front.", f"The window titled '{front}' is in front.")
     )
 
 

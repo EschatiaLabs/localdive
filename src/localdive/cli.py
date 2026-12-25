@@ -1338,3 +1338,57 @@ def bench_summarize(
         typer.echo(f"FAILED: {exc}", err=True)
         raise typer.Exit(1) from None
     typer.echo(summarize(loaded))
+
+
+@bench_app.command("reaction")
+def bench_reaction(
+    variant: str = typer.Option("visual", "--variant", help="visual or spoken."),
+    trials: int = typer.Option(200, "--trials", min=1, help="Number of targets or commands."),
+    target_size: int = typer.Option(64, "--target-size", min=1, help="Target side in pixels."),
+    seed: int | None = typer.Option(None, "--seed", help="Seed for target positions."),
+    width: int = typer.Option(1000, "--width", min=100, help="Window width in pixels."),
+    height: int = typer.Option(700, "--height", min=100, help="Window height in pixels."),
+    gpu: str | None = typer.Option(None, "--gpu", help="GPU name, or none without a card."),
+    vram_gb: float | None = typer.Option(None, "--vram-gb", help="GPU memory in GiB."),
+    ram_gb: float | None = typer.Option(None, "--ram-gb", help="System memory in GiB."),
+    refresh_hz: float | None = typer.Option(None, "--refresh-hz", help="Display refresh rate."),
+    output: Annotated[Path, typer.Option("--output", "-o", help="Destination record JSON.")] = (
+        Path("reaction-benchmark.json")
+    ),
+) -> None:
+    """Time clicks on randomly placed targets and write a checksummed record."""
+    import random
+
+    from localdive.benchmark.reaction import ReactionError, run_reaction
+    from localdive.benchmark.records import RecordError, write_record
+
+    hardware: dict[str, Any] = {}
+    if gpu is not None:
+        hardware["gpu"] = None if gpu.lower() == "none" else gpu
+        found = None if gpu.lower() == "none" else adapter_memory_gb() or None
+        hardware["vram_gb"] = vram_gb if vram_gb is not None else found
+    for name, value in (("ram_gb", ram_gb), ("refresh_hz", refresh_hz)):
+        if value is not None:
+            hardware[name] = value
+    chosen = seed if seed is not None else random.SystemRandom().randrange(2**31)
+    try:
+        record = run_reaction(
+            variant=variant,
+            trials=trials,
+            target_size=target_size,
+            seed=chosen,
+            width=width,
+            height=height,
+            hardware=hardware,
+        )
+        write_record(output, record)
+    except (RecordError, ReactionError, ValueError, ImportError, OSError) as exc:
+        typer.echo(f"Could not run the reaction benchmark: {describe_error(exc)}", err=True)
+        if isinstance(exc, RecordError):
+            typer.echo(
+                "Pass the missing hardware fields with --gpu (use none without a graphics "
+                "card), --vram-gb, --ram-gb and --refresh-hz.",
+                err=True,
+            )
+        raise typer.Exit(1) from None
+    typer.echo(f"Seed {chosen}. Record written to {output}")

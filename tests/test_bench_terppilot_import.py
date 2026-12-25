@@ -15,7 +15,7 @@ from localdive.benchmark.terppilot_import import (
 
 COMMITTED = Path(__file__).parent.parent / "benchmarks" / "jobsets" / "terppilot-48"
 
-SOURCE = '''
+SOURCE = """
 import pathlib
 pathlib.Path(__file__).with_name("ran").write_text("executed")
 
@@ -34,7 +34,7 @@ dict(group="list", name="add two", windows=["packing"], goal="Add two.",
      after={"packing.items.+": dict(name=("Towel", "A towel")),
             "packing.items.++": dict(name="X")}),
 ]
-'''
+"""
 
 
 @pytest.fixture
