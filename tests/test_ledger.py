@@ -224,6 +224,27 @@ def test_the_config_flag_turns_the_ledger_off_for_a_whole_task(
     assert [item["name"] for item in spans_of(log)] == ["capture", "task_total"]
 
 
+def test_the_first_action_after_turning_the_ledger_off_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log = tmp_path / "actions.jsonl"
+    monkeypatch.setattr(ledger, "default", Ledger())
+
+    def executor() -> Any:
+        # As in api._executor: the runtime, and with it the flag, is read inside the task.
+        api.Runtime({"action_log": str(log), "ledger": False}, screen=Desktop(Pane(1, "A")))
+        return object()
+
+    def work(_: Any) -> Any:
+        with ledger.span("capture"):
+            raise RuntimeError("no screen")
+
+    monkeypatch.setattr(api, "_executor", executor)
+    assert api._act(work)["ok"] is False
+    assert not log.exists()
+    assert not ledger.default.recent
+
+
 def test_the_flag_is_on_by_default() -> None:
     from localdive.config import _DEFAULTS
 

@@ -166,6 +166,10 @@ class Ledger:
             self._emit("stt_final", start, origin.stt_final, {})
 
     def _finish(self) -> None:
+        if not self.enabled:
+            # The flag can be turned off inside a task, when the first call builds the runtime.
+            self._task, self._lines = None, []
+            return
         end = self._clock()
         self._emit("task_total", self._zero, end - self._zero, {"origin": self._origin.kind})
         lines, path = self._lines, self.path
@@ -220,7 +224,7 @@ class Ledger:
             _merge(stack[-1].fields, fields)
 
     def _emit(self, name: str, start: float, dur: float, fields: dict[str, Any]) -> None:
-        if self._task is None:
+        if self._task is None or not self.enabled:
             return
         number = self._counts[name] = self._counts.get(name, 0) + 1
         self._lines.append(
