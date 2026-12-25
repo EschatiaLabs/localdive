@@ -145,4 +145,4 @@ The user config directory holds `config.toml`. The user data directory holds `ac
 
 Unit tests use fake screens, accessibility sources, scripted deciders and brains, recorded grounding responses and recording actuators. They cover decisions, calibration and model output parsing without loading a model. Overlay tests use Qt's offscreen platform, and voice tests replace audio devices and speech engines with fakes.
 
-The X11 integration test under `tests/integration/` creates a small desktop window, uses a scripted grounder and sends real pointer input under Xvfb. CI runs lint, unit tests across Windows, macOS and Linux, the X11 integration test, and package builds.
+The X11 integration test under `tests/integration/` creates a small desktop window, uses a scripted grounder and sends real pointer input under Xvfb. `tests/desktop/test_spoken.py` holds the talk key, hears a fixed request from a fake microphone and speech model, and checks the click in a practice app on Windows, macOS and Linux X11. CI runs lint, unit tests across Windows, macOS and Linux, the X11 integration test, and package builds.

@@ -1,7 +1,8 @@
 """Use localdive the way other programs and the bar do. run.py starts this file as its own process.
 
-Usage: python drivers.py config|api|mcp|bar JSON
-The last line of output is one JSON object with the answer. The bar writes events to a file instead.
+Usage: python drivers.py config|api|mcp|bar|spoken JSON
+The last line of output is one JSON object with the answer. The bar and the spoken test write
+events to a file instead.
 """
 
 import asyncio
@@ -9,6 +10,7 @@ import json
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -77,21 +79,10 @@ def through_mcp(wish: dict[str, Any]) -> None:
     print(json.dumps({**asyncio.run(call()), "asked": len(asked)}))
 
 
-def through_bar(wish: dict[str, Any]) -> None:
-    """Run the real `localdive up` and note its session events, the input focus and its buttons."""
-    from PySide6.QtCore import QObject, QTimer
-    from PySide6.QtWidgets import (
-        QAbstractButton,
-        QApplication,
-        QLineEdit,
-        QPlainTextEdit,
-        QTextEdit,
-    )
-
-    from localdive.overlay import app as overlay_app
+def record_session(log: Path) -> Callable[..., None]:
+    """Write every event of the next session to log. Returns the function that adds a line."""
     from localdive.session import duplex
 
-    log = Path(wish["events"])
     lock = threading.Lock()
     started = time.monotonic()
 
@@ -116,6 +107,23 @@ def through_bar(wish: dict[str, Any]) -> None:
         return session
 
     duplex.create_local_session = create_and_listen
+    return note
+
+
+def through_bar(wish: dict[str, Any]) -> None:
+    """Run the real `localdive up` and note its session events, the input focus and its buttons."""
+    from PySide6.QtCore import QObject, QTimer
+    from PySide6.QtWidgets import (
+        QAbstractButton,
+        QApplication,
+        QLineEdit,
+        QPlainTextEdit,
+        QTextEdit,
+    )
+
+    from localdive.overlay import app as overlay_app
+
+    note = record_session(Path(wish["events"]))
 
     class Watch(QObject):
         def __init__(self) -> None:
@@ -158,11 +166,85 @@ def through_bar(wish: dict[str, Any]) -> None:
     app(["up", "--listen", "off", "--no-voice"])
 
 
+def through_talk_key(wish: dict[str, Any]) -> None:
+    """Run the real bar, session and talk key. Only the microphone and the models are fakes."""
+    import numpy as np
+
+    from localdive import api, hotkeys, report
+    from localdive.config import profile_config
+    from localdive.overlay.app import run_up
+    from localdive.voice import listener
+    from localdive.voice.audio import BLOCK, SAMPLE_RATE
+    from localdive.voice.setup import VoiceSetup
+
+    class Microphone:
+        """Delivers a steady sound at the pace of a real device."""
+
+        def __init__(self, on_block: Callable[[Any], None], device: object = None) -> None:
+            self._on_block = on_block
+            self._closed = threading.Event()
+
+        def open(self) -> None:
+            self._closed = threading.Event()
+            threading.Thread(target=self._run, args=(self._closed,), daemon=True).start()
+
+        def close(self) -> None:
+            self._closed.set()
+
+        def _run(self, closed: threading.Event) -> None:
+            while not closed.wait(BLOCK / SAMPLE_RATE):
+                self._on_block(np.full(BLOCK, 0.1, np.float32))
+
+    class Utterance:
+        def feed(self, samples: Any) -> str:
+            return ""
+
+        def text(self) -> str:
+            return str(wish["say"])
+
+    class Recognizer:
+        def begin(self) -> Utterance:
+            return Utterance()
+
+    class Detector:
+        """Hears speech all the time, so only the talk key decides what is a sentence."""
+
+        def is_speech(self, block: Any) -> bool:
+            return True
+
+        def reset(self) -> None: ...
+
+    class Voice(VoiceSetup):
+        def missing(self, parts: Any = ()) -> list[Any]:
+            return []
+
+        def _load_recognizer(self) -> Any:
+            return Recognizer(), Detector()
+
+    listener.Microphone = Microphone
+    # The files of the user, such as the log of the last run, stay as they are.
+    for module in (api, hotkeys, report):
+        module.user_data_dir = lambda *_, **__: wish["home"]
+    record_session(Path(wish["events"]))
+
+    config = profile_config("balanced")
+    config["brain"] = {}
+    config["listen"]["mode"] = "push_to_talk"
+    config["reply"]["voice"] = False
+    config["language"] = "en"
+    # A plain object has none of the methods of a model, so a request that needs one fails.
+    runtime = api.Runtime(config, decider=object(), grounder=object())
+    runtime._voice = Voice(config)
+    api.use_runtime(runtime)
+    run_up(config)
+
+
 if __name__ == "__main__":
     driver = {
         "config": write_config,
         "api": through_api,
         "mcp": through_mcp,
         "bar": through_bar,
+        "spoken": through_talk_key,
     }[sys.argv[1]]
     driver(json.loads(sys.argv[2]))
