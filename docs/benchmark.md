@@ -161,7 +161,17 @@ A record holds, in this order: the schema version, the benchmark name and versio
 
 - **Outcomes** are `pass`, `fail` and `claimed_done_but_wrong`. The last one is a false "done" claim: the agent said it finished and the state check disagrees.
 - **Timings** are in milliseconds. `bench summarize` prints p50 and p90 per timing, separately for held-out and practice jobs, using linear interpolation between ranks.
-- **The checksum** is the sha256 of the canonical JSON (sorted keys, no spaces) of every field above it. `bench verify` recomputes it and fails on a mismatch. It shows that a record was not edited after it was written. It does not prove that the run happened, so share the record and the exact command with any number.
+- **The checksum** is the sha256 of the canonical JSON (sorted keys, no spaces) of every field above it. `bench verify` recomputes it and fails on a mismatch. That catches an edit made without recomputing the checksum, such as a hand-edited outcome. Anyone can recompute it, so it is not a signature: a record that was edited and then resealed passes. It does not prove that the run happened either, so share the record and the exact command with any number.
+
+### Publish the checksum
+
+To let readers check that a record is the one you made, publish its sha256 next to the number, in a place you control (the release notes, the pull request or a signed commit). A reader then runs:
+
+```powershell
+uv run localdive bench verify --expect SHA256 reaction.json
+```
+
+`localdive bench verify --expect` fails when the record's sha256 differs from the published one, which catches a record that was edited and resealed after you published it.
 
 ### Required hardware fields
 

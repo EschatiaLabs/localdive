@@ -1,7 +1,10 @@
 """Benchmark record files: one JSON file per run, sealed with a sha256 of its own content.
 
 The checksum covers the canonical JSON (sorted keys, no spaces) of every field above it. It
-shows that a record was not edited after it was written. It does not prove the run happened.
+catches an edit made without recomputing the checksum. Anyone can recompute it, so it is not a
+signature: to show that a shared record is the one its author made, the author publishes the
+sha256 somewhere they control, and readers pass it to `verify(..., expect=...)`. It does not
+prove the run happened.
 """
 
 import hashlib
@@ -108,11 +111,19 @@ def read_record(path: Path | str) -> dict[str, Any]:
     return data
 
 
-def verify(path: Path | str) -> dict[str, Any]:
-    """Return the record if its structure and checksum are right, else raise RecordError."""
+def verify(path: Path | str, *, expect: str | None = None) -> dict[str, Any]:
+    """Return the record if its structure and checksum are right, else raise RecordError.
+
+    `expect` is a sha256 the author published. A record edited and then resealed passes the
+    checksum but not this comparison.
+    """
     record = read_record(path)
     validate({key: value for key, value in record.items() if key != "sha256"})
     check_seal(record)
+    if expect is not None and record["sha256"] != expect.strip().lower():
+        raise RecordError(
+            f"The record sha256 {record['sha256']} is not the published sha256 {expect.strip()}."
+        )
     return record
 
 

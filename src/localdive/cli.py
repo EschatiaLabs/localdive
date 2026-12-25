@@ -1313,12 +1313,15 @@ def main() -> None:
 @bench_app.command("verify")
 def bench_verify(
     record: Annotated[Path, typer.Argument(help="Benchmark record JSON file.")],
+    expect: str | None = typer.Option(
+        None, "--expect", help="sha256 the author published. Fails if the record differs."
+    ),
 ) -> None:
-    """Check that a benchmark record was not changed after it was written."""
+    """Check a record's structure and checksum. The checksum is not a signature."""
     from localdive.benchmark.records import RecordError, verify
 
     try:
-        data = verify(record)
+        data = verify(record, expect=expect)
     except RecordError as exc:
         typer.echo(f"FAILED: {exc}", err=True)
         raise typer.Exit(1) from None

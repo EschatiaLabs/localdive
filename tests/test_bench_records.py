@@ -238,3 +238,46 @@ def test_cli_summarize_prints_the_table_and_refuses_a_tampered_record(tmp_path: 
     data["jobs"][0]["outcome"] = "fail"
     path.write_text(json.dumps(data), encoding="utf-8")
     assert runner.invoke(app, ["bench", "summarize", str(path)]).exit_code == 1
+
+
+def resealed_edit(tmp_path: Path) -> tuple[Path, str]:
+    """A record whose outcome was edited and whose checksum was recomputed afterwards."""
+    path = written(tmp_path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    original = data["sha256"]
+    data["jobs"][1]["outcome"] = "pass"
+    data["sha256"] = checksum(data)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path, original
+
+
+def test_a_resealed_edit_passes_the_checksum_because_it_is_not_a_signature(
+    tmp_path: Path,
+) -> None:
+    path, original = resealed_edit(tmp_path)
+    assert verify(path)["sha256"] != original
+
+
+def test_verify_against_a_published_checksum_catches_a_resealed_edit(tmp_path: Path) -> None:
+    path, original = resealed_edit(tmp_path)
+    with pytest.raises(RecordError, match="published"):
+        verify(path, expect=original)
+    runner = CliRunner()
+    bad = runner.invoke(app, ["bench", "verify", "--expect", original, str(path)])
+    assert bad.exit_code == 1
+    (tmp_path / "good").mkdir()
+    good_path = written(tmp_path / "good")
+    good_sha = json.loads(good_path.read_text(encoding="utf-8"))["sha256"]
+    good = runner.invoke(app, ["bench", "verify", "--expect", good_sha.upper(), str(good_path)])
+    assert good.exit_code == 0, good.output
+
+
+def test_docs_do_not_claim_the_checksum_proves_a_record_was_not_edited() -> None:
+    root = Path(__file__).parent.parent
+    texts = [
+        (root / "docs" / "benchmark.md").read_text(encoding="utf-8"),
+        (root / "src" / "localdive" / "benchmark" / "records.py").read_text(encoding="utf-8"),
+    ]
+    for text in texts:
+        assert "was not edited after it was written" not in text
+        assert "anyone can recompute" in text.lower()
