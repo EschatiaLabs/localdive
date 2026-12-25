@@ -86,7 +86,9 @@ class Runtime:
             from localdive.actions.input import PynputActuator
 
             speed = float(self.config.get("cursor_speed", 0.2))
-            self._actuator = PynputActuator(stop=self.stop, cursor_speed=speed)
+            self._actuator = PynputActuator(
+                stop=self.stop, cursor_speed=speed, allowed=_input_allowed
+            )
         return self._actuator
 
     def get_brain(self) -> Brain:
@@ -230,6 +232,14 @@ def _refuse_while_asking() -> None:
             "Only the person at this computer can answer it.",
             "Answer the question, then try again.",
         )
+
+
+@contextmanager
+def _input_allowed() -> Iterator[None]:
+    """Hold back a question while one press goes out, and refuse the press while one waits."""
+    with _questions_lock:
+        _refuse_while_asking()
+        yield
 
 
 def configure(config: dict[str, Any]) -> None:

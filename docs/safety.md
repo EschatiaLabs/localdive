@@ -42,7 +42,7 @@ A yes belongs to the screen it was given for. When a confirmation is shown, loca
 
 While a question waits for you, localdive refuses every call that would send input or speak: click, type, press, scroll, open, point, `say` and whole tasks. This holds in the localdive process that asks and in every other localdive process of the same user, so the tools of `localdive mcp` wait for a question shown by `localdive up`, and the other way round. The asking process keeps a locked file in the user runtime folder while the question is open; the lock ends with the process, so a crash leaves nothing behind that blocks. Calls that only look, such as `screenshot`, `locate`, `controls` and `listen`, still run. A refused call ends with the code `waiting`. Inside the overlay, keys and clicks that the program builds itself do not answer a question.
 
-The check runs when a call starts. A call that was already sending input when the question opened is not stopped by it.
+The check runs when a call starts, and again before each key press, click and scroll step that localdive sends, so a call that was already typing when the question opened stops at its next press. In the process that asks, no press can go out between that check and the question appearing.
 
 localdive cannot tell input from a real keyboard or mouse from input that another program sends through the system, such as XTEST on X11, SendInput on Windows or synthetic events on macOS. Those look the same to the toolkit. Another program with that access can answer a question, so keep untrusted programs off the desktop you run localdive on.
 

@@ -14,7 +14,7 @@ from PIL import Image
 from fake_desktop import Clock, Control, Desktop, Pane
 from localdive import api
 from localdive.a11y.types import Snapshot
-from localdive.agent.result import AgentResult, ConfirmationUnavailable
+from localdive.agent.result import AgentResult, CommandFailed, ConfirmationUnavailable
 from localdive.decide.types import Decision, FieldResult
 from localdive.grounding.grounder import MAX_SIDE
 from localdive.interfaces import BrainReply, ModelError, Point, Shot
@@ -1113,3 +1113,58 @@ def test_a_question_the_loop_asks_in_the_overlay_refuses_other_input(
         overlay.while_open
     )
     assert runtime.get_actuator().events == []  # type: ignore[attr-defined]
+
+
+def test_input_that_was_already_on_its_way_stops_at_the_next_press_once_a_question_opens(
+    tmp_path: Path,
+) -> None:
+    """The check at the start of a call is not enough: a question can open while it presses."""
+
+    class Keys:
+        keys = {"enter", "ctrl"}
+
+        def __init__(self) -> None:
+            self.events: list[tuple[Any, ...]] = []
+
+        def position(self) -> tuple[int, int]:
+            return (0, 0)
+
+        def __getattr__(self, name: str) -> Any:
+            return lambda *values: self.events.append((name, *values))
+
+    keys = Keys()
+    runtime = task_runtime(tmp_path)
+    runtime._actuator = None
+    runtime.config["cursor_speed"] = 0
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("localdive.actions.input.make_backend", lambda: keys)
+        actuator = runtime.get_actuator()
+    opened, answered = threading.Event(), threading.Event()
+
+    def person() -> None:
+        with api._question_open():
+            opened.set()
+            answered.wait(5)
+
+    asker = threading.Thread(target=person)
+
+    def between_keys(seconds: float) -> None:
+        if not asker.is_alive() and not opened.is_set():
+            asker.start()
+            assert opened.wait(5)
+
+    actuator._sleep = between_keys  # type: ignore[attr-defined]
+    try:
+        with pytest.raises(CommandFailed) as refused:
+            actuator.press_keys(["ctrl", "enter"])
+        with pytest.raises(CommandFailed):
+            actuator.type_text("yes")
+    finally:
+        answered.set()
+        asker.join(5)
+
+    assert refused.value.code == "waiting"
+    # ctrl went down before the question, and was let go; enter never went down.
+    assert keys.events == [("key_down", "ctrl"), ("key_up", "ctrl")]
+    actuator.press_keys(["enter"])
+    assert keys.events[-2:] == [("key_down", "enter"), ("key_up", "enter")]
