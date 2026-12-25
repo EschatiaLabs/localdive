@@ -569,11 +569,9 @@ def test_tray_controls_resident_session_lifecycle(qapp, backdrop, pump, monkeypa
     assert pill.isVisible()
 
     hotkeys[0].toggle()
-    pump(0.05)
-    assert not pill.isVisible()
+    wait_for(lambda: not pill.isVisible(), pump, "the key did not hide the bar")
     hotkeys[0].toggle()
-    pump(0.05)
-    assert pill.isVisible()
+    wait_for(pill.isVisible, pump, "the key did not show the bar")
 
     app.tray.quit_action.trigger()
     assert session.stop_count == 1
@@ -864,8 +862,7 @@ def test_unsent_text_keeps_the_bar_open_after_the_focus_left(qapp, backdrop, pum
     assert app.pill.is_collapsed is False
 
     app.pill._field.clear()
-    pump(0.1)
-    assert app.pill.is_collapsed is True
+    wait_for(lambda: app.pill.is_collapsed, pump, "the empty bar did not fold")
     app.close()
 
 
@@ -879,8 +876,7 @@ def test_the_bar_stays_open_under_the_mouse(qapp, backdrop, pump) -> None:
     assert app.pill.is_collapsed is False
 
     QCursor.setPos(0, 239)
-    pump(0.1)
-    assert app.pill.is_collapsed is True
+    wait_for(lambda: app.pill.is_collapsed, pump, "the bar did not fold after the mouse left")
     app.close()
 
 
@@ -935,13 +931,11 @@ def test_an_answer_stays_until_its_own_time_is_over(qapp, backdrop, pump) -> Non
     session.emit("response.created", response_id="r1", item_id="i1", route="answer")
     session.emit("response.text.done", response_id="r1", text="Four.")
     session.emit("response.done", response_id="r1", status="completed")
-    pump(0.1)
-    assert app.pill.reply.isVisible()
+    wait_for(app.pill.reply.isVisible, pump, "the answer was not shown")
 
     app.pill.reply.retention_timer.setInterval(1)
     app.pill.reply.retention_timer.start()
-    pump(0.6)
-    assert app.pill.is_collapsed is True
+    wait_for(lambda: app.pill.is_collapsed, pump, "the bar did not fold after the answer")
     app.close()
 
 
