@@ -309,10 +309,13 @@ class Executor:
         question = f"{what}? {judged.reason}"
         if not judged.confirmation_required or self.policy.dry_run:
             return
-        control = (spot.role, spot.name, spot.element.box) if spot and spot.element else None
-        now = sign(scene.window, scene.shot, place=spot.place if spot else None, control=control)
+        now = _signature(scene.window, scene.shot, spot)
         if question == self._approved:
-            if self._asked_on is not None and not moved_on(self._asked_on, now):
+            # The eyes may have looked since the scene was taken, so look once more right now.
+            latest = _signature(scene.window, self.finder.capture(), spot)
+            if self._asked_on is not None and not any(
+                moved_on(self._asked_on, then) for then in (now, latest)
+            ):
                 return
             # The yes was for another screen. Ask once more, and never act on the old one.
             self._approved = ""
@@ -1153,6 +1156,12 @@ def _no_window(action: str, what: str) -> CommandFailed:
         f"{what} would go into the terminal or get lost.",
         "Open the app first, or name the field.",
     )
+
+
+def _signature(window: Window | None, shot: Shot, spot: Spot | None) -> ScreenSignature:
+    """The screen a question is asked on, bound to the control it is about."""
+    control = (spot.role, spot.name, spot.element.box) if spot and spot.element else None
+    return sign(window, shot, place=spot.place if spot else None, control=control)
 
 
 def _for_the_user(window: Window | None, reason: str) -> CommandFailed:

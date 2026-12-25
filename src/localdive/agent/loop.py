@@ -34,7 +34,7 @@ from localdive.interfaces import (
     Screen,
     Shot,
 )
-from localdive.perception.change import moved_on, sign
+from localdive.perception.change import ScreenSignature, moved_on, sign, target_box
 from localdive.perception.screen import capture_for, downscale
 from localdive.perception.windows import Window, WindowSource, make_windows
 from localdive.providers.openai_compat import vision_message
@@ -178,6 +178,8 @@ class AgentLoop:
         self._history: list[str] = []
         self._grounding_notes: list[str] = []
         self._shot: Shot | None = None
+        # The screen a yes was given for, until the action it allowed is sent.
+        self._approval: ScreenSignature | None = None
 
     def run(
         self,
@@ -349,7 +351,14 @@ class AgentLoop:
                                 return self._end(declined(step, decision.reason))
 
                         self._emit_action("planned", call.name, call.arguments, step)
-                        summary = self._execute(call)
+                        try:
+                            summary = self._execute(call)
+                        except CommandFailed as exc:
+                            # Only a yes whose screen is gone ends here, before any input.
+                            self._emit_action("denied", call.name, call.arguments, step, str(exc))
+                            return self._end(failure(exc, step))
+                        finally:
+                            self._approval = None
                         self._emit_action("done", call.name, call.arguments, step)
                     self._history.append(summary)
                     failures = 0
@@ -463,6 +472,7 @@ class AgentLoop:
             window = self.windows.target()
             now = sign(window, capture_for(self.screen, window))
             if not moved_on(asked, now):
+                self._approval = asked
                 return True
             self._emit_action(
                 "approval_dropped",
@@ -476,6 +486,21 @@ class AgentLoop:
             # Looking at the screen that is there now keeps the target and the new question true.
             self._window, self._shot, asked = window, now.shot, now
         return None
+
+    def _still_approved(self, point: Point | None = None) -> None:
+        """Look again after the last model call and right before the input a yes allowed."""
+        if self._approval is None:
+            return
+        place = (point.x, point.y) if point is not None else None
+        asked = replace(self._approval, target=target_box(place, None))
+        window = self.windows.target()
+        if moved_on(asked, sign(window, capture_for(self.screen, window), place=place)):
+            raise CommandFailed(
+                "The screen changed after the yes, so nothing was done.",
+                "unverified",
+                "A yes only counts for the screen it was given for.",
+                "Try again when the window stays as it is.",
+            )
 
     def _confirm(self, prompt: str) -> bool:
         with ledger.span("confirm_wait"):
@@ -511,6 +536,7 @@ class AgentLoop:
             point = self._locate(str(args["target"]))
             self._show(point, "Would click" if dry_run else "Click")
             if not dry_run:
+                self._still_approved(point)
                 self.actuator.click(
                     point.x,
                     point.y,
@@ -524,7 +550,10 @@ class AgentLoop:
                 point = self._locate(str(args["target"]))
                 self._show(point, "Would type here" if dry_run else "Type here")
                 if not dry_run:
+                    self._still_approved(point)
                     self.actuator.click(point.x, point.y)
+            elif not dry_run:
+                self._still_approved()
             if not dry_run:
                 self.actuator.type_text(str(args["text"]))
                 if args.get("enter"):
@@ -533,6 +562,7 @@ class AgentLoop:
 
         if name == "press_keys":
             if not dry_run:
+                self._still_approved()
                 self.actuator.press_keys([str(key) for key in args["keys"]])
             return f"press_keys {args['keys']}: {'previewed' if dry_run else 'done'}"
 
@@ -541,6 +571,7 @@ class AgentLoop:
             if point is not None:
                 self._show(point, "Would scroll" if dry_run else "Scroll")
             if not dry_run:
+                self._still_approved(point)
                 self.actuator.scroll(
                     str(args["direction"]),
                     int(args.get("amount", 5)),
@@ -554,11 +585,13 @@ class AgentLoop:
             end = self._locate(str(args["to_target"]))
             self._show(end, "Would drag here" if dry_run else "Drag here")
             if not dry_run:
+                self._still_approved(end)
                 self.actuator.drag((start.x, start.y), (end.x, end.y))
             return f"drag: {'previewed' if dry_run else 'done'}"
 
         if name == "open":
             if not dry_run:
+                self._still_approved()
                 open_target(str(args["what"]))
             return f"open {args['what']}: {'previewed' if dry_run else 'done'}"
 

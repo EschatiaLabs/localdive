@@ -267,6 +267,30 @@ def test_a_button_that_keeps_changing_after_the_yes_is_never_pressed(bench: Any)
     assert pane.done == []
 
 
+def test_the_screen_is_looked_at_again_after_the_eyes_and_before_the_click(bench: Any) -> None:
+    """The eyes take seconds. What changes while they look must not get the old yes."""
+    pane = practice()
+    desk = bench(pane, tree=False)
+    button = pane.controls[3]
+    eyes = desk.desktop.locate
+    looks: list[str] = []
+
+    def slow_eyes(shot: Any, target: str, window: Any = None) -> Any:
+        looks.append(target)
+        if len(looks) == 2:
+            button.value = "now"
+        return eyes(shot, target, window)
+
+    desk.desktop.locate = slow_eyes
+    desk.while_asking = lambda: setattr(pane, "typed", "a note below")
+
+    result = desk.say("Click Delete everything")
+
+    assert len(looks) >= 2
+    assert len(desk.questions) == 2 or (result.ok, result.code) == (False, "unverified")
+    assert "approval_dropped" in desk.log.read_text()
+
+
 def menu_of(desk: Bench, pane: Pane, *entries: str) -> Callable[[], None]:
     """Open a menu that also covers a part of the desktop beside the window."""
 

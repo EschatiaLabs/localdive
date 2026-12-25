@@ -6,7 +6,7 @@ import json
 import re
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
@@ -33,7 +33,7 @@ from localdive.agent.targets import normal
 from localdive.decide.types import UNKNOWN, Decider, Decision, FieldResult, Question
 from localdive.events import EventBus
 from localdive.interfaces import TTS, Actuator, Brain, Grounder, Overlay, Point, Screen, Shot
-from localdive.perception.change import moved_on, sign
+from localdive.perception.change import ScreenSignature, moved_on, sign, target_box
 from localdive.perception.screen import capture_for, downscale
 from localdive.perception.windows import Window, WindowSource, make_windows
 from localdive.providers.openai_compat import vision_message
@@ -285,6 +285,8 @@ class DecisionLoop:
         self._context = ""
         self._history: list[str] = []
         self._eyes_available = True
+        # The screen a yes was given for, until the action it allowed is sent.
+        self._approval: ScreenSignature | None = None
         self._unchanged = 0
         self._max_seconds = 0.0
         self._deadline: float | None = None
@@ -331,6 +333,8 @@ class DecisionLoop:
     def _run_actions(self, goal: str, mode: str, max_steps: int) -> AgentResult:
         text_to_type = self._text_to_type(goal)
         for step in range(1, max_steps + 1):
+            # A yes holds for the step it was given in, never for a later one.
+            self._approval = None
             try:
                 proposed: Command | None = None
                 self.stop.wait()
@@ -449,7 +453,10 @@ class DecisionLoop:
                     if mode == "do" and not self._authorized(option, snapshot, text_to_type, shot):
                         return self._end(declined(step))
                     self._emit_action("planned", option, step)
-                    summary = self._execute(option, goal, shot, text_to_type, mode)
+                    try:
+                        summary = self._execute(option, goal, shot, text_to_type, mode)
+                    finally:
+                        self._approval = None
                     self._emit_action("done", option, step)
                 self._history.append(summary)
                 after_shot = capture_for(
@@ -782,6 +789,7 @@ class DecisionLoop:
             front = self._scoped_window() or self.windows.target()
             now = sign(front, capture_for(self.screen, front))
             if not moved_on(asked, now):
+                self._approval = asked
                 return True
             self._log_dropped_approval(action, attempt)
             asked = now
@@ -874,6 +882,7 @@ class DecisionLoop:
                 return "vision target not found"
             self._show(point, "Would click" if dry_run else "Click")
             if not dry_run:
+                self._still_approved((point.x, point.y))
                 self.actuator.click(point.x, point.y)
             return f"clicked vision target: {'previewed' if dry_run else 'screen checked'}"
         element = option.element
@@ -881,10 +890,13 @@ class DecisionLoop:
             point = Point(*element.center, box=element.box)
             self._show(point, "Would click" if dry_run else "Click")
             if not dry_run:
+                self._still_approved(element.center)
                 self.actuator.click(*element.center)
             if option.kind == "type_element" and not dry_run:
                 self.actuator.type_text(text_to_type)
             return f"{option.text}: {'previewed' if dry_run else 'screen checked'}"
+        if not dry_run:
+            self._still_approved()
         if option.kind == "type" and not dry_run:
             self.actuator.type_text(text_to_type)
         elif option.kind == "enter" and not dry_run:
@@ -894,6 +906,20 @@ class DecisionLoop:
         elif option.kind == "wait" and not dry_run:
             self._sleep(0.5)
         return f"{option.text}: {'previewed' if dry_run else 'screen checked'}"
+
+    def _still_approved(self, place: tuple[int, int] | None = None) -> None:
+        """Look again after the last model call and right before the input a yes allowed."""
+        if self._approval is None:
+            return
+        asked = replace(self._approval, target=target_box(place, None))
+        front = self._scoped_window() or self.windows.target()
+        if moved_on(asked, sign(front, capture_for(self.screen, front), place=place)):
+            raise CommandFailed(
+                "The screen changed after the yes, so nothing was done.",
+                "unverified",
+                "A yes only counts for the screen it was given for.",
+                "Try again when the window stays as it is.",
+            )
 
     def _execute_show(self, option: ActionOption, goal: str, shot: Shot) -> str:
         if option.kind == "eyes":

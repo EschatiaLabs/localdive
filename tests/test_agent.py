@@ -397,6 +397,25 @@ def test_a_screen_that_keeps_changing_never_clicks_in_the_llm_path() -> None:
     assert len(overlay.prompts) == 2
 
 
+def test_a_screen_that_changes_while_the_eyes_look_after_a_yes_is_never_clicked() -> None:
+    """The grounder is a model call of seconds. The yes must hold after it, right before input."""
+    screen = ChangingScreen()
+
+    class SlowEyes(FakeGrounder):
+        def locate(self, shot: Shot, target: str, window: Window | None = None) -> Point:
+            screen.color = "black"
+            return super().locate(shot, target, window)
+
+    overlay = AskingOverlay([True], lambda number: None)
+    brain = FakeBrain([native("click", {"target": "Send"}), native("done", {"summary": "Sent"})])
+    loop, actuator, _ = make_loop(brain, overlay=overlay, screen=screen, grounder=SlowEyes())
+
+    result = loop.run("Click Send")
+
+    assert (result.ok, result.code) == (False, "unverified")
+    assert actuator.events == []
+
+
 def test_stop_event_mid_task() -> None:
     brain = FakeBrain(
         [native("click", {"target": "OK"}), native("done", {"summary": "Late"})]

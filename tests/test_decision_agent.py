@@ -533,6 +533,29 @@ def test_deixis_click_uses_goal_in_safety_policy() -> None:
     assert "Allow click?" in prompts[0]
 
 
+def test_a_screen_that_changes_while_the_eyes_look_after_a_yes_is_never_clicked() -> None:
+    """The eyes are a model call of seconds. The yes must hold after them, right before input."""
+    source = FakeElements(Snapshot("TestApp", "Canvas", (), "none"))
+    screen = ChangingScreen()
+
+    class SlowEyes(FakeGrounder):
+        def locate(self, shot: Shot, target: str, window: Window | None = None) -> Point:
+            screen.color = "black"
+            return super().locate(shot, target, window)
+
+    loop, actuator, _ = make_loop(
+        source,
+        ["eyes", "done"],
+        confirm=lambda prompt: True,
+        grounder=SlowEyes(Point(40, 50)),
+        screen=screen,
+    )
+    result = loop.run("Click Send")
+
+    assert (result.ok, result.code) == (False, "unverified")
+    assert actuator.events == []
+
+
 def test_missing_deixis_point_drops_eyes_on_the_next_step() -> None:
     source = FakeElements(Snapshot("TestApp", "Canvas", (), "none"))
     grounder = FakeGrounder(Point(0, 0, found=False))
