@@ -26,7 +26,8 @@ from localdive import __version__
 from localdive.benchmark.records import detect_hardware, make_record
 
 BENCHMARK = "reaction"
-# Version 2 added the warm-up target, so its numbers do not compare with version 1.
+# Version 2 added the warm-up target and renamed the spoken value, so its numbers do not
+# compare with version 1.
 BENCHMARK_VERSION = "2"
 VARIANTS = ("visual", "spoken")
 DEFAULT_TRIALS = 200
@@ -34,6 +35,8 @@ DEFAULT_TARGET_SIZE = 64
 DEFAULT_WIDTH = 1000
 DEFAULT_HEIGHT = 700
 WARMUP_TRIALS = 1
+# What marks the end of speech in the spoken variant until the ledger clock supplies it.
+SPEECH_END_SOURCE = "space_key"
 
 COMMANDS = (
     "Click the red square",
@@ -164,7 +167,11 @@ class ReactionSession:
 
 @dataclass
 class SpokenSession:
-    """Times from the end of a spoken command to the first change in the window.
+    """Times from the end of a command to the first change in the window.
+
+    No speech is recognised yet. The Qt window marks the end of the command with a Space press
+    and counts the person's next click or key press as the change, so the record calls the
+    value `space_to_input_ms` and sets `speech_end_source` to `space_key`.
 
     `command_ended` and `window_changed` take an optional timestamp so a ledger clock can supply
     the end of speech later. Timestamps must come from the same clock as `clock`.
@@ -221,7 +228,7 @@ def reaction_record(
         benchmark_version=BENCHMARK_VERSION,
         jobset_sha256=None,
         jobs=[],
-        measurements={"visual_reaction_ms" if visual else "spoken_latency_ms": measurements_ms},
+        measurements={"visual_reaction_ms" if visual else "space_to_input_ms": measurements_ms},
         counts=counts,
         hardware=hardware,
         software={
@@ -240,7 +247,11 @@ def reaction_record(
                 "target_size_px": target_size,
                 "window_width_px": width,
                 "window_height_px": height,
-                **({"warmup_trials": WARMUP_TRIALS} if visual else {}),
+                **(
+                    {"warmup_trials": WARMUP_TRIALS}
+                    if visual
+                    else {"speech_end_source": SPEECH_END_SOURCE}
+                ),
             },
         },
         started_at=started_at,

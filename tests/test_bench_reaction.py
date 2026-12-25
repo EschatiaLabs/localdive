@@ -193,7 +193,10 @@ def test_run_reaction_spoken_variant() -> None:
         runner=runner,
         screen=lambda: dict(SCREEN),
     )
-    assert record["measurements"] == {"spoken_latency_ms": pytest.approx([350.0] * 5)}
+    # No speech is measured: Space stands in for the end of speech, so the name says so.
+    assert record["measurements"] == {"space_to_input_ms": pytest.approx([350.0] * 5)}
+    assert record["settings"]["flags"]["speech_end_source"] == "space_key"
+    assert "spoken_latency_ms" not in json.dumps(record)
     assert record["counts"] == {"trials": 5}
 
 
