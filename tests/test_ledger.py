@@ -443,6 +443,74 @@ def test_the_end_of_a_sentence_leaves_the_voice_timing(monkeypatch: pytest.Monke
     assert led.take_heard() is None
 
 
+@pytest.mark.parametrize("path", ["complete", "long pause", "push to talk", "too long"])
+def test_the_voice_clock_starts_at_the_end_of_the_speech_and_not_after_stt(
+    monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    # Audio arrives at real-time pace and the recognizer blocks for a while, as a real one does.
+    clock = Ticks(500.0)
+    led = Ledger(clock=clock)
+    monkeypatch.setattr(ledger, "default", led)
+    monkeypatch.setattr("localdive.voice.listener.time.monotonic", clock)
+    block = 512
+    stt = 0.4
+    spoken_until: list[float] = []
+
+    class Utterance:
+        def feed(self, samples: np.ndarray) -> str:
+            return "stop"
+
+        def text(self) -> str:
+            clock.tick(stt)
+            return "stop"
+
+    class Recognizer:
+        def begin(self) -> Utterance:
+            return Utterance()
+
+    class Detector:
+        def is_speech(self, samples: np.ndarray) -> bool:
+            clock.tick(block / 16_000)
+            loud = float(np.abs(samples).max()) > 0.05
+            if loud:
+                spoken_until.append(clock())
+            return loud
+
+        def reset(self) -> None:
+            pass
+
+    heard: list[str] = []
+    sentences = Sentences(
+        Recognizer(),
+        Detector(),
+        lambda kind, value: heard.append(kind),
+        hands_free=path != "push to talk",
+        complete=lambda text: path == "complete",
+    )
+    if path == "push to talk":
+        sentences.hold(True)
+        for _ in range(10):
+            sentences.feed(np.full(block, 0.1, dtype=np.float32))
+        sentences.hold(False)
+        for _ in range(20):
+            sentences.feed(np.full(block, 0.0, dtype=np.float32))
+    elif path == "too long":
+        # Speech that never stops is cut at the longest length, while it is still going on.
+        while "final" not in heard:
+            sentences.feed(np.full(block, 0.1, dtype=np.float32))
+    else:
+        for value, count in ((0.1, 10), (0.0, 40)):
+            for _ in range(count):
+                sentences.feed(np.full(block, value, dtype=np.float32))
+    assert "final" in heard
+    origin = led.take_heard()
+    assert origin is not None and origin.stt_start is not None
+    assert origin.zero == pytest.approx(spoken_until[-1], abs=0.04)
+    # stt_final starts after clock zero, and the recognizer time is not part of the clock.
+    assert origin.stt_start - origin.zero >= 0.0
+    assert origin.stt_final == pytest.approx(stt)
+
+
 def test_an_old_transcript_is_not_taken_for_a_new_request() -> None:
     clock = Ticks()
     led = Ledger(clock=clock)

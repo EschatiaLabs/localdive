@@ -71,6 +71,7 @@ class Sentences:
         self._partial = ""
         self._text: str | None = None
         self._quiet = 0.0
+        self._zero = 0.0
         self._length = 0.0
         self._stt_began = 0.0
         self._stt_seconds = 0.0
@@ -101,6 +102,7 @@ class Sentences:
         else:
             self._quiet += seconds
             if self._text is None and self._quiet >= PAUSE:
+                self._zero = self._speech_end()
                 self._text = self._timed_text()
                 if self._complete(self._text):
                     self._end()
@@ -138,6 +140,11 @@ class Sentences:
             self._partial = text
             self._on_event("partial", text)
 
+    def _speech_end(self) -> float:
+        # The quiet time is counted in audio, so the end of the speech is that long ago. It is
+        # taken before the recognizer runs, because that blocks this thread.
+        return time.monotonic() - self._quiet
+
     def _timed_text(self) -> str:
         assert self._utterance is not None
         self._stt_began = time.monotonic()
@@ -147,9 +154,11 @@ class Sentences:
 
     def _end(self) -> None:
         assert self._utterance is not None
-        text = self._timed_text() if self._text is None else self._text
-        # The quiet time is counted in audio, so the end of the speech is that long ago.
-        zero = time.monotonic() - self._quiet
+        if self._text is None:
+            zero = self._speech_end()
+            text = self._timed_text()
+        else:
+            zero, text = self._zero, self._text
         origin = ledger.Origin(zero, "spoken", self._quiet, self._stt_seconds, self._stt_began)
         ledger.default.heard(origin)
         self._utterance = None
