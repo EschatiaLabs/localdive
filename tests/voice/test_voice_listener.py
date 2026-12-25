@@ -11,6 +11,7 @@ from localdive.voice import listener as listener_module
 from localdive.voice.audio import AudioError
 from localdive.voice.echo import EchoFilter
 from localdive.voice.listener import Listener, Sentences
+from localdive.voice.wake import WakeGate
 
 BLOCK = 512
 SECOND = 16_000 / BLOCK
@@ -365,3 +366,41 @@ def test_listener_resets_silence_accumulator_on_mute_and_revive(
             events.get(timeout=0.05)
     finally:
         listener.close()
+
+
+@pytest.mark.parametrize("gap", [0.0, 60.0])
+def test_a_microphone_that_was_gone_needs_the_wake_word_again(
+    microphone: type[FakeMicrophone], monkeypatch: pytest.MonkeyPatch, gap: float
+) -> None:
+    class Spotter:
+        def hears(self, block: np.ndarray) -> float | None:
+            return 0.0 if block[0] > 0.8 else None
+
+        def reset(self) -> None:
+            pass
+
+    # The device timeout never strikes: after sleep the sound may go on at once.
+    monkeypatch.setattr(listener_module, "_DEVICE_TIMEOUT", 5.0)
+    now = [1000.0]
+    monkeypatch.setattr(listener_module.time, "time", lambda: now[0])
+    events: queue.SimpleQueue = queue.SimpleQueue()
+
+    def on_event(kind: str, value: object) -> None:
+        if kind != "level":
+            events.put((kind, value))
+
+    gate = WakeGate(Spotter(), "hey computer")
+    sentences = Sentences(FakeRecognizer(), FakeDetector(), on_event, wake=gate)
+    listener = Listener(sentences, on_event, EchoFilter())
+    device = microphone.made[0]
+    device.on_block(np.full(BLOCK, 0.9, dtype=np.float32))
+    assert events.get(timeout=1) == ("wake", "hey computer")
+    now[0] += gap
+    for value in [0.0] * 6 + [0.1] * 6 + [0.0] * 30:
+        device.on_block(np.full(BLOCK, value, dtype=np.float32))
+    listener.close()
+    listener._thread.join(2)
+    kinds = []
+    while not events.empty():
+        kinds.append(events.get()[0])
+    assert ("final" in kinds) is (gap == 0.0)

@@ -11,7 +11,7 @@ import pytest
 
 from localdive.voice import models, wake
 from localdive.voice.listener import Sentences
-from localdive.voice.wake import KeywordSpotter, WakeError, WakeGate, phones
+from localdive.voice.wake import KeywordSpotter, PhraseError, WakeGate, phones
 
 BLOCK = 512
 SECOND = 16_000 / BLOCK
@@ -58,11 +58,22 @@ class FakeRecognizer:
 
 
 class FakeSpotter:
-    def __init__(self) -> None:
-        self.resets = 0
+    """Spots the phrase ``delay`` blocks after its last one, like the real model."""
 
-    def hears(self, block: np.ndarray) -> bool:
-        return round(float(block[0]), 2) == WAKE
+    def __init__(self, delay: int = 0) -> None:
+        self.resets = 0
+        self.delay = delay
+        self.since: int | None = None
+
+    def hears(self, block: np.ndarray) -> float | None:
+        if round(float(block[0]), 2) == WAKE:
+            self.since = 0
+        elif self.since is not None:
+            self.since += 1
+        if self.since != self.delay:
+            return None
+        self.since = None
+        return self.delay * BLOCK / 16_000
 
     def reset(self) -> None:
         self.resets += 1
@@ -71,9 +82,9 @@ class FakeSpotter:
 class Ear:
     """Sentences behind a wake word, with a script of sounds as in test_voice_listener."""
 
-    def __init__(self, **options: object) -> None:
+    def __init__(self, delay: int = 0, **options: object) -> None:
         self.events: list[tuple[str, object]] = []
-        self.spotter = FakeSpotter()
+        self.spotter = FakeSpotter(delay)
         self.gate = WakeGate(self.spotter, "hey computer", window=2.0)
         self.recognizer = FakeRecognizer()
         self.sentences = Sentences(
@@ -140,11 +151,57 @@ def test_silence_after_the_wake_word_is_a_misfire_kept_in_memory() -> None:
     assert not ear.gate.open
 
 
-def test_noise_after_the_wake_word_is_a_misfire() -> None:
+def test_only_noise_after_the_wake_word_is_a_misfire() -> None:
     ear = Ear()
-    ear.say(WAKE, 0.4).say(0.45, 0.2).quiet(1)
+    ear.say(WAKE, 0.4).say(0.45, 0.2).quiet(3)
     assert ear.of("final") == [""]
     assert [misfire.reason for misfire in ear.gate.misfires] == ["only noise followed it"]
+    assert not ear.gate.open
+
+
+def test_a_cough_does_not_use_up_the_wake_word() -> None:
+    ear = Ear()
+    ear.say(WAKE, 0.4).say(0.45, 0.1).quiet(1).say(0.1).say(0.2).quiet(1)
+    assert ear.of("final") == ["", "open the"]
+    assert not ear.gate.misfires
+    assert not ear.gate.open
+
+
+def test_noise_that_goes_on_does_not_keep_the_gate_open() -> None:
+    ear = Ear()
+    ear.say(WAKE, 0.4).say(0.45, 3).quiet(1).say(0.1).quiet(1)
+    assert ear.of("final") == [""]
+    assert not ear.gate.open
+
+
+def test_a_misfire_is_logged_where_the_user_sees_it(caplog: pytest.LogCaptureFixture) -> None:
+    Ear().say(WAKE, 0.4).quiet(2.5)
+    assert [record.levelname for record in caplog.records] == ["WARNING"]
+    assert "'hey computer' was heard, but nothing was said after it" in caplog.text
+
+
+@pytest.mark.parametrize("noise", [0.0, 0.45])
+def test_a_misfire_keeps_the_sound_of_the_wake_word(noise: float) -> None:
+    ear = Ear()
+    ear.gate = ear.sentences._wake = WakeGate(ear.spotter, "hey computer", window=8.0)
+    ear.quiet(5).say(WAKE, BLOCK / 16_000).quiet(5).say(noise, 0.2).quiet(5)
+    (misfire,) = ear.gate.misfires
+    assert misfire.audio[-1] == np.float32(WAKE)
+    assert wake.KEPT <= misfire.audio.size / 16_000 < wake.KEPT + 0.1
+
+
+def test_a_request_without_a_pause_keeps_its_first_word() -> None:
+    ear = Ear(delay=11)
+    ear.quiet(1).say(WAKE, BLOCK / 16_000).say(0.1, 0.2).say(0.2).say(0.3).quiet(1)
+    assert ear.of("final") == ["open the mail"]
+
+
+@pytest.mark.parametrize("delay", [2, 11])
+def test_the_end_of_the_phrase_is_not_the_request(delay: int) -> None:
+    ear = Ear(delay=delay)
+    ear.quiet(1).say(WAKE, BLOCK / 16_000).say(0.3, 0.2).quiet(1).say(0.1).quiet(1)
+    assert ear.of("final") == ["open"]
+    assert not ear.gate.misfires
 
 
 def test_a_misfire_keeps_a_few_seconds_of_sound_and_a_few_misfires() -> None:
@@ -224,7 +281,7 @@ def test_a_phrase_the_model_cannot_say_is_rejected(
     tmp_path: Path, phrase: str, message: str
 ) -> None:
     lexicon, tokens = _model(tmp_path)
-    with pytest.raises(WakeError, match=message):
+    with pytest.raises(PhraseError, match=message):
         phones(phrase, lexicon, tokens)
 
 
@@ -270,6 +327,9 @@ def test_the_spotter_gets_the_phones_and_the_small_quick_files(
             found, self.found = self.found, ""
             return found
 
+        def timestamps(self, stream: Stream) -> list[float]:
+            return []
+
         def reset_stream(self, stream: Stream) -> None:
             seen["reset"] = True
 
@@ -282,9 +342,9 @@ def test_the_spotter_gets_the_phones_and_the_small_quick_files(
     assert str(seen["joiner"]).endswith("chunk-16-left-64.int8.onnx")
     assert not Path(str(seen["keywords_file"])).exists()
     block = np.zeros(BLOCK, np.float32)
-    assert spotter.hears(block) is False
+    assert spotter.hears(block) is None
     spotter._spotter.ready = 1
-    assert spotter.hears(block) is True
+    assert spotter.hears(block) == wake.USUAL_DELAY
     assert seen["reset"]
 
 
@@ -306,7 +366,11 @@ def _samples(name: str) -> np.ndarray:
 
 def _times(spotter: KeywordSpotter, samples: np.ndarray) -> list[float]:
     blocks = range(samples.size // BLOCK)
-    return [i * BLOCK / 16_000 for i in blocks if spotter.hears(samples[i * BLOCK :][:BLOCK])]
+    return [
+        i * BLOCK / 16_000
+        for i in blocks
+        if spotter.hears(samples[i * BLOCK :][:BLOCK]) is not None
+    ]
 
 
 @pytest.mark.skipif(_folder() is None, reason="the keyword model is not downloaded")
@@ -317,3 +381,16 @@ def test_the_real_model_hears_the_phrase_once_and_not_other_speech() -> None:
     assert len(heard) == 1
     assert 1.5 < heard[0] < 3.0, "after the phrase, before the sentence is over"
     assert _times(KeywordSpotter(folder, "hey computer"), _samples("wake_none.wav")) == []
+
+
+@pytest.mark.skipif(_folder() is None, reason="the keyword model is not downloaded")
+def test_the_real_model_tells_when_the_phrase_ended() -> None:
+    folder = _folder()
+    assert folder is not None
+    spotter, samples = KeywordSpotter(folder, "hey computer"), _samples("wake_hey_computer.wav")
+    for i in range(samples.size // BLOCK):
+        late = spotter.hears(samples[i * BLOCK :][:BLOCK])
+        if late is not None:
+            break
+    assert late is not None
+    assert (i + 1) * BLOCK / 16_000 - late == pytest.approx(1.76, abs=0.15)

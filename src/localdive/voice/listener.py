@@ -29,6 +29,8 @@ PAUSE = 0.35
 """Silence that ends a sentence which is known to be complete, such as "stop"."""
 LONG_PAUSE = 0.8
 """Silence that ends every other sentence."""
+WAKE_TAIL = 0.35
+"""Speech that goes on this long after the wake word is a request, not the end of the phrase."""
 LONGEST = 30.0
 """A longer sentence is cut."""
 SILENT_RMS = 1e-6
@@ -84,11 +86,15 @@ class Sentences:
         self._length = 0.0
         self._stt_began = 0.0
         self._stt_seconds = 0.0
+        self._voiced = 0.0
+        self._since_wake = 0.0
+        self._phrase_over = False
 
     def feed(self, block: np.ndarray) -> None:
         loudness = _rms(block)
         self._on_event("level", loudness)
         speech = self._detector.is_speech(block)
+        self._voiced = self._voiced + block.size / SAMPLE_RATE if speech else 0.0
         if self._utterance is None:
             self._before.append(block)
             _keep(self._before, BEFORE)
@@ -132,17 +138,33 @@ class Sentences:
         self._utterance = None
         self._before.clear()
         self._detector.reset()
+        self.sleep()
+
+    def sleep(self) -> None:
+        """Wait for the wake word again, for example because the microphone was gone."""
         if self._wake is not None:
             self._wake.close()
 
     def _wait_for_wake(self, block: np.ndarray, speech: bool) -> None:
         assert self._wake is not None
         if not self._wake.open:
-            if self._wake.hears(block):
-                # The sentence starts after the wake word, which is not part of it.
+            late = self._wake.hears(block)
+            if late is None:
+                return
+            # The wake word is spotted a little late. What was said since then is the request.
+            _keep(self._before, late)
+            self._since_wake = late
+            self._phrase_over = not speech or self._voiced < late
+            self._on_event("wake", self._wake.phrase)
+        elif not self._wake.waits(block):
+            return
+        else:
+            self._since_wake += block.size / SAMPLE_RATE
+            if not speech and not self._phrase_over:
+                self._phrase_over = True
                 self._before.clear()
-                self._on_event("wake", self._wake.phrase)
-        elif self._wake.waits(block) and speech:
+        if speech and (self._phrase_over or self._since_wake >= WAKE_TAIL):
+            self._phrase_over = True
             self._begin()
 
     def _begin(self) -> None:
@@ -178,7 +200,7 @@ class Sentences:
         ledger.default.heard(origin)
         self._utterance = None
         if self._wake is not None and self._hands_free:
-            self._wake.sentence(text)
+            self._wake.sentence(text, self._length)
         self._on_event("final", text)
 
 
@@ -210,6 +232,7 @@ class Listener:
         self._lost = False
         self._silent_seconds = 0.0
         self._silent_mic = False
+        self._block_at = 0.0
         self._microphone.open()
         self._thread = threading.Thread(target=self._run, name="localdive-listener", daemon=True)
         self._thread.start()
@@ -232,6 +255,11 @@ class Listener:
         self._inbox.put(None)
 
     def _on_block(self, block: np.ndarray) -> None:
+        # The wall clock also counts while the computer sleeps.
+        now = time.time()
+        if now - self._block_at > _DEVICE_TIMEOUT:
+            self._inbox.put(self._sentences.sleep)
+        self._block_at = now
         self._inbox.put((block, self._echo.reference(block.size)))
 
     def _reset_silence(self, *, notify: bool = False) -> None:
