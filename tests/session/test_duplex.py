@@ -710,6 +710,36 @@ def test_a_spoken_question_does_not_answer_a_confirmation() -> None:
         assert backend.choices == ["Allow"]
 
 
+@pytest.mark.parametrize("said", ["really, yes", "yes please?"])
+def test_a_question_during_a_confirmation_is_told_to_answer_yes_or_no(said: str) -> None:
+    backend = FakeBackend(route="act")
+    backend.question = ("Delete the file?", ["Allow", "Deny"])
+    with live(backend) as (session, log, _):
+        session.submit_text("Delete it")
+        assert wait_for(lambda: bool(log.of("confirm.request")))
+        session.submit_text(said)
+
+        assert wait_for(lambda: bool(log.of("notice")))
+        assert [(n["code"], n["message"]) for n in log.of("notice")] == [
+            ("answer_yes_or_no", "Please answer yes or no.")
+        ]
+        assert backend.choices == [] and log.of("confirm.closed") == []
+        session.submit_text("yes")
+        assert wait_for(lambda: log.statuses() == ["completed"])
+        assert backend.choices == ["Allow"]
+
+
+def test_a_confirmation_nobody_answers_ends_as_a_no() -> None:
+    backend = FakeBackend(route="act")
+    backend.question = ("Delete the file?", ["Allow", "Deny"])
+    with live(backend, question_timeout=0.3) as (session, log, _):
+        session.submit_text("Delete it")
+        assert wait_for(lambda: bool(log.of("confirm.request")))
+
+        assert wait_for(lambda: backend.choices == [""])
+        assert wait_for(lambda: [d["choice"] for d in log.of("confirm.closed")] == [""])
+
+
 def test_a_confirmation_can_be_clicked_and_a_cancel_closes_it() -> None:
     backend = FakeBackend(route="act")
     backend.question = ("Delete the file?", ["Allow", "Deny"])
