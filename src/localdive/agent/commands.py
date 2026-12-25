@@ -368,6 +368,8 @@ class _Language:
             or self.by_it.search(plain)
             or re.search("[,;]", plain)
             or (self.code == "ja" and _JA_BAD_NAME.search(plain))
+            # "Chrome'da Ayarlar" is Ayarlar in Chrome, not a control with that whole name.
+            or (self.code == "tr" and re.search(r"\w'[dt][ae](?:ki)? ", plain))
         ):
             return None
         if split := self.and_.search(plain):

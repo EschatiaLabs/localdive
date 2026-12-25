@@ -441,6 +441,13 @@ ona tıkla
 her şeyi sil
 Tamam'a tıklama
 Ayarlar'ı açma
+Spotify'da sonraki şarkıya geç
+youtube'da lofi aç
+Chrome'da Ayarlar'ı aç
+Ayarlar'da wifi'yi kapat
+Word'de Kaydet'e tıkla
+Chrome'daki Geri'ye tıkla
+WhatsApp'ta Ahmet'e merhaba yaz
 düğmeye tıkla
 5 dakikaya alarm kur
 yapılacaklara süt al ekle
