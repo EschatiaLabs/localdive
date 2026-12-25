@@ -279,6 +279,63 @@ def test_an_old_log_without_a_version_loads(tmp_path: Path) -> None:
     assert summary["tasks"][0]["stages"]["capture"]["count"] == 1
 
 
+def test_a_span_of_a_newer_schema_is_skipped(tmp_path: Path) -> None:
+    path = tmp_path / "actions.jsonl"
+    now = {"v": 1, "kind": "span", "task": "a", "name": "capture", "t": 0.1, "dur": 0.2}
+    newer = {**now, "v": ledger.SCHEMA_VERSION + 1}
+    path.write_text(f"{json.dumps(now)}\n{json.dumps(newer)}\n", encoding="utf-8")
+    assert ledger.load(path) == [now]
+
+
+def test_fields_cannot_overwrite_the_keys_of_a_span(tmp_path: Path) -> None:
+    led, clock, path = made(tmp_path)
+    with led.task() as name:
+        clock.tick(0.5)
+        with led.span("capture", t=99, dur=99, task="other", kind="x", v=9, n=7):
+            clock.tick(0.25)
+    capture = next(item for item in spans_of(path) if item["name"] == "capture")
+    assert (capture["task"], capture["t"], capture["dur"], capture["n"]) == (name, 0.5, 0.25, 1)
+    assert (capture["kind"], capture["v"]) == ("span", ledger.SCHEMA_VERSION)
+
+
+def test_task_ids_of_two_processes_differ() -> None:
+    import os
+
+    led = Ledger(wall=lambda: 0.0)
+    with led.task() as name:
+        pass
+    assert name is not None and str(os.getpid()) in name
+
+
+def test_the_log_is_written_without_holding_the_lock(tmp_path: Path) -> None:
+    import io
+    import threading
+
+    led = Ledger()
+    free: list[bool] = []
+
+    class Log:
+        parent = tmp_path
+
+        def open(self, *args: Any, **kwargs: Any) -> io.StringIO:
+            def other() -> None:
+                got = led._lock.acquire(timeout=1)
+                free.append(got)
+                if got:
+                    led._lock.release()
+
+            thread = threading.Thread(target=other)
+            thread.start()
+            thread.join()
+            return io.StringIO()
+
+    unused: Any = Log()
+    led.path = unused
+    with led.task():
+        pass
+    assert free == [True]
+
+
 def test_a_missing_log_is_an_empty_one(tmp_path: Path) -> None:
     assert ledger.load(tmp_path / "none.jsonl") == []
     assert "No timed tasks" in ledger.render(ledger.summarize([]))[0]

@@ -9,6 +9,7 @@ a typed or API one. Set ledger = false in the configuration to record and write 
 import contextvars
 import json
 import math
+import os
 import threading
 import time
 from collections import deque
@@ -141,7 +142,8 @@ class Ledger:
                 now = self._clock()
                 self._next += 1
                 stamp = time.strftime("%Y%m%dT%H%M%S", time.gmtime(self._wall()))
-                self._task = f"{stamp}-{self._next}"
+                # The process id keeps the tasks of two processes that share a log apart.
+                self._task = f"{stamp}-{os.getpid()}-{self._next}"
                 self._zero = origin.zero if origin is not None else now
                 self._counts, self._lines = {}, []
                 self._origin = origin or Origin(now)
@@ -150,10 +152,14 @@ class Ledger:
         try:
             yield name
         finally:
+            done = None
             with self._lock:
                 self._depth -= 1
                 if self._depth == 0 and self._task is not None:
-                    self._finish()
+                    done = self._finish()
+            # The disk write is outside the lock, so other threads do not wait for it.
+            if done is not None:
+                _write(*done)
 
     def _begin_voice(self, origin: Origin, now: float) -> None:
         if origin.kind != "spoken":
@@ -165,26 +171,18 @@ class Ledger:
             start = origin.stt_start if origin.stt_start is not None else origin.zero
             self._emit("stt_final", start, origin.stt_final, {})
 
-    def _finish(self) -> None:
+    def _finish(self) -> tuple[list[dict[str, Any]], Path] | None:
+        """End the task. Returns the lines to write and where, if there is a log."""
         if not self.enabled:
             # The flag can be turned off inside a task, when the first call builds the runtime.
             self._task, self._lines = None, []
-            return
+            return None
         end = self._clock()
         self._emit("task_total", self._zero, end - self._zero, {"origin": self._origin.kind})
         lines, path = self._lines, self.path
         self._task, self._lines = None, []
         self.recent.extend(lines)
-        if path is None:
-            return
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            text = "".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines)
-            with path.open("a", encoding="utf-8") as handle:
-                handle.write(text)
-        except OSError:
-            # A log that cannot be written must not stop the task.
-            pass
+        return None if path is None else (lines, path)
 
     # Spans
 
@@ -227,34 +225,46 @@ class Ledger:
         if self._task is None or not self.enabled:
             return
         number = self._counts[name] = self._counts.get(name, 0) + 1
-        self._lines.append(
-            {
-                "v": SCHEMA_VERSION,
-                "kind": "span",
-                "task": self._task,
-                "name": name,
-                "t": round(start - self._zero, 6),
-                "dur": round(max(dur, 0.0), 6),
-                "n": number,
-                **fields,
-            }
-        )
+        line = {
+            "v": SCHEMA_VERSION,
+            "kind": "span",
+            "task": self._task,
+            "name": name,
+            "t": round(start - self._zero, 6),
+            "dur": round(max(dur, 0.0), 6),
+            "n": number,
+        }
+        # A field of a stage never replaces one of the keys that every span has.
+        self._lines.append({**line, **{k: v for k, v in fields.items() if k not in line}})
 
     # What the microphone heard, kept until the request that it became is made
 
     def heard(self, origin: Origin) -> None:
         if self.enabled:
-            self._heard = origin, self._clock()
+            with self._lock:
+                self._heard = origin, self._clock()
 
     def take_heard(self) -> Origin | None:
         """The speech that the last transcript came from, once. None when it is not recent."""
-        heard, self._heard = self._heard, None
+        with self._lock:
+            heard, self._heard = self._heard, None
         if heard is None or self._clock() - heard[1] > _STALE_HEARD:
             return None
         return heard[0]
 
     def now(self) -> float:
         return self._clock()
+
+
+def _write(lines: list[dict[str, Any]], path: Path) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        text = "".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(text)
+    except OSError:
+        # A log that cannot be written must not stop the task.
+        pass
 
 
 def _merge(target: dict[str, Any], fields: dict[str, Any]) -> None:
@@ -392,7 +402,10 @@ def percentile(values: Sequence[float], fraction: float) -> float | None:
 
 
 def load(path: Path) -> list[dict[str, Any]]:
-    """The spans of a log. Lines of actions, lines that are not JSON and unknown fields are fine."""
+    """The spans of a log. Lines of actions, lines that are not JSON and unknown fields are fine.
+
+    A span of a newer schema version is skipped, because its fields may mean something else.
+    """
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -403,7 +416,12 @@ def load(path: Path) -> list[dict[str, Any]]:
             record = json.loads(line)
         except ValueError:
             continue
-        if isinstance(record, dict) and record.get("kind") == "span" and "name" in record:
+        if (
+            isinstance(record, dict)
+            and record.get("kind") == "span"
+            and "name" in record
+            and record.get("v", SCHEMA_VERSION) == SCHEMA_VERSION
+        ):
             spans.append(record)
     return spans
 
