@@ -10,14 +10,52 @@ from localdive.overlay.confirm import ConfirmCard, InlineConfirm, spoken_answer
     ("text", "expected"),
     [
         ("yes", True),
+        ("Yes.", True),
+        ("yeah do it", True),
+        ("go ahead", True),
         ("allow it", True),
+        ("yes please", True),
+        ("you sure?", None),
+        ("are you sure", None),
+        ("really", None),
+        ("should I send it", None),
+        ("do you want me to", None),
+        ("is that right", None),
+        ("sure", None),
+        ("ok", None),
+        ("okay go", None),
+        ("go", None),
         ("no", False),
         ("cancel that", False),
+        ("no yes", False),
+        ("yes stop", False),
+        ("yes but wait", None),
+        ("send it?", None),
+        ("yes?", None),
+        ("no?", False),
+        ("are you sure, no", False),
+        ("don\u2019t", False),
+        ("", None),
+        ("   ", None),
         ("what time is it", None),
+        ("well I think that yes is what I would say here", None),
     ],
 )
 def test_spoken_answer(text: str, expected: bool | None) -> None:
+    # Cases follow the voice verdict cases in OnlyTerp/TerpPilot (Apache-2.0).
     assert spoken_answer(text) is expected
+
+
+def test_a_typed_y_or_n_still_answers_the_standalone_card(qapp) -> None:
+    allowed = ConfirmCard("Send?", timeout=5.0)
+    allowed.show_card()
+    QTest.keyClick(allowed, Qt.Key.Key_Y)
+    assert allowed.result is True
+
+    denied = ConfirmCard("Send?", timeout=5.0)
+    denied.show_card()
+    QTest.keyClick(denied, Qt.Key.Key_N)
+    assert denied.result is False
 
 
 def test_inline_confirm_supports_arbitrary_options(qapp) -> None:
