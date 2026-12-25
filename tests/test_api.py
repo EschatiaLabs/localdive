@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -999,6 +1000,7 @@ def test_a_task_scoped_to_an_app_without_a_window_does_nothing_and_names_it(
 
 
 _PERSON_ASKED_ELSEWHERE = """
+import os
 import sys
 from localdive import api
 from localdive.safety import question
@@ -1006,15 +1008,30 @@ from localdive.safety import question
 question.user_runtime_dir = lambda *args, **kwargs: sys.argv[1]
 with api._question_open():
     print("open", flush=True)
-    sys.stdin.readline()
+    if sys.stdin.readline().strip() == "die":
+        # Ends with the question still open, as a crash or a kill would.
+        os._exit(1)
 """
 
 
-def _asking_process(folder: Path) -> "subprocess.Popen[str]":
+# Runs the rest of its command line as a child and waits for it, like the python.exe of a
+# venv on Windows.
+_LAUNCHER = """
+import subprocess
+import sys
+
+sys.exit(subprocess.call(sys.argv[1:], stdin=sys.stdin, stdout=sys.stdout))
+"""
+
+
+def _asking_process(folder: Path, launcher: bool = False) -> "subprocess.Popen[str]":
     source = str(Path(api.__file__).parents[1])
     env = {**os.environ, "PYTHONPATH": os.pathsep.join([source, os.environ.get("PYTHONPATH", "")])}
+    command = [sys.executable, "-c", _PERSON_ASKED_ELSEWHERE, str(folder)]
+    if launcher:
+        command = [sys.executable, "-c", _LAUNCHER, *command]
     child = subprocess.Popen(
-        [sys.executable, "-c", _PERSON_ASKED_ELSEWHERE, str(folder)],
+        command,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
@@ -1057,9 +1074,17 @@ def test_a_question_left_by_a_process_that_died_refuses_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     desk = desktop_runtime(tmp_path, monkeypatch)
-    child = _asking_process(question.folder())
-    child.kill()
-    child.wait(10)
+    # On Windows sys.executable is a launcher and the interpreter that holds the question runs
+    # as its child, so a kill would leave the question open. The asker ends itself instead.
+    child = _asking_process(question.folder(), launcher=True)
+    assert child.stdin is not None
+    child.stdin.write("die\n")
+    child.stdin.close()
+    assert child.wait(10) == 1
+    # Windows may release the locks of an ended process a moment later.
+    deadline = time.monotonic() + 5
+    while question.open_elsewhere() and time.monotonic() < deadline:
+        time.sleep(0.05)
 
     assert api.click(target="OK")["ok"]
     assert desk.input() == [("left", "OK")]
