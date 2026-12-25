@@ -999,7 +999,69 @@ Wordにこんにちはと入力して
 プライバシーのタブを閉じて
 """
 
-TABLES = (ENGLISH, TURKISH, GERMAN, SPANISH, FRENCH, ITALIAN, PORTUGUESE, JAPANESE)
+KOREAN = """
+설정 열어                                         => open 설정
+설정 열어주세요                                   => open 설정
+설정을 열어                                       => open 설정
+파이어폭스 실행해줘                               => open 파이어폭스
+Firefox 열어                                      => open Firefox
+calculator 열어요                                 => open calculator
+example.com 가                                    => go to https://example.com
+example.com 으로 이동해                           => go to https://example.com
+유튜브에서 고양이 검색해                          => go to https://www.youtube.com/results?search_query=%EA%B3%A0%EC%96%91%EC%9D%B4
+구글에서 날씨 검색                                => go to https://www.google.com/search?q=%EB%82%A0%EC%94%A8
+엔터 눌러                                         => press enter
+엔터키 눌러주세요                                 => press enter
+Ctrl+C 눌러                                       => press ctrl+c
+Tab 3번 눌러                                      => press tab 3 times
+ESC 눌러                                          => press esc
+7 눌러                                            => press 7
+확인 클릭                                         => click 확인
+확인을 클릭해                                     => click 확인
+확인 클릭해줘                                     => click 확인
+저장 버튼 클릭                                    => click 저장 버튼
+확인 더블클릭                                     => double click 확인
+확인 두 번 눌러                                   => double click 확인
+바탕화면 우클릭                                   => right click 바탕화면
+다음 3번 클릭                                     => click 다음 | click 다음 | click 다음
+파이어폭스 닫아                                   => close 파이어폭스
+창 닫아                                           => close the window
+창 최소화해                                       => minimize the window
+파이어폭스로 전환해                               => switch to 파이어폭스
+프라이버시 탭 전환                                => switch to 프라이버시 탭
+안녕하세요 입력해                                 => type "안녕하세요"
+검색창에 고양이 입력해                            => type "고양이" into 검색창
+이름창에 에이다 입력                              => type "에이다" into 이름창
+아래로 스크롤                                     => scroll down 5
+위쪽으로 스크롤                                   => scroll up 5
+맨 아래로 스크롤                                  => scroll to the bottom
+맨 위로 스크롤                                    => scroll to the top
+3초 기다려                                        => wait 3 seconds
+3분 기다려                                        => wait 180 seconds
+뒤로 가                                           => go back
+복사해                                            => press mod+c
+붙여넣어                                          => press mod+v
+저장해                                            => press Save or mod+s
+다크 모드 켜                                      => turn on 다크 모드
+블루투스 꺼                                       => turn off 블루투스
+설정 열고 확인 클릭                               => open 설정 | click 확인
+확인 클릭하고 설정 열어                           => click 확인 | open 설정
+확인 3번 클릭하고 저장                            => click 확인 | click 확인 | click 확인 | press 저장 or mod+s
+"""
+
+KOREAN_NONE = """
+날씨 어때?
+시 써줘
+확인 클릭하지 마
+버튼 클릭해
+설정 어떻게 열어요?
+버튼 누르지 마
+아래로 스크롤하지 마
+안녕
+고마워
+"""
+
+TABLES = (ENGLISH, TURKISH, GERMAN, SPANISH, FRENCH, ITALIAN, PORTUGUESE, JAPANESE, KOREAN)
 UNCLEAR = (
     ENGLISH_NONE,
     TURKISH_NONE,
@@ -1009,6 +1071,7 @@ UNCLEAR = (
     ITALIAN_NONE,
     PORTUGUESE_NONE,
     JAPANESE_NONE,
+    KOREAN_NONE,
 )
 CASES = [
     tuple(part.strip() for part in line.split(" => "))
