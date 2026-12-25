@@ -1,7 +1,8 @@
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, QPointF, Qt
+from PySide6.QtGui import QKeyEvent, QMouseEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QLabel, QStyle
+from PySide6.QtWidgets import QApplication, QLabel, QStyle
 
 from localdive.overlay.confirm import ConfirmCard, InlineConfirm, spoken_answer
 
@@ -116,3 +117,58 @@ def test_standalone_confirm_keeps_allow_deny_and_timeout_behavior(qapp, pump) ->
     timed_out.show_card()
     pump(0.3)
     assert timed_out.result is False
+
+
+def _synthetic_key(widget, key: Qt.Key) -> None:
+    """A key sent from inside the program. A real key press arrives spontaneous."""
+    event = QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier)
+    assert not event.spontaneous()
+    QApplication.sendEvent(widget, event)
+
+
+def test_a_key_sent_by_the_program_never_answers_the_inline_question(qapp) -> None:
+    widget = InlineConfirm("r1", "Send?", ["Allow", "Deny"])
+    answers: list[tuple[str, str]] = []
+    widget.answered.connect(lambda response_id, choice: answers.append((response_id, choice)))
+
+    _synthetic_key(widget, Qt.Key.Key_Return)
+    _synthetic_key(widget, Qt.Key.Key_Escape)
+    assert answers == [] and not widget.resolved
+
+    QTest.keyClick(widget, Qt.Key.Key_Return)
+    assert answers == [("r1", "Allow")]
+
+
+def test_a_click_sent_by_the_program_never_answers_the_inline_question(qapp) -> None:
+    widget = InlineConfirm("r1", "Send?", ["Allow", "Deny"])
+    widget.show()
+    answers: list[tuple[str, str]] = []
+    widget.answered.connect(lambda response_id, choice: answers.append((response_id, choice)))
+    button = widget.buttons[0]
+    center = button.rect().center()
+
+    for kind in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease):
+        event = QMouseEvent(
+            kind,
+            QPointF(center),
+            QPointF(button.mapToGlobal(center)),
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        assert not event.spontaneous()
+        QApplication.sendEvent(button, event)
+    assert answers == [] and not widget.resolved
+
+    QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+    assert answers == [("r1", "Allow")]
+
+
+def test_a_key_sent_by_the_program_never_answers_the_standalone_card(qapp) -> None:
+    card = ConfirmCard("Send?", timeout=5.0)
+    card.show_card()
+
+    _synthetic_key(card, Qt.Key.Key_Return)
+    _synthetic_key(card, Qt.Key.Key_Y)
+
+    assert card.result is None and not card.resolved

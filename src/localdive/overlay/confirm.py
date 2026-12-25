@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import QEventLoop, QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QEventLoop, QObject, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QCursor, QGuiApplication, QPainter
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
@@ -69,6 +69,19 @@ def spoken_answer(text: str) -> bool | None:
     return True if found and all(word in _POLITE_WORDS for word in rest) else None
 
 
+# Input that a person made arrives from the window system and is spontaneous. An event that
+# the program built itself, with sendEvent or postEvent, never answers a question.
+_INPUT_EVENTS = frozenset(
+    {
+        QEvent.Type.KeyPress,
+        QEvent.Type.KeyRelease,
+        QEvent.Type.MouseButtonPress,
+        QEvent.Type.MouseButtonRelease,
+        QEvent.Type.MouseButtonDblClick,
+    }
+)
+
+
 def _color(color) -> str:
     return f"rgba({color.red()},{color.green()},{color.blue()},{color.alpha()})"
 
@@ -119,6 +132,7 @@ class InlineConfirm(QWidget):
             button.setObjectName("confirmPrimary" if index == 0 else "confirmSecondary")
             button.setAccessibleName(display_option)
             button.clicked.connect(lambda checked=False, value=option: self.choose(value))
+            button.installEventFilter(self)
             self.buttons.append(button)
             buttons.addWidget(button)
         buttons.addStretch(1)
@@ -140,7 +154,12 @@ class InlineConfirm(QWidget):
         self.resolved = True
         self.answered.emit(self.response_id, choice)
 
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        return event.type() in _INPUT_EVENTS and not event.spontaneous()
+
     def keyPressEvent(self, event) -> None:  # noqa: N802
+        if not event.spontaneous():
+            return
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self.choose(self.options[0])
             return
@@ -278,6 +297,8 @@ class ConfirmCard(QWidget):
             self.deny()
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
+        if not event.spontaneous():
+            return
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self.allow()
         elif event.key() == Qt.Key.Key_Escape:

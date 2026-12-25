@@ -337,6 +337,54 @@ def test_risky_action_is_refused_without_confirmation(
     assert desk.input() == []
 
 
+def test_no_call_can_act_or_answer_while_a_question_waits_for_the_person(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every MCP tool calls one of these functions, so what they cannot do here, no tool can."""
+    desk = desktop_runtime(tmp_path, monkeypatch)
+    asked, answer = threading.Event(), threading.Event()
+    verdict: list[bool] = []
+
+    def person(prompt: str) -> bool:
+        asked.set()
+        assert answer.wait(5)
+        return verdict[0]
+
+    outcome: list[dict[str, Any]] = []
+
+    def first_task() -> None:
+        with api._with_task_confirmer(person):
+            outcome.append(api.click(target="Send"))
+
+    worker = threading.Thread(target=first_task)
+    worker.start()
+    assert asked.wait(5)
+
+    calls = [
+        lambda: api.press_keys(["enter"]),
+        lambda: api.click(target="OK"),
+        lambda: api.click(x=30, y=60),
+        lambda: api.type_text("yes", enter=True),
+        lambda: api.open("Settings"),
+        lambda: api.scroll("down"),
+        lambda: api.run_task("Click OK"),
+    ]
+    results = [call() for call in calls]
+
+    assert [(r["ok"], r["code"]) for r in results] == [(False, "waiting")] * len(calls)
+    assert all("waiting for the person" in r["error"] for r in results)
+    assert desk.input() == []
+    assert worker.is_alive() and outcome == []
+
+    verdict.append(False)
+    answer.set()
+    worker.join(5)
+
+    assert outcome[0]["code"] == "declined"
+    assert desk.input() == []
+    assert api.click(target="OK")["ok"]
+
+
 def test_allow_risky_in_the_configuration_asks_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

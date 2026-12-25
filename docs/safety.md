@@ -34,6 +34,14 @@ For `localdive do`, a terminal asks for confirmation when the overlay is absent.
 
 An overlay confirmation allows with Enter or "yes". Escape, "no" or timeout denies it. Denial is the default when no confirmation path exists.
 
+A spoken answer allows only when it is a short, explicit yes such as "yes", "yeah do it" or "go ahead". A question never allows, so "you sure?" asks again. Words like "ok" and "sure" alone are acknowledgements and do not allow. Any "no" in the utterance denies.
+
+A yes belongs to the screen it was given for. When a confirmation is shown, localdive remembers the active window and a picture of it. After the yes it looks again before sending any input. If another window is in front, or more than 2 percent of the window changed (blinking carets, clocks and small animations stay below that), the yes is dropped, the action log records `approval_dropped`, and the question is asked once more. If the screen changes again, the task stops without acting.
+
+While a question waits for you, every other call that would send input, including MCP tool calls, is refused. No MCP tool can answer a question. Inside the overlay, keys and clicks that the program builds itself do not answer a question.
+
+localdive cannot tell input from a real keyboard or mouse from input that another program sends through the system, such as XTEST on X11, SendInput on Windows or synthetic events on macOS. Those look the same to the toolkit. Another program with that access can answer a question, so keep untrusted programs off the desktop you run localdive on.
+
 ## Dry run
 
 ```sh
