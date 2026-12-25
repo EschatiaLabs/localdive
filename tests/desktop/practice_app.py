@@ -5,6 +5,7 @@ Usage: python practice_app.py STATE_FILE [--screen NAME] [--lang en|tr|de] [--se
 """
 
 import argparse
+import contextlib
 import json
 import os
 import sys
@@ -565,6 +566,16 @@ class Window(QMainWindow):
                 time.sleep(0.01)
 
 
+def _activate_macos() -> None:
+    """Bring this process in front of other windows on macOS."""
+    if sys.platform != "darwin":
+        return
+    with contextlib.suppress(Exception):
+        from AppKit import NSRunningApplication
+
+        NSRunningApplication.currentApplication().activateWithOptions_(2)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("state_file", type=Path)
@@ -586,8 +597,13 @@ def main() -> None:
     window.show()
     window.raise_()
     window.activateWindow()
+    _activate_macos()
 
     def start() -> None:
+        if not window.isActiveWindow():
+            window.raise_()
+            window.activateWindow()
+            _activate_macos()
         window.ready = True
         window.save()
 

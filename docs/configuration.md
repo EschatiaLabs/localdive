@@ -84,7 +84,7 @@ stop = "escape escape"
 | `act_min_confidence` | Float, `0.6` | Act at or above this decision probability; ask below it |
 | `max_side` | Integer, `1280` | Longest screenshot side sent to a model, in pixels |
 | `max_steps` | Integer, `25` | Maximum agent steps for `localdive do`, and for MCP `run_task` when the client omits `max_steps` |
-| `max_seconds` | Number, `0` | Seconds a task may run. No step starts after that, and the task ends with the code `limit` (exit code `8`). `0` sets no time limit. Applies to `localdive do`, and to MCP `run_task` when the client omits `max_seconds` |
+| `max_seconds` | Number, `0` | Seconds a task may run. No step starts after that, and the task ends with the code `limit` (exit code `8`). `0` sets no time limit. Applies to `localdive do` and `localdive run` when `--max-seconds` is not given, and to MCP `run_task` when the client omits `max_seconds` |
 | `cursor_speed` | Float, `0.2` | Seconds the mouse pointer takes to its target. `0` moves it at once |
 | `monitor` | Integer, `0` | Display used for screenshots and grounding. `0` follows the display under the cursor; `1` to `N` pins that display |
 | `takeover` | Boolean, `true` | Pause the task automatically when you move the mouse and resume once still |
@@ -93,6 +93,7 @@ stop = "escape escape"
 | `yolo` | Boolean, unset | Additional risk override used by the CLI and policy |
 | `action_log` | String, platform data path | Overrides the JSONL action log location |
 | `task_history` | Boolean, `false` | Keep a line per finished task and send the last three to models on this machine. See [task history](safety.md#task-history) |
+| `ledger` | Boolean, `true` | Time every stage of a task and write the spans to the action log. See [latency ledger](latency.md) |
 
 Use `allow_risky` for a persistent configuration choice. The CLI sets `yolo` for the current invocation when you pass `--yolo`. Both are false by default. See [safety](safety.md) before enabling either one.
 
@@ -117,10 +118,10 @@ The CLI flags `localdive up --listen`, `--voice` and `--no-voice` override these
 
 ## Decider keys
 
-Each profile can have a `[<profile>.decider]` table. `tiny`, `balanced` and `max` reuse their brain model for decisions. The `hermes` profile needs a separate download of `qwen3.5:4b` to choose actions. This example selects the trained Deem-4B model and its built-in calibration for the balanced profile:
+In `config.toml`, use a top-level `[decider]` table to override the active profile's decider. Profile tables such as `[balanced.decider]` belong in the packaged `models.toml`. `tiny`, `balanced` and `max` reuse their brain model for decisions. The `hermes` profile needs a separate download of `qwen3.5:4b` to choose actions. This example selects the trained Deem-4B model and its built-in calibration:
 
 ```toml
-[balanced.decider]
+[decider]
 runtime = "ollama"
 model = "mertkayacs/deem-4b"
 calibration = "builtin:deem-4b"
@@ -128,13 +129,13 @@ calibration = "builtin:deem-4b"
 
 | Key | Type and default | Meaning |
 |---|---|---|
-| `<profile>.decider.runtime` | String, `ollama` in shipped profiles | Decision runtime: `ollama` or `openai` |
-| `<profile>.decider.model` | String, `qwen3.5:4b` for `hermes`, otherwise the profile brain model | Model that scores the labeled action options |
-| `<profile>.decider.calibration` | String, unset | Optional calibration JSON path or `builtin:deem-4b` |
-| `<profile>.decider.base_url` | String, runtime default | Optional decision endpoint override |
-| `<profile>.decider.api_key_env` | String, unset | Environment variable name holding the Bearer token (inherited from `brain` when sharing the runtime; a literal `api_key` takes precedence over `api_key_env`) |
-| `<profile>.decider.prefer_ipv4` | Boolean, `false` | Bind outbound HTTP sockets to IPv4 (`0.0.0.0`, inherited from `brain` when sharing the runtime) |
-| `<profile>.decider.context` | Integer, `8192` | Requested context window in tokens; larger values need more model memory |
+| `decider.runtime` | String, `ollama` in shipped profiles | Decision runtime: `ollama` or `openai` |
+| `decider.model` | String, `qwen3.5:4b` for `hermes`, otherwise the profile brain model | Model that scores the labeled action options |
+| `decider.calibration` | String, unset | Optional calibration JSON path or `builtin:deem-4b` |
+| `decider.base_url` | String, runtime default | Optional decision endpoint override |
+| `decider.api_key_env` | String, unset | Environment variable name holding the Bearer token (inherited from `brain` when sharing the runtime; a literal `api_key` takes precedence over `api_key_env`) |
+| `decider.prefer_ipv4` | Boolean, `false` | Bind outbound HTTP sockets to IPv4 (`0.0.0.0`, inherited from `brain` when sharing the runtime) |
+| `decider.context` | Integer, `8192` | Requested context window in tokens; larger values need more model memory |
 
 Ollama 0.12.11 or newer is required because the decider reads first-token logprobs. Scores are calibrated only when a fitted temperature is applied. See [models](models.md) for Deem-4B's fitting data and calibration scope.
 
@@ -154,7 +155,7 @@ The `brain` section configures the language client. With the default decision pl
 | `brain.prefer_ipv4` | Boolean, `false` | Bind outbound HTTP sockets to IPv4 (`0.0.0.0`) to avoid IPv6 connect-timeout stalls on dual-stack hosts with unreachable AAAA records |
 | `brain.timeout` | Float, `60.0` | Request timeout in seconds |
 
-Known runtime names are `ollama`, `lmstudio`, `llama.cpp`, `mlx-vlm` and `vllm`. A custom runtime requires `base_url`.
+Known runtime names are `ollama`, `lmstudio`, `llama.cpp`, `mlx-vlm`, `vllm` and `rapid-mlx`. A custom runtime requires `base_url`.
 
 ## Eyes keys
 
@@ -177,7 +178,7 @@ See [models](models.md) for a custom server example. The runtime API can also re
 
 The context window is the maximum token budget for one model request, not long-term memory. These are localdive's requested defaults; the model and runtime must also support the requested size, and larger contexts use more memory.
 
-Ollama's global context setting does not replace these request-specific values. To use 4K for every role, set `context = 4096` in the relevant `[brain]`, `[eyes]` and `[<profile>.decider]` sections. The settings quick check uses the saved per-role values.
+Ollama's global context setting does not replace these request-specific values. To use 4K for every role, set `context = 4096` in the relevant `[brain]`, `[eyes]` and `[decider]` sections. The settings quick check uses the saved per-role values.
 
 ## Profile verification metadata
 

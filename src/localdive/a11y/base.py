@@ -121,6 +121,7 @@ AX_ROLES: dict[Any, str] = {
     "axlink": "link",
     "axmenuitem": "menuitem",
     "axtab": "tab",
+    "axtabbutton": "tab",
     "axcheckbox": "checkbox",
     "axradiobutton": "radio",
     "axswitch": "switch",

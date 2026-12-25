@@ -281,3 +281,71 @@ def test_ax_marks_only_ax_close_button_subrole_as_closing_window(
         ("Minimize", False),
         ("Close", False),
     ]
+
+
+def test_ax_reports_selected_for_tabs_list_rows_and_tree_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    controls = [
+        FakeElement(AXRole="AXTab", AXTitle="General", AXSelected=True),
+        FakeElement(AXRole="AXTab", AXTitle="Network", AXSelected=False),
+        FakeElement(AXRole="AXTab", AXTitle="About"),
+        FakeElement(AXRole="AXRadioButton", AXSubrole="AXTabButton", AXTitle="View", AXValue=1),
+        FakeElement(AXRole="AXRadioButton", AXSubrole="AXTabButton", AXTitle="Search", AXValue=0),
+        FakeElement(AXRole="AXTab", AXTitle="Labels", AXValue="Labels"),
+        FakeElement(AXRole="AXTab", AXTitle="Privacy", AXSelected=False, AXValue=1),
+        FakeElement(AXRole="AXRow", AXTitle="Report.txt", AXSelected=True),
+        FakeElement(AXRole="AXListItem", AXTitle="Photo.png", AXSelected=False),
+        FakeElement(AXRole="AXRow", AXTitle="Notes.md", AXValue=1),
+        FakeElement(AXRole="AXOutlineRow", AXTitle="src", AXSelected=True),
+        FakeElement(AXRole="AXOutlineRow", AXTitle="tests", AXSelected=False),
+        FakeElement(AXRole="AXOutlineRow", AXTitle="docs", AXValue=1),
+        FakeElement(AXRole="AXButton", AXTitle="Apply", AXSelected=True),
+    ]
+    window = FakeElement(AXRole="AXWindow", AXSize=FakeValueRef((800, 600)), AXChildren=controls)
+
+    snapshot = make_source(monkeypatch, window).snapshot()
+
+    assert [(e.role, e.name, e.selected, e.checked) for e in snapshot.elements] == [
+        ("tab", "General", True, None),
+        ("tab", "Network", False, None),
+        ("tab", "About", None, None),
+        ("tab", "View", True, None),
+        ("tab", "Search", False, None),
+        ("tab", "Labels", None, None),
+        ("tab", "Privacy", False, None),
+        ("listitem", "Report.txt", True, None),
+        ("listitem", "Photo.png", False, None),
+        ("listitem", "Notes.md", None, None),
+        ("treeitem", "src", True, None),
+        ("treeitem", "tests", False, None),
+        ("treeitem", "docs", None, None),
+        ("button", "Apply", None, None),
+    ]
+
+
+def test_ax_keeps_checked_unchanged_and_selected_none_for_toggle_roles(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    controls = [
+        FakeElement(AXRole="AXCheckBox", AXTitle="Dark mode", AXValue=1),
+        FakeElement(AXRole="AXCheckBox", AXTitle="Compact", AXValue=0),
+        FakeElement(AXRole="AXCheckBox", AXTitle="Mixed", AXValue=2),
+        FakeElement(AXRole="AXRadioButton", AXTitle="Blue", AXValue=1, AXSelected=True),
+        FakeElement(AXRole="AXRadioButton", AXTitle="Green", AXValue=0),
+        FakeElement(AXRole="AXCheckBox", AXSubrole="AXSwitch", AXTitle="Alerts", AXValue=1),
+        FakeElement(AXRole="AXCheckBox", AXSubrole="AXSwitch", AXTitle="Sound", AXValue=0),
+    ]
+    window = FakeElement(AXRole="AXWindow", AXSize=FakeValueRef((800, 600)), AXChildren=controls)
+
+    snapshot = make_source(monkeypatch, window).snapshot()
+
+    assert [(e.role, e.name, e.checked, e.selected) for e in snapshot.elements] == [
+        ("checkbox", "Dark mode", True, None),
+        ("checkbox", "Compact", False, None),
+        ("checkbox", "Mixed", None, None),
+        ("radio", "Blue", True, None),
+        ("radio", "Green", False, None),
+        ("switch", "Alerts", True, None),
+        ("switch", "Sound", False, None),
+    ]

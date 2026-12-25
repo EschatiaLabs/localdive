@@ -21,13 +21,14 @@ TOP_LEVEL = {
     "doctor",
     "logs",
     "history",
+    "report",
     "models",
     "config",
     "version",
 }
 SUBCOMMANDS = {
     "autostart": {"enable", "disable", "status"},
-    "benchmark": {"duplex"},
+    "benchmark": {"duplex", "grounding"},
     "models": {"list", "pull"},
     "config": {"path", "show", "edit"},
     "history": {"clear"},

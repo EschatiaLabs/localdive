@@ -1,16 +1,25 @@
 import base64
 import ctypes
 import sys
+from contextlib import contextmanager
 from io import BytesIO
 from types import ModuleType, SimpleNamespace
+from typing import Any
 
 import pytest
 from PIL import Image
 
 from localdive.grounding.answer import point_from
 from localdive.grounding.grounder import close_up
+from localdive.interfaces import Shot
 from localdive.perception import screen
-from localdive.perception.screen import MSSScreen, downscale, png_base64
+from localdive.perception.screen import (
+    MSSScreen,
+    capture_for,
+    capture_place,
+    downscale,
+    png_base64,
+)
 from localdive.perception.windows import NoWindows, Window
 
 
@@ -75,6 +84,63 @@ def test_capture_specific_monitor_and_invalid_monitor() -> None:
     assert screen_client.capture(1).origin == (0, 0)
     with pytest.raises(ValueError, match="Monitor"):
         screen_client.capture(3)
+
+
+def test_capture_for_chooses_the_monitor_of_the_window() -> None:
+    backend = FakeMSS()
+    client = MSSScreen(backend=backend, cursor=lambda: (0, 0))
+    window = Window(1, "Letter", "Editor", 1, box=(2000, 100, 500, 400))
+
+    assert client.monitor_at((2000, 100)) == 2
+    assert client.monitor_at((100, 100)) == 1
+    assert capture_for(client, window).monitor == 2
+
+    pinned = MSSScreen(backend=backend, cursor=lambda: (0, 0), monitor=1)
+    assert capture_for(pinned, window).monitor == 1
+
+
+class CountingMSS(MSSScreen):
+    """Counts how many mss sessions a capture opens."""
+
+    def __init__(self, backend: FakeMSS) -> None:
+        super().__init__(backend=backend, cursor=lambda: (0, 0))
+        self.sessions = 0
+
+    @contextmanager
+    def _session(self) -> Any:
+        self.sessions += 1
+        with super()._session() as backend:
+            yield backend
+
+
+def test_capture_at_uses_one_mss_session() -> None:
+    client = CountingMSS(FakeMSS())
+
+    shot = client.capture_at((2000, 100))
+
+    assert shot.monitor == 2
+    assert client.sessions == 1
+
+
+def test_capture_place_works_for_screens_without_monitor_at() -> None:
+    class GenericScreen:
+        pinned_monitor = None
+
+        def __init__(self) -> None:
+            self.requested: list[int | None] = []
+
+        def capture(self, monitor: int | None = None) -> Shot:
+            self.requested.append(monitor)
+            if monitor == 2:
+                return Shot(Image.new("RGB", (1920, 1080), "white"), 2, (1920, 0), 1.0)
+            return Shot(Image.new("RGB", (1920, 1080), "white"), 1, (0, 0), 1.0)
+
+    client = GenericScreen()
+
+    shot = capture_place(client, (2000, 100))
+
+    assert shot.monitor == 2
+    assert client.requested == [None, 1, 2]
 
 
 def test_downscale_returns_model_coordinate_factor() -> None:
@@ -410,3 +476,240 @@ def test_pinned_monitor_ignores_cursor_and_stays_locked_in_finder() -> None:
     rt = Runtime(cfg)
     assert isinstance(rt.screen, MSSScreen)
     assert rt.screen.pinned_monitor == 2
+
+
+def test_windows_monitor_dpi_detection_and_close_up_preserves_display_scale(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen_rects: list[tuple[int, int, int, int]] = []
+    dpi_by_handle = {101: 144, 202: 192}
+
+    def monitor_from_rect(rect_ref: object, flags: int) -> int:
+        rect = rect_ref._obj  # type: ignore[attr-defined]
+        assert flags == 2
+        seen_rects.append((rect.left, rect.top, rect.right, rect.bottom))
+        return 202 if rect.left < 0 else 101
+
+    def get_dpi_for_monitor(handle: int, dpi_type: int, x_ref: object, y_ref: object) -> int:
+        assert dpi_type == 0
+        dpi = dpi_by_handle[handle]
+        x_ref._obj.value = dpi  # type: ignore[attr-defined]
+        y_ref._obj.value = dpi  # type: ignore[attr-defined]
+        return 0
+
+    def fake_windll(name: str) -> object:
+        if name == "user32":
+            return SimpleNamespace(MonitorFromRect=monitor_from_rect)
+        if name == "shcore":
+            return SimpleNamespace(GetDpiForMonitor=get_dpi_for_monitor)
+        raise OSError(f"unexpected dll {name}")
+
+    monkeypatch.setattr(screen.sys, "platform", "win32")
+    monkeypatch.setattr(
+        ctypes,
+        "windll",
+        SimpleNamespace(shcore=SimpleNamespace(SetProcessDpiAwareness=lambda _lvl: None)),
+        raising=False,
+    )
+    monkeypatch.setattr(ctypes, "WinDLL", fake_windll, raising=False)
+
+    monitors = [
+        {"left": -1920, "top": 0, "width": 4480, "height": 1440},
+        {"left": 0, "top": 0, "width": 2560, "height": 1440},
+        {"left": -1920, "top": 160, "width": 1920, "height": 1200},
+    ]
+    backend = FakeMSS(monitors=monitors, scale=1.0)
+    client = MSSScreen(backend=backend, cursor=lambda: (100, 100))
+
+    primary_shot = client.capture(1)
+    assert primary_shot.scale == 1.0
+    assert primary_shot.display_scale == 1.5
+
+    left_shot = client.capture(2)
+    assert left_shot.scale == 1.0
+    assert left_shot.display_scale == 2.0
+    assert seen_rects == [(0, 0, 2560, 1440), (-1920, 160, 0, 1360)]
+
+    cropped = close_up(left_shot, (-1600, 260, 800, 600))
+    assert cropped is not None
+    assert cropped.scale == 1.0
+    assert cropped.display_scale == 2.0
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["no_windll", "load_error", "null_monitor", "bad_hresult", "zero_dpi"],
+)
+def test_windows_monitor_dpi_fallback_to_one(
+    monkeypatch: pytest.MonkeyPatch,
+    case: str,
+) -> None:
+    monkeypatch.setattr(screen.sys, "platform", "win32")
+    monkeypatch.setattr(
+        ctypes,
+        "windll",
+        SimpleNamespace(shcore=SimpleNamespace(SetProcessDpiAwareness=lambda _lvl: None)),
+        raising=False,
+    )
+
+    if case == "no_windll":
+        monkeypatch.setattr(ctypes, "WinDLL", None, raising=False)
+    elif case == "load_error":
+
+        def broken_windll(_name: str) -> object:
+            raise OSError("shcore unavailable")
+
+        monkeypatch.setattr(ctypes, "WinDLL", broken_windll, raising=False)
+    else:
+
+        def monitor_from_rect(_rect_ref: object, _flags: int) -> int:
+            return 0 if case == "null_monitor" else 101
+
+        def get_dpi_for_monitor(_h: int, _t: int, x_ref: object, y_ref: object) -> int:
+            if case == "bad_hresult":
+                return -2147024891
+            if case == "zero_dpi":
+                x_ref._obj.value = 0  # type: ignore[attr-defined]
+                y_ref._obj.value = 0  # type: ignore[attr-defined]
+            return 0
+
+        def fake_windll(name: str) -> object:
+            if name == "user32":
+                return SimpleNamespace(MonitorFromRect=monitor_from_rect)
+            return SimpleNamespace(GetDpiForMonitor=get_dpi_for_monitor)
+
+        monkeypatch.setattr(ctypes, "WinDLL", fake_windll, raising=False)
+
+    backend = FakeMSS(scale=1.0)
+    shot = MSSScreen(backend=backend, cursor=lambda: (100, 100)).capture(1)
+    assert shot.scale == 1.0
+    assert shot.display_scale == 1.0
+
+
+def test_x11_display_scale_reads_xft_dpi_from_xlib(monkeypatch: pytest.MonkeyPatch) -> None:
+    opens = 0
+    closed = 0
+
+    class FakeRoot:
+        def get_full_property(self, prop: object, prop_type: object) -> object:
+            assert prop == "RESOURCE_MANAGER"
+            assert prop_type == "STRING"
+            return SimpleNamespace(value=b"Xcursor.size:\t48\nXft.dpi:\t192\n")
+
+    class FakeDisplay:
+        def __init__(self) -> None:
+            nonlocal opens
+            opens += 1
+
+        def screen(self) -> object:
+            return SimpleNamespace(root=FakeRoot())
+
+        def close(self) -> None:
+            nonlocal closed
+            closed += 1
+
+    fake_xlib = ModuleType("Xlib")
+    fake_xlib.Xatom = SimpleNamespace(RESOURCE_MANAGER="RESOURCE_MANAGER", STRING="STRING")  # type: ignore[attr-defined]
+    fake_xlib.display = SimpleNamespace(Display=FakeDisplay)  # type: ignore[attr-defined]
+
+    monkeypatch.setattr(screen.sys, "platform", "linux")
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.delenv("GDK_SCALE", raising=False)
+    monkeypatch.delenv("QT_SCALE_FACTOR", raising=False)
+    monkeypatch.setitem(sys.modules, "Xlib", fake_xlib)
+
+    backend = FakeMSS(scale=1.0)
+    client = MSSScreen(backend=backend, cursor=lambda: (100, 100))
+    first = client.capture(1)
+    second = client.capture(1)
+
+    assert opens == 1
+    assert closed == 1
+    assert first.scale == 1.0
+    assert first.display_scale == 2.0
+    assert second.display_scale == 2.0
+
+
+def test_x11_display_scale_xrdb_env_and_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    class BrokenDisplay:
+        def __init__(self) -> None:
+            raise OSError("cannot open display")
+
+    fake_xlib = ModuleType("Xlib")
+    fake_xlib.Xatom = SimpleNamespace(RESOURCE_MANAGER=1, STRING=2)  # type: ignore[attr-defined]
+    fake_xlib.display = SimpleNamespace(Display=BrokenDisplay)  # type: ignore[attr-defined]
+
+    monkeypatch.setattr(screen.sys, "platform", "linux")
+    monkeypatch.setitem(sys.modules, "Xlib", fake_xlib)
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.delenv("GDK_SCALE", raising=False)
+    monkeypatch.delenv("QT_SCALE_FACTOR", raising=False)
+
+    backend = FakeMSS(scale=1.0)
+
+    def capture_once() -> float:
+        return MSSScreen(backend=backend, cursor=lambda: (100, 100)).capture(1).display_scale
+
+    # Falls back to xrdb -query and ignores commented lines.
+    monkeypatch.setattr(
+        screen.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(
+            returncode=0,
+            stdout="! Xft.dpi: 288\nXft.dpi:\t144\n",
+        ),
+    )
+    assert capture_once() == 1.5
+
+    # Xft.dpi=192 plus GDK_SCALE=2 must not double-scale to 4.0.
+    monkeypatch.setenv("GDK_SCALE", "2")
+    monkeypatch.setattr(
+        screen.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout="Xft.dpi:\t192\n"),
+    )
+    assert capture_once() == 2.0
+
+    # Default Xft.dpi=96 falls back to GDK_SCALE=2.
+    monkeypatch.setattr(
+        screen.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout="Xft.dpi:\t96\n"),
+    )
+    assert capture_once() == 2.0
+
+    # GDK_SCALE=1 skips to QT_SCALE_FACTOR=1.5 when DISPLAY is unset.
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.setenv("GDK_SCALE", "1")
+    monkeypatch.setenv("QT_SCALE_FACTOR", "1.5")
+    assert capture_once() == 1.5
+
+    # Invalid Xft.dpi and missing xrdb/env vars fall back cleanly to 1.0.
+    monkeypatch.delenv("GDK_SCALE", raising=False)
+    monkeypatch.delenv("QT_SCALE_FACTOR", raising=False)
+    assert capture_once() == 1.0
+
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setattr(
+        screen.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout="Xft.dpi: bogus\n"),
+    )
+    assert capture_once() == 1.0
+
+    def missing_xrdb(*args: object, **kwargs: object) -> object:
+        raise FileNotFoundError("xrdb")
+
+    monkeypatch.setattr(screen.subprocess, "run", missing_xrdb)
+    assert capture_once() == 1.0
+
+
+def test_macos_display_scale_matches_backing_scale(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(screen.sys, "platform", "darwin")
+    retina = MSSScreen(backend=FakeMSS(scale=2.0), cursor=lambda: (100, 100)).capture(1)
+    standard = MSSScreen(backend=FakeMSS(scale=1.0), cursor=lambda: (100, 100)).capture(1)
+
+    assert retina.scale == 2.0
+    assert retina.display_scale == 2.0
+    assert standard.scale == 1.0
+    assert standard.display_scale == 1.0

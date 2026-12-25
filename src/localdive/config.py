@@ -37,6 +37,8 @@ _DEFAULTS: dict[str, Any] = {
     # Pause when the user moves the mouse during a task, then resume once still.
     "takeover": True,
     "dry_run": False,
+    # Time every stage of a task and write the spans to the action log.
+    "ledger": True,
     "allow_risky": False,
     # Keep a line per finished task and remind the local models of the last ones.
     "task_history": False,
@@ -101,7 +103,7 @@ def resolve_voice(config: dict[str, Any]) -> dict[str, str]:
     """Select the sherpa-onnx STT and TTS registry keys for ``language`` and explicit overrides.
 
     Empty or ``en`` keeps the fast English defaults. Any other language (or ``auto``) switches to
-    multilingual models — light for the ``tiny`` profile and accurate for larger profiles — unless
+    multilingual models (light for the ``tiny`` profile and accurate for larger profiles) unless
     ``listen.model`` or ``reply.model`` overrides a role explicitly.
     """
     from localdive.voice import models as voice_models

@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from localdive import ledger
 from localdive.actions.apps import open_target
 from localdive.agent.commands import Command
 from localdive.agent.executor import Executor, StepResult
@@ -34,7 +35,8 @@ from localdive.interfaces import (
     Screen,
     Shot,
 )
-from localdive.perception.screen import downscale
+from localdive.perception.change import moved_on, sign
+from localdive.perception.screen import capture_for, downscale
 from localdive.perception.windows import Window, WindowSource, make_windows
 from localdive.providers.openai_compat import vision_message
 from localdive.safety.killswitch import KillSwitch, PausedError, StoppedError
@@ -156,7 +158,7 @@ class AgentLoop:
         executor: Executor | None = None,
     ) -> None:
         self.brain = brain
-        self.screen = screen
+        self.screen = ledger.timed_screen(screen)
         self.grounder = grounder
         self.actuator = actuator
         self.overlay = overlay
@@ -201,6 +203,7 @@ class AgentLoop:
         self._grounding_notes = []
         failures = 0
         proven = 0
+        repeats = 0
         executed: set[tuple[str, str]] = set()
         schemas = tool_schemas(normalized)
         allowed = tool_names(normalized)
@@ -223,7 +226,7 @@ class AgentLoop:
                     self.overlay.clear()
                 # A scoped task raises its app again when another one came to the front.
                 front = scope.bring_forward() if scope is not None else None
-                shot = self.screen.capture()
+                shot = capture_for(self.screen, front or self.windows.target())
                 self._shot = shot
                 model_image, _ = downscale(shot.image, self.max_side)
                 window = self._window = front or self.windows.target()
@@ -242,18 +245,19 @@ class AgentLoop:
                     "role": "user",
                     "content": prompt,
                 }
-                reply = self.stop.during(
-                    lambda message=message: self.brain.step(
-                        [
-                            {
-                                "role": "system",
-                                "content": system_prompt(normalized, self.instructions),
-                            },
-                            message,
-                        ],
-                        schemas,
+                with ledger.span("decide", tag="action"):
+                    reply = self.stop.during(
+                        lambda message=message: self.brain.step(
+                            [
+                                {
+                                    "role": "system",
+                                    "content": system_prompt(normalized, self.instructions),
+                                },
+                                message,
+                            ],
+                            schemas,
+                        )
                     )
-                )
                 calls = reply_calls(reply)
             except PausedError:
                 continue
@@ -289,13 +293,23 @@ class AgentLoop:
                     if self.executor is not None and call.name in _EXECUTOR_TOOLS:
                         signature = (call.name, json.dumps(call.arguments, sort_keys=True))
                         if signature in executed:
-                            reason = (
-                                f"Stopped before repeating {call.name}; "
-                                "the screen was checked again."
+                            # The screen may still be settling (an app opening, a dialog loading).
+                            # Wait and look again instead of failing on the second identical call.
+                            repeats += 1
+                            if repeats > 3:
+                                reason = (
+                                    f"Stopped before repeating {call.name}; "
+                                    "the screen was checked again."
+                                )
+                                return self._end(
+                                    AgentResult(False, reason, step, reason, "unverified")
+                                )
+                            self._history.append(
+                                f"Already did {call.name}; waited and looked again "
+                                "instead of repeating."
                             )
-                            return self._end(
-                                AgentResult(False, reason, step, reason, "unverified")
-                            )
+                            self._sleep(2.0)
+                            break
                         self.executor.step = step
                         result = self._execute_proven(call)
                         if not result.ok:
@@ -311,6 +325,7 @@ class AgentLoop:
                             )
                         summary = result.summary
                         executed.add(signature)
+                        repeats = 0
                         if result.changed or "already" in result.summary.lower():
                             proven += 1
                     else:
@@ -329,14 +344,20 @@ class AgentLoop:
                             )
                         if decision.confirmation_required and not self.policy.dry_run:
                             prompt = f"Allow {call.name}? {decision.reason}"
-                            self.bus.emit(
-                                "confirm_request",
-                                prompt=prompt,
-                                action=call.name,
-                                arguments=call.arguments,
-                            )
-                            approved = self._confirm(prompt)
-                            self.bus.emit("confirm_reply", approved=approved, action=call.name)
+                            approved = self._confirm_on_screen(prompt, call, step)
+                            if approved is None:
+                                self._emit_action("denied", call.name, call.arguments, step)
+                                reason = "A yes only counts for the screen it was given for."
+                                return self._end(
+                                    AgentResult(
+                                        False,
+                                        "The screen kept changing, so nothing was done.",
+                                        step,
+                                        reason,
+                                        "unverified",
+                                        "Try again when the window stays as it is.",
+                                    )
+                                )
                             if not approved:
                                 self._emit_action("denied", call.name, call.arguments, step)
                                 return self._end(declined(step, decision.reason))
@@ -438,17 +459,51 @@ class AgentLoop:
             return self.executor.run(Command("wait", seconds=float(args["seconds"])))
         raise ActionParseError(f"Unknown executor tool: {call.name}")
 
+    def _confirm_on_screen(self, prompt: str, call: ToolCall, step: int) -> bool | None:
+        """Ask, then look again before acting. None: the screen changed again after a new question.
+
+        A yes belongs to the screen it was given for. When that screen is gone, the answer is
+        dropped and the question comes once more about the screen that is there now.
+        """
+        asked = sign(self._window, self._shot) if self._shot is not None else None
+        for attempt in range(2):
+            self.bus.emit(
+                "confirm_request", prompt=prompt, action=call.name, arguments=call.arguments
+            )
+            approved = self._confirm(prompt)
+            self.bus.emit("confirm_reply", approved=approved, action=call.name)
+            if not approved or asked is None:
+                return approved
+            window = self.windows.target()
+            now = sign(window, capture_for(self.screen, window))
+            if not moved_on(asked, now):
+                return True
+            self._emit_action(
+                "approval_dropped",
+                call.name,
+                call.arguments,
+                step,
+                "The screen changed after the yes, so I asked again."
+                if attempt == 0
+                else "The screen changed again after the yes.",
+            )
+            # Looking at the screen that is there now keeps the target and the new question true.
+            self._window, self._shot, asked = window, now.shot, now
+        return None
+
     def _confirm(self, prompt: str) -> bool:
-        if self.confirm is not None:
-            return self.confirm(prompt)
-        if self.overlay is None:
-            return False
-        return self.overlay.ask_confirm(prompt)
+        with ledger.span("confirm_wait"):
+            if self.confirm is not None:
+                return self.confirm(prompt)
+            if self.overlay is None:
+                return False
+            return self.overlay.ask_confirm(prompt)
 
     def _locate(self, target: str) -> Point:
         if self._shot is None:
             raise RuntimeError("No screenshot is available")
-        point = self.grounder.locate(self._shot, target, self._window)
+        with ledger.span("ground"):
+            point = self.grounder.locate(self._shot, target, self._window)
         self.bus.emit("point", point=point, target=target, note=point.note)
         note = point.note or ("Located" if point.found else "Target not found")
         location = f" at ({point.x}, {point.y})" if point.found else ""

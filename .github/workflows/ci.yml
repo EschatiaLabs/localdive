@@ -71,15 +71,30 @@ jobs:
           echo 'Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/80-retries
           sudo apt-get update
           sudo apt-get install -y \
+            at-spi2-core \
+            dbus-x11 \
             libdbus-1-3 \
             libegl1 \
             libfontconfig1 \
             libglib2.0-0 \
             libgl1 \
             libportaudio2 \
+            libx11-xcb1 \
             libxcb-cursor0 \
+            libxcb-icccm4 \
+            libxcb-image0 \
+            libxcb-keysyms1 \
+            libxcb-randr0 \
+            libxcb-render-util0 \
+            libxcb-shape0 \
+            libxcb-xinerama0 \
+            libxcb-xinput0 \
+            libxcb-xkb1 \
             libxkbcommon0 \
             libxkbcommon-x11-0 \
+            openbox \
+            picom \
+            x11-utils \
             xvfb
       - uses: astral-sh/setup-uv@v10.4.2
         with:
@@ -89,6 +104,42 @@ jobs:
         run: uv sync --all-extras --no-extra voxcpm
       - name: Run integration tests
         run: xvfb-run -a uv run pytest tests/integration -q
+      - name: Run the push-to-talk smoke test
+        env:
+          LOCALDIVE_DESKTOP: "1"
+          QT_QPA_PLATFORM: xcb
+        run: |
+          source tests/desktop/linux-desktop.sh
+          uv run pytest -q tests/desktop/test_spoken.py
+
+  integration-desktop:
+    name: integration ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            os: windows-latest
+            qt_platform: windows
+          - platform: macos
+            os: macos-latest
+            qt_platform: cocoa
+    env:
+      LOCALDIVE_DESKTOP: "1"
+      # Override workflow-level offscreen mode so the practice app and overlay use a real desktop.
+      QT_QPA_PLATFORM: ${{ matrix.qt_platform }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - name: Install
+        run: uv sync --all-extras --no-extra voxcpm
+      - name: Run desktop integration tests
+        run: uv run pytest -q tests/desktop/test_real.py tests/desktop/test_spoken.py
 
   build:
     name: build distributions

@@ -6,6 +6,7 @@ from typing import Any
 
 import httpx
 
+from localdive import ledger
 from localdive.interfaces import BrainReply
 from localdive.providers.openai_compat import (
     CONNECT_TIMEOUT,
@@ -134,6 +135,7 @@ class OllamaBrain:
             response = self._client.post(f"{self.base_url}/api/chat", json=payload)
             response.raise_for_status()
             data = response.json()
+            ledger.note_ollama(data)
             message = data["message"]
             content = strip_reasoning(message.get("content") or "")
             if schema is not None:
@@ -158,7 +160,9 @@ class OllamaBrain:
         with self._errors(f"waiting for {self.model} to answer", self.timeout):
             response = self._client.post(f"{self.base_url}/api/{path}", json=payload)
             response.raise_for_status()
-            table = token_table(response.json().get("logprobs"))
+            data = response.json()
+            ledger.note_ollama(data)
+            table = token_table(data.get("logprobs"))
         self._emit("call", time.monotonic() - started)
         return table
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import sys
 from collections import deque
 from dataclasses import dataclass
 from enum import Enum
@@ -11,6 +12,7 @@ from PySide6.QtCore import (
     QEasingCurve,
     QEvent,
     QPoint,
+    QPointF,
     QRect,
     QRectF,
     QSize,
@@ -26,7 +28,9 @@ from PySide6.QtGui import (
     QIcon,
     QLinearGradient,
     QPainter,
+    QPainterPath,
     QPen,
+    QPixmap,
     QRegion,
     QScreen,
 )
@@ -43,6 +47,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from localdive.interfaces import Bar
 from localdive.overlay import strings, theme
 from localdive.overlay.confirm import InlineConfirm
 from localdive.overlay.theme import Palette, Status, font, rgba
@@ -89,6 +94,54 @@ def tinted_standard_icon(widget: QWidget, standard: QStyle.StandardPixmap, color
     painter.fillRect(pixmap.rect(), color)
     painter.end()
     return QIcon(pixmap)
+
+
+def _gear_icon(color: QColor, size: int = 18) -> QIcon:
+    """Paint a crisp, HiDPI-aware gear icon for the settings button."""
+    icon = QIcon()
+    for scale in (1, 2):
+        pixmap = QPixmap(size * scale, size * scale)
+        pixmap.fill(QColor(0, 0, 0, 0))
+        pixmap.setDevicePixelRatio(float(scale))
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        center = size / 2.0
+        teeth = 8
+        outer = size * 0.42
+        inner = size * 0.30
+        hole = size * 0.145
+        step = (2.0 * math.pi) / teeth
+        tip_half = step * 0.16
+        root_half = step * 0.25
+        path = QPainterPath()
+        path.setFillRule(Qt.FillRule.OddEvenFill)
+        points: list[QPointF] = []
+        for idx in range(teeth):
+            angle = idx * step
+            for offset, radius in (
+                (-root_half, inner),
+                (-tip_half, outer),
+                (tip_half, outer),
+                (root_half, inner),
+            ):
+                theta = angle + offset
+                points.append(
+                    QPointF(
+                        center + radius * math.cos(theta),
+                        center + radius * math.sin(theta),
+                    )
+                )
+        path.moveTo(points[0])
+        for point in points[1:]:
+            path.lineTo(point)
+        path.closeSubpath()
+        path.addEllipse(QPointF(center, center), hole, hole)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(color))
+        painter.drawPath(path)
+        painter.end()
+        icon.addPixmap(pixmap)
+    return icon
 
 
 class GlassPanel(QWidget):
@@ -783,6 +836,7 @@ class Pill(QWidget):
         self._last_request = ""
         self._is_collapsed = False
         self._opens_up = True
+        self.places: Bar | None = None
         # X11 and macOS give a window every click inside its mask, even where it is see-through.
         # Windows passes those clicks on, and shows the new picture in the old mask for a moment.
         self._needs_mask = parent is None and QGuiApplication.platformName() != "windows"
@@ -792,6 +846,7 @@ class Pill(QWidget):
         self._drag_part: QWidget | None = None
         self._drag_origin = QPoint()
         self._moved = False
+        self._dialog_depth = 0
         if parent is None:
             self.setWindowFlags(
                 Qt.WindowType.Tool
@@ -823,12 +878,20 @@ class Pill(QWidget):
     def in_use(self) -> bool:
         """Whether the user is typing, reading a reply, answering a question or pointing here."""
         return (
-            self._field.hasFocus()
+            self._dialog_depth > 0
+            or self._field.hasFocus()
             or bool(self._field.text())
             or self.reply.isVisible()
             or self._under_mouse
             or (self._dragging and QGuiApplication.mouseButtons() != Qt.MouseButton.NoButton)
         )
+
+    def set_dialog_open(self, open_: bool) -> None:
+        """Keep the bar expanded while a modal dialog owned by the pill is open."""
+        if open_:
+            self._dialog_depth += 1
+        else:
+            self._dialog_depth = max(0, self._dialog_depth - 1)
 
     @property
     def _under_mouse(self) -> bool:
@@ -886,10 +949,9 @@ class Pill(QWidget):
         self._settings.setObjectName("iconButton")
         self._settings.setFixedSize(36, 36)
         self._settings.setAccessibleName(strings.text(self._locale, "settings_models"))
-        self._settings.setToolTip(strings.text(self._locale, "settings_models"))
-        self._settings.setIcon(
-            tinted_standard_icon(self, QStyle.StandardPixmap.SP_TitleBarMenuButton, self._p.text)
-        )
+        self._settings.setToolTip(strings.text(self._locale, "settings_title"))
+        self._settings.setIconSize(QSize(18, 18))
+        self._settings.setIcon(_gear_icon(self._p.text))
         self._settings.clicked.connect(self.settings_requested)
 
         self._close = QToolButton(self._bar)
@@ -981,7 +1043,7 @@ class Pill(QWidget):
         self._voice.setAccessibleName(strings.text(self._locale, "reply_voice"))
         self._voice.setToolTip(strings.text(self._locale, "reply_voice"))
         self._settings.setAccessibleName(strings.text(self._locale, "settings_models"))
-        self._settings.setToolTip(strings.text(self._locale, "settings_models"))
+        self._settings.setToolTip(strings.text(self._locale, "settings_title"))
         self._close.setAccessibleName(strings.text(self._locale, "close_localdive"))
         self._close.setToolTip(strings.text(self._locale, "close"))
         self._orb.setAccessibleName(strings.text(self._locale, "show_localdive"))
@@ -1093,9 +1155,38 @@ class Pill(QWidget):
         for part in (self.reply, self._bar, self._orb):
             if part.isVisibleTo(self):
                 self._shape += part.body_rect.translated(part.pos()).adjusted(-1, -1, 1, 1)
+        self._note_places()
         if self._needs_mask:
             # The old parts stay in the mask until the new picture is painted, so nothing is cut.
             self.setMask(self.mask() + self._shape)
+
+    def _note_places(self) -> None:
+        """Keep the places on the screen for the agent, which runs on another thread."""
+        screen = self.screen()
+        origin = screen.geometry().topLeft()
+        # The mouse uses points on macOS and pixels elsewhere.
+        scale = 1.0 if sys.platform == "darwin" else screen.devicePixelRatio()
+
+        def box(rect: QRect) -> tuple[int, int, int, int]:
+            corner = rect.topLeft() - origin
+            return (
+                round(origin.x() + corner.x() * scale),
+                round(origin.y() + corner.y() * scale),
+                round(rect.width() * scale),
+                round(rect.height() * scale),
+            )
+
+        # A part is a little larger than its body: on Windows its shadow takes clicks as well.
+        parts = [
+            part.geometry().translated(self.pos())
+            for part in (self.reply, self._bar, self._orb)
+            if part.isVisibleTo(self)
+        ]
+        self.places = Bar(box(self.geometry()), tuple(box(part) for part in parts))
+
+    def moveEvent(self, event) -> None:  # noqa: N802
+        super().moveEvent(event)
+        self._note_places()
 
     def _drag_target(self, pos: QPoint) -> QWidget | None:
         """The visible part under a press that starts a window drag."""
@@ -1188,7 +1279,7 @@ class Pill(QWidget):
         return handled
 
     def collapse_to_orb(self) -> None:
-        if self._is_collapsed or not self.isVisible():
+        if self._is_collapsed or self._dialog_depth > 0 or not self.isVisible():
             return
         self._is_collapsed = True
         self.reply.fade(False)

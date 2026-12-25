@@ -24,5 +24,6 @@ English, Turkish and German are the primary README versions. The other translati
 | 简体中文 | [README.zh-CN.md](README.zh-CN.md) |
 | 日本語 | [README.ja.md](README.ja.md) |
 | 한국어 | [README.ko.md](README.ko.md) |
+| Italiano | [README.it.md](README.it.md) |
 
 Found an unclear or incorrect translation? Open a [translation review issue](https://github.com/EschatiaLabs/localdive/issues/new?template=translation.yml) or send a focused pull request. Keep commands, paths, URLs, model names and numeric claims unchanged.
