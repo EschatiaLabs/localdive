@@ -618,6 +618,34 @@ def test_a_request_of_the_session_gets_its_clock_zero_from_the_speech(
     session.stop()
 
 
+# Input that the loops send without the executor
+
+
+@pytest.mark.parametrize("planner", ["decision", "llm"])
+def test_input_that_a_loop_sends_itself_is_timed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, planner: str
+) -> None:
+    from localdive.agent.loop import AgentLoop
+
+    led, _, path = made(tmp_path)
+    monkeypatch.setattr(ledger, "default", led)
+    desktop = Desktop(Pane(1, "A"), tree=False)
+    loop: Any
+    if planner == "decision":
+        loop = DecisionLoop(object(), desktop, desktop, desktop, desktop, windows=desktop)  # type: ignore[arg-type]
+    else:
+        loop = AgentLoop(object(), desktop, desktop, desktop, vision=True, windows=desktop)  # type: ignore[arg-type]
+    with led.task():
+        loop.actuator.click(5, 5)
+        loop.actuator.type_text("hi")
+    spans = spans_of(path)
+    assert [item.get("input") for item in spans if item["name"] == "input_dispatch"] == [
+        "click",
+        "type_text",
+    ]
+    assert ledger.derive(spans)["speech_end_to_first_command"] is not None
+
+
 # One whole task on the fake desktop
 
 

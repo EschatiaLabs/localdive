@@ -159,7 +159,7 @@ class AgentLoop:
         self.brain = brain
         self.screen = ledger.timed_screen(screen)
         self.grounder = grounder
-        self.actuator = actuator
+        self.actuator = ledger.timed_actuator(actuator)
         self.overlay = overlay
         self.confirm = confirm
         self.tts = tts

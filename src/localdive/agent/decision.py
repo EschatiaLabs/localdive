@@ -267,7 +267,7 @@ class DecisionLoop:
         self.decider = decider
         self.elements = elements
         self.grounder = grounder
-        self.actuator = actuator
+        self.actuator = ledger.timed_actuator(actuator)
         self.brain = brain
         self.overlay = overlay
         self.confirm = confirm
