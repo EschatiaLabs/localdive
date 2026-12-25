@@ -36,6 +36,7 @@ from localdive.agent.phrases import SITES, WEB_SEARCH
 from localdive.agent.result import CommandFailed, failure
 from localdive.agent.scene import (
     ENTRIES,
+    Box,
     Place,
     Scene,
     center,
@@ -75,6 +76,7 @@ from localdive.interfaces import (
 from localdive.perception.change import (
     ScreenSignature,
     difference,
+    motion,
     moved_on,
     sign,
     wait_until_still,
@@ -309,10 +311,11 @@ class Executor:
         question = f"{what}? {judged.reason}"
         if not judged.confirmation_required or self.policy.dry_run:
             return
-        now = _signature(scene.window, scene.shot, spot)
+        moving = motion(self.finder.capture, scene.shot, scene.box)
+        now = _signature(scene.window, scene.shot, spot, moving)
         if question == self._approved:
             # The eyes may have looked since the scene was taken, so look once more right now.
-            latest = _signature(scene.window, self.finder.capture(), spot)
+            latest = _signature(scene.window, self.finder.capture(), spot, moving)
             if self._asked_on is not None and not any(
                 moved_on(self._asked_on, then) for then in (now, latest)
             ):
@@ -1158,10 +1161,14 @@ def _no_window(action: str, what: str) -> CommandFailed:
     )
 
 
-def _signature(window: Window | None, shot: Shot, spot: Spot | None) -> ScreenSignature:
+def _signature(
+    window: Window | None, shot: Shot, spot: Spot | None, moving: Box | None
+) -> ScreenSignature:
     """The screen a question is asked on, bound to the control it is about."""
     control = (spot.role, spot.name, spot.element.box) if spot and spot.element else None
-    return sign(window, shot, place=spot.place if spot else None, control=control)
+    return sign(
+        window, shot, place=spot.place if spot else None, control=control, moving=moving
+    )
 
 
 def _for_the_user(window: Window | None, reason: str) -> CommandFailed:

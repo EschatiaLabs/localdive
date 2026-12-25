@@ -33,7 +33,7 @@ from localdive.agent.targets import normal
 from localdive.decide.types import UNKNOWN, Decider, Decision, FieldResult, Question
 from localdive.events import EventBus
 from localdive.interfaces import TTS, Actuator, Brain, Grounder, Overlay, Point, Screen, Shot
-from localdive.perception.change import ScreenSignature, moved_on, sign, target_box
+from localdive.perception.change import ScreenSignature, motion, moved_on, sign, target_box
 from localdive.perception.screen import capture_for, downscale
 from localdive.perception.windows import Window, WindowSource, make_windows
 from localdive.providers.openai_compat import vision_message
@@ -772,7 +772,7 @@ class DecisionLoop:
         After a yes the screen is looked at again. When it is another one, the answer is dropped
         and the question comes once more. Another change after that ends the task.
         """
-        asked = sign(window or self.windows.target(), shot) if shot is not None else None
+        asked = self._signed(window or self.windows.target(), shot) if shot is not None else None
         for attempt in range(2):
             self.bus.emit("confirm_request", prompt=prompt, action=action, arguments={})
             # Only the wait on the person is timed here. The re-look below is a capture span.
@@ -787,7 +787,7 @@ class DecisionLoop:
             if not approved or asked is None:
                 return approved
             front = self._scoped_window() or self.windows.target()
-            now = sign(front, capture_for(self.screen, front))
+            now = self._signed(front, capture_for(self.screen, front))
             if not moved_on(asked, now):
                 self._approval = asked
                 return True
@@ -906,6 +906,12 @@ class DecisionLoop:
         elif option.kind == "wait" and not dry_run:
             self._sleep(0.5)
         return f"{option.text}: {'previewed' if dry_run else 'screen checked'}"
+
+    def _signed(self, window: Window | None, shot: Shot) -> ScreenSignature:
+        """The screen at a question, with the part of the window that moves on its own."""
+        box = window.box if window is not None else None
+        moving = motion(lambda: capture_for(self.screen, window), shot, box)
+        return sign(window, shot, moving=moving)
 
     def _still_approved(self, place: tuple[int, int] | None = None) -> None:
         """Look again after the last model call and right before the input a yes allowed."""

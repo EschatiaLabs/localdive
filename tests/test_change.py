@@ -10,6 +10,7 @@ from localdive.perception.change import (
     APPROVAL_CHANGE_LIMIT,
     changed_box,
     difference,
+    motion,
     moved_on,
     sign,
     wait_until_still,
@@ -372,3 +373,61 @@ def test_one_new_digit_on_the_control_moves_on() -> None:
     asked = sign(window, shot(_label("Pay $100")), place=place, control=control)
 
     assert moved_on(asked, sign(window, shot(_label("Pay $200")), place=place, control=control))
+
+
+# A part of the window that moves on its own, like a video, does not take every yes away
+
+
+def _video(frame: int) -> Callable[[ImageDraw.ImageDraw], None]:
+    """A video of 100 x 60 in the corner: 5 percent of the window, another frame each time."""
+    color = (40 + frame * 37 % 200, 0, 0)
+    return lambda canvas: canvas.rectangle((0, 0, 99, 59), fill=color)
+
+
+def _playing() -> Callable[[], Shot]:
+    frames = iter(range(1000))
+    return lambda: shot(_video(next(frames)))
+
+
+def test_what_moves_while_asking_is_left_out_of_the_window_share() -> None:
+    window, capture = _window(), _playing()
+    first = capture()
+    asked = sign(window, first, moving=motion(capture, first, window.box))
+    later = capture()
+    now = sign(window, later, moving=motion(capture, later, window.box))
+
+    assert asked.moving is not None
+    assert not moved_on(asked, now)
+    assert moved_on(sign(window, first), sign(window, later))
+
+
+def test_a_change_outside_of_the_moving_part_still_moves_on() -> None:
+    window, capture = _window(), _playing()
+    first = capture()
+    asked = sign(window, first, moving=motion(capture, first, window.box))
+    toast = shot(lambda canvas: canvas.rectangle((200, 100, 399, 159), fill="black"))
+
+    assert moved_on(asked, sign(window, toast))
+
+
+def test_motion_over_the_control_still_moves_on() -> None:
+    window, capture = _window(), _playing()
+    first = capture()
+    place = (50, 30)
+    asked = sign(window, first, place=place, moving=motion(capture, first, window.box))
+
+    assert moved_on(asked, sign(window, capture(), place=place))
+
+
+def test_motion_over_most_of_the_window_is_never_left_out() -> None:
+    window = _window()
+    frames = iter(range(1000))
+
+    def capture() -> Shot:
+        color = (40 + next(frames) * 37 % 200, 0, 0)
+        return shot(lambda canvas: canvas.rectangle((0, 0, 399, 199), fill=color))
+
+    first = capture()
+    asked = sign(window, first, moving=motion(capture, first, window.box))
+
+    assert moved_on(asked, sign(window, capture()))

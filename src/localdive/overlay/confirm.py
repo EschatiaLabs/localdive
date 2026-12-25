@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 
 from PySide6.QtCore import QEvent, QEventLoop, QObject, QRect, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QCursor, QGuiApplication, QPainter
+from PySide6.QtGui import QCursor, QGuiApplication, QKeyEvent, QPainter
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from localdive.overlay import strings, theme
@@ -244,7 +244,7 @@ class ConfirmCard(QWidget):
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
         """Until the card is armed, the Allow button and the Enter key of the question wait."""
-        if event.type() == QEvent.Type.KeyPress:
+        if isinstance(event, QKeyEvent) and event.type() == QEvent.Type.KeyPress:
             allows = event.key() in _ALLOW_KEYS
             return allows and (event.isAutoRepeat() or not self._armed(keys=True))
         return watched is self._allow and event.type() in _INPUT_EVENTS and not self._armed(

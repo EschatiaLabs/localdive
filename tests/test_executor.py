@@ -291,6 +291,26 @@ def test_the_screen_is_looked_at_again_after_the_eyes_and_before_the_click(bench
     assert "approval_dropped" in desk.log.read_text()
 
 
+def test_a_video_in_the_window_does_not_take_the_yes_away(bench: Any) -> None:
+    """3 percent of the window shows another frame on every look."""
+    pane = practice()
+    desk = bench(pane)
+    capture = desk.desktop.capture
+    frames = iter(range(10_000))
+
+    def playing(monitor: int | None = None) -> Any:
+        shot = capture(monitor)
+        shot.image.paste((40 + next(frames) * 37 % 200, 0, 0), (400, 300, 500, 360))
+        return shot
+
+    desk.desktop.capture = playing
+
+    assert desk.say("Click Delete everything").ok
+
+    assert len(desk.questions) == 1
+    assert pane.done == ["deleted"]
+
+
 def menu_of(desk: Bench, pane: Pane, *entries: str) -> Callable[[], None]:
     """Open a menu that also covers a part of the desktop beside the window."""
 

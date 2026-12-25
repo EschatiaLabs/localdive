@@ -340,6 +340,39 @@ def test_a_screen_that_keeps_changing_ends_the_low_confidence_question() -> None
     assert actuator.events == []
 
 
+class PlayingScreen(FakeScreen):
+    """A video in a corner of the window, 5 percent of it, with another frame each time."""
+
+    def __init__(self) -> None:
+        self.frames = 0
+
+    def capture(self, monitor: int | None = None) -> Shot:
+        self.frames += 1
+        image = Image.new("RGB", (100, 100), "white")
+        image.paste((40 + self.frames * 37 % 200, 0, 0), (0, 0, 20, 25))
+        return Shot(image, 1, (0, 0), 1.0)
+
+
+def test_a_video_in_the_window_does_not_take_the_yes_away() -> None:
+    button = Element(0, "button", "Save", None, (50, 50, 10, 10))
+    source = FakeElements(snapshot_with(button))
+    prompts: list[str] = []
+    loop, actuator, _ = make_loop(
+        source,
+        ["e0", "done"],
+        confidence=0.48,
+        confirm=lambda prompt: prompts.append(prompt) or True,
+        screen=PlayingScreen(),
+    )
+    saved = snapshot_with(Element(0, "button", "Save", None, button.box, checked=True))
+    actuator.on_click = lambda: setattr(source, "current", saved)
+
+    loop.run("Save the document")
+
+    assert prompts[:1] == ['Should I click button "Save"?']
+    assert actuator.events[:1] == [("click", 55, 55, "left", False)]
+
+
 def test_a_yes_on_an_unchanged_screen_still_acts_once() -> None:
     button = Element(0, "button", "Save", None, (0, 0, 10, 10))
     source = FakeElements(snapshot_with(button))

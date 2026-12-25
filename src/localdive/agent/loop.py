@@ -34,7 +34,7 @@ from localdive.interfaces import (
     Screen,
     Shot,
 )
-from localdive.perception.change import ScreenSignature, moved_on, sign, target_box
+from localdive.perception.change import ScreenSignature, motion, moved_on, sign, target_box
 from localdive.perception.screen import capture_for, downscale
 from localdive.perception.windows import Window, WindowSource, make_windows
 from localdive.providers.openai_compat import vision_message
@@ -460,7 +460,7 @@ class AgentLoop:
         A yes belongs to the screen it was given for. When that screen is gone, the answer is
         dropped and the question comes once more about the screen that is there now.
         """
-        asked = sign(self._window, self._shot) if self._shot is not None else None
+        asked = self._signed(self._window, self._shot) if self._shot is not None else None
         for attempt in range(2):
             self.bus.emit(
                 "confirm_request", prompt=prompt, action=call.name, arguments=call.arguments
@@ -470,7 +470,7 @@ class AgentLoop:
             if not approved or asked is None:
                 return approved
             window = self.windows.target()
-            now = sign(window, capture_for(self.screen, window))
+            now = self._signed(window, capture_for(self.screen, window))
             if not moved_on(asked, now):
                 self._approval = asked
                 return True
@@ -486,6 +486,12 @@ class AgentLoop:
             # Looking at the screen that is there now keeps the target and the new question true.
             self._window, self._shot, asked = window, now.shot, now
         return None
+
+    def _signed(self, window: Window | None, shot: Shot) -> ScreenSignature:
+        """The screen at a question, with the part of the window that moves on its own."""
+        box = window.box if window is not None else None
+        moving = motion(lambda: capture_for(self.screen, window), shot, box)
+        return sign(window, shot, moving=moving)
 
     def _still_approved(self, point: Point | None = None) -> None:
         """Look again after the last model call and right before the input a yes allowed."""

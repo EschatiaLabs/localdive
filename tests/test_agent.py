@@ -416,6 +416,27 @@ def test_a_screen_that_changes_while_the_eyes_look_after_a_yes_is_never_clicked(
     assert actuator.events == []
 
 
+class PlayingScreen(FakeScreen):
+    """A video in a corner of the window, 5 percent of it, with another frame each time."""
+
+    def capture(self, monitor: int | None = None) -> Shot:
+        self.captures += 1
+        image = Image.new("RGB", (100, 100), "white")
+        color = (40 + self.captures * 37 % 200, 0, 0)
+        image.paste(color, (70, 70, 90, 95))
+        return Shot(image, 1, (0, 0), 1.0)
+
+
+def test_a_video_in_the_window_does_not_take_the_yes_away_in_the_llm_path() -> None:
+    overlay = AskingOverlay([True], lambda number: None)
+    brain = FakeBrain([native("click", {"target": "Send"}), native("done", {"summary": "Sent"})])
+    loop, actuator, _ = make_loop(brain, overlay=overlay, screen=PlayingScreen())
+
+    assert loop.run("Click Send").ok
+    assert len(overlay.prompts) == 1
+    assert actuator.events == [("click", 10, 20, "left", False)]
+
+
 def test_stop_event_mid_task() -> None:
     brain = FakeBrain(
         [native("click", {"target": "OK"}), native("done", {"summary": "Late"})]
