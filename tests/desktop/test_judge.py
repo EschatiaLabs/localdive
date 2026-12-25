@@ -589,3 +589,180 @@ def test_stored_benchmark_results_stay_reportable() -> None:
     page = (root / "docs" / "benchmark.md").read_text(encoding="utf-8")
 
     assert report.strip() in page
+
+
+def test_different_effective_model_configs_survive_load_and_report_separately(
+    tmp_path: Path,
+) -> None:
+    cfg_a = {
+        "planner": "decision",
+        "brain": {"runtime": "ollama", "model": "qwen3:8b", "context": 8192},
+        "eyes": {"runtime": "ollama", "model": "moondream", "adapter": "a"},
+    }
+    cfg_b = {
+        "planner": "decision",
+        "brain": {"runtime": "ollama", "model": "qwen3:8b", "context": 16384},
+        "eyes": {"runtime": "ollama", "model": "moondream", "adapter": "b"},
+    }
+    fp_a = runner.config_fingerprint(cfg_a)
+    fp_b = runner.config_fingerprint(cfg_b)
+    assert fp_a != fp_b
+
+    base = {
+        "label": "linux",
+        "preset": "balanced",
+        "runtime": "ollama",
+        "planner": "decision",
+        "via": "cli",
+        "task": "report_back",
+        "run": 1,
+        "seconds": 2.0,
+        "lies": [],
+        "reasons": [],
+    }
+    rows = [
+        {**base, "passed": True, "config_fingerprint": fp_a},
+        {**base, "passed": False, "reasons": ["wrong"], "config_fingerprint": fp_b},
+    ]
+    (tmp_path / "results.jsonl").write_text(
+        "\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8"
+    )
+
+    loaded = runner.load(tmp_path)
+    assert len(loaded) == 2
+    assert {r["config_fingerprint"] for r in loaded} == {fp_a, fp_b}
+
+    rendered = runner.report([tmp_path])
+    assert f"cfg={fp_a}" in rendered
+    assert f"cfg={fp_b}" in rendered
+
+
+def test_legacy_rows_without_config_fingerprint_load_and_report(tmp_path: Path) -> None:
+    row = {
+        "label": "linux",
+        "preset": "balanced",
+        "runtime": "ollama",
+        "planner": "decision",
+        "via": "cli",
+        "task": "report_back",
+        "run": 1,
+        "passed": True,
+        "seconds": 1.5,
+        "lies": [],
+        "reasons": [],
+    }
+    (tmp_path / "results.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+
+    loaded = runner.load(tmp_path)
+    assert len(loaded) == 1
+    rendered = runner.report([tmp_path])
+    assert "linux balanced ollama decision cli" in rendered
+    assert "cfg=" not in rendered
+
+
+def test_config_fingerprint_excludes_credentials_and_unrelated_tags() -> None:
+    cfg_1 = {
+        "planner": "decision",
+        "brain": {"runtime": "openai", "model": "gpt-4o", "api_key": "sk-secret-1"},
+        "eyes": {"runtime": "ollama", "model": "moondream"},
+    }
+    cfg_2 = {
+        "planner": "decision",
+        "brain": {"runtime": "openai", "model": "gpt-4o", "api_key": "sk-secret-2"},
+        "eyes": {"runtime": "ollama", "model": "moondream"},
+    }
+    assert runner.config_fingerprint(cfg_1) == runner.config_fingerprint(cfg_2)
+    assert "sk-secret" not in runner.config_fingerprint(cfg_1)
+
+    meta_1 = runner.run_metadata(
+        {}, cfg_1, [{"name": "moondream:latest"}, {"name": "unrelated-a:7b"}]
+    )
+    meta_2 = runner.run_metadata(
+        {}, cfg_1, [{"name": "moondream:latest"}, {"name": "unrelated-b:70b"}]
+    )
+    assert meta_1["config_fingerprint"] == meta_2["config_fingerprint"]
+
+
+def test_resume_schedules_new_run_when_config_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old_cfg = {
+        "planner": "decision",
+        "brain": {"runtime": "ollama", "model": "qwen3:8b"},
+        "eyes": {"runtime": "ollama", "model": "moondream"},
+    }
+    new_cfg = {
+        "planner": "decision",
+        "brain": {"runtime": "ollama", "model": "qwen3:14b"},
+        "eyes": {"runtime": "ollama", "model": "moondream"},
+    }
+    old_fp = runner.config_fingerprint(old_cfg)
+    existing = {
+        "label": "testbox",
+        "preset": "balanced",
+        "runtime": "ollama",
+        "planner": "decision",
+        "via": "cli",
+        "task": "report_back",
+        "run": 1,
+        "passed": True,
+        "seconds": 1.0,
+        "lies": [],
+        "reasons": [],
+        "config_fingerprint": old_fp,
+    }
+    (tmp_path / "results.jsonl").write_text(json.dumps(existing) + "\n", encoding="utf-8")
+
+    performed: list[str] = []
+
+    @runner.contextlib.contextmanager
+    def fake_configured(_env: dict[str, str], _preset: str, changes: dict[str, Any]):
+        yield {**old_cfg, **changes}
+
+    monkeypatch.setattr(runner, "configured", fake_configured)
+    monkeypatch.setattr(runner, "server_answers", lambda _url: False)
+    monkeypatch.setattr(runner, "Mouse", lambda: SimpleNamespace(works=False, places=[]))
+    monkeypatch.setattr(runner, "localdive_version", lambda _env: "0.0.0")
+    monkeypatch.setattr(runner, "system_info", lambda: {"os": "linux"})
+    monkeypatch.setattr(
+        runner,
+        "perform",
+        lambda task, *_args, **_kwargs: (
+            performed.append(task.name)
+            or {"passed": True, "reasons": [], "lies": [], "seconds": 1.0}
+        ),
+    )
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "run.py",
+            "--label",
+            "testbox",
+            "--preset",
+            "balanced",
+            "--planner",
+            "decision",
+            "--via",
+            "cli",
+            "--only",
+            "report_back",
+            "--runs",
+            "1",
+            "--no-model",
+            "--no-warm-up",
+            "--out",
+            str(tmp_path),
+            "--config",
+            json.dumps({"brain": new_cfg["brain"]}),
+        ],
+    )
+    assert runner.main() == 0
+    assert performed == ["report_back"]
+    loaded = runner.load(tmp_path)
+    assert len(loaded) == 2
+    assert {r["config_fingerprint"] for r in loaded} == {
+        old_fp,
+        runner.config_fingerprint(new_cfg),
+    }

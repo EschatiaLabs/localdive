@@ -16,6 +16,7 @@ Exit code 5: the server does not have the models of the preset.
 
 import argparse
 import contextlib
+import hashlib
 import json
 import os
 import platform
@@ -445,6 +446,51 @@ def preset_models(config: dict[str, Any], tags: list[dict[str, Any]]) -> dict[st
     return found
 
 
+SENSITIVE_KEY_TOKENS = ("api_key", "apikey", "token", "secret", "password", "authorization")
+
+
+def _strip_sensitive(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            str(k): _strip_sensitive(v)
+            for k, v in value.items()
+            if not any(tok in str(k).lower() for tok in SENSITIVE_KEY_TOKENS)
+        }
+    if isinstance(value, list):
+        return [_strip_sensitive(item) for item in value]
+    return value
+
+
+def config_fingerprint(config: dict[str, Any]) -> str:
+    """Return a stable short hash of task-relevant configuration, excluding credentials."""
+    from localdive.config import resolve_decider
+
+    effective: dict[str, Any] = {}
+    for key in ("planner", "calibration", "grounding", "context", "max_steps", "temperature"):
+        if key in config:
+            effective[key] = _strip_sensitive(config[key])
+    for role in ("brain", "eyes"):
+        if role in config:
+            effective[role] = _strip_sensitive(config[role])
+    decider = resolve_decider(config)
+    if decider:
+        effective["decider"] = _strip_sensitive(decider)
+    # Include any extra task-relevant top-level keys (adapters, model options, etc.)
+    for key, val in config.items():
+        if key not in effective and key not in {"host", "port", "ui", "telemetry", "logging"}:
+            effective[key] = _strip_sensitive(val)
+    encoded = json.dumps(effective, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:12]
+
+
+def result_key(row: dict[str, Any]) -> tuple[Any, ...]:
+    """Return the deduplication and resume key for a benchmark result row."""
+    return (
+        *(row.get(name, "ollama" if name == "runtime" else None) for name in RESULT_KEY),
+        str(row.get("config_fingerprint") or ""),
+    )
+
+
 def run_metadata(
     env: dict[str, str],
     config: dict[str, Any],
@@ -455,6 +501,7 @@ def run_metadata(
         "localdive_version": localdive_version(env),
         "system": system_info(),
         "models": preset_models(config, tags),
+        "config_fingerprint": config_fingerprint(config),
     }
 
 
@@ -754,10 +801,7 @@ def load(folder: Path) -> list[dict[str, Any]]:
     for line in file.read_text(encoding="utf-8").splitlines():
         if line:
             row = json.loads(line)
-            key = tuple(
-                row.get(name, "ollama" if name == "runtime" else None) for name in RESULT_KEY
-            )
-            rows[key] = row
+            rows[result_key(row)] = row
     return list(rows.values())
 
 
@@ -796,6 +840,9 @@ def report(folders: list[Path]) -> str:
                         f"{row['label']} {row['preset']} {runtime} {row['planner']} {row['via']}",
                         f"({hardware})" if hardware else "",
                         f"[{', '.join(model_labels)}]" if model_labels else "",
+                        f"cfg={row['config_fingerprint']}"
+                        if row.get("config_fingerprint")
+                        else "",
                         f"v{row['localdive_version']}"
                         if row.get("localdive_version")
                         else "",
@@ -1039,7 +1086,7 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     file = out / "results.jsonl"
     finished = {
-        tuple(row.get(name, "ollama" if name == "runtime" else None) for name in RESULT_KEY)
+        result_key(row)
         for row in load(out)
         if row["passed"] is not None and (row["passed"] or not options.rerun_failures)
     }
@@ -1057,20 +1104,22 @@ def main() -> int:
     for preset in options.preset:
         for planner in options.planner:
             changes = {"planner": planner, **json.loads(options.config)}
-            plan = [
-                (run, via, task)
-                for run in range(1, options.runs + 1)
-                for via in options.via
-                for task in tasks
-                if (label, preset, options.runtime, planner, via, task.name, run) not in finished
-                and (task.call is None or via in {"api", "mcp"})
-                and not (via == "api" and task.kind == "approve")
-            ]
-            if not plan:
-                continue
-            benchmark_started = time.monotonic()
-            expected_rows = len(plan)
             with configured(env, preset, changes) as config:
+                fp = config_fingerprint(config)
+                plan = [
+                    (run, via, task)
+                    for run in range(1, options.runs + 1)
+                    for via in options.via
+                    for task in tasks
+                    if (label, preset, options.runtime, planner, via, task.name, run, fp)
+                    not in finished
+                    and (task.call is None or via in {"api", "mcp"})
+                    and not (via == "api" and task.kind == "approve")
+                ]
+                if not plan:
+                    continue
+                benchmark_started = time.monotonic()
+                expected_rows = len(plan)
                 tags: list[dict[str, Any]] = []
                 if served:
                     tags = ask_server(options.server + "/api/tags")["models"]
