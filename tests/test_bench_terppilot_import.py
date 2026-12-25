@@ -140,3 +140,28 @@ def test_committed_job_ids_are_unique_and_every_job_has_a_condition() -> None:
     loaded = load_jobset(COMMITTED)
     assert len(set(loaded.ids())) == 48
     assert all(job.done and job.spoken for job in loaded.jobs)
+
+
+UPSTREAM_NOTICE = (
+    "TerpPilot\n"
+    "Copyright 2026 OnlyTerp\n"
+    "\n"
+    "Licensed under the Apache License, Version 2.0 (see LICENSE).\n"
+)
+
+
+def test_the_notice_repeats_the_upstream_lines_and_states_every_change() -> None:
+    notice = (COMMITTED / "NOTICE").read_text(encoding="utf-8")
+    source = json.loads((COMMITTED / "jobs.json").read_text(encoding="utf-8"))["source"]
+    quoted = "".join(f"    {line}\n" if line else "\n" for line in UPSTREAM_NOTICE.splitlines())
+    assert quoted in notice
+    flat = " ".join(notice.split())
+    assert "LICENSE file at the root of the localdive repository" in flat
+    assert "docs/BENCHMARK.md" not in notice
+    assert source["files"] == [terppilot_import.TASKS_FILE]
+    assert source["changes"] == terppilot_import.CHANGES
+    for change in terppilot_import.CHANGES:
+        assert change in flat
+    # The committed files are exactly what the importer writes for that commit and date.
+    assert notice == terppilot_import._notice(source["commit"], source["imported_on"], 48)
+    assert source == terppilot_import._source(source["commit"], source["imported_on"])

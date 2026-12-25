@@ -1,15 +1,39 @@
 The 48 jobs in jobs.json are taken from the public benchmark of TerpPilot.
 
 Source repository: https://github.com/OnlyTerp/TerpPilot
-Licence: Apache-2.0, copyright 2026 OnlyTerp
+Licence: Apache-2.0
 Commit read: 5634522a04f58dc00adc1debe39d10d32718561a
 Imported on: 2026-12-25
-Files read: lab/practice/tasks.py, docs/BENCHMARK.md
+File read: lab/practice/tasks.py
 
-Only the spoken job text, the start description and the done conditions are included,
-rewritten into the localdive job set format. None of the TerpPilot harness code or
-practice windows is included. The practice windows exist only in the TerpPilot
-repository, so every job is marked requires: ["terppilot-practice-windows"].
+The NOTICE file of TerpPilot reads, in the part that applies to these jobs:
+
+    TerpPilot
+    Copyright 2026 OnlyTerp
+
+    Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+A copy of the Apache License, Version 2.0 is in the LICENSE file at the root of the
+localdive repository.
+
+Only the spoken job text, the start description and the done conditions are included.
+None of the TerpPilot harness code or practice windows is included. The practice
+windows exist only in the TerpPilot repository, so every job is marked
+requires: ["terppilot-practice-windows"].
+
+Changes made to the TerpPilot jobs:
+- The jobs were read from the TASKS list of lab/practice/tasks.py with Python's ast module
+  and rewritten as JSON in the localdive job set format.
+- The fields id, title and tags were made from each task's group and name, with an
+  asks-first tag on the jobs that must ask first.
+- The field start was written from each task's windows and front fields.
+- Matching functions in the done values became named ops (digits, number, exactly, says,
+  anything and equals), and tuples of choices became $any_of lists.
+- The done conditions of the jobs 'add a line' and 'rows move' are free-form functions in
+  the source and were written out by hand.
+- The fields guard and yes became an unchanged_until_asked condition and asks_first, and
+  then became followups.
+- The fields split (practice for every job) and requires were added.
+- The fields key and hasty, which hold solutions, were left out.
 
 localdive is not affiliated with TerpPilot or endorsed by its authors.
-The full licence text is at the repository above.

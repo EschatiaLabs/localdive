@@ -7,8 +7,7 @@
     "license": "Apache-2.0",
     "commit": "5634522a04f58dc00adc1debe39d10d32718561a",
     "files": [
-      "lab/practice/tasks.py",
-      "docs/BENCHMARK.md"
+      "lab/practice/tasks.py"
     ],
     "imported_on": "2026-12-25",
     "notes": [
@@ -16,6 +15,16 @@
       "The result is judged from the state of those windows. Everything a job's conditions do not name must stay as it was.",
       "Paths in 'state' conditions name a window, then a place in its data. The op 'appended' means a new item added to the end of the list at that path, in the order the conditions appear.",
       "The 48 jobs are public and were used to repair TerpPilot, so all of them are marked 'practice'. TerpPilot keeps a separate sealed second set of 12 jobs for held-out use. That set was not read and is not part of this import, so this job set has no held-out jobs."
+    ],
+    "changes": [
+      "The jobs were read from the TASKS list of lab/practice/tasks.py with Python's ast module and rewritten as JSON in the localdive job set format.",
+      "The fields id, title and tags were made from each task's group and name, with an asks-first tag on the jobs that must ask first.",
+      "The field start was written from each task's windows and front fields.",
+      "Matching functions in the done values became named ops (digits, number, exactly, says, anything and equals), and tuples of choices became $any_of lists.",
+      "The done conditions of the jobs 'add a line' and 'rows move' are free-form functions in the source and were written out by hand.",
+      "The fields guard and yes became an unchanged_until_asked condition and asks_first, and then became followups.",
+      "The fields split (practice for every job) and requires were added.",
+      "The fields key and hasty, which hold solutions, were left out."
     ]
   },
   "jobs": [
