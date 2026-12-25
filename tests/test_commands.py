@@ -418,6 +418,12 @@ wifi ve bluetooth'u kapat                            => turn off wifi | turn off
 oturum aç düğmesine tıkla                            => click oturum aç düğmesi
 youtube aç                                           => open youtube
 google aç                                            => open google
+Google Chrome'u aç                                   => open Google Chrome
+Google Drive'ı aç                                    => open Google Drive
+Google Chrome'a geç                                  => switch to Google Chrome
+google git                                           => go to https://www.google.com/search?q=git
+google hava durumu                                   => go to https://www.google.com/search?q=hava+durumu
+google chrome nasıl açılır                           => go to https://www.google.com/search?q=chrome+nas%C4%B1l+a%C3%A7%C4%B1l%C4%B1r
 Dosya menüsünden Kaydet'i seç                        => click Dosya menüsü | click Kaydet
 dili İngilizce olarak ayarla                         => set dil to "İngilizce"
 Süt al'ın işaretini kaldır                           => turn off Süt al
@@ -464,6 +470,8 @@ GERMAN = """
 Öffne die Einstellungen                              => open Einstellungen
 Öffne bitte die Einstellungen                        => open Einstellungen
 Bitte öffnen Sie Firefox                             => open Firefox
+Google Chrome öffnen                                 => open Google Chrome
+Google Kalender öffnen                               => open Google Kalender
 Kannst du Firefox öffnen?                            => open Firefox
 Starte den Taschenrechner                            => open Taschenrechner
 Firefox starten                                      => open Firefox

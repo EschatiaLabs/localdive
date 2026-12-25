@@ -118,8 +118,13 @@ ENGLISH = {
     "find": "find",
     "web": "(?:on |in )?(?:the (?:web|internet)|online)",
     "search_web": "search (?:the web|the internet|online|the net) for|web search for|look up",
-    # "Google aç" and "Google starten" open the app.
-    "google": "google(?: for)?(?! (?:ac|kapat|offnen|starten|schliessen)[ .!]*$)",
+    # "Google aç", "Google Chrome'u aç" and "Google Kalender öffnen" open the app.
+    "google": (
+        "google(?: for)?(?! (?:(?:assistant|calendar|chat|chrome|docs|drive|dokumanlar|earth"
+        "|fotograflar|fotos|gemini|haritalar|kalender|keep|maps|meet|notizen|photos|play|sheets"
+        "|slides|takvim|tasks|translate|ubersetzer)(?:'\\w{1,3})? )?"
+        "(?:ac|kapat|gec|offnen|starten|schliessen)[ .!]*$)"
+    ),
     "here": "(?:on|in) (?:this|the) (?:page|site|website|app|window|document|list)",
     "search_at": "on|in|with|using",
     # Apps, pages and windows.
