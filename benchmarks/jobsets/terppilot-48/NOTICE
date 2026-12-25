@@ -1,0 +1,15 @@
+The 48 jobs in jobs.json are taken from the public benchmark of TerpPilot.
+
+Source repository: https://github.com/OnlyTerp/TerpPilot
+Licence: Apache-2.0, copyright 2026 OnlyTerp
+Commit read: 5634522a04f58dc00adc1debe39d10d32718561a
+Imported on: 2026-12-25
+Files read: lab/practice/tasks.py, docs/BENCHMARK.md
+
+Only the spoken job text, the start description and the done conditions are included,
+rewritten into the localdive job set format. None of the TerpPilot harness code or
+practice windows is included. The practice windows exist only in the TerpPilot
+repository, so every job is marked requires: ["terppilot-practice-windows"].
+
+localdive is not affiliated with TerpPilot or endorsed by its authors.
+The full licence text is at the repository above.
