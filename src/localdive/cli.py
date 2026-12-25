@@ -941,6 +941,11 @@ def _install(profile: str, *, whole: bool) -> None:
         typer.echo(f"The old configuration could not be read. It is now {aside}")
     typer.echo(f"Saved {profile} on {chosen.server.runtime} in {save_config(chosen.config)}")
     if whole:
+        from localdive.voice.setup import VoiceSetup
+
+        settings = load_config()
+        if VoiceSetup(settings).wake_word:
+            _pull_voice(settings)
         _report(doctor_checks())
         return
     runtime = api.Runtime(load_config())

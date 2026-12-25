@@ -6,7 +6,7 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 
 ### Added
 
-- Opt-in wake word. Set `listen.wake_word = "hey computer"` and always-listening mode waits for the phrase before it starts a sentence. A local keyword spotter finds it, `localdive models pull voice` downloads the model only when the key is set, and a wake word that nothing follows is logged without saving any audio (#19).
+- Opt-in wake word. Set `listen.wake_word = "hey computer"` and always-listening mode waits for the phrase before it starts a sentence. A local keyword spotter finds it, `localdive setup --yes` and `localdive models pull voice` download the model only when the key is set, and a wake word that nothing follows is logged without saving any audio (#19).
 
 ## [0.2.5] - 2026-12-19
 
