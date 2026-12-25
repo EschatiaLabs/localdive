@@ -21,7 +21,14 @@ from typing import Any, Protocol
 from localdive.interfaces import ModelError
 from localdive.report import describe_error
 from localdive.session.events import Event, EventBus
-from localdive.voice.commands import fixed_request, is_follow_up, without_echo, yes_or_no
+from localdive.voice.commands import (
+    fixed_request,
+    is_follow_up,
+    is_plain_no,
+    is_question,
+    without_echo,
+    yes_or_no,
+)
 from localdive.voice.models import format_size
 from localdive.voice.setup import Part, VoiceSetup, microphone_unavailable
 
@@ -518,10 +525,12 @@ class DuplexSession:
             if named or answer is not None:
                 self._answer(question, named[0] if named else question.options[not answer])
                 return
+            if is_question(text):
+                return  # A question to the assistant leaves the confirmation open.
         runs = self._active is not None and not self._active.done
         if (runs or self._waiting) and not is_follow_up(text):
             self._cancel(discard_speech=False)
-            if answer is False:
+            if is_plain_no(text):
                 return  # A plain "no" means that this was not wanted.
         self._hush()
         self._waiting.append(_Request(f"response-{next(self._response_ids)}", item_id, text))

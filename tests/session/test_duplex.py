@@ -670,6 +670,46 @@ def test_a_confirmation_can_be_typed(said: str, choice: str) -> None:
         assert len(backend.calls) == 1
 
 
+def test_a_question_does_not_answer_a_confirmation() -> None:
+    backend = FakeBackend(route="act")
+    backend.question = ("Delete the file?", ["Allow", "Deny"])
+    with live(backend) as (session, log, _):
+        session.submit_text("Delete it")
+        assert wait_for(lambda: bool(log.of("confirm.request")))
+        session.submit_text("you sure?")
+        session.submit_text("yes?")
+        time.sleep(0.2)
+        assert log.statuses() == []
+        assert log.of("confirm.closed") == []
+        assert backend.choices == []
+        assert len(backend.calls) == 1
+        session.submit_text("yes")
+        assert wait_for(lambda: log.statuses() == ["completed"])
+        assert backend.choices == ["Allow"]
+        assert len(backend.calls) == 1
+
+
+def test_a_spoken_question_does_not_answer_a_confirmation() -> None:
+    backend = FakeBackend(route="act")
+    backend.question = ("Delete the file?", ["Allow", "Deny"])
+    voice = FakeVoice()
+    with live(backend, voice, reply_voice=False) as (session, log, _):
+        assert ready(log)
+        assert voice.listener_made is not None
+        session.submit_text("Delete it")
+        assert wait_for(lambda: bool(log.of("confirm.request")))
+        voice.listener_made.on_event("start", 0.1)
+        voice.listener_made.on_event("final", "you sure?")
+        assert wait_for(lambda: bool(log.of("transcript.final")))
+        time.sleep(0.2)
+        assert log.statuses() == []
+        assert backend.choices == []
+        voice.listener_made.on_event("start", 0.1)
+        voice.listener_made.on_event("final", "yes")
+        assert wait_for(lambda: log.statuses() == ["completed"])
+        assert backend.choices == ["Allow"]
+
+
 def test_a_confirmation_can_be_clicked_and_a_cancel_closes_it() -> None:
     backend = FakeBackend(route="act")
     backend.question = ("Delete the file?", ["Allow", "Deny"])

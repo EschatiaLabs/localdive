@@ -30,7 +30,7 @@ from localdive.overlay.confirm import ConfirmCard, InlineConfirm, spoken_answer
         ("cancel that", False),
         ("no yes", False),
         ("yes stop", False),
-        ("yes but wait", None),
+        ("yes but wait", False),
         ("send it?", None),
         ("yes?", None),
         ("no?", False),

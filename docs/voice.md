@@ -85,6 +85,8 @@ The first use downloads the model weights. VoxCPM generates a complete waveform 
 
 Speech can interrupt reply audio while the microphone stays open. A stop word cancels the current task. Any other utterance cancels it and starts a correction with the previous request as context.
 
+While a confirmation is open, only a short, explicit yes such as "yes" or "go ahead" allows. "ok" or "sure" alone does not, a question such as "you sure?" leaves it open, and any "no" denies.
+
 localdive subtracts its own reply speech from the microphone signal with a partitioned frequency-domain echo filter (`src/localdive/voice/echo.py`) that covers a 0.4 second tail. Its quality has not been measured. Automatic barge-in also uses a higher VAD threshold during TTS and drops transcripts that closely match the sentence being played. Use headphones for reliable hands-free interruption. See [duplex sessions](duplex.md) for settings, event order and current limits.
 
 ## Model downloads and cache

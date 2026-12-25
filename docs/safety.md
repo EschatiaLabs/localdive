@@ -34,7 +34,7 @@ For `localdive do`, a terminal asks for confirmation when the overlay is absent.
 
 An overlay confirmation allows with Enter or "yes". Escape, "no" or timeout denies it. Denial is the default when no confirmation path exists.
 
-A spoken answer allows only when it is a short, explicit yes such as "yes", "yeah do it" or "go ahead". A question never allows, so "you sure?" asks again. Words like "ok" and "sure" alone are acknowledgements and do not allow. Any "no" in the utterance denies.
+A spoken or typed answer allows only when it is a short, explicit yes such as "yes", "yeah do it" or "go ahead", in the live voice session and on the standalone card, in every language the overlay supports. A question never allows, so "you sure?" leaves the confirmation open. Words like "ok" and "sure" alone are acknowledgements and do not allow. Any "no" or stop word in the utterance denies.
 
 A yes belongs to the screen it was given for. When a confirmation is shown, localdive remembers the active window and a picture of it. After the yes it looks again before sending any input. If another window is in front, or more than 2 percent of the window changed (blinking carets, clocks and small animations stay below that), the yes is dropped, the action log records `approval_dropped`, and the question is asked once more. If the screen changes again, the task stops without acting.
 

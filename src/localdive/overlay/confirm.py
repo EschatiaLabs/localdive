@@ -2,71 +2,25 @@
 
 from __future__ import annotations
 
-import re
-
 from PySide6.QtCore import QEvent, QEventLoop, QObject, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QCursor, QGuiApplication, QPainter
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from localdive.overlay import strings, theme
 from localdive.overlay.theme import CARD_RADIUS, FONT_PX, Palette, font
+from localdive.voice.commands import yes_or_no
 
 DEFAULT_TIMEOUT = 15.0
 TICK_MS = 100
 MAX_PROMPT_WIDTH = 430
 
-NO_WORDS = frozenset({"no", "nope", "deny", "cancel", "n", "stop", "don't", "dont"})
-# Whole phrases, because "ok", "sure" and "go" alone are acknowledgements, not approval.
-YES_PHRASES = frozenset(
-    {
-        ("yes",),
-        ("yeah",),
-        ("yep",),
-        ("yup",),
-        ("confirm",),
-        ("approve",),
-        ("do", "it"),
-        ("go", "ahead"),
-        ("allow", "it"),
-    }
-)
-# Words that may stand next to a yes phrase without changing what was said.
-_POLITE_WORDS = frozenset({"please", "thanks", "thank", "you"})
-_QUESTION_OPENINGS = (
-    ("are", "you", "sure"),
-    ("you", "sure"),
-    ("really",),
-    ("should", "i"),
-    ("do", "you", "want"),
-    ("is", "that"),
-)
-# A longer sentence is not an answer, even when it holds the word yes.
-MAX_ANSWER_WORDS = 5
-
 
 def spoken_answer(text: str) -> bool | None:
     """Classify a short spoken confirmation. None means ask again.
 
-    Only a short utterance made of an explicit yes phrase approves. A question never does, and
-    a no word anywhere denies.
+    The rules live in voice.commands so that the live session and this card agree.
     """
-    heard = text.lower().replace("\u2019", "'")
-    words = re.findall(r"[a-z']+", heard)
-    if any(word in NO_WORDS for word in words):
-        return False
-    if "?" in heard or any(tuple(words[: len(item)]) == item for item in _QUESTION_OPENINGS):
-        return None
-    if not words or len(words) > MAX_ANSWER_WORDS:
-        return None
-    rest = list(words)
-    found = False
-    for phrase in sorted(YES_PHRASES, key=len, reverse=True):
-        for index in range(len(rest) - len(phrase) + 1):
-            if tuple(rest[index : index + len(phrase)]) == phrase:
-                del rest[index : index + len(phrase)]
-                found = True
-                break
-    return True if found and all(word in _POLITE_WORDS for word in rest) else None
+    return yes_or_no(text)
 
 
 # Input that a person made arrives from the window system and is spontaneous. An event that
