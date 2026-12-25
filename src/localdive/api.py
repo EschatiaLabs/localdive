@@ -640,9 +640,12 @@ def _loop(
     planner = str(runtime.config.get("planner", "decision"))
     if planner not in {"decision", "llm"}:
         raise ValueError("planner must be 'decision' or 'llm'")
+    # Without a confirmer of the caller, the loops ask in the overlay through _ask, which holds
+    # every other call back while the question is open.
+    confirm = _task_confirmer.get() or (_ask if runtime.overlay is not None else None)
     common: dict[str, Any] = {
         "overlay": runtime.overlay,
-        "confirm": _task_confirmer.get(),
+        "confirm": confirm,
         "tts": runtime.tts,
         "bus": runtime.bus,
         "policy": _policy(runtime),

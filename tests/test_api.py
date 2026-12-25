@@ -1063,3 +1063,53 @@ def test_a_question_left_by_a_process_that_died_refuses_nothing(
 
     assert api.click(target="OK")["ok"]
     assert desk.input() == [("left", "OK")]
+
+
+class AskingBrain:
+    """Asks the person once, then is done."""
+
+    vision = False
+
+    def __init__(self) -> None:
+        self.turns = 0
+
+    def step(self, messages: list[dict], tools: list[dict], **options: Any) -> BrainReply:
+        self.turns += 1
+        if self.turns == 1:
+            call = {"name": "ask_user", "arguments": {"question": "Is this the right file?"}}
+        else:
+            call = {"name": "done", "arguments": {"summary": "Finished"}}
+        return BrainReply(tool_calls=[{"function": call}])
+
+
+class QuestionOverlay:
+    """The overlay of localdive up. While its question is open, it tries to act once more."""
+
+    def __init__(self) -> None:
+        self.while_open: list[dict[str, Any]] = []
+
+    def ask_confirm(self, prompt: str) -> bool:
+        self.while_open.append(api.press_keys(["enter"]))
+        return False
+
+    def __getattr__(self, name: str) -> Any:
+        return lambda *args, **kwargs: None
+
+
+@pytest.mark.parametrize("planner", ["decision", "llm"])
+def test_a_question_the_loop_asks_in_the_overlay_refuses_other_input(
+    tmp_path: Path, planner: str
+) -> None:
+    runtime = task_runtime(
+        tmp_path, brain=AskingBrain(), decider=FixedDecider("ask"), config={"planner": planner}
+    )
+    overlay = QuestionOverlay()
+    api.attach_overlay(overlay)  # type: ignore[arg-type]
+
+    api.run_task("Get the report ready", max_steps=2)
+
+    assert overlay.while_open
+    assert [(r["ok"], r["code"]) for r in overlay.while_open] == [(False, "waiting")] * len(
+        overlay.while_open
+    )
+    assert runtime.get_actuator().events == []  # type: ignore[attr-defined]
