@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from localdive import ledger
 from localdive.benchmark.duplex import METRICS, PHASES, Stamp, measure, report, result, stamp
 from localdive.session.events import Event
 
@@ -136,6 +137,7 @@ def live_run(
     config["listen"]["barge_in"] = "always"
     api.configure(config)
     session = create_local_session(config, listen_mode="always", reply_voice=True)
+    ledger.default.recent.clear()
     subscriber = session.bus.subscribe()
     attempts: list[list[dict[str, Any]]] = [[], []]
     try:
@@ -164,7 +166,7 @@ def live_run(
                     session.cancel()
     finally:
         session.stop()
-    data = report("real", attempts[0], attempts[1])
+    data = report("real", attempts[0], attempts[1], list(ledger.default.recent))
     data["configured_components"] = {
         section: {
             key: value
