@@ -316,7 +316,10 @@ def detect_hardware() -> dict[str, Any]:
     """
     found: dict[str, Any] = {
         "os": f"{platform.system()} {platform.release()} {platform.version()}".strip(),
-        "cpu": platform.processor() or platform.machine(),
+        "cpu": platform.processor()
+        or platform.machine()
+        or os.environ.get("PROCESSOR_IDENTIFIER", "")
+        or "unknown",
     }
     ram = _ram_gb()
     if ram is not None:

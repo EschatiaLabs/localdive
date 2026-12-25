@@ -199,9 +199,17 @@ def test_summary_covers_measurements_counts_and_mixed_sets() -> None:
     assert summarize([]) == "No records."
 
 
-def test_detect_hardware_reports_what_it_can() -> None:
+def test_detect_hardware_reports_what_it_can(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Fixed platform values: some runners report an empty processor and machine string.
+    monkeypatch.setattr("platform.system", lambda: "TestOS")
+    monkeypatch.setattr("platform.release", lambda: "1")
+    monkeypatch.setattr("platform.version", lambda: "2")
+    monkeypatch.setattr("platform.processor", lambda: "")
+    monkeypatch.setattr("platform.machine", lambda: "")
+    monkeypatch.delenv("PROCESSOR_IDENTIFIER", raising=False)
     found = detect_hardware()
-    assert found["os"] and found["cpu"]
+    assert found["os"] == "TestOS 1 2"
+    assert found["cpu"] == "unknown"
     assert set(found) <= {"os", "cpu", "ram_gb"}
 
 
