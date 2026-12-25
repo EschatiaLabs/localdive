@@ -42,6 +42,12 @@ While a question waits for you, every other call that would send input, includin
 
 localdive cannot tell input from a real keyboard or mouse from input that another program sends through the system, such as XTEST on X11, SendInput on Windows or synthetic events on macOS. Those look the same to the toolkit. Another program with that access can answer a question, so keep untrusted programs off the desktop you run localdive on.
 
+## Web pages
+
+The [browser tools](configuration.md#browser-keys) follow the same policy. Before a click, localdive reads the page and judges the name and role of the control, and of controls inside or around it. A control without a name needs confirmation. Enter in a field can press the submit button of its form, and the page does not tell which button that is, so localdive asks when any button on the page is risky or has no name. If the control changes while you are asked, nothing is clicked.
+
+localdive answers no to a question that a page asks in a dialog of its own. The names on a page are chosen by the page, so a misleading label can still hide what a button does. The policy judges names, not what a form sends.
+
 ## Dry run
 
 ```sh

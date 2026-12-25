@@ -116,6 +116,32 @@ TOOLS = [
     ),
 ]
 
+#: Only offered when the configuration names a Playwright MCP server.
+BROWSER_TOOLS = [
+    _schema(
+        "browser_navigate",
+        "Open a web page in the automated browser. Use the browser tools for tasks on web pages.",
+        {"url": {"type": "string", "description": "Whole address, starting with https://."}},
+        ["url"],
+    ),
+    _schema(
+        "browser_click",
+        "Click a control of the page in the automated browser.",
+        {"target": {"type": "string", "description": "Name or ref of the control."}},
+        ["target"],
+    ),
+    _schema(
+        "browser_type",
+        "Replace the text of a field of the page in the automated browser.",
+        {
+            "text": {"type": "string"},
+            "target": {"type": "string", "description": "Name or ref of the field."},
+            "enter": {"type": "boolean", "default": False},
+        },
+        ["text", "target"],
+    ),
+]
+
 SHOW_TOOLS = {"point", "wait", "say", "ask_user", "done", "fail"}
 
 
@@ -128,13 +154,14 @@ def normalize_mode(mode: str) -> str:
     raise ValueError("Mode must be 'do' or 'show'")
 
 
-def tool_schemas(mode: str = "do") -> list[dict[str, Any]]:
+def tool_schemas(mode: str = "do", *, browser: bool = False) -> list[dict[str, Any]]:
     normalized = normalize_mode(mode)
-    selected = TOOLS if normalized == "do" else [
-        tool for tool in TOOLS if tool["function"]["name"] in SHOW_TOOLS
-    ]
+    if normalized == "do":
+        selected = [*TOOLS, *BROWSER_TOOLS] if browser else TOOLS
+    else:
+        selected = [tool for tool in TOOLS if tool["function"]["name"] in SHOW_TOOLS]
     return deepcopy(selected)
 
 
-def tool_names(mode: str = "do") -> set[str]:
-    return {tool["function"]["name"] for tool in tool_schemas(mode)}
+def tool_names(mode: str = "do", *, browser: bool = False) -> set[str]:
+    return {tool["function"]["name"] for tool in tool_schemas(mode, browser=browser)}

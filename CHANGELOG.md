@@ -4,6 +4,10 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Added
+
+- Control web pages through the Playwright MCP server. With a `[browser]` section in `config.toml`, the MCP server and the `llm` planner get `browser_navigate`, `browser_click` and `browser_type`, which find controls by name in the page and follow the same safety policy. The browser profile is temporary by default (#24, thanks @nexxucc).
+
 ## [0.2.5] - 2026-12-19
 
 ### Added
