@@ -12,6 +12,7 @@ import json
 import math
 import os
 import platform
+import re
 import subprocess
 import sys
 from collections.abc import Iterable, Mapping
@@ -36,8 +37,34 @@ HARDWARE_FIELDS = (
 )
 # A machine without a discrete graphics card sets these to null. Every other field is required.
 NULLABLE_HARDWARE = ("gpu", "vram_gb")
+# Hardware fields that hold a number. vram_gb may also be null.
+NUMERIC_HARDWARE = (
+    "ram_gb",
+    "vram_gb",
+    "display_width",
+    "display_height",
+    "display_scale",
+    "refresh_hz",
+)
 SOFTWARE_FIELDS = ("localdive_version", "localdive_commit", "models", "runtime", "brain_provider")
 SETTINGS_FIELDS = ("seed", "planner_mode", "flags")
+# Every field a record may have. Anything else is rejected, so nothing unchecked rides along.
+RECORD_FIELDS = (
+    "schema_version",
+    "benchmark",
+    "job_ids",
+    "jobs",
+    "measurements",
+    "counts",
+    "hardware",
+    "software",
+    "settings",
+    "started_at",
+    "ended_at",
+)
+BENCHMARK_FIELDS = ("name", "version", "jobset_sha256")
+JOB_FIELDS = ("id", "split", "outcome", "timings_ms")
+_SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 class RecordError(ValueError):
@@ -101,7 +128,7 @@ def write_record(path: Path | str, record: Mapping[str, Any]) -> None:
 def read_record(path: Path | str) -> dict[str, Any]:
     """Load a record file without checking it."""
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        data = json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=_unique_keys)
     except OSError as error:
         raise RecordError(f"Could not read {path}: {error}") from None
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
@@ -109,6 +136,16 @@ def read_record(path: Path | str) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise RecordError(f"{path} is not a record: the top level must be an object.")
     return data
+
+
+def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    # json.loads keeps the last of two equal keys, which would hide a value from the reader.
+    found: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in found:
+            raise RecordError(f"The record has the key {key!r} more than once.")
+        found[key] = value
+    return found
 
 
 def verify(path: Path | str, *, expect: str | None = None) -> dict[str, Any]:
@@ -141,22 +178,30 @@ def check_seal(record: Mapping[str, Any]) -> None:
 
 def validate(body: Mapping[str, Any]) -> None:
     """Check the structure of a record without its checksum."""
-    if body.get("schema_version") != SCHEMA_VERSION:
+    version = body.get("schema_version")
+    # type() and not isinstance: true and 1.0 compare equal to 1 but are not a version.
+    if type(version) is not int or version != SCHEMA_VERSION:
         raise RecordError(
-            f"Unsupported record schema_version {body.get('schema_version')!r}, "
-            f"expected {SCHEMA_VERSION}."
+            f"Unsupported record schema_version {version!r}, expected {SCHEMA_VERSION}."
         )
+    _closed(body, RECORD_FIELDS, "record")
     benchmark = _mapping(body, "benchmark")
+    _closed(benchmark, BENCHMARK_FIELDS, "benchmark")
     for key in ("name", "version"):
         _require_text(benchmark, key, "benchmark")
-    jobset = benchmark.get("jobset_sha256")
-    if jobset is not None and not isinstance(jobset, str):
-        raise RecordError("benchmark.jobset_sha256 must be text or null.")
     _check_jobs(body)
+    jobset = benchmark.get("jobset_sha256")
+    if jobset is None:
+        if body["jobs"]:
+            raise RecordError("benchmark.jobset_sha256 is required when the record has jobs.")
+    elif not isinstance(jobset, str) or not _SHA256.fullmatch(jobset):
+        raise RecordError("benchmark.jobset_sha256 must be 64 lowercase hex digits or null.")
     _check_numbers(body)
-    _check_block(body, "hardware", HARDWARE_FIELDS, NULLABLE_HARDWARE)
+    _check_hardware(_check_block(body, "hardware", HARDWARE_FIELDS, NULLABLE_HARDWARE))
     _check_software(_check_block(body, "software", SOFTWARE_FIELDS, ()))
-    _check_block(body, "settings", SETTINGS_FIELDS, ())
+    settings = _check_block(body, "settings", SETTINGS_FIELDS, ())
+    if not isinstance(settings["flags"], dict):
+        raise RecordError("settings.flags must be an object.")
     started = _timestamp(body, "started_at")
     if _timestamp(body, "ended_at") < started:
         raise RecordError("ended_at is earlier than started_at.")
@@ -168,10 +213,15 @@ def _check_jobs(body: Mapping[str, Any]) -> None:
         raise RecordError("The record needs 'jobs' and 'job_ids' lists.")
     if job_ids != [job.get("id") if isinstance(job, dict) else None for job in jobs]:
         raise RecordError("job_ids does not match the ids in 'jobs'.")
+    seen: set[str] = set()
     for job in jobs:
         label = f"job {job.get('id')!r}" if isinstance(job, dict) else "a job"
         if not isinstance(job, dict) or not isinstance(job.get("id"), str):
             raise RecordError("Every job needs a text 'id'.")
+        if job["id"] in seen:
+            raise RecordError(f"The {label} appears more than once.")
+        seen.add(job["id"])
+        _closed(job, JOB_FIELDS, label)
         if job.get("split") not in SPLITS:
             raise RecordError(f"The {label} needs 'split' to be one of {', '.join(SPLITS)}.")
         if job.get("outcome") not in OUTCOMES:
@@ -179,6 +229,8 @@ def _check_jobs(body: Mapping[str, Any]) -> None:
         timings = job.get("timings_ms")
         if not isinstance(timings, dict) or not all(_number(v) for v in timings.values()):
             raise RecordError(f"The {label} needs 'timings_ms' as a mapping of numbers.")
+        if any(v < 0 for v in timings.values()):
+            raise RecordError(f"The {label} has a timing below 0. Timings must be 0 or more.")
 
 
 def _check_numbers(body: Mapping[str, Any]) -> None:
@@ -192,6 +244,25 @@ def _check_numbers(body: Mapping[str, Any]) -> None:
         isinstance(v, int) and not isinstance(v, bool) for v in counts.values()
     ):
         raise RecordError("'counts' must map names to whole numbers.")
+    if any(v < 0 for values in measurements.values() for v in values) or any(
+        v < 0 for v in counts.values()
+    ):
+        raise RecordError("Measurements and counts must be 0 or more.")
+    if not body["jobs"] and not any(measurements.values()):
+        raise RecordError("The record has no jobs and no measurements.")
+
+
+def _check_hardware(hardware: Mapping[str, Any]) -> None:
+    for name in ("os", "cpu"):
+        _require_text(hardware, name, "hardware")
+    if hardware["gpu"] is not None:
+        _require_text(hardware, "gpu", "hardware")
+    for name in NUMERIC_HARDWARE:
+        value = hardware[name]
+        if not (value is None and name in NULLABLE_HARDWARE) and not (
+            _number(value) and value >= 0
+        ):
+            raise RecordError(f"hardware.{name} must be a number, 0 or more.")
 
 
 def _check_block(
@@ -205,7 +276,14 @@ def _check_block(
     ]
     if missing:
         raise RecordError(f"The {name} block is missing: {', '.join(missing)}.")
+    _closed(block, fields, f"{name} block")
     return block
+
+
+def _closed(block: Mapping[str, Any], fields: tuple[str, ...], name: str) -> None:
+    extra = sorted(str(key) for key in block if key not in fields)
+    if extra:
+        raise RecordError(f"The {name} has an unknown field: {', '.join(extra)}.")
 
 
 def _check_software(software: Mapping[str, Any]) -> None:

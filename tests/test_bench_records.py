@@ -281,3 +281,73 @@ def test_docs_do_not_claim_the_checksum_proves_a_record_was_not_edited() -> None
     for text in texts:
         assert "was not edited after it was written" not in text
         assert "anyone can recompute" in text.lower()
+
+
+def _set(path: list[Any], value: Any) -> Any:
+    def mutate(data: dict[str, Any]) -> None:
+        target: Any = data
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = value
+
+    return mutate
+
+
+def _duplicate_first_job(data: dict[str, Any]) -> None:
+    data["jobs"][1]["id"] = "a"
+    data["job_ids"][1] = "a"
+
+
+def _empty(data: dict[str, Any]) -> None:
+    data["jobs"], data["job_ids"], data["measurements"] = [], [], {}
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (_duplicate_first_job, "more than once"),
+        (_set(["benchmark", "jobset_sha256"], "not-hex"), "jobset_sha256"),
+        (_set(["benchmark", "jobset_sha256"], "F" * 64), "jobset_sha256"),
+        (_set(["benchmark", "jobset_sha256"], None), "jobset_sha256"),
+        (_set(["jobs", 0, "timings_ms", "total"], -1.0), "0 or more"),
+        (_set(["measurements"], {"x": [-5.0]}), "0 or more"),
+        (_set(["counts"], {"hits": -1}), "0 or more"),
+        (_set(["extra"], 1), "unknown field"),
+        (_set(["benchmark", "extra"], 1), "unknown field"),
+        (_set(["jobs", 0, "extra"], 1), "unknown field"),
+        (_set(["hardware", "extra"], 1), "unknown field"),
+        (_set(["software", "extra"], 1), "unknown field"),
+        (_set(["settings", "extra"], 1), "unknown field"),
+        (_empty, "no jobs and no measurements"),
+        (_set(["schema_version"], True), "schema_version"),
+        (_set(["schema_version"], 1.0), "schema_version"),
+        (_set(["hardware", "ram_gb"], "16"), "ram_gb"),
+        (_set(["hardware", "refresh_hz"], True), "refresh_hz"),
+        (_set(["hardware", "cpu"], 5), "cpu"),
+        (_set(["settings", "flags"], []), "flags"),
+    ],
+)
+def test_verify_rejects_a_resealed_record_with_bad_content(
+    tmp_path: Path, mutate: Any, message: str
+) -> None:
+    path = written(tmp_path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    mutate(data)
+    data["sha256"] = checksum(data)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(RecordError, match=message):
+        verify(path)
+
+
+def test_verify_rejects_a_duplicate_json_key(tmp_path: Path) -> None:
+    path = written(tmp_path)
+    text = path.read_text(encoding="utf-8")
+    # A second "ended_at" would win in json.loads and replace the sealed value unseen.
+    path.write_text(text.replace('"ended_at"', '"ended_at": "x", "ended_at"', 1), encoding="utf-8")
+    with pytest.raises(RecordError, match="more than once"):
+        verify(path)
+
+
+def test_a_record_without_jobs_but_with_measurements_may_omit_the_job_set() -> None:
+    sealed = record(jobs=[], jobset_sha256=None, measurements={"reaction_ms": [1.0]})
+    assert sealed["benchmark"]["jobset_sha256"] is None
