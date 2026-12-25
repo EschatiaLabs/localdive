@@ -71,7 +71,13 @@ from localdive.interfaces import (
     Screen,
     Shot,
 )
-from localdive.perception.change import difference, wait_until_still
+from localdive.perception.change import (
+    ScreenSignature,
+    difference,
+    moved_on,
+    sign,
+    wait_until_still,
+)
 from localdive.perception.screen import downscale
 from localdive.perception.windows import Window, WindowSource
 from localdive.providers.openai_compat import vision_message
@@ -165,6 +171,8 @@ class Executor:
         self._hands = hands
         self._doing: tuple[str, dict[str, Any]] = ("", {})
         self._approved = ""
+        self._asked_on: ScreenSignature | None = None
+        self._reasked = False
         self._pressed = 0
         self._opening: tuple[Scene, Scene, Callable[[], None], Place] | None = None
 
@@ -217,6 +225,7 @@ class Executor:
     ) -> StepResult:
         begun = time.monotonic()
         self._doing, self._approved, self._pressed = (action, arguments), "", 0
+        self._asked_on, self._reasked = None, False
         self.report("planned")
         try:
             result = self._uninterrupted(work)
@@ -292,15 +301,32 @@ class Executor:
         if judged.forbidden:
             raise _for_the_user(scene.window, judged.reason)
         question = f"{what}? {judged.reason}"
-        if not judged.confirmation_required or self.policy.dry_run or question == self._approved:
+        if not judged.confirmation_required or self.policy.dry_run:
             return
+        now = sign(scene.window, scene.shot)
+        if question == self._approved:
+            if self._asked_on is not None and not moved_on(self._asked_on, now):
+                return
+            # The yes was for another screen. Ask once more, and never act on the old one.
+            self._approved = ""
+            self.report(
+                "approval_dropped", error="The screen changed after the yes, so I asked again."
+            )
+            if self._reasked:
+                raise CommandFailed(
+                    "The screen kept changing, so nothing was done.",
+                    "unverified",
+                    "A yes only counts for the screen it was given for.",
+                    "Try again when the window stays as it is.",
+                )
+            self._reasked = True
         action, arguments = self._doing
         self.bus.emit("confirm_request", prompt=question, action=action, arguments=arguments)
         approved = self.ask(question)
         self.bus.emit("confirm_reply", approved=approved, action=action)
         if not approved:
             raise CommandFailed("You said no, so nothing was done.", "declined", judged.reason)
-        self._approved = question
+        self._approved, self._asked_on = question, now
         if spot is not None:
             self._open_again(spot.place)
         raise _LookAgain

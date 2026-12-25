@@ -5,11 +5,13 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import numpy as np
 from PIL import ImageChops
 
 from localdive.interfaces import Shot
+from localdive.perception.windows import Window
 
 #: Two captures of the same content differ by less than this per color.
 _NOISE = 12
@@ -19,6 +21,10 @@ _LARGE = 5000
 _CARET_WIDTH, _CARET_HEIGHT = 3, (8, 80)
 _TOP_BAR, _BOTTOM_BAR = 38, 48
 _CLOCK_WIDTH, _CLOCK_HEIGHT = 200, 24
+#: A yes belongs to the screen it was given for. Past this share of the window changed, it is
+#: another screen. A spinner, a cursor or a ticking counter stays far below it, and carets and
+#: clocks are already left out of the share.
+APPROVAL_CHANGE_LIMIT = 0.02
 
 
 def _measure(
@@ -126,6 +132,29 @@ def changed_box(
     if right <= left or bottom <= top:
         return None
     return (left, top, right - left, bottom - top)
+
+
+@dataclass(frozen=True)
+class ScreenSignature:
+    """What was in front of the user when a question was asked."""
+
+    app: str
+    title: str
+    shot: Shot
+    box: tuple[int, int, int, int] | None
+
+
+def sign(window: Window | None, shot: Shot) -> ScreenSignature:
+    """Remember the active window and the picture. No window size means the whole screen."""
+    box = window.box if window is not None and window.box[2] > 0 and window.box[3] > 0 else None
+    return ScreenSignature(window.app if window else "", window.title if window else "", shot, box)
+
+
+def moved_on(asked: ScreenSignature, now: ScreenSignature) -> bool:
+    """True when another window is in front or the window shows something else than before."""
+    if (asked.app, asked.title) != (now.app, now.title):
+        return True
+    return difference(asked.shot, now.shot, now.box) > APPROVAL_CHANGE_LIMIT
 
 
 def wait_until_still(

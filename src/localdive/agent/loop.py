@@ -33,6 +33,7 @@ from localdive.interfaces import (
     Screen,
     Shot,
 )
+from localdive.perception.change import moved_on, sign
 from localdive.perception.screen import capture_for, downscale
 from localdive.perception.windows import Window, WindowSource, make_windows
 from localdive.providers.openai_compat import vision_message
@@ -327,14 +328,20 @@ class AgentLoop:
                             )
                         if decision.confirmation_required and not self.policy.dry_run:
                             prompt = f"Allow {call.name}? {decision.reason}"
-                            self.bus.emit(
-                                "confirm_request",
-                                prompt=prompt,
-                                action=call.name,
-                                arguments=call.arguments,
-                            )
-                            approved = self._confirm(prompt)
-                            self.bus.emit("confirm_reply", approved=approved, action=call.name)
+                            approved = self._confirm_on_screen(prompt, call, step)
+                            if approved is None:
+                                self._emit_action("denied", call.name, call.arguments, step)
+                                reason = "A yes only counts for the screen it was given for."
+                                return self._end(
+                                    AgentResult(
+                                        False,
+                                        "The screen kept changing, so nothing was done.",
+                                        step,
+                                        reason,
+                                        "unverified",
+                                        "Try again when the window stays as it is.",
+                                    )
+                                )
                             if not approved:
                                 self._emit_action("denied", call.name, call.arguments, step)
                                 return self._end(declined(step, decision.reason))
@@ -435,6 +442,38 @@ class AgentLoop:
         if call.name == "wait":
             return self.executor.run(Command("wait", seconds=float(args["seconds"])))
         raise ActionParseError(f"Unknown executor tool: {call.name}")
+
+    def _confirm_on_screen(self, prompt: str, call: ToolCall, step: int) -> bool | None:
+        """Ask, then look again before acting. None: the screen changed again after a new question.
+
+        A yes belongs to the screen it was given for. When that screen is gone, the answer is
+        dropped and the question comes once more about the screen that is there now.
+        """
+        asked = sign(self._window, self._shot) if self._shot is not None else None
+        for attempt in range(2):
+            self.bus.emit(
+                "confirm_request", prompt=prompt, action=call.name, arguments=call.arguments
+            )
+            approved = self._confirm(prompt)
+            self.bus.emit("confirm_reply", approved=approved, action=call.name)
+            if not approved or asked is None:
+                return approved
+            window = self.windows.target()
+            now = sign(window, capture_for(self.screen, window))
+            if not moved_on(asked, now):
+                return True
+            self._emit_action(
+                "approval_dropped",
+                call.name,
+                call.arguments,
+                step,
+                "The screen changed after the yes, so I asked again."
+                if attempt == 0
+                else "The screen changed again after the yes.",
+            )
+            # Looking at the screen that is there now keeps the target and the new question true.
+            self._window, self._shot, asked = window, now.shot, now
+        return None
 
     def _confirm(self, prompt: str) -> bool:
         if self.confirm is not None:

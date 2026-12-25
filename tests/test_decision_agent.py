@@ -296,6 +296,70 @@ def test_todo_text_is_typed_once_then_enter_then_done() -> None:
     assert brain.calls == []
 
 
+class ChangingScreen(FakeScreen):
+    def __init__(self) -> None:
+        self.color = "white"
+
+    def capture(self, monitor: int | None = None) -> Shot:
+        return Shot(Image.new("RGB", (100, 100), self.color), 1, (0, 0), 1.0)
+
+
+def test_a_yes_for_a_low_confidence_click_does_not_survive_a_changed_screen() -> None:
+    source = FakeElements(snapshot_with(Element(0, "button", "Save", None, (0, 0, 10, 10))))
+    screen = ChangingScreen()
+    prompts: list[str] = []
+
+    def ask(prompt: str) -> bool:
+        prompts.append(prompt)
+        if len(prompts) == 1:
+            screen.color = "black"
+            return True
+        return False
+
+    loop, actuator, _ = make_loop(source, ["e0"], confidence=0.48, confirm=ask, screen=screen)
+    result = loop.run("Save the document")
+
+    assert (result.ok, result.code) == (False, "declined")
+    assert actuator.events == []
+    assert prompts == ['Should I click button "Save"?'] * 2
+
+
+def test_a_screen_that_keeps_changing_ends_the_low_confidence_question() -> None:
+    source = FakeElements(snapshot_with(Element(0, "button", "Save", None, (0, 0, 10, 10))))
+    screen = ChangingScreen()
+    colors = iter(["black", "red"])
+
+    def ask(prompt: str) -> bool:
+        screen.color = next(colors)
+        return True
+
+    loop, actuator, _ = make_loop(source, ["e0"], confidence=0.48, confirm=ask, screen=screen)
+    result = loop.run("Save the document")
+
+    assert (result.ok, result.code) == (False, "unverified")
+    assert actuator.events == []
+
+
+def test_a_yes_on_an_unchanged_screen_still_acts_once() -> None:
+    button = Element(0, "button", "Save", None, (0, 0, 10, 10))
+    source = FakeElements(snapshot_with(button))
+    prompts: list[str] = []
+    loop, actuator, _ = make_loop(
+        source,
+        ["e0", "done"],
+        confidence=0.48,
+        confirm=lambda prompt: prompts.append(prompt) or True,
+        screen=ChangingScreen(),
+    )
+    saved = snapshot_with(Element(0, "button", "Save", None, button.box, checked=True))
+    actuator.on_click = lambda: setattr(source, "current", saved)
+
+    loop.run("Save the document")
+
+    assert prompts[0] == 'Should I click button "Save"?'
+    assert actuator.events[:1] == [("click", 5, 5, "left", False)]
+
+
 def test_low_confidence_asks_and_no_stops() -> None:
     source = FakeElements(snapshot_with(Element(0, "button", "Save", None, (0, 0, 10, 10))))
     prompts: list[str] = []

@@ -1368,6 +1368,121 @@ def test_clicking_a_windows_close_button_asks_for_confirmation(bench: Any) -> No
     ]
 
 
+def _log(desk: Any) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in desk.log.read_text().splitlines()]
+
+
+def test_another_window_title_while_asking_drops_the_approval(bench: Any) -> None:
+    pane = Pane(1, "Probe Notes")
+    closed: list[bool] = []
+    pane.button("close button", lambda: closed.append(True))
+    desk = bench(pane)
+    asked: list[int] = []
+
+    def other_window_comes_up() -> None:
+        asked.append(1)
+        if len(asked) == 1:
+            pane.title = "Bank Transfer"
+        else:
+            desk.yes = False
+
+    desk.while_asking = other_window_comes_up
+
+    result = desk.one("Click close button")
+
+    assert (result.ok, result.code) == (False, "declined")
+    assert closed == []
+    assert desk.desktop.presses("close button") == 0
+    assert desk.desktop.input() == []
+    assert len(desk.questions) == 2
+
+
+def test_a_changed_screen_while_asking_drops_the_approval(bench: Any) -> None:
+    pane = Pane(1, "Probe Notes")
+    closed: list[bool] = []
+    pane.button("close button", lambda: closed.append(True))
+    desk = bench(pane)
+    asked: list[int] = []
+
+    def the_page_changes() -> None:
+        asked.append(1)
+        if len(asked) == 1:
+            pane.controls.append(Control("button", "Other", (300, 200, 150, 100)))
+        else:
+            desk.yes = False
+
+    desk.while_asking = the_page_changes
+
+    result = desk.one("Click close button")
+
+    assert (result.ok, result.code) == (False, "declined")
+    assert closed == []
+    assert desk.desktop.input() == []
+    assert len(desk.questions) == 2
+    assert "approval_dropped" in [row["status"] for row in _log(desk)]
+
+
+def test_the_new_question_can_be_answered_yes_and_then_runs_once(bench: Any) -> None:
+    pane = Pane(1, "Probe Notes")
+    closed: list[bool] = []
+    pane.button("close button", lambda: closed.append(True))
+    desk = bench(pane)
+    asked: list[int] = []
+
+    def the_page_changes_once() -> None:
+        asked.append(1)
+        if len(asked) == 1:
+            pane.controls.append(Control("button", "Other", (300, 200, 150, 100)))
+
+    desk.while_asking = the_page_changes_once
+
+    desk.one("Click close button")
+
+    assert len(desk.questions) == 2
+    assert closed == [True]
+
+
+def test_a_screen_that_keeps_changing_never_dispatches(bench: Any) -> None:
+    pane = Pane(1, "Probe Notes")
+    closed: list[bool] = []
+    pane.button("close button", lambda: closed.append(True))
+    desk = bench(pane)
+    desk.while_asking = lambda: pane.controls.append(
+        Control("button", "Other", (300, 100 + 150 * (len(pane.controls) - 1), 150, 100))
+    )
+
+    result = desk.one("Click close button")
+
+    assert not result.ok
+    assert closed == []
+    assert len(desk.questions) == 2
+
+
+def test_an_unchanged_screen_dispatches_after_one_yes(bench: Any) -> None:
+    pane = Pane(1, "Probe Notes")
+    closed: list[bool] = []
+    pane.button("close button", lambda: closed.append(True))
+    desk = bench(pane)
+
+    desk.one("Click close button")
+
+    assert len(desk.questions) == 1
+    assert closed == [True]
+
+
+def test_a_small_animated_region_does_not_drop_the_approval(bench: Any) -> None:
+    pane = Pane(1, "Probe Notes")
+    closed: list[bool] = []
+    pane.button("close button", lambda: closed.append(True))
+    desk = bench(pane)
+    desk.while_asking = lambda: setattr(pane, "typed", "12:01")
+
+    desk.one("Click close button")
+
+    assert len(desk.questions) == 1
+    assert closed == [True]
+
+
 def test_clicking_title_bar_close_asks_while_dialog_close_does_not(bench: Any) -> None:
     notepad = Pane(1, "Untitled - Notepad")
     closed: list[bool] = []
