@@ -340,6 +340,16 @@ def is_system_dialog(window: Window | None) -> bool:
     )
 
 
+def _strictest(judged: Iterable[PolicyDecision]) -> PolicyDecision:
+    """The first decision that needs a yes, or else the first risky one.
+
+    Under yolo a harmless risk must not hide a payment that still needs a question.
+    """
+    risky = [decision for decision in judged if decision.risky]
+    asking = (decision for decision in risky if decision.confirmation_required)
+    return next(asking, risky[0] if risky else PolicyDecision(False, False))
+
+
 class SafetyPolicy:
     def __init__(self, *, yolo: bool = False, dry_run: bool = False) -> None:
         self.yolo = yolo
@@ -376,14 +386,14 @@ class SafetyPolicy:
         self, name: str, role: str, around: Iterable[tuple[str, str]], window: Window
     ) -> PolicyDecision:
         """Judge a click on a web page. around has the name and role of controls it can land on."""
+        judged = [
+            self.judge("press", name=label, role=kind, window=window)
+            for label, kind in ((name, role), *around)
+        ]
         if not name.strip():
             # A page can leave out the name of an icon. The desktop asks about such a click too.
-            return PolicyDecision(True, not self.yolo, _UNIDENTIFIED)
-        for label, kind in ((name, role), *around):
-            judged = self.judge("press", name=label, role=kind, window=window)
-            if judged.risky:
-                return judged
-        return PolicyDecision(False, False)
+            judged.append(PolicyDecision(True, not self.yolo, _UNIDENTIFIED))
+        return _strictest(judged)
 
     def judge_page_enter(
         self, name: str, role: str, buttons: Iterable[tuple[str, str]], window: Window
@@ -392,18 +402,16 @@ class SafetyPolicy:
 
         A page does not tell which button that is, so every button of the page counts.
         """
-        judged = self.judge("keys", name=name, role=role, keys=("enter",), window=window)
-        if judged.risky:
-            return judged
+        judged = [self.judge("keys", name=name, role=role, keys=("enter",), window=window)]
         for label, kind in buttons:
             if kind != "button":
                 continue
             reason = press_risk(label, kind) if label.strip() else _UNIDENTIFIED
             if reason:
                 shown = f'"{label}"' if label.strip() else "a button without a name"
-                reason = f"Enter can press {shown} on this page. {reason}"
-                return PolicyDecision(True, not self.yolo, reason)
-        return PolicyDecision(False, False)
+                text = f"Enter can press {shown} on this page. {reason}"
+                judged.append(PolicyDecision(True, not self.yolo or reason in _ALWAYS, text))
+        return _strictest(judged)
 
     def _press(
         self,
