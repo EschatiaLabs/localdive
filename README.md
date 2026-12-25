@@ -8,7 +8,7 @@
 <h1 align="center">Talk to your computer. It does the task.</h1>
 
 <p align="center">
-  <b>The #1 fully local, free and open source alternative to OpenAI Skydive.</b><br>
+  <b>A fully local, free and open source alternative to OpenAI Skydive.</b><br>
   localdive listens, answers, points and clicks with models that run on your own Mac, Windows or Linux machine.
 </p>
 
@@ -289,17 +289,19 @@ The older language-model tool-call loop remains available with `--planner llm`. 
 
 ## localdive compared with Skydive
 
-This comparison uses the launch facts published on December 14, 2026. localdive is an independent project and has no affiliation with OpenAI.
+This comparison was checked on December 25, 2026. localdive is an independent project and has no affiliation with OpenAI. Sources: [announcement](https://openai.com/index/meet-skydive/), [help page](https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows) and [rate card](https://help.openai.com/en/articles/12642688-chatgpt-rate-card-for-plus-pro-and-business).
 
 | | localdive | OpenAI Skydive |
 |---|---|---|
-| Platforms | Windows, macOS, Linux | ChatGPT desktop app for macOS at launch |
-| Price | Free, Apache-2.0 | Pro plans at $100 or $500 per month; Business Premium users are also eligible |
-| Regions | No region lock | Pro rollout excludes the EEA, UK and Switzerland at launch |
-| Models | A local decision model picks actions; language and grounding models handle words and targets | OpenAI GPT-6 family in the cloud |
-| Screen and audio | Stay on your machine with local endpoints | Screen images and audio stream to OpenAI |
-| Open source | Apache-2.0 | No source release is listed in the cited launch facts |
-| MCP | Local MCP server, plus a Hermes Agent plugin | No MCP interface is listed in the cited launch facts |
+| Platforms | Windows, macOS, Linux | macOS since December 14, 2026 and Windows since December 18, 2026; no Linux client |
+| Access | Free, Apache-2.0, no region lock | Pro 100, Pro 200 and Pro 500 outside the EEA, UK and Switzerland; Business Premium seats |
+| Model | A local decision model picks actions; language and grounding models handle words and targets | GPT-6.1 Terra in the cloud |
+| Weekly hours if all usage goes to Skydive | Limited by your hardware | Pro 100: 5 h. Pro 200: 10 h. Pro 500: 25 h on Default, 2.7 h on Fastest. Business Premium: 5 h |
+| Credits after the allowance | None | 50 per minute on Default, 500 per minute on Fastest, billed by the second |
+| Screen and audio | Stay on your machine with local endpoints | A live video feed of the entire desktop and your voice stream to OpenAI |
+| Replies | Text on the overlay, with optional local speech | Text on screen |
+| Open source | Apache-2.0 | No source release is listed |
+| MCP | Local MCP server, plus a Hermes Agent plugin | No MCP interface is listed |
 
 The products make different trade-offs. See the [sourced comparison](docs/comparison.md) for other local and hosted alternatives.
 
