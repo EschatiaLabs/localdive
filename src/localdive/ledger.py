@@ -6,6 +6,7 @@ zero is the end of the user's speech for a spoken request and the moment the req
 a typed or API one. Set ledger = false in the configuration to record and write nothing.
 """
 
+import contextvars
 import json
 import math
 import threading
@@ -103,7 +104,11 @@ class Ledger:
         self.path = path
         self.enabled = enabled
         self._lock = threading.RLock()
-        self._local = threading.local()
+        # The open spans live in the context, so a call that the kill switch runs on a thread of
+        # its own still adds its model timing to the span of its caller.
+        self._stack: contextvars.ContextVar[tuple[_Open, ...]] = contextvars.ContextVar(
+            "ledger_spans", default=()
+        )
         self._task: str | None = None
         self._depth = 0
         self._zero = 0.0
@@ -183,17 +188,16 @@ class Ledger:
         if not self.enabled or self._task is None:
             return None
         opened = _Open(name, self._clock(), dict(fields), self._task, threading.get_ident())
-        stack = self._stack()
-        stack.append(opened)
+        self._stack.set((*self._stack.get(), opened))
         return opened
 
     def stop(self, opened: _Open | None, **fields: Any) -> None:
         if opened is None:
             return
         end = self._clock()
-        stack = self._stack()
+        stack = self._stack.get()
         if opened in stack:
-            stack.remove(opened)
+            self._stack.set(tuple(item for item in stack if item is not opened))
         with self._lock:
             # A span that outlived its task has nowhere to go.
             if self._task != opened.task:
@@ -210,16 +214,10 @@ class Ledger:
                 self._emit(name, self._clock(), 0.0, fields)
 
     def note(self, **fields: Any) -> None:
-        """Add to the innermost span that this thread has open. Numbers add up over calls."""
-        stack = self._stack()
+        """Add to the innermost span that this context has open. Numbers add up over calls."""
+        stack = self._stack.get()
         if stack:
             _merge(stack[-1].fields, fields)
-
-    def _stack(self) -> list[_Open]:
-        stack: list[_Open] | None = getattr(self._local, "stack", None)
-        if stack is None:
-            stack = self._local.stack = []
-        return stack
 
     def _emit(self, name: str, start: float, dur: float, fields: dict[str, Any]) -> None:
         if self._task is None:

@@ -153,6 +153,47 @@ def test_spans_of_other_threads_join_the_task(tmp_path: Path) -> None:
     assert [item["name"] for item in spans_of(path)] == ["pointer_glide", "task_total"]
 
 
+def test_model_timing_from_a_call_under_the_kill_switch_reaches_the_open_span(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from localdive.safety.killswitch import KillSwitch
+
+    led, _, path = made(tmp_path)
+    monkeypatch.setattr(ledger, "default", led)
+
+    def model() -> str:
+        # The kill switch runs this on a thread of its own.
+        ledger.note_ollama({"prompt_eval_count": 7, "eval_duration": 3})
+        return "answer"
+
+    with led.task(), led.span("decide", tag="action"):
+        assert KillSwitch().during(model) == "answer"
+        with led.span("ground"):
+            KillSwitch().during(lambda: ledger.note_ollama({"prompt_eval_count": 2}))
+    decide = next(item for item in spans_of(path) if item["name"] == "decide")
+    ground = next(item for item in spans_of(path) if item["name"] == "ground")
+    assert decide["prompt_eval_count"] == 7 and decide["eval_duration"] == 3
+    assert ground["prompt_eval_count"] == 2
+
+
+def test_a_span_opened_under_the_kill_switch_does_not_stay_open_for_the_caller(
+    tmp_path: Path,
+) -> None:
+    from localdive.safety.killswitch import KillSwitch
+
+    led, _, path = made(tmp_path)
+
+    def inner() -> None:
+        with led.span("capture"):
+            pass
+
+    with led.task(), led.span("decide"):
+        KillSwitch().during(inner)
+        led.note(after=1)
+    decide = next(item for item in spans_of(path) if item["name"] == "decide")
+    assert decide["after"] == 1
+
+
 # The flag
 
 
