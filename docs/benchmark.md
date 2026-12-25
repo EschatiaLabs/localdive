@@ -134,8 +134,8 @@ These tools produce numbers that anyone can check. They measure and record. Runs
 
 - **`localdive bench reaction`** opens a window that paints a target at a random position and logs the monotonic time of the paint and of the first click inside it, then paints the next. The default is 200 trials. The seed, the target size and the hit and miss counts go into the record. The time runs from the end of the paint call to the click, so it includes pointer travel and ends before the display shows the frame. It measures the input and paint path of the machine, not a model.
 - **`localdive bench reaction --variant spoken`** shows a command as a label and logs the time from the end of a spoken command to the first change in the window. Until the ledger clock supplies the end of speech, the Space key marks it, and the first click or other key press counts as the change.
-- **Job sets** (`src/localdive/benchmark/jobs.py`) describe jobs as data: the spoken instruction, the start state, a machine-checkable done condition and a split. A runner judges each job from the state of the desktop and writes the outcome into a record.
-- **Records** (`src/localdive/benchmark/records.py`) are the output of every tool above. Each is one JSON file sealed with a sha256.
+- **Job sets** (`src/localdive/benchmark/jobs.py`) describe jobs as data: the spoken instruction, the start state, a machine-checkable done condition and a split. No runner for job sets exists yet: a job set is the data a runner would read, and `bench` has no command that runs one.
+- **Records** (`src/localdive/benchmark/records.py`) are what `bench reaction` writes and what a job set runner would write. Each is one JSON file sealed with a sha256.
 
 ```powershell
 uv run localdive bench reaction --gpu "GPU NAME" --vram-gb 8 --refresh-hz 60 --output reaction.json
@@ -153,7 +153,7 @@ The `split` is `practice` or `heldout`, and it is fixed inside the file. **Held-
 
 A record also states the split of each of its jobs. `localdive bench verify --jobset benchmarks/jobsets/terppilot-48` checks that the record's `jobset_sha256` is the sha256 of that job set and that every job in the record is in the set with the same split. `bench summarize` takes the same `--jobset` option. Without it, the splits are what the record says.
 
-The sha256 of the job file goes into every record as `benchmark.jobset_sha256`. Moving a job between splits, or editing a held-out job, changes that checksum, so records made before and after a change cannot be mixed up unnoticed, and a held-out set that was edited while tuning stands out. If a held-out job has been used for tuning, retire it and publish a new set version.
+A record with jobs carries the sha256 of the job file as `benchmark.jobset_sha256`. Moving a job between splits, or editing a held-out job, changes that checksum. `localdive bench summarize --allow-mixed` is needed to add up records from different benchmark versions or job sets; without it, `bench summarize` refuses them. A job set edited after a record was made no longer matches that record under `--jobset`. If a held-out job has been used for tuning, retire it and publish a new set version.
 
 The set `terppilot-48` is the public 48-job benchmark of [OnlyTerp/TerpPilot](https://github.com/OnlyTerp/TerpPilot) (Apache-2.0), rewritten into this format with the source commit and date recorded in `jobs.json` and `NOTICE`. Every job runs in practice windows that exist only in that repository, so every job carries `requires: ["terppilot-practice-windows"]`. The public 48 are all marked `practice`, because they are public and were used to repair that project. The project keeps a separate sealed second set for held-out use, which is not part of this import, so `terppilot-48` has no held-out jobs.
 

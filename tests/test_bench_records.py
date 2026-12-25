@@ -192,7 +192,7 @@ def test_summary_covers_measurements_counts_and_mixed_sets() -> None:
     second = record(
         jobs=[], jobset_sha256=None, measurements={"reaction_ms": [400.0]}, counts={"hits": 1}
     )
-    text = summarize([first, second])
+    text = summarize([first, second], allow_mixed=True)
     assert "Warning: the records come from different" in text
     assert "hits: 4" in text
     assert "reaction_ms" in text
@@ -423,3 +423,30 @@ def test_docs_say_heldout_jobs_must_not_be_used() -> None:
     text = (Path(__file__).parent.parent / "docs" / "benchmark.md").read_text(encoding="utf-8")
     assert "are never used for prompt tuning" not in text
     assert "must not be used for prompt tuning" in text
+
+
+def test_summarize_refuses_mixed_benchmark_versions_unless_allowed(tmp_path: Path) -> None:
+    first = record(jobs=[], jobset_sha256=None, measurements={"reaction_ms": [1.0]})
+    second = record(
+        jobs=[], jobset_sha256=None, benchmark_version="2", measurements={"reaction_ms": [2.0]}
+    )
+    with pytest.raises(RecordError, match="allow-mixed"):
+        summarize([first, second])
+    paths = []
+    for index, sealed in enumerate((first, second)):
+        paths.append(tmp_path / f"r{index}.json")
+        write_record(paths[-1], sealed)
+    runner = CliRunner()
+    refused = runner.invoke(app, ["bench", "summarize", *map(str, paths)])
+    assert refused.exit_code == 1
+    assert "--allow-mixed" in refused.output
+    allowed = runner.invoke(app, ["bench", "summarize", "--allow-mixed", *map(str, paths)])
+    assert allowed.exit_code == 0, allowed.output
+    assert "Warning" in allowed.output
+
+
+def test_docs_describe_no_job_runner_that_does_not_exist() -> None:
+    text = (Path(__file__).parent.parent / "docs" / "benchmark.md").read_text(encoding="utf-8")
+    assert "A runner judges each job" not in text
+    assert "cannot be mixed up unnoticed" not in text
+    assert "--allow-mixed" in text

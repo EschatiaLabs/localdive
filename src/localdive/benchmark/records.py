@@ -371,8 +371,12 @@ def percentile(values: Iterable[float], fraction: float) -> float:
     return ordered[low] + (ordered[high] - ordered[low]) * (position - low)
 
 
-def summarize(records: Iterable[Mapping[str, Any]]) -> str:
-    """Pass counts, false "done" claims and p50 and p90 per timing, split by job set part."""
+def summarize(records: Iterable[Mapping[str, Any]], *, allow_mixed: bool = False) -> str:
+    """Pass counts, false "done" claims and p50 and p90 per timing, split by job set part.
+
+    Records from different benchmark versions or job sets are refused, because their numbers
+    do not measure the same thing. `allow_mixed` adds them up anyway, with a warning line.
+    """
     items = list(records)
     if not items:
         return "No records."
@@ -382,6 +386,11 @@ def summarize(records: Iterable[Mapping[str, Any]]) -> str:
         for r in items
     }
     if len(identities) > 1:
+        if not allow_mixed:
+            raise RecordError(
+                "The records come from different benchmark versions or job sets. "
+                "Pass --allow-mixed to add them up anyway."
+            )
         lines.append("Warning: the records come from different benchmark versions or job sets.")
     jobs = [job for record in items for job in record["jobs"]]
     if jobs:
