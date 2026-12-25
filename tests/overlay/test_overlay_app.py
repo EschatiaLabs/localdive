@@ -956,12 +956,12 @@ def test_instance_show_brings_the_pill_forward(qapp, backdrop, pump) -> None:
     pill.hide()
 
     bus.emit("instance.show")
-    pump(0.05)
-
-    assert pill.isVisible()
-    assert pill._field.hasFocus()
+    wait_for(
+        lambda: pill.isVisible() and pill._field.hasFocus(), pump, "the bar did not come forward"
+    )
 
     bus.emit("instance.stop")
+    wait_for(lambda: session.stop_count > 0, pump, "the session was not stopped")
     pump(0.05)
 
     assert session.stop_count == 1
