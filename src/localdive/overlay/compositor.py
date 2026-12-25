@@ -34,9 +34,7 @@ def x11_compositor_running(display: str | None = None) -> bool | None:
     display = os.environ.get("DISPLAY", "") if display is None else display
     if not display:
         return None
-    library = ctypes.util.find_library("X11")
-    if library is None:
-        return None
+    library = ctypes.util.find_library("X11") or "libX11.so.6"
     try:
         x11 = ctypes.CDLL(library)
         x11.XOpenDisplay.restype = ctypes.c_void_p
