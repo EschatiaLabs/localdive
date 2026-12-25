@@ -282,3 +282,52 @@ def test_the_qt_window_drives_a_session_headless() -> None:
     assert session.hits == 3
     assert all(ms >= 0 for ms in session.reaction_times_ms())
     assert reaction.qt_screen_info().keys() >= {"display_width", "refresh_hz"}
+
+
+def test_the_first_target_is_a_warm_up_and_is_not_recorded() -> None:
+    clock = FakeClock()
+
+    def runner(session: Any, width: int, height: int) -> None:
+        # The first target appears with the window, so the person needs much longer for it.
+        first = True
+        while not session.done:
+            session.painted()
+            target = session.current
+            clock.advance_ms(5000 if first else 100)
+            if first:
+                session.click(target.x - 5, target.y - 5)
+            session.click(target.x + 1, target.y + 1)
+            first = False
+
+    record = run_reaction(
+        trials=4,
+        seed=2,
+        hardware=HARDWARE,
+        clock=clock,
+        runner=runner,
+        screen=lambda: dict(SCREEN),
+    )
+    assert record["measurements"]["visual_reaction_ms"] == pytest.approx([100.0] * 4)
+    assert record["counts"] == {"trials": 4, "hits": 4, "misses": 0}
+    assert record["settings"]["flags"]["warmup_trials"] == 1
+    assert record["benchmark"]["version"] == "2"
+
+
+def test_a_session_with_a_warm_up_reports_only_the_timed_trials() -> None:
+    clock = FakeClock()
+    session = ReactionSession(plan_targets(1, 3, 500, 500, 40), clock, warmup=1)
+    drive(session, FakeInput(clock, delay_ms=50, misses=1))
+    assert session.reaction_times_ms() == pytest.approx([100.0, 100.0])
+    assert (session.hits, session.misses) == (2, 2)
+    with pytest.raises(ValueError):
+        ReactionSession([Target(0, 0, 10)], clock, warmup=1)
+
+
+def test_docs_say_the_visual_time_includes_the_person() -> None:
+    root = Path(__file__).parent.parent
+    for text in (
+        (root / "docs" / "benchmark.md").read_text(encoding="utf-8"),
+        (root / "src" / "localdive" / "benchmark" / "reaction.py").read_text(encoding="utf-8"),
+    ):
+        assert "It measures the input and paint path of the machine" not in text
+        assert "human reaction time" in text

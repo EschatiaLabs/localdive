@@ -5,9 +5,12 @@ Qt window is a thin wrapper that forwards paint and input events to the session.
 only inside the functions that open a window, so this module imports on every platform.
 
 Times come from `clock` (monotonic seconds, `time.monotonic` by default). A visual time runs
-from the end of the paint call that drew the target to the first click inside it. It includes
-pointer travel and ends before the display shows the frame, so published numbers must also name
-the display refresh rate.
+from the end of the paint call that drew the target to the first click inside it. It is an
+end-to-end click reaction of a person and a machine together: compositor and display latency,
+human reaction time, pointer travel and the input stack. The machine's share cannot be separated
+out of it. The paint call ends before the display shows the frame, so published numbers must
+also name the display refresh rate. The first target is a warm-up that is not recorded, because
+it appears together with the window.
 """
 
 import random
@@ -23,12 +26,14 @@ from localdive import __version__
 from localdive.benchmark.records import detect_hardware, make_record
 
 BENCHMARK = "reaction"
-BENCHMARK_VERSION = "1"
+# Version 2 added the warm-up target, so its numbers do not compare with version 1.
+BENCHMARK_VERSION = "2"
 VARIANTS = ("visual", "spoken")
 DEFAULT_TRIALS = 200
 DEFAULT_TARGET_SIZE = 64
 DEFAULT_WIDTH = 1000
 DEFAULT_HEIGHT = 700
+WARMUP_TRIALS = 1
 
 COMMANDS = (
     "Click the red square",
@@ -90,14 +95,22 @@ class Trial:
 
 
 class ReactionSession:
-    """Shows targets one at a time and times the first click inside each one."""
+    """Shows targets one at a time and times the first click inside each one.
 
-    def __init__(self, targets: list[Target], clock: Clock = time.monotonic) -> None:
+    The first `warmup` targets are shown and must be hit, but are left out of the results.
+    """
+
+    def __init__(
+        self, targets: list[Target], clock: Clock = time.monotonic, *, warmup: int = 0
+    ) -> None:
         if not targets:
             raise ValueError("A session needs at least one target.")
+        if not 0 <= warmup < len(targets):
+            raise ValueError("A session needs at least one target after the warm-up.")
         self._clock = clock
         self._trials = [Trial(target) for target in targets]
         self._index = 0
+        self._warmup = warmup
 
     @property
     def done(self) -> bool:
@@ -109,15 +122,16 @@ class ReactionSession:
 
     @property
     def trials(self) -> list[Trial]:
-        return self._trials[: self._index]
+        """The finished trials after the warm-up."""
+        return self._trials[self._warmup : self._index]
 
     @property
     def hits(self) -> int:
-        return self._index
+        return max(0, self._index - self._warmup)
 
     @property
     def misses(self) -> int:
-        return sum(trial.misses for trial in self._trials)
+        return sum(trial.misses for trial in self._trials[self._warmup :])
 
     def painted(self) -> None:
         """Log the time the current target was painted. Only the first paint of a trial counts."""
@@ -226,6 +240,7 @@ def reaction_record(
                 "target_size_px": target_size,
                 "window_width_px": width,
                 "window_height_px": height,
+                **({"warmup_trials": WARMUP_TRIALS} if visual else {}),
             },
         },
         started_at=started_at,
@@ -274,7 +289,8 @@ def run_reaction(
         raise ValueError(f"The variant must be one of {', '.join(VARIANTS)}.")
     session: ReactionSession | SpokenSession
     if variant == "visual":
-        session = ReactionSession(plan_targets(seed, trials, width, height, target_size), clock)
+        targets = plan_targets(seed, trials + WARMUP_TRIALS, width, height, target_size)
+        session = ReactionSession(targets, clock, warmup=WARMUP_TRIALS)
     else:
         session = SpokenSession(plan_commands(seed, trials), clock)
     detected = {**detect_hardware(), **(screen or qt_screen_info)()}
