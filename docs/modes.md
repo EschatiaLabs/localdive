@@ -112,7 +112,9 @@ localdive do "Click the Save button" --planner llm
 In the LLM planner, each typing attempt ends the current action batch. localdive
 captures a fresh screenshot and replans the remaining actions before continuing.
 This also applies after a typing error, since some text may already have reached
-the field.
+the field. A directly parsed command stays on the model-free path when accessibility
+proves it. If that command misses, or only the eyes locate its target, the LLM planner
+checks the resulting screen and continues without repeating actions that already ran.
 
 Examples:
 

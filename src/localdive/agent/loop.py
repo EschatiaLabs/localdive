@@ -9,7 +9,7 @@ from typing import Any
 from localdive import ledger
 from localdive.actions.apps import open_target
 from localdive.agent.commands import Command
-from localdive.agent.executor import Executor, StepResult
+from localdive.agent.executor import Executor, StepResult, command_event
 from localdive.agent.prompts import system_prompt, with_context
 from localdive.agent.result import (
     AgentResult,
@@ -239,6 +239,7 @@ class AgentLoop:
         max_steps: int = 25,
         context: str = "",
         max_seconds: float = 0,
+        prior_commands: list[Command] | None = None,
     ) -> AgentResult:
         """max_seconds stops the task before a step that would start later. 0: no time limit."""
         normalized = normalize_mode(mode)
@@ -254,9 +255,11 @@ class AgentLoop:
         self._grounding_notes = []
         failures = 0
         misses = 0
-        proven = 0
+        proven = int(bool(prior_commands))
         repeats = 0
-        executed: set[tuple[Any, ...]] = set()
+        executed = {
+            _fingerprint(*command_event(command)) for command in (prior_commands or [])
+        }
         schemas = tool_schemas(normalized)
         allowed = tool_names(normalized)
         scope = self.windows if isinstance(self.windows, ScopedWindows) else None

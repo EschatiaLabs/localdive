@@ -189,7 +189,7 @@ class Executor:
     def run(self, command: Command) -> StepResult:
         """Do a command once. It starts again with a new look when the user took over meanwhile."""
         work = partial(getattr(self, f"_do_{command.action}"), command)
-        return self._reported(*_event(command), work)
+        return self._reported(*command_event(command), work)
 
     def click_on(self, target: str, button: str = "left", double: bool = False) -> StepResult:
         """Click a control that the caller names, with any mouse button."""
@@ -1073,7 +1073,7 @@ class Executor:
         return StepResult(True, f"{spot.name} is here.", how=spot.how, point=point)
 
 
-def _event(command: Command) -> tuple[str, dict[str, Any]]:
+def command_event(command: Command) -> tuple[str, dict[str, Any]]:
     """The name and the arguments under which a command is reported."""
     target = command.target
     match command.action:

@@ -3,25 +3,43 @@
 from dataclasses import asdict
 
 from localdive.agent.commands import Command
-from localdive.agent.executor import Executor
+from localdive.agent.executor import Executor, StepResult
 from localdive.agent.result import AgentResult, failure
 from localdive.safety.killswitch import StoppedError
 
 
-def carry_out(commands: list[Command], executor: Executor, *, show: bool = False) -> AgentResult:
+def carry_out(
+    commands: list[Command],
+    executor: Executor,
+    *,
+    show: bool = False,
+    model_fallback: bool = False,
+    trace: list[tuple[Command, StepResult]] | None = None,
+) -> AgentResult:
     """Run the commands one after another and end at the first one that does not work."""
     executor.stop.reset()
     if show:
         # The later controls are often not on the screen yet, so the first one is the answer.
         commands = [_pointing(commands[0])]
     executor.bus.emit("plan", commands=[str(command) for command in commands])
-    result = _run(commands, executor, show)
+    result = _run(commands, executor, show, trace)
+    hand_over = model_fallback and (
+        (not result.ok and result.code in {"not_found", "unverified"})
+        or (result.ok and trace is not None and any(step.how == "eyes" for _, step in trace))
+    )
+    if hand_over:
+        return result
     executor.bus.emit("status", status="Done" if result.ok else "Stopped")
     executor.bus.emit("done", **asdict(result))
     return result
 
 
-def _run(commands: list[Command], executor: Executor, show: bool) -> AgentResult:
+def _run(
+    commands: list[Command],
+    executor: Executor,
+    show: bool,
+    trace: list[tuple[Command, StepResult]] | None = None,
+) -> AgentResult:
     done: list[str] = []
     for number, command in enumerate(commands, start=1):
         executor.bus.emit("step", step=number, max_steps=len(commands))
@@ -34,6 +52,8 @@ def _run(commands: list[Command], executor: Executor, show: bool) -> AgentResult
             result = executor.run(command)
         except StoppedError as exc:
             return failure(exc, number)
+        if trace is not None:
+            trace.append((command, result))
         if not result.ok:
             before = f" Done before that: {' '.join(done)}" if done else ""
             return AgentResult(

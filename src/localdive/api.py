@@ -604,11 +604,39 @@ def run_task(
                 # Before any model starts: an app without a window ends the task at once.
                 windows.bring_forward()
             commands = parse(goal)
-            result = (
-                carry_out(commands, _executor(windows), show=mode == "show")
-                if commands
-                else _loop(runtime, mode, windows).run(goal, mode, max_steps, context, max_seconds)
-            )
+            hand_over = runtime.config.get("planner", "decision") == "llm" and mode == "do"
+            if commands:
+                trace: list[tuple[Command, StepResult]] = []
+                result = carry_out(
+                    commands,
+                    _executor(windows),
+                    show=mode == "show",
+                    model_fallback=hand_over,
+                    trace=trace,
+                )
+                missed = not result.ok and result.code in {"not_found", "unverified"}
+                found_by_eyes = result.ok and any(step.how == "eyes" for _, step in trace)
+                if hand_over and (missed or found_by_eyes):
+                    ran = [command for command, step in trace if step.ok]
+                    reports = " ".join(
+                        step.summary if step.ok else f"{step.error} {step.reason}".strip()
+                        for _, step in trace
+                    )
+                    note = f"Fixed commands ran first. {reports}"
+                    loop = _loop(runtime, mode, windows)
+                    assert isinstance(loop, AgentLoop)
+                    result = loop.run(
+                        goal,
+                        mode,
+                        max_steps,
+                        f"{context}\n{note}".strip(),
+                        max_seconds,
+                        prior_commands=ran,
+                    )
+            else:
+                result = _loop(runtime, mode, windows).run(
+                    goal, mode, max_steps, context, max_seconds
+                )
         except Exception as exc:
             # The loops report how they end. This one could not start.
             result = failure(exc)
