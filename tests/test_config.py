@@ -178,3 +178,55 @@ def test_hermes_decides_with_a_model_that_can(tmp_path: Path) -> None:
     assert (there["runtime"], there["model"]) == ("lmstudio", "qwen3.5-4b")
     missing = resolve_decider(profile_config("hermes", "lmstudio", ["hermes3-8b", "deixis-4b"]))
     assert missing["model"] == "hermes3-8b"
+
+
+def test_audio_config_defaults_round_trip_and_clamping(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    cfg = profile_config("balanced")
+    assert cfg["listen"]["input_device"] == ""
+    assert cfg["listen"]["agc"] is False
+    assert cfg["listen"]["input_gain_db"] == 0.0
+    assert cfg["listen"]["vad_threshold"] == 0.5
+    assert cfg["listen"]["echo_cancellation"] is True
+    assert cfg["reply"]["output_device"] == ""
+
+    cfg["listen"]["input_device"] = "USB Mic"
+    cfg["listen"]["agc"] = True
+    cfg["listen"]["input_gain_db"] = 9.5
+    cfg["listen"]["vad_threshold"] = 0.35
+    cfg["listen"]["echo_cancellation"] = False
+    cfg["reply"]["output_device"] = 0
+    save_config(cfg, path)
+
+    loaded = load_config(path)
+    assert loaded["listen"]["input_device"] == "USB Mic"
+    assert loaded["listen"]["agc"] is True
+    assert loaded["listen"]["input_gain_db"] == pytest.approx(9.5)
+    assert loaded["listen"]["vad_threshold"] == pytest.approx(0.35)
+    assert loaded["listen"]["echo_cancellation"] is False
+    assert loaded["reply"]["output_device"] == 0
+
+    clamped_path = tmp_path / "clamped.toml"
+    clamped_path.write_text(
+        "[listen]\ninput_gain_db = 48.0\nvad_threshold = 0.01\n",
+        encoding="utf-8",
+    )
+    clamped = load_config(clamped_path)
+    assert clamped["listen"]["input_gain_db"] == 24.0
+    assert clamped["listen"]["vad_threshold"] == 0.05
+
+    low_path = tmp_path / "clamped_low.toml"
+    low_path.write_text(
+        "[listen]\ninput_gain_db = -50.0\nvad_threshold = 1.8\n",
+        encoding="utf-8",
+    )
+    low = load_config(low_path)
+    assert low["listen"]["input_gain_db"] == -12.0
+    assert low["listen"]["vad_threshold"] == 0.95
+
+    none_cfg = profile_config("tiny")
+    none_cfg["listen"]["input_device"] = None
+    none_cfg["reply"]["output_device"] = None
+    none_path = save_config(none_cfg, tmp_path / "none_devices.toml")
+    assert load_config(none_path)["listen"]["input_device"] == ""
+    assert load_config(none_path)["reply"]["output_device"] == ""

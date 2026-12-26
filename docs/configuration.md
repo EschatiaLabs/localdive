@@ -22,7 +22,7 @@ localdive config edit
 
 The edit command uses `EDITOR`, splitting its value into a command and arguments. If unset, it uses `notepad` on Windows and `vi` elsewhere.
 
-With the desktop UI installed, open **Model settings** from the pill's menu button or the system-tray menu. Choose a profile, models for the language, screen/game and decision roles, and the grounding adapter. The dialog lists models reported by each role's current local runtime and flags model tags it cannot find. **Save and check** saves the selection, then checks each configured model once and reports answer timing and memory placement without capturing or controlling the desktop. It is a quick diagnostic, not a task-success benchmark. Install a selected model in that runtime before using it; saved changes take effect after restarting localdive.
+With the desktop UI installed, open **Model settings** from the pill's menu button or the system-tray menu. The **Models** tab lets you choose a profile, models for the language, screen/game and decision roles, and the grounding adapter. The dialog lists models reported by each role's current local runtime and flags model tags it cannot find. The **Audio & Microphone** tab lets you pick input and output devices, test the microphone with a live level meter, and configure listening mode, barge-in, spoken replies, software AGC, input gain, VAD sensitivity and echo cancellation. **Save and check** saves the selection, then checks each configured model once and reports answer timing and memory placement without capturing or controlling the desktop. It is a quick diagnostic, not a task-success benchmark. Install a selected model in that runtime before using it; saved changes take effect after restarting localdive.
 
 ## Example
 
@@ -44,9 +44,15 @@ mode = "always"
 barge_in = "auto"
 partial_transcripts = true
 partial_interval = 0.6
+input_device = ""
+agc = false
+input_gain_db = 0.0
+vad_threshold = 0.5
+echo_cancellation = true
 
 [reply]
 voice = true
+output_device = ""
 
 [brain]
 runtime = "ollama"
@@ -113,11 +119,15 @@ The default action log is `actions.jsonl` below the `localdive` directory in the
 | `listen.partial_interval` | Float, `0.6` | Minimum seconds between interim STT passes |
 | `listen.model` | String, voice registry default | Optional STT registry key, or `"light"` / `"accurate"` for multilingual presets |
 | `listen.macos_voice_processing` | Boolean, `false` | Use native echo cancellation on macOS with the system default microphone and speaker |
-| `listen.input_device` | Integer or string, system default | Optional PortAudio input device index or name |
+| `listen.input_device` | String or integer, `""` (system default) | PortAudio input device name or index; empty uses the system default microphone |
+| `listen.agc` | Boolean, `false` | Enable software automatic gain control to boost quiet voices while keeping silence unamplified |
+| `listen.input_gain_db` | Float, `0.0` | Static microphone gain in decibels (`-12.0` to `24.0`), applied before VAD and STT |
+| `listen.vad_threshold` | Float, `0.5` | Silero VAD speech threshold (`0.05` to `0.95`); lower values are more sensitive, higher values reduce false triggers |
+| `listen.echo_cancellation` | Boolean, `true` | Enable software or native acoustic echo cancellation to remove spoken replies from microphone input |
 | `reply.voice` | Boolean, `true` | Speak replies when the voice extra and cached TTS model are available |
 | `reply.model` | String, voice registry default | Optional TTS registry key, or `"light"` / `"multilingual"` |
 | `reply.voice_name` | String, model default | Optional TTS speaker name |
-| `reply.output_device` | Integer or string, system default | Optional PortAudio output device index or name |
+| `reply.output_device` | String or integer, `""` (system default) | PortAudio output device name or index; empty uses the system default speaker |
 
 The CLI flags `localdive up --listen`, `--voice` and `--no-voice` override these values for one process. `--no-voice` disables both speech output and microphone input unless `--listen` is given; text replies remain enabled. See [duplex sessions](duplex.md) for interruption, echo handling and the event contract.
 

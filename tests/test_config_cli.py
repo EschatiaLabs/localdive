@@ -241,8 +241,13 @@ def test_config_round_trip_and_deep_merge(tmp_path: Path) -> None:
         "barge_in": "auto",
         "partial_transcripts": True,
         "partial_interval": 0.6,
+        "input_device": "",
+        "agc": False,
+        "input_gain_db": 0.0,
+        "vad_threshold": 0.5,
+        "echo_cancellation": True,
     }
-    assert loaded["reply"]["voice"] is True
+    assert loaded["reply"] == {"voice": True, "output_device": ""}
 
 
 def test_voice_doctor_marks_default_microphone(monkeypatch: pytest.MonkeyPatch) -> None:

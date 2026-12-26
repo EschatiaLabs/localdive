@@ -11,6 +11,7 @@ import pytest
 
 from localdive import cli
 from localdive.voice import audio, macos
+from localdive.voice.agc import AutoGainControl
 from localdive.voice.audio import BLOCK, AudioError
 from localdive.voice.macos import MacVoicePlayer, echo_path
 from localdive.voice.setup import VoiceSetup
@@ -55,6 +56,15 @@ def test_doctor_selects_echo_without_recording(av: Mock, monkeypatch: pytest.Mon
     )
     av.AVAudioEngine.alloc.assert_not_called()
     assert not echo_path({})[0]
+    assert echo_path(
+        {
+            "listen": {"macos_voice_processing": True, "input_device": ""},
+            "reply": {"output_device": ""},
+        }
+    )[0]
+    assert not echo_path(
+        {"listen": {"macos_voice_processing": True, "echo_cancellation": False}}
+    )[0]
     assert not echo_path({**OPT_IN, "reply": {"output_device": 0}})[0]
     assert not echo_path({"listen": {**OPT_IN["listen"], "input_device": "Mic"}})[0]
     monkeypatch.setitem(sys.modules, "AVFoundation", None)
@@ -65,7 +75,18 @@ def test_doctor_selects_echo_without_recording(av: Mock, monkeypatch: pytest.Mon
 def test_setup_shares_engine_and_only_gates_auto(
     av: Mock, mode: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    setup = VoiceSetup({"listen": {"macos_voice_processing": True, "barge_in": mode}})
+    setup = VoiceSetup(
+        {
+            "listen": {
+                "macos_voice_processing": True,
+                "barge_in": mode,
+                "input_device": "",
+                "agc": True,
+                "input_gain_db": 6.0,
+            },
+            "reply": {"output_device": ""},
+        }
+    )
     monkeypatch.setattr(setup, "require", Mock())
     monkeypatch.setattr(setup, "_load_recognizer", lambda: (Mock(), Mock()))
     listen, speak, sentences = Mock(), Mock(), Mock()
@@ -77,6 +98,7 @@ def test_setup_shares_engine_and_only_gates_auto(
     player = speak.call_args.kwargs["player"]
     assert isinstance(player, MacVoicePlayer)
     assert listen.call_args.kwargs["native"] is player
+    assert isinstance(listen.call_args.kwargs["agc"], AutoGainControl)
     gate = sentences.call_args.kwargs["native_playing"]
     assert gate == (player.playing if mode == "auto" else None)
 

@@ -113,9 +113,11 @@ On macOS 10.15 or later, you can let the system cancel echo. Add this setting to
 macos_voice_processing = true
 ```
 
-While listening, localdive captures the microphone and plays replies through the same `AVAudioEngine`. Use the system default microphone and speaker. Selecting `listen.input_device` or `reply.output_device`, disabling the setting, or failing to start the native engine puts localdive back on PortAudio and `EchoFilter`. If a device change stops the microphone, localdive reopens the audio devices.
+While listening, localdive captures the microphone and plays replies through the same `AVAudioEngine`. Use the system default microphone and speaker. Selecting `listen.input_device` or `reply.output_device`, disabling `macos_voice_processing`, or failing to start the native engine puts localdive back on PortAudio and `EchoFilter`. Setting `echo_cancellation = false` disables both paths. If a device change stops the microphone, localdive reopens the audio devices.
 
 You can still speak over a reply. During native playback, automatic interruption ignores very quiet speech onsets to reduce false triggers. If quiet speech goes unnoticed, move closer to the microphone or use push-to-talk. Headphones help with loud speakers, rooms with a long echo, or repeated false interruptions. See [duplex sessions](duplex.md) for interruption settings and events.
+
+You can adjust microphone sensitivity and gain in `config.toml` or from the **Audio & Microphone** tab in the desktop settings dialog: `listen.vad_threshold` tunes Silero VAD sensitivity (`0.05` to `0.95`), `listen.input_gain_db` applies static gain (`-12.0` to `+24.0` dB), and `listen.agc = true` enables software automatic gain control with a noise-floor gate so quiet voices are boosted without amplifying background silence. See [configuration](configuration.md) for all settings.
 
 ## Model downloads and cache
 

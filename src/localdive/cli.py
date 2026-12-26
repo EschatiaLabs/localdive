@@ -1227,6 +1227,8 @@ def _voice_checks(config: dict[str, Any], *, latency: bool = False) -> Iterator[
         )
         if inputs and latency:
             configured = config.get("listen", {}).get("input_device")
+            if isinstance(configured, str) and not configured.strip():
+                configured = None
             default = next((device for device in inputs if device.default_input), inputs[0])
             target = configured if configured is not None else default.index
             elapsed = audio.measure_latency(device=target)
