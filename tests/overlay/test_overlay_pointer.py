@@ -1,6 +1,5 @@
 import sys
-import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Iterable, Iterator
 from types import SimpleNamespace
 
 import pytest
@@ -8,6 +7,7 @@ from PySide6.QtCore import QAbstractAnimation, QPoint, QPointF, QRect, Qt, QVari
 from PySide6.QtGui import QGuiApplication, QPolygonF
 from PySide6.QtTest import QTest
 
+from conftest import wait_for  # same directory, placed on sys.path by pytest
 from localdive import cli
 from localdive.interfaces import Point
 from localdive.overlay import theme
@@ -178,15 +178,6 @@ def reduced_motion() -> Iterator[None]:
     theme.set_reduced_motion(None)
 
 
-def wait_for(condition: Callable[[], bool], timeout_ms: int, message: str) -> None:
-    deadline = time.monotonic() + timeout_ms / 1000
-    while not condition():
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            pytest.fail(message)
-        QTest.qWait(min(10, max(1, int(remaining * 1000))))
-
-
 def _is_between(point: QPointF, start: QPoint, target: QPoint) -> bool:
     return start.x() < point.x() < target.x() and start.y() < point.y() < target.y()
 
@@ -272,7 +263,7 @@ def test_glide_started_midway_picks_the_ghost_up_where_it_is(
 
 
 def test_glide_started_right_after_a_finished_one_keeps_the_ghost_visible(
-    qapp, backdrop, screens, motion
+    qapp, backdrop, screens, motion, pump
 ) -> None:
     fade_out_ms = theme.GHOST_LINGER_MS + theme.GHOST_FADE_MS
     layer = PointerLayer(screens[0], parent=backdrop)
@@ -295,8 +286,9 @@ def test_glide_started_right_after_a_finished_one_keeps_the_ghost_visible(
     assert alphas and min(alphas) == 1.0, (len(alphas), min(alphas))
     wait_for(
         lambda: layer._ghost_alpha == 0.0,
-        fade_out_ms + 2000,
+        pump,
         "the ghost did not fade out after the glide",
+        timeout=(fade_out_ms + 2000) / 1000,
     )
 
 
