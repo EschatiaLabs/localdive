@@ -562,8 +562,11 @@ def test_the_same_action_shares_a_fingerprint_across_shapes() -> None:
     assert _fingerprint("click", {"target": "OK"}) == _fingerprint(
         "click", {"target": " ok ", "button": "left", "double": False}
     )
-    assert _fingerprint("type_text", {"text": "ha"}) == _fingerprint(
-        "type_text", {"text": "  ha  ", "target": "", "enter": False}
+    assert _fingerprint("type_text", {"text": "ha", "target": "Answer"}) == _fingerprint(
+        "type_text", {"text": "ha", "target": " answer ", "enter": False}
+    )
+    assert _fingerprint("type_text", {"text": "a  b"}) != _fingerprint(
+        "type_text", {"text": "a b"}
     )
     assert _fingerprint("type_text", {"text": "ha"}) != _fingerprint(
         "type_text", {"text": "ha", "enter": True}
@@ -579,6 +582,9 @@ def test_the_same_action_shares_a_fingerprint_across_shapes() -> None:
     )
     assert _fingerprint("type_text", {"text": "ha"}) != _fingerprint(
         "type_text", {"text": "ho"}
+    )
+    assert _fingerprint("open", {"what": "/tmp/Report"}) != _fingerprint(
+        "open", {"what": "/tmp/report"}
     )
 
 

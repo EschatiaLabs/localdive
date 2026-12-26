@@ -85,7 +85,7 @@ def _fingerprint(name: str, arguments: dict[str, Any]) -> tuple[Any, ...]:
         case "type_text":
             return (
                 "type_text",
-                " ".join(str(arguments.get("text", "")).split()),
+                str(arguments.get("text", "")),
                 _words(arguments, "target"),
                 _boolean(arguments.get("enter", False)),
             )
@@ -104,7 +104,7 @@ def _fingerprint(name: str, arguments: dict[str, Any]) -> tuple[Any, ...]:
         case "drag":
             return ("drag", _words(arguments, "from_target"), _words(arguments, "to_target"))
         case "open":
-            return ("open", _words(arguments, "what"))
+            return ("open", str(arguments.get("what", "")))
         case "point":
             return ("point", _words(arguments, "target"))
         case "wait":
