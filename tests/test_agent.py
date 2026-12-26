@@ -9,6 +9,7 @@ import pytest
 from PIL import Image
 
 from fake_desktop import Clock, Desktop, Pane
+from localdive.agent.commands import Command
 from localdive.agent.executor import StepResult
 from localdive.agent.loop import AgentLoop, parse_json_calls
 from localdive.agent.scope import ScopedWindows
@@ -764,6 +765,29 @@ def test_a_stopped_handover_does_not_start_the_model_loop() -> None:
 
     assert (result.ok, result.code) == (False, "stopped")
     assert brain.calls == []
+    assert executor.calls == []
+
+
+def test_handover_does_not_repeat_typed_text_with_enter() -> None:
+    brain = FakeBrain(
+        [
+            native(
+                "type_text",
+                {"target": "Search", "text": "localdive", "enter": True},
+            ),
+            native("done", {"summary": "The search is open"}),
+        ]
+    )
+    executor = FakeExecutor()
+    loop, _, _ = make_loop(brain, executor=executor)
+
+    result = loop.run(
+        "Search for localdive",
+        prior_attempts=[Command("type", "Search", text="localdive")],
+        prior_proven=True,
+    )
+
+    assert result.ok
     assert executor.calls == []
 
 

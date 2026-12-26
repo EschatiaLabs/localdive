@@ -141,13 +141,14 @@ def _command_fingerprints(command: Command) -> set[tuple[Any, ...]]:
     fingerprints = {_fingerprint(name, arguments)}
     if command.action == "toggle":
         fingerprints.add(_fingerprint("click", {"target": command.target}))
-    if command.action in {"set", "search"}:
-        fingerprints.add(
-            _fingerprint(
-                "type_text",
-                {"target": command.target, "text": command.text},
+    if command.action in {"type", "set", "search"}:
+        for enter in (False, True):
+            fingerprints.add(
+                _fingerprint(
+                    "type_text",
+                    {"target": command.target, "text": command.text, "enter": enter},
+                )
             )
-        )
     if command.action == "switch":
         fingerprints.add(_fingerprint("open", {"what": command.target}))
     return fingerprints
