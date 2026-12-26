@@ -20,6 +20,7 @@ from localdive.agent.decision import (
     rank_elements,
 )
 from localdive.agent.executor import Executor, StepResult
+from localdive.agent.route import route
 from localdive.agent.scope import ScopedWindows
 from localdive.decide.engine import MAX_OPTIONS
 from localdive.decide.log import DecisionLog
@@ -751,6 +752,37 @@ def test_router_answer_uses_brain_and_no_actuator() -> None:
     assert "Settings" in brain.calls[0][0][-1]["content"]
     assert transcripts == ["Settings is open."]
     assert tts.spoken == ["Settings is open."]
+
+
+def test_reading_printed_text_is_answered_and_clicking_it_is_still_an_action() -> None:
+    word = Element(0, "text", "OPEN", None, (10, 20, 30, 40))
+    source = FakeElements(snapshot_with(word))
+    brain = FakeBrain(["OPEN"])
+    loop, actuator, _ = make_loop(source, ["act"], brain=brain)
+
+    result = loop.run("Read the word printed on the sign in the picture.", mode="auto")
+
+    assert result.ok
+    assert result.summary == "OPEN"
+    assert actuator.events == []
+
+    button = Element(0, "button", "OPEN", None, (10, 20, 30, 40))
+    clicking_source = FakeElements(snapshot_with(button))
+    click_loop, click_actuator, _ = make_loop(clicking_source, ["e0", "done"])
+
+    assert click_loop.run("Click the word OPEN printed on the landscape picture").ok
+    assert click_actuator.events
+
+
+def test_reading_request_without_brain_is_routed_by_the_model_and_say_is_not_a_read() -> None:
+    no_brain = FakeDecider(["act"])
+    chosen = route("Read the word on the sign.", "", no_brain, EventBus(), can_answer=False)
+    assert chosen == "act"
+    assert len(no_brain.calls) == 1
+
+    say = FakeDecider(["act"])
+    assert route("Say hi in the text field.", "", say, EventBus()) == "act"
+    assert len(say.calls) == 1
 
 
 def test_unquoted_text_is_requested_once_with_deterministic_limits() -> None:

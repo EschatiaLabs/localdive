@@ -1,5 +1,7 @@
 """Decide what kind of help a request wants, before anything on the screen is read."""
 
+import re
+
 from localdive import ledger
 from localdive.agent.commands import parse
 from localdive.agent.followup import follow_up
@@ -13,6 +15,23 @@ INTENTS = {
     "answer": "answer with a short reply",
     "ask": "ask the user one clarifying question",
 }
+
+# "Read the word printed on the sign" asks for text. Any request that also names a click or another
+# action stays with the decision model, so "click the word" is never read as a question.
+_READ_TEXT = re.compile(
+    r"^\s*(?:please\s+)?(?:(?:can|could|would) you\s+)?read\b"
+    r".*\b(?:word|words|text|sign|label|printed|written|caption|title)\b"
+    r"|^\s*what\s+(?:does|do)\s+.*\bsay\b",
+    re.IGNORECASE,
+)
+_ACTION_WORDS = re.compile(
+    r"\b(?:click|double|press|tap|select|open|type|search|close|drag|scroll|choose)\b",
+    re.IGNORECASE,
+)
+
+
+def _reads_visible_text(request: str) -> bool:
+    return bool(_READ_TEXT.search(request)) and not _ACTION_WORDS.search(request)
 
 
 def route(
@@ -39,6 +58,10 @@ def _route(
 ) -> str:
     if steps := follow_up(request) or parse(request):
         return "show" if all(step.action == "point" for step in steps) else "act"
+    if can_answer and _reads_visible_text(request):
+        # Reading text on screen is an answer; a model routing it to act would click the word.
+        # Without a brain there is no answer path, so the model decides as before.
+        return "answer"
     intents = {
         name: text for name, text in INTENTS.items() if can_answer or name != "answer"
     }
