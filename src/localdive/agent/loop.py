@@ -135,6 +135,13 @@ def _recoverable(result: StepResult) -> bool:
     return result.code in _RECOVERABLE or ambiguity
 
 
+def _shown_arguments(name: str, arguments: dict[str, Any]) -> str:
+    shown = dict(arguments)
+    if name == "type_text" and "text" in shown:
+        shown["text"] = "[text omitted]"
+    return json.dumps(shown, sort_keys=True)
+
+
 def _command_fingerprints(command: Command) -> set[tuple[Any, ...]]:
     """Equivalent model calls for a parsed command that has already run."""
     name, arguments = command_event(command)
@@ -412,7 +419,7 @@ class AgentLoop:
                         if not result.ok:
                             misses += 1
                             if _recoverable(result) and misses < _MAX_MISSES:
-                                arguments = json.dumps(call.arguments, sort_keys=True)
+                                arguments = _shown_arguments(call.name, call.arguments)
                                 executed.add(fingerprint)
                                 failed_calls.add((call.name, arguments))
                                 details = " ".join(

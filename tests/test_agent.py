@@ -725,6 +725,43 @@ def test_an_executor_miss_goes_back_to_the_model(code: str) -> None:
     assert "The target was not ready" in brain.calls[1][0][-1]["content"]
 
 
+def test_a_failed_type_omits_its_text_from_recovery_context() -> None:
+    secret = "private-value-941"
+
+    class MissingType(FakeExecutor):
+        def run(self, command: Any) -> StepResult:
+            self.calls.append(command)
+            if command.action == "type":
+                return StepResult(
+                    False,
+                    "The text did not arrive.",
+                    error="The text did not arrive.",
+                    code="unverified",
+                )
+            return StepResult(True, f"Did {command.action}.", changed=True)
+
+    brain = FakeBrain(
+        [
+            native("type_text", {"target": "Password", "text": secret}),
+            native("click", {"target": "Cancel"}),
+            native("done", {"summary": "Cancelled"}),
+        ]
+    )
+    brain.vision = False
+    errors: list[str] = []
+    bus = EventBus()
+    bus.on("error", lambda **data: errors.append(data["error"]))
+    loop, _, _ = make_loop(brain, bus=bus, executor=MissingType())
+
+    result = loop.run("Clear the form")
+
+    assert result.ok
+    prompt = brain.calls[1][0][-1]["content"]
+    assert secret not in prompt
+    assert "[text omitted]" in prompt
+    assert all(secret not in error for error in errors)
+
+
 def test_an_executor_decline_still_ends_the_task() -> None:
     class Declining(FakeExecutor):
         def click_on(

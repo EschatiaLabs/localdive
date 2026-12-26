@@ -633,6 +633,33 @@ def test_llm_planner_checks_an_eyes_only_parsed_command_without_repeating_it(
     assert "Clicked OK" in brain.prompts[0]
 
 
+def test_llm_handover_does_not_repeat_typed_text_in_its_note(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    secret = "private-value-941"
+
+    class CheckThenDone:
+        vision = False
+
+        def __init__(self) -> None:
+            self.prompts: list[str] = []
+
+        def step(self, messages: list[dict], tools: list[dict], **options: Any) -> BrainReply:
+            self.prompts.append(messages[-1]["content"])
+            call = {"name": "done", "arguments": {"summary": "The text was entered"}}
+            return BrainReply(tool_calls=[{"function": call}])
+
+    desktop_runtime(tmp_path, monkeypatch, planner="llm", tree=False)
+    brain = CheckThenDone()
+    api._get_runtime()._brain = brain
+
+    result = api.run_task(f'Type "{secret}" into Subject')
+
+    assert result["ok"]
+    assert len(brain.prompts) == 1
+    assert brain.prompts[0].count(secret) == 1
+
+
 def test_llm_planner_takes_over_when_a_parsed_command_misses(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -572,6 +572,14 @@ def _watch_takeover(runtime: Runtime, mode: str) -> AbstractContextManager[Any]:
     return TakeoverWatcher(runtime.stop, position, actuator=actuator, bus=runtime.bus)
 
 
+def _handover_report(command: Command, step: StepResult) -> str:
+    if command.action in {"type", "set", "search"}:
+        where = command.target or "the active window"
+        outcome = "succeeded" if step.ok else f"failed with {step.code}"
+        return f"{command.action} on {where} {outcome}."
+    return step.summary if step.ok else f"{step.error} {step.reason}".strip()
+
+
 def run_task(
     goal: str,
     mode: str = "do",
@@ -620,10 +628,7 @@ def run_task(
                     attempted = [
                         command for command, step in trace if step.ok or step.code == "unverified"
                     ]
-                    reports = " ".join(
-                        step.summary if step.ok else f"{step.error} {step.reason}".strip()
-                        for _, step in trace
-                    )
+                    reports = " ".join(_handover_report(command, step) for command, step in trace)
                     note = f"Fixed commands ran first. {reports}"
                     loop = _loop(runtime, mode, windows)
                     assert isinstance(loop, AgentLoop)
