@@ -431,7 +431,7 @@ class AudioSettingsPanel(QWidget):
         self._test_timer.timeout.connect(self._drain_test_events)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(4, 4, 4, 4)
+        root.setContentsMargins(8, 4, 8, 4)
         root.setSpacing(8)
 
         root.addWidget(self._build_devices_section())
@@ -555,7 +555,6 @@ class AudioSettingsPanel(QWidget):
         self.listen_mode.setCurrentIndex(max(0, self.listen_mode.findData(current_mode)))
         listen_col.addWidget(self.listen_mode)
         listen_col.addWidget(self._helper_label("audio_listen_mode_desc", card))
-        listen_col.addStretch(1)
 
         barge_col = QVBoxLayout()
         barge_col.setSpacing(4)
@@ -568,7 +567,6 @@ class AudioSettingsPanel(QWidget):
         self.barge_in.setCurrentIndex(max(0, self.barge_in.findData(current_barge)))
         barge_col.addWidget(self.barge_in)
         barge_col.addWidget(self._helper_label("audio_barge_in_desc", card))
-        barge_col.addStretch(1)
 
         modes_row.addLayout(listen_col, 1)
         modes_row.addLayout(barge_col, 1)

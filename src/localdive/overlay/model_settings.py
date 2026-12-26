@@ -659,7 +659,7 @@ class ModelSettingsDialog(QDialog):
         models_tab.setObjectName("modelsSettingsPanel")
         models_tab.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         models_tab_layout = QVBoxLayout(models_tab)
-        models_tab_layout.setContentsMargins(0, 0, 0, 0)
+        models_tab_layout.setContentsMargins(8, 0, 8, 0)
         models_tab_layout.setSpacing(10)
 
         self.hint = QLabel(strings.text(self._locale, "settings_hint"), models_tab)

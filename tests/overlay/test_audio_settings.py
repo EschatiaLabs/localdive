@@ -7,11 +7,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from PySide6.QtCore import QRect, Qt
+from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QPalette
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
+    QLabel,
     QMessageBox,
     QScrollArea,
     QSizePolicy,
@@ -478,6 +479,68 @@ def test_settings_tabs_keep_every_layout_item_whole(qapp, locale: str) -> None:
         qapp.processEvents()
         assert content is not None
         _assert_layout_is_whole(content)
+    dialog.close()
+
+
+@pytest.mark.parametrize("locale", strings.SUPPORTED_LOCALES)
+def test_audio_mode_help_stays_close_to_input_gain(qapp, locale: str) -> None:
+    dialog = ModelSettingsDialog(
+        locale,
+        config=config.profile_config("balanced"),
+        runtimes=[],
+    )
+    dialog.resize(680, 480)
+    dialog.show()
+    dialog.tabs.setCurrentWidget(dialog.audio_scroll)
+    qapp.processEvents()
+
+    panel = dialog.audio_panel
+    labels = {label.text(): label for label in panel.findChildren(QLabel)}
+    help_labels = [
+        labels[strings.text(locale, "audio_listen_mode_desc")],
+        labels[strings.text(locale, "audio_barge_in_desc")],
+    ]
+    gain_label = labels[strings.text(locale, "audio_input_gain")]
+    assert all(label.parentWidget() is gain_label.parentWidget() for label in help_labels)
+    gap = gain_label.geometry().top() - max(label.geometry().bottom() for label in help_labels) - 1
+    assert 0 <= gap <= 24
+    dialog.close()
+
+
+@pytest.mark.parametrize("locale", ["en", "ar"])
+def test_settings_content_keeps_margin_from_visible_scrollbar(qapp, locale: str) -> None:
+    dialog = ModelSettingsDialog(
+        locale,
+        config=config.profile_config("balanced"),
+        runtimes=[
+            RuntimeInfo(
+                "ollama",
+                "http://127.0.0.1:11434/v1",
+                ["qwen3.5:4b", "mertkayacs/deixis-4b:q4_k_m"],
+            )
+        ],
+    )
+    dialog.resize(680, 480)
+    dialog.show()
+
+    for index, scroll in enumerate((dialog.models_scroll, dialog.audio_scroll)):
+        dialog.tabs.setCurrentIndex(index)
+        qapp.processEvents()
+        bar = scroll.verticalScrollBar()
+        content = scroll.widget()
+        assert bar.isVisible()
+        assert content is not None and content.layout() is not None
+
+        contents = content.layout().contentsRect()
+        content_left = content.mapToGlobal(QPoint(contents.left(), 0)).x()
+        content_right = content.mapToGlobal(QPoint(contents.right(), 0)).x()
+        bar_left = bar.mapToGlobal(QPoint(0, 0)).x()
+        bar_right = bar_left + bar.width() - 1
+        if bar_left > content.mapToGlobal(content.rect().center()).x():
+            gap = bar_left - content_right - 1
+        else:
+            gap = content_left - bar_right - 1
+        assert gap >= 8
     dialog.close()
 
 
