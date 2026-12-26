@@ -19,6 +19,7 @@ from localdive.report import INSTALL, describe_error
 from localdive.voice import models
 from localdive.voice.commands import fixed_request
 from localdive.voice.echo import EchoFilter
+from localdive.voice.macos import MacVoicePlayer, echo_path
 
 Part = Literal["listen", "reply"]
 OnModel = Callable[[dict[str, Any]], None]
@@ -54,6 +55,8 @@ class VoiceSetup:
         self._reply: dict[str, Any] = config.get("reply", {})
         self._engine: dict[str, Any] = config.get("tts", {})
         self._echo = EchoFilter()
+        native, self.echo_path = echo_path(config)
+        self._native = MacVoicePlayer(self._echo.played) if native else None
         self._parts: dict[str, Any] = {}
         self._lock = threading.Lock()
 
@@ -120,10 +123,19 @@ class VoiceSetup:
             on_event,
             hands_free=hands_free,
             complete=lambda text: fixed_request(text) is not None,
+            native_playing=(
+                self._native.playing
+                if self._native and self._listen.get("barge_in", "auto") == "auto"
+                else None
+            ),
         )
         try:
             return Listener(
-                sentences, on_event, self._echo, device=self._listen.get("input_device")
+                sentences,
+                on_event,
+                self._echo,
+                device=self._listen.get("input_device"),
+                native=self._native,
             )
         except AudioError as error:
             raise microphone_unavailable(describe_error(error)) from error
@@ -229,7 +241,7 @@ class VoiceSetup:
             key=resolved["tts"],
             voice=self._reply.get("voice_name") or None,
             language=resolved["language"],
-            player=AudioPlayer(self._reply.get("output_device"), self._echo.played),
+            player=self._native or AudioPlayer(self._reply.get("output_device"), self._echo.played),
         )
 
 

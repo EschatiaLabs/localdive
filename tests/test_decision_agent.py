@@ -12,9 +12,10 @@ from PIL import Image
 from fake_desktop import Clock, Desktop, Pane
 from localdive.a11y.types import Element, Snapshot
 from localdive.agent.commands import Command
-from localdive.agent.decision import ActionOption, DecisionLoop, build_options
+from localdive.agent.decision import ActionOption, DecisionLoop, build_options, rank_elements
 from localdive.agent.executor import Executor, StepResult
 from localdive.agent.scope import ScopedWindows
+from localdive.decide.engine import MAX_OPTIONS
 from localdive.decide.log import DecisionLog
 from localdive.decide.types import Decision, FieldResult
 from localdive.events import EventBus
@@ -449,6 +450,65 @@ def test_unsure_decider_shares_its_choices_with_the_language_model() -> None:
         "- scroll up (0%)\n"
         "- ask the user a question first (0%)"
     )
+
+
+def test_menu_includes_a_control_ranked_below_the_first_nine() -> None:
+    goal = "browse without leaving any traces"
+    names = (
+        "New Window", "New Private Window", "New Tab", "New Empty Tab Group",
+        "Open File…", "Open Location…", "Close Window", "Close Tab",
+        "Share", "Add to Dock…", "Export as PDF…", "Print…",
+    )
+    items = tuple(
+        Element(i, "menuitem", name, None, (0, i * 20, 180, 20)) for i, name in enumerate(names)
+    )
+    snapshot = Snapshot("Safari", "File", items, "ax")
+
+    options = build_options(snapshot, goal, "")
+
+    assert items[1] not in rank_elements(items, goal)[:9]
+    assert items[1] in [option.element for option in options]
+
+
+@pytest.mark.parametrize(
+    "eyes_available, text, extra", [(False, "", []), (True, "hello", ["eyes", "type"])]
+)
+def test_busy_screen_fills_the_remaining_slots_in_rank_order(
+    eyes_available: bool, text: str, extra: list[str]
+) -> None:
+    pane = Pane(1, "Editor")
+    pane.focused = pane.button("Message", role="textbox")
+    for i in range(30):
+        pane.button(f"Tool {i}")
+    pane.button("Greeting templates")
+    snapshot = Desktop(pane).snapshot()
+    goal = "write a greeting"
+
+    options = build_options(snapshot, goal, text, eyes_available=eyes_available)
+
+    actions = [*extra, "enter", "scroll_down", "scroll_up", "wait", "done", "ask"]
+    slots = MAX_OPTIONS - len(actions)
+    ranked = rank_elements(snapshot.elements, goal, text)
+    assert len(options) == MAX_OPTIONS
+    assert [option.element for option in options[:slots]] == ranked[:slots]
+    assert [option.value for option in options[slots:]] == actions
+
+
+def test_first_executor_step_uses_the_slot_freed_by_omitting_done() -> None:
+    pane = Pane(1, "Settings")
+    for i in range(20):
+        pane.button(f"Option {i}")
+    desktop = Desktop(pane)
+    loop, _, decider = make_loop(FakeElements(desktop.snapshot()), ["ask"])
+    loop.executor = Executor(
+        desktop, desktop, desktop, desktop, lambda: desktop, ask=lambda _: True
+    )
+
+    loop.run("change preferences")
+
+    _, choices = decider.calls[0]
+    assert "done" not in choices
+    assert len(choices) == MAX_OPTIONS
 
 
 def test_vision_choice_when_only_the_window_buttons_are_accessible() -> None:

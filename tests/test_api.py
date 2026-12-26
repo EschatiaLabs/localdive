@@ -223,11 +223,30 @@ def test_locate_touches_nothing_and_tells_where_it_looked(
         "box": (70, 70, 140, 36),
         "note": "OK",
         "how": "accessibility",
+        "cached": False,
     }
     assert (missing["ok"], missing["found"], missing["code"]) == (False, False, "not_found")
     assert [(data["target"], data["point"].found) for data in points][0] == ("OK", True)
     assert not any(data["point"].found for data in points[1:])
     assert desk.events == []
+
+
+def test_locate_reports_a_radix_cache_hit_on_a_repeated_lookup(tmp_path: Path) -> None:
+    runtime = api.Runtime(
+        {"action_log": str(tmp_path / "actions.jsonl")},
+        screen=FakeScreen(),
+        grounder=FakeGrounder(),
+        elements=FakeElements(),
+        windows=NO_WINDOWS,
+    )
+    api.use_runtime(runtime)
+
+    first = api.locate("the vision-only control")
+    second = api.locate("the vision-only control")
+
+    assert first["ok"] and second["ok"]
+    assert first["cached"] is False
+    assert second["cached"] is True
 
 
 class FakeVoice:
@@ -568,6 +587,38 @@ def test_the_language_model_never_repeats_a_proven_action(
 
     assert not result["ok"] and result["code"] == "unverified"
     assert desk.presses("OK") == 1
+    assert "before repeating click" in result["reason"]
+
+
+def test_a_repeated_action_is_caught_even_in_a_new_shape(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class ShapeShifter:
+        vision = False
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def step(self, messages: list[dict], tools: list[dict], **options: Any) -> BrainReply:
+            self.calls += 1
+            if self.calls == 1:
+                arguments: dict[str, Any] = {"target": "OK"}
+            else:
+                # The same click in another shape: other case, spare spaces and
+                # default fields spelled out. A person still calls it repeated.
+                arguments = {"target": "  ok ", "button": "left", "double": False}
+            call = {"name": "click", "arguments": arguments}
+            return BrainReply(tool_calls=[{"function": call}])
+
+    desk = desktop_runtime(tmp_path, monkeypatch, planner="llm")
+    shifter = ShapeShifter()
+    api._get_runtime()._brain = shifter
+
+    result = api.run_task("Finish the current operation")
+
+    assert not result["ok"] and result["code"] == "unverified"
+    assert desk.presses("OK") == 1
+    assert shifter.calls == 5
     assert "before repeating click" in result["reason"]
 
 
