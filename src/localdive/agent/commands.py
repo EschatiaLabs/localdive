@@ -214,7 +214,9 @@ class _Language:
         self.key_word = re.compile(rf"^(?:{self.words['key']}) | (?:{self.words['key']})$")
         self.key_join = re.compile(f"{self.words['and']}|,|{self.words['then']}")
         rules = (
-            _TURKISH
+            _ARABIC
+            if code == "ar"
+            else _TURKISH
             if code == "tr"
             else _JAPANESE
             if code == "ja"
@@ -323,7 +325,12 @@ class _Language:
 
     def steps(self, text: str, before: tuple[Command, bool] | None = None) -> list[Command] | None:
         """Every command of a sentence, split where both sides are commands."""
+        if self.code == "ar" and not re.search(r"[\u0600-\u06ff]", text):
+            return None
         plain = self.folded(text)
+        if self.code == "ar":
+            # Match Arabic commas at their original offsets, outside protected quotes.
+            plain = plain.replace("،", ",")
         if self.code == "ja" and not _JA_SCRIPT.search(plain):
             return None
         if self.code == "zh" and (
@@ -449,6 +456,9 @@ class _Language:
             part["polite"] = "yes" if polite else ""
             if made := make(self, part):
                 return made if isinstance(made, list) else [made]
+        if self.code == "ar":
+            # Require an explicit verb after ثم, never infer a click from a fragment.
+            return None
         return self.inherit(text[begin:end].rstrip(" .!?…。？！"), before) if before else None
 
     @staticmethod
@@ -632,7 +642,13 @@ def _toggle(on: bool | None = None, case: str = "") -> Callable[[_Language, Part
 
     def make(lang: _Language, part: Part) -> Made:
         raw, pieces, start = part["target"], [], 0
-        for split in re.finditer(rf"\s*,\s*|\s(?:{lang.words['and']})\s", fold(raw)):
+        # Arabic writes its "and" in front of the next word: "البلوتوث والواي فاي".
+        joined = (
+            rf"\s{lang.words['and']}\s?"
+            if lang.code == "ar"
+            else rf"\s(?:{lang.words['and']})\s"
+        )
+        for split in re.finditer(rf"\s*,\s*|{joined}", fold(raw)):
             pieces.append(raw[start : split.start()])
             start = split.end()
         names = [*(lang.name(piece) for piece in pieces), lang.name(raw[start:], case)]
@@ -759,6 +775,9 @@ def _type_free(lang: _Language, part: Part) -> Made:
             r"[，。；]|按|点击|单击|双击|右键|打开|关闭|切换|滚动|(?:到|进|在).{1,12}(?:里|中|内)$",
             text,
         )
+    elif lang.code == "ar":
+        # "اكتب مرحبا في مربع البحث" names a place the rules do not read.
+        place = re.search(r" (?:في|داخل|على|إلى|الى|مع) \S+(?: \S+){0,2}$", text)
     else:
         place = re.search(
             rf" (?:{lang.words['in']}|{lang.words['into']}) ((?:{lang.words['the']})?)"
@@ -1124,6 +1143,21 @@ _TURKISH: tuple[tuple[str, Command | Callable[[_Language, Part], Made]], ...] = 
     ("@T @quit", lambda lang, part: _close(lang, {**part, "case": "ablative"})),
     ("@T @goto", _go),
     ("@T @open", _open),
+)
+
+_ARABIC: tuple[tuple[str, Command | Callable[[_Language, Part], Made]], ...] = (
+    ("@open @T", _open),
+    ("@double @T", _on("double_click")),
+    ("@right @T", _on("right_click")),
+    ("@press @T", _press),
+    ("@click @T", _on("click")),
+    ("@type:? @Q", _type),
+    ("@type:? @X", _type_free),
+    ("@turn_on @T", _toggle(True)),
+    ("@turn_off @T", _toggle(False)),
+    ("@scroll_down", _scroll("down")),
+    ("@scroll_up", _scroll("up")),
+    ("@where @T", _point),
 )
 
 _JA_HOW = r"(?:(?P<some>@some)|(?P<many>@many)|@N(?:(?P<times>回)|(?P<pages>ページ|画面))?)?"
