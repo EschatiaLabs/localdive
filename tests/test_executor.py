@@ -1465,6 +1465,55 @@ def test_refusing_to_open_a_file_on_screen_does_nothing(bench: Any) -> None:
     ]
 
 
+def test_drag_between_uses_the_executor_gate_and_proves_the_covered_area(bench: Any) -> None:
+    pane = Pane(1, "Canvas")
+    source = Control("button", "Shape", (40, 100, 80, 40), lambda: None)
+    destination = Control("button", "Destination", (240, 100, 80, 40))
+    pane.controls.extend((source, destination))
+    desk = bench(pane)
+
+    result = desk.executor().drag_between((100, 160), (330, 160))
+
+    assert result.ok
+    assert source.box == destination.box
+    actions = [data for kind, data in desk.events if kind == "action"]
+    assert [action["status"] for action in actions] == ["planned", "done"]
+    assert actions[0]["action"] == "drag_between"
+    assert actions[0]["arguments"] == {"from": (100, 160), "to": (330, 160)}
+
+
+def test_drag_between_rejects_points_outside_the_front_window(bench: Any) -> None:
+    desk = bench(Pane(1, "Canvas"))
+
+    result = desk.executor().drag_between((100, 100), (700, 500))
+
+    assert (result.ok, result.code) == (False, "not_found")
+    assert desk.desktop.input() == []
+
+
+def test_drag_between_reports_an_unchanged_area_as_unverified(bench: Any) -> None:
+    desk = bench(Pane(1, "Canvas"))
+
+    result = desk.executor().drag_between((100, 100), (300, 300))
+
+    assert (result.ok, result.code) == (False, "unverified")
+    assert desk.desktop.input() == [("drag", None, None)]
+    assert len(desk.questions) == 1
+
+
+def test_drag_between_declines_a_risky_destination(bench: Any) -> None:
+    pane = Pane(1, "Canvas")
+    pane.controls.append(Control("button", "Delete everything", (240, 100, 120, 40)))
+    desk = bench(pane)
+    desk.yes = False
+
+    result = desk.executor().drag_between((100, 160), (350, 160))
+
+    assert (result.ok, result.code) == (False, "declined")
+    assert desk.desktop.input() == []
+    assert "delete something for good" in desk.questions[0]
+
+
 def test_right_clicking_a_risky_button_asks_first(bench: Any) -> None:
     pane = practice()
     desk = bench(pane)
@@ -1820,6 +1869,9 @@ def test_events_and_the_log_without_the_text(bench: Any) -> None:
     assert [data["status"] for data in actions] == ["planned", "done"]
     assert actions[1]["action"] == "type_text"
     assert actions[1]["how"] == "accessibility" and actions[1]["seconds"] > 0
+    published = repr(desk.events)
+    assert "Rivoli" not in published
+    assert "[text omitted]" in published
     done = desk.events[-1][1]
     assert (done["ok"], done["code"]) == (True, "done")
     written = desk.log.read_text()

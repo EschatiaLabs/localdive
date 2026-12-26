@@ -9,6 +9,7 @@ import pytest
 from PIL import Image
 
 from fake_desktop import Clock, Desktop, Pane
+from localdive.agent.commands import Command
 from localdive.agent.executor import StepResult
 from localdive.agent.loop import AgentLoop, parse_json_calls
 from localdive.agent.scope import ScopedWindows
@@ -205,7 +206,10 @@ def test_three_step_task_uses_one_capture_per_step(tmp_path: Path) -> None:
         ]
     )
     log_path = tmp_path / "actions.jsonl"
-    loop, actuator, screen = make_loop(brain, log_path=log_path)
+    events: list[dict[str, Any]] = []
+    bus = EventBus()
+    bus.on("action", lambda **data: events.append(data))
+    loop, actuator, screen = make_loop(brain, bus=bus, log_path=log_path)
 
     result = loop.run("Test the app")
 
@@ -217,6 +221,9 @@ def test_three_step_task_uses_one_capture_per_step(tmp_path: Path) -> None:
     logged = log_path.read_text()
     assert "hello" not in logged
     assert "[text omitted]" in logged
+    published = json.dumps(events)
+    assert "hello" not in published
+    assert "[text omitted]" in published
 
 
 def test_loop_captures_the_monitor_of_the_active_window() -> None:
@@ -726,6 +733,260 @@ def test_a_repeated_action_in_a_new_shape_waits_and_looks_again() -> None:
     assert len(executor.calls) == 1
     assert waits == [2.0]
     assert screen.captures == 3
+
+
+@pytest.mark.parametrize("code", ["not_found", "unverified", "error"])
+def test_an_executor_miss_goes_back_to_the_model(code: str) -> None:
+    class MissOnce(FakeExecutor):
+        def click_on(
+            self, target: str, button: str = "left", double: bool = False
+        ) -> StepResult:
+            self.calls.append(("click", target, button, double))
+            if len(self.calls) == 1:
+                return StepResult(
+                    False,
+                    "The first action missed.",
+                    error="The first action missed.",
+                    code=code,
+                    reason="The target was not ready.",
+                )
+            return StepResult(True, f"Clicked {target}.", changed=True)
+
+    brain = FakeBrain(
+        [
+            native("click", {"target": "Missing"}),
+            native("click", {"target": "OK"}),
+            native("done", {"summary": "Recovered"}),
+        ]
+    )
+    brain.vision = False
+    executor = MissOnce()
+    loop, _, _ = make_loop(brain, executor=executor)
+
+    result = loop.run("Finish the task")
+
+    assert result.ok
+    assert [call[1] for call in executor.calls] == ["Missing", "OK"]
+    assert "FAILED: click" in brain.calls[1][0][-1]["content"]
+    assert "The target was not ready" in brain.calls[1][0][-1]["content"]
+
+
+def test_a_failed_type_omits_its_text_from_recovery_context() -> None:
+    secret = "private-value-941"
+
+    class MissingType(FakeExecutor):
+        def run(self, command: Any) -> StepResult:
+            self.calls.append(command)
+            if command.action == "type":
+                return StepResult(
+                    False,
+                    "The text did not arrive.",
+                    error="The text did not arrive.",
+                    code="unverified",
+                )
+            return StepResult(True, f"Did {command.action}.", changed=True)
+
+    brain = FakeBrain(
+        [
+            native("type_text", {"target": "Password", "text": secret}),
+            native("click", {"target": "Cancel"}),
+            native("done", {"summary": "Cancelled"}),
+        ]
+    )
+    brain.vision = False
+    errors: list[str] = []
+    bus = EventBus()
+    bus.on("error", lambda **data: errors.append(data["error"]))
+    loop, _, _ = make_loop(brain, bus=bus, executor=MissingType())
+
+    result = loop.run("Clear the form")
+
+    assert result.ok
+    prompt = brain.calls[1][0][-1]["content"]
+    assert secret not in prompt
+    assert "[text omitted]" in prompt
+    assert all(secret not in error for error in errors)
+
+
+def test_an_executor_decline_still_ends_the_task() -> None:
+    class Declining(FakeExecutor):
+        def click_on(
+            self, target: str, button: str = "left", double: bool = False
+        ) -> StepResult:
+            self.calls.append(("click", target, button, double))
+            return StepResult(False, "Declined.", error="Declined.", code="declined")
+
+    brain = FakeBrain(
+        [
+            native("click", {"target": "Send"}),
+            native("click", {"target": "Send again"}),
+        ]
+    )
+    executor = Declining()
+    loop, _, _ = make_loop(brain, executor=executor)
+
+    result = loop.run("Send the message")
+
+    assert (result.ok, result.code) == (False, "declined")
+    assert len(brain.calls) == 1
+    assert len(executor.calls) == 1
+
+
+def test_a_stopped_handover_does_not_start_the_model_loop() -> None:
+    brain = FakeBrain(
+        [
+            native("click", {"target": "OK"}),
+            native("done", {"summary": "Clicked OK"}),
+        ]
+    )
+    stop = KillSwitch()
+    stop.stop()
+    executor = FakeExecutor()
+    loop, _, _ = make_loop(brain, stop=stop, executor=executor)
+
+    result = loop.run("Click OK", prior_attempts=[])
+
+    assert (result.ok, result.code) == (False, "stopped")
+    assert brain.calls == []
+    assert executor.calls == []
+
+
+def test_handover_does_not_repeat_typed_text_with_enter() -> None:
+    brain = FakeBrain(
+        [
+            native(
+                "type_text",
+                {"target": "Search", "text": "localdive", "enter": True},
+            ),
+            native("done", {"summary": "The search is open"}),
+        ]
+    )
+    executor = FakeExecutor()
+    loop, _, _ = make_loop(brain, executor=executor)
+
+    result = loop.run(
+        "Search for localdive",
+        prior_attempts=[Command("type", "Search", text="localdive")],
+        prior_proven=True,
+    )
+
+    assert result.ok
+    assert executor.calls == []
+
+
+def test_drag_between_maps_the_screenshot_grid_through_the_executor() -> None:
+    class Dragging(FakeExecutor):
+        def drag_between(
+            self, start: tuple[int, int], end: tuple[int, int]
+        ) -> StepResult:
+            self.calls.append(("drag_between", start, end))
+            return StepResult(True, "Dragged between the points.", changed=True)
+
+    brain = FakeBrain(
+        [
+            native(
+                "drag_between",
+                {"from_x": 100, "from_y": 200, "to_x": 900, "to_y": 800},
+            ),
+            native("done", {"summary": "Drew the line"}),
+        ]
+    )
+    executor = Dragging()
+    loop, _, _ = make_loop(brain, executor=executor)
+
+    result = loop.run("Draw a line")
+
+    assert result.ok
+    assert executor.calls == [("drag_between", (10, 20), (90, 80))]
+
+
+@pytest.mark.parametrize(
+    ("code", "fix"),
+    [
+        ("not_found", ""),
+        ("needs_user", 'Say it more exactly, for example "the second Open".'),
+    ],
+)
+def test_executor_misses_have_a_fixed_task_cap(code: str, fix: str) -> None:
+    class Missing(FakeExecutor):
+        def click_on(
+            self, target: str, button: str = "left", double: bool = False
+        ) -> StepResult:
+            self.calls.append(("click", target, button, double))
+            return StepResult(False, "Missing.", error="Missing.", code=code, fix=fix)
+
+    brain = FakeBrain([native("click", {"target": f"Missing {number}"}) for number in range(6)])
+    executor = Missing()
+    loop, _, _ = make_loop(brain, executor=executor)
+
+    result = loop.run("Find a control")
+
+    assert (result.ok, result.code) == (False, code)
+    assert len(executor.calls) == 4
+    assert len(brain.calls) == 4
+
+
+def test_an_ambiguous_executor_target_returns_its_fix_to_the_model() -> None:
+    class AmbiguousOnce(FakeExecutor):
+        def click_on(
+            self, target: str, button: str = "left", double: bool = False
+        ) -> StepResult:
+            self.calls.append(("click", target, button, double))
+            if len(self.calls) == 1:
+                return StepResult(
+                    False,
+                    "There are 2 controls named Open, so I did not choose one.",
+                    error="There are 2 controls named Open, so I did not choose one.",
+                    code="needs_user",
+                    reason="The request does not say which one.",
+                    fix='Say it more exactly, for example "the second Open".',
+                )
+            return StepResult(True, f"Clicked {target}.", changed=True)
+
+    brain = FakeBrain(
+        [
+            native("click", {"target": "Open"}),
+            native("click", {"target": "the second Open"}),
+            native("done", {"summary": "Opened the second item"}),
+        ]
+    )
+    brain.vision = False
+    executor = AmbiguousOnce()
+    loop, _, _ = make_loop(brain, executor=executor)
+
+    result = loop.run("Open the right item")
+
+    assert result.ok
+    prompt = brain.calls[1][0][-1]["content"]
+    assert 'Say it more exactly, for example "the second Open".' in prompt
+    assert "These calls already failed" in prompt
+    assert 'click {"target": "Open"}' in prompt
+
+
+def test_a_failed_executor_call_uses_the_existing_repeat_stop() -> None:
+    class Ambiguous(FakeExecutor):
+        def click_on(
+            self, target: str, button: str = "left", double: bool = False
+        ) -> StepResult:
+            self.calls.append(("click", target, button, double))
+            return StepResult(
+                False,
+                "There are 2 controls named Open, so I did not choose one.",
+                error="There are 2 controls named Open, so I did not choose one.",
+                code="needs_user",
+                fix='Say it more exactly, for example "the second Open".',
+            )
+
+    brain = FakeBrain([native("click", {"target": "Open"}) for _ in range(6)])
+    executor = Ambiguous()
+    loop, _, _ = make_loop(brain, executor=executor)
+
+    result = loop.run("Open the right item")
+
+    assert (result.ok, result.code) == (False, "unverified")
+    assert len(executor.calls) == 1
+    assert len(brain.calls) == 5
+    assert "before repeating click" in result.reason
 
 
 def test_typing_failure_reobserves_before_another_planned_attempt(

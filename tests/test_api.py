@@ -627,6 +627,142 @@ def test_a_repeated_action_is_caught_even_in_a_new_shape(
     assert "before repeating click" in result["reason"]
 
 
+def test_llm_planner_checks_an_eyes_only_parsed_command_without_repeating_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class CheckThenDone:
+        vision = False
+
+        def __init__(self) -> None:
+            self.prompts: list[str] = []
+
+        def step(self, messages: list[dict], tools: list[dict], **options: Any) -> BrainReply:
+            self.prompts.append(messages[-1]["content"])
+            if len(self.prompts) == 1:
+                call = {"name": "click", "arguments": {"target": "OK"}}
+            else:
+                call = {"name": "done", "arguments": {"summary": "The button was clicked"}}
+            return BrainReply(tool_calls=[{"function": call}])
+
+    desk = desktop_runtime(tmp_path, monkeypatch, planner="llm", tree=False)
+    brain = CheckThenDone()
+    api._get_runtime()._brain = brain
+
+    result = api.run_task("Click OK")
+
+    assert result["ok"]
+    assert desk.presses("OK") == 1
+    assert len(brain.prompts) == 2
+    assert "Fixed commands ran first" in brain.prompts[0]
+    assert "Clicked OK" in brain.prompts[0]
+
+
+def test_llm_handover_does_not_repeat_typed_text_in_its_note(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    secret = "private-value-941"
+
+    class CheckThenDone:
+        vision = False
+
+        def __init__(self) -> None:
+            self.prompts: list[str] = []
+
+        def step(self, messages: list[dict], tools: list[dict], **options: Any) -> BrainReply:
+            self.prompts.append(messages[-1]["content"])
+            call = {"name": "done", "arguments": {"summary": "The text was entered"}}
+            return BrainReply(tool_calls=[{"function": call}])
+
+    desktop_runtime(tmp_path, monkeypatch, planner="llm", tree=False)
+    brain = CheckThenDone()
+    api._get_runtime()._brain = brain
+
+    result = api.run_task(f'Type "{secret}" into Subject')
+
+    assert result["ok"]
+    assert len(brain.prompts) == 1
+    assert brain.prompts[0].count(secret) == 1
+
+
+def test_llm_planner_takes_over_when_a_parsed_command_misses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Recover:
+        vision = False
+
+        def __init__(self) -> None:
+            self.prompts: list[str] = []
+
+        def step(self, messages: list[dict], tools: list[dict], **options: Any) -> BrainReply:
+            self.prompts.append(messages[-1]["content"])
+            name = "click" if len(self.prompts) == 1 else "done"
+            arguments = {"target": "OK"} if name == "click" else {"summary": "Recovered"}
+            return BrainReply(tool_calls=[{"function": {"name": name, "arguments": arguments}}])
+
+    desk = desktop_runtime(tmp_path, monkeypatch, planner="llm")
+    brain = Recover()
+    api._get_runtime()._brain = brain
+
+    result = api.run_task("Click Export")
+
+    assert result["ok"]
+    assert desk.presses("OK") == 1
+    assert "could not find Export" in brain.prompts[0]
+
+
+def test_llm_planner_does_not_repeat_an_unverified_parsed_action(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class ContinueElsewhere:
+        vision = False
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def step(self, messages: list[dict], tools: list[dict], **options: Any) -> BrainReply:
+            self.calls += 1
+            if self.calls == 1:
+                call = {"name": "click", "arguments": {"target": "Idle"}}
+            elif self.calls == 2:
+                call = {"name": "click", "arguments": {"target": "OK"}}
+            else:
+                call = {"name": "done", "arguments": {"summary": "Recovered"}}
+            return BrainReply(tool_calls=[{"function": call}])
+
+    desk = desktop_runtime(tmp_path, monkeypatch, planner="llm")
+    assert desk.active is not None
+    desk.active.button("Idle")
+    api._get_runtime()._brain = ContinueElsewhere()
+
+    result = api.run_task("Click Idle")
+
+    assert result["ok"]
+    assert desk.presses("Idle") == 1
+    assert desk.presses("OK") == 1
+
+
+def test_llm_planner_keeps_the_accessibility_fast_path_model_free(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Uncalled:
+        vision = False
+        calls = 0
+
+        def step(self, messages: list[dict], tools: list[dict], **options: Any) -> BrainReply:
+            self.calls += 1
+            raise AssertionError("The model must not run for a proven plain command")
+
+    desk = desktop_runtime(tmp_path, monkeypatch, planner="llm")
+    brain = Uncalled()
+    api._get_runtime()._brain = brain
+
+    result = api.run_task("Click OK")
+
+    assert result["ok"]
+    assert desk.presses("OK") == 1
+    assert brain.calls == 0
+
+
 class BrokenBrain:
     vision = True
 

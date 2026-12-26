@@ -25,6 +25,7 @@ Do mode can choose these actions:
 | `press_keys` | Press a key combination |
 | `scroll` | Scroll up, down, left or right |
 | `drag` | Drag one described element to another |
+| `drag_between` | Drag between two screenshot points on a 0-to-1000 grid |
 | `open` | Open an app, HTTP(S) URL, mailto URL or local path |
 | `point` | Draw a pointer without clicking |
 | `wait` | Wait before the next screenshot |
@@ -112,7 +113,12 @@ localdive do "Click the Save button" --planner llm
 In the LLM planner, each typing attempt ends the current action batch. localdive
 captures a fresh screenshot and replans the remaining actions before continuing.
 This also applies after a typing error, since some text may already have reached
-the field.
+the field. A directly parsed command stays on the model-free path when accessibility
+proves it. If that command misses, or only the eyes locate its target, the LLM planner
+checks the resulting screen and continues without repeating actions that already ran.
+Recoverable action misses and ambiguous duplicate control names also return to the planner,
+up to four misses per task. The next prompt includes the failed calls and the suggested fix;
+a refusal, declined confirmation, stop or takeover still ends the task.
 
 Examples:
 
