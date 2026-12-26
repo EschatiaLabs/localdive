@@ -139,10 +139,19 @@ _QUOTE = re.compile(r"\"([^\"]+)\"|(?<!\w)'(.+?)'(?!\w)|`([^`]+)`|「([^」]+)�
 _END = r"(?P<end>[\s.!?…。？！]*)"
 _JA_SCRIPT = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 _JA_KANA = re.compile(r"[\u3040-\u30ff]")
-# "설정을 열고" is a step, no name may contain it, like the Turkish apostrophe check.
+# "설정을 열고" and "설정을 열어서" are a step that goes on: no name or text may hold such a
+# verb, like the Turkish apostrophe check. "검색어" is a word of its own, not 검색 going on.
 _KO_CONNECTOR = re.compile(
-    "|".join(rf"(?<={stem})고(?=\s|$)" for stem in KOREAN_STEMS.split("|"))
+    "|".join(
+        rf"(?<={stem})(?:하)?(?:고|서|[아어여]서?|해(?:서)?)(?=\s|$)"
+        for stem in KOREAN_STEMS.split("|")
+        if stem != "검색"
+    )
+    + r"|(?<=검색)(?:하)?(?:고|서|[아어여]서|해(?:서)?)(?=\s|$)"
 )
+# A Korean request holds at most this many connectors. More go to the model, because every
+# "확인 클릭하고" can end a step and an unclear ending makes the parser try them all.
+_KO_MOST = 8
 
 _JA_BAD_NAME = re.compile(
     r"[、。！？を]|(?:です|ます|した|ている|てる|ない|ません|ですか|ますか|の)$"
@@ -164,7 +173,7 @@ _NEW = re.compile(r"(?:an?|bir|eine?n?|une?|una|uma?|yeni) ")
 _PERCENT = re.compile(r"(\d+(?:[.,]\d+)?) ?(?:%|percent|prozent|por ciento|pour cent)")
 _COMPUTER = re.compile(
     r"(?:computer|pc|laptop|mac|bilgisayar|rechner|ordenador|ordinateur|computador"
-    r"|パソコン|コンピューター?)"
+    r"|パソコン|コンピューター?|컴퓨터)"
 )
 _CONTEXT_MENU = re.compile(r"(?:(?:context|right[- ]click|kontext) ?)?menu(?: context\w+)?")
 # "7 artı 5 yap" is a calculation and no setting.
@@ -296,6 +305,8 @@ class _Language:
         """Every command of a sentence, split where both sides are commands."""
         plain = fold(text)
         if self.code == "ja" and not _JA_SCRIPT.search(plain):
+            return None
+        if self.code == "ko" and len(self.connector.findall(plain)) > _KO_MOST:
             return None
         for split in self.connector.finditer(plain):
             left, right = text[: split.start()], text[split.end() :]
@@ -436,6 +447,8 @@ class _Language:
             return None
         if self.over_there.search(plain):
             return None
+        if self.code == "ko" and _KO_CONNECTOR.search(plain):
+            return None  # "hello 입력해서 world 입력해" is two steps
         for split in self.connector.finditer(plain):
             if self.clause(text[split.end() :]):
                 return None
@@ -1063,7 +1076,7 @@ _KOREAN: tuple[tuple[str, Command | Callable[[_Language, Part], Made]], ...] = (
     ("@Q (?:@type|@enter)", _type),
     (r"(?P<target>.+?@field)에? @X @type", _type),
     (r"(?P<target>.+?(?:에|에서|으로|로)) @X @type", _type),
-    ("@W@X @type", _type_free),
+    ("@W@X @type", _write),
     ("@web (?:@Q|@X) @search", _search(WEB_SEARCH)),
     (r"@S(?:에서|에)?\s?(?:@Q|@X) @search", _search()),
     ("@here (?:@Q|@X) @search", _search(here=True)),

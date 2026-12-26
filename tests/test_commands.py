@@ -1047,6 +1047,8 @@ ESC 눌러                                          => press esc
 설정 열고 확인 클릭                               => open 설정 | click 확인
 확인 클릭하고 설정 열어                           => click 확인 | open 설정
 확인 3번 클릭하고 저장                            => click 확인 | click 확인 | click 확인 | press 저장 or mod+s
+검색어 삭제 클릭                                     => click 검색어 삭제
+hello 써줘                                          => type "hello"
 """
 
 KOREAN_NONE = """
@@ -1057,6 +1059,27 @@ KOREAN_NONE = """
 설정 어떻게 열어요?
 버튼 누르지 마
 아래로 스크롤하지 마
+안 클릭해
+확인 안 클릭해
+안 열어
+설정 안 열어
+안 닫아
+안 눌러
+안 입력해
+다크 모드 안 켜
+설정 못 열어
+설정 안 열고 크롬 열어
+크롬 말고 파이어폭스 열어
+설정을 열지 않고 크롬을 열어
+설정을 열어서 확인을 클릭해
+확인 클릭해서 설정 열어
+설정 열어 확인 클릭해
+hello 입력해서 world 입력해
+저장하고 종료 클릭
+이메일 써줘
+소설 써줘
+컴퓨터 꺼
+컴퓨터 종료해
 안녕
 고마워
 """
@@ -1118,3 +1141,12 @@ def test_the_parser_takes_no_noticeable_time() -> None:
     for sentence, _ in CASES:
         parse(sentence)
     assert (time.perf_counter() - started) / len(CASES) < 0.05
+
+
+def test_a_long_korean_request_takes_no_noticeable_time() -> None:
+    # Every "클릭하고" and "그리고" can end a step, so an unclear ending doubles the ways.
+    parse("확인 클릭")
+    started = time.perf_counter()
+    assert parse("확인 클릭하고 " * 40 + "안녕") is None
+    assert parse("설정 열어 그리고 " * 40 + "안녕") is None
+    assert time.perf_counter() - started < 0.05

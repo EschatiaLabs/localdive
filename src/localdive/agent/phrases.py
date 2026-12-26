@@ -1,4 +1,4 @@
-"""The words of the instant commands in eight languages.
+"""The words of the instant commands in nine languages.
 
 Every value is a regular expression for text without accents in lower case, because commands.fold
 prepares the request like that. commands.py puts the words into its sentence patterns.
@@ -1324,6 +1324,8 @@ JAPANESE_TE = (
 KOREAN = {
     "the": "(?!)",
     "not": "(?!)",
+    # "안 클릭해" and "설정 못 열어" say no, and 않 ends every long negation.
+    "never": r"(?<!\w)(?:안|못)(?!\w)|않",
     "word": "(?!)",
     "please": r"부디|제발|localdive",
     "thanks": r"고마워(?:요)?|감사(?:합니다|해(?:요)?)?",
@@ -1337,7 +1339,7 @@ KOREAN = {
     "by_it": "(?!)",
     "over_there": "(?!)",
     "unsure": (
-        r"만약|혹시|아니면|대신|다른|별도|모든|가장|제일|언제|왜|어떻게|무엇|무엇을|뭐|누구|누가"
+        r"만약|혹시|아니면|말고|대신|다른|별도|모든|가장|제일|언제|왜|어떻게|무엇|무엇을|뭐|누구|누가"
         r"|원래|보통|사실|원해|원하는|필요"
     ),
     "copy": r"복사해(?:요|서|줘|어)?|복사",
@@ -1475,7 +1477,7 @@ NUMBERS = {
     for word in words.split()
 }
 
-# Names of keys in the eight languages. The values are the names that the input layer knows.
+# Names of keys in the nine languages. The values are the names that the input layer knows.
 KEYS = {
     word: key
     for key, words in {
