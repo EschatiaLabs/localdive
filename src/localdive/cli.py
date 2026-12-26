@@ -35,10 +35,14 @@ _LAZY_IMPORTS: dict[str, tuple[str, str | None]] = {
     "available_profiles": ("localdive.config", "available_profiles"),
     "config_path": ("localdive.config", "config_path"),
     "configured_secrets": ("localdive.config", "configured_secrets"),
+    "hosted_banner": ("localdive.config", "hosted_banner"),
+    "hosted_config": ("localdive.config", "hosted_config"),
+    "hosted_host": ("localdive.config", "hosted_host"),
     "load_config": ("localdive.config", "load_config"),
     "profile_config": ("localdive.config", "profile_config"),
     "redact_secrets": ("localdive.config", "redact_secrets"),
     "redact_text": ("localdive.config", "redact_text"),
+    "require_hosted_consent": ("localdive.config", "require_hosted_consent"),
     "resolve_decider": ("localdive.config", "resolve_decider"),
     "resolve_voice": ("localdive.config", "resolve_voice"),
     "save_config": ("localdive.config", "save_config"),
@@ -61,9 +65,11 @@ _LAZY_IMPORTS: dict[str, tuple[str, str | None]] = {
     "detect_runtimes": ("localdive.providers.detect", "detect_runtimes"),
     "describe_error": ("localdive.report", "describe_error"),
     "failure": ("localdive.report", "failure"),
+    "last_run": ("localdive.report", "last_run"),
     "log_path": ("localdive.report", "log_path"),
     "logged_run": ("localdive.report", "logged_run"),
     "print_events": ("localdive.report", "print_events"),
+    "redact_paths": ("localdive.report", "redact_paths"),
     "use_safe_output": ("localdive.report", "use_safe_output"),
     "AutostartManager": ("localdive.session.autostart", "AutostartManager"),
     "InstanceControl": ("localdive.session.instance", "InstanceControl"),
@@ -100,7 +106,6 @@ def _describe_error(error: BaseException) -> str:
     describe_fn: Callable[[BaseException], str] = _attr("describe_error")
     return describe_fn(error)
 
-
 app = typer.Typer(
     help="The #1 fully local, free and open source alternative to OpenAI Skydive.",
     no_args_is_help=False,
@@ -113,6 +118,8 @@ app.add_typer(config_app, name="config")
 app.add_typer(autostart_app, name="autostart")
 benchmark_app = typer.Typer(help="Measure localdive latency.")
 app.add_typer(benchmark_app, name="benchmark")
+bench_app = typer.Typer(help="Checksummed benchmark records and tools.")
+app.add_typer(bench_app, name="bench")
 _INSTALL_URL = "https://github.com/EschatiaLabs/localdive#install"
 
 
@@ -143,6 +150,16 @@ def _instance_control() -> InstanceControl:
 def _autostart_manager() -> AutostartManager:
     manager_cls: type[AutostartManager] = _attr("AutostartManager")
     return manager_cls()
+
+
+def _start_hosted(config: dict[str, Any], *, err: bool = False) -> None:
+    try:
+        _attr("require_hosted_consent")(config)
+    except ValueError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from None
+    if banner := _attr("hosted_banner")(config):
+        typer.echo(banner, err=err)
 
 
 def run_headless(
@@ -222,6 +239,7 @@ def up(
         # An old login entry must not keep localdive from starting.
         with suppress(OSError):
             _autostart_manager().refresh()
+        _start_hosted(config, err=headless)
         if listen is not None:
             config["listen"]["mode"] = listen
         if voice is not None:
@@ -740,6 +758,7 @@ def _task_config(
 ) -> dict[str, Any]:
     profile_fn: Callable[[str], dict[str, Any]] = _attr("profile_config")
     config = profile_fn(profile) if profile else _load_cli_config()
+    _start_hosted(config)
     if decider is not None:
         if not decider.strip():
             raise typer.BadParameter("decider cannot be empty")
@@ -842,7 +861,9 @@ def point(
         if runtime.overlay is not None:
             runtime.overlay.show_point(located, located.note)
             runtime.overlay.glide_to(located)
-        typer.echo(f"Pointed at {located.x},{located.y}")
+        typer.echo(
+            f"Pointed at {located.x},{located.y}" + (" (cached)" if result.get("cached") else "")
+        )
         _echo_target_box(located.box)
         if not had_overlay and (temporary is None or temporary.failed):
             typer.echo(HEADLESS_POINTER_HINT)
@@ -853,15 +874,23 @@ def point(
 
 
 @app.command()
-def logs() -> None:
+def logs(
+    redact: bool = typer.Option(
+        False,
+        "--redact",
+        help="Replace usernames and home paths for sharing in a report.",
+    ),
+) -> None:
     """Print the last run for a bug report. Typed text and API keys are left out."""
-    try:
-        content = _attr("log_path")().read_text(encoding="utf-8")
-    except FileNotFoundError:
-        typer.echo('Nothing has been run yet. Try: localdive do "Click the Back button"')
-        raise typer.Exit(1) from None
+    config: dict[str, Any] = {}
     with suppress(Exception):
-        content = _attr("redact_text")(content, _attr("configured_secrets")(_attr("load_config")()))
+        config = _attr("load_config")()
+    content = _attr("last_run")(config)
+    if content is None:
+        typer.echo('Nothing has been run yet. Try: localdive do "Click the Back button"')
+        raise typer.Exit(1)
+    if redact:
+        content = _attr("redact_paths")(content)
     typer.echo(content, nl=False)
 
 
@@ -903,6 +932,9 @@ def mcp(
     from localdive.mcp_server import main
 
     try:
+        config = _attr("load_config")()
+        _start_hosted(config, err=True)
+        _attr("api").configure(config)
         main(http, allow_risky)
     except ValueError as error:
         raise typer.BadParameter(str(error), param_hint="--http") from None
@@ -1040,8 +1072,27 @@ def setup(
     yes: bool = typer.Option(
         False, "--yes", help="Download the models, save the profile and check everything."
     ),
+    hosted: str | None = typer.Option(
+        None, "--hosted", help="Test with hosted API models: hf or ollama."
+    ),
 ) -> None:
     """Recommend a profile for this computer and install its models with --yes."""
+    if hosted is not None:
+        try:
+            config = _attr("hosted_config")(hosted)
+        except ValueError as error:
+            raise typer.BadParameter(str(error), param_hint="--hosted") from None
+        host = _attr("hosted_host")(config)
+        warning = (
+            f"Hosted test mode sends screen captures and typed text to {host}. "
+            "The aim of localdive is fully local. Continue?"
+        )
+        if not yes and not typer.confirm(warning, default=False):
+            typer.echo("Nothing was changed.")
+            raise typer.Exit(1)
+        path = _attr("save_config")(config)
+        typer.echo(f"Saved hosted test mode for {hosted} in {path}")
+        return
     ram, gpu, apple = _computer()
     profile = _attr("recommend_profile")(ram, gpu, apple)
     servers = _attr("detect_runtimes")()
@@ -1112,14 +1163,17 @@ def _reply_voice_check(config: dict[str, Any]) -> Check:
     return check_cls("Reply voice", "ok", f"language {language} uses {model}")
 
 
-def _voice_checks(config: dict[str, Any]) -> Iterator[Check]:
+def _voice_checks(config: dict[str, Any], *, latency: bool = False) -> Iterator[Check]:
     from localdive.voice.setup import VoiceSetup, VoiceUnavailable, microphone_unavailable
 
     check_cls = _check_type()
+    setup = VoiceSetup(config)
+    echo = check_cls("Echo cancellation", "ok", setup.echo_path)
     try:
-        missing = VoiceSetup(config).missing()
+        missing = setup.missing()
     except VoiceUnavailable as error:
         yield check_cls("Voice", "fix", _describe_error(error))
+        yield echo
         return
     names = ", ".join(model.name for model in missing)
     yield check_cls(
@@ -1129,6 +1183,7 @@ def _voice_checks(config: dict[str, Any]) -> Iterator[Check]:
         "Run 'localdive models pull voice'." if missing else "",
     )
     yield _reply_voice_check(config)
+    yield echo
     from localdive.voice import audio
 
     try:
@@ -1165,15 +1220,15 @@ def _voice_checks(config: dict[str, Any]) -> Iterator[Check]:
             "or remove the setting to use the system default. Connect an output device "
             "if none is listed.",
         )
-        if inputs:
+        if inputs and latency:
             configured = config.get("listen", {}).get("input_device")
             default = next((device for device in inputs if device.default_input), inputs[0])
             target = configured if configured is not None else default.index
-            latency = audio.measure_latency(device=target)
+            elapsed = audio.measure_latency(device=target)
             detail = (
-                f"{latency:.1f} ms round trip ({configured})"
+                f"{elapsed:.1f} ms round trip ({configured})"
                 if configured is not None
-                else f"{latency:.1f} ms round trip"
+                else f"{elapsed:.1f} ms round trip"
             )
             yield check_cls("Audio latency", "ok", detail)
     except audio.SilentMicrophone as error:
@@ -1338,6 +1393,7 @@ def doctor_checks(
     models_only: bool = False,
     ping: bool = False,
     as_json: bool = False,
+    latency: bool = False,
 ) -> Iterator[Check]:
     if not models_only and not ping:
         yield from _system_checks()
@@ -1347,6 +1403,8 @@ def doctor_checks(
     except (OSError, ValueError) as error:
         yield _config_error(error)
         return
+    if host := _attr("hosted_host")(config):
+        yield _check_type()("Hosted test mode", "note", f"{config.get('hosted')} at {host}")
     if not models_only and not ping:
         yield from _runtime_checks(config, quick)
     yield from _key_checks(config)
@@ -1366,8 +1424,8 @@ def doctor_checks(
         yield from _attr("prove_models")(runtime)
         return
     yield from _attr("prove")(runtime, models=not quick)
-    if voice:
-        yield from _voice_checks(config)
+    if voice or latency:
+        yield from _voice_checks(config, latency=latency)
     else:
         yield _check_type()("Voice", "not checked", "Run 'localdive doctor --voice'")
 
@@ -1375,7 +1433,10 @@ def doctor_checks(
 @app.command()
 def doctor(
     voice: bool = typer.Option(
-        False, "--voice", help="Also check the speech models and the microphone."
+        False, "--voice", help="Check speech models and audio devices without recording."
+    ),
+    latency: bool = typer.Option(
+        False, "--audio-latency", help="Include voice checks and record 50 ms to measure latency."
     ),
     quick: bool = typer.Option(False, "--quick", help="Do not ask the models."),
     models_only: bool = typer.Option(
@@ -1397,7 +1458,15 @@ def doctor(
     """Use every part of localdive once and say what works and how to fix the rest."""
     if ping and quick:
         raise typer.BadParameter("--ping asks the models, so it does not fit with --quick.")
-    _report(doctor_checks(voice, quick, models_only, ping, as_json), as_json)
+    checks = doctor_checks(
+        voice=voice,
+        quick=quick,
+        models_only=models_only,
+        ping=ping,
+        as_json=as_json,
+        latency=latency,
+    )
+    _report(checks, as_json)
 
 
 def _report(checks: Iterator[Check], as_json: bool = False) -> None:
@@ -1566,3 +1635,108 @@ def main() -> None:
             if reconfigure is not None:
                 reconfigure(errors="replace")
     app(prog_name="localdive")
+
+
+@bench_app.command("verify")
+def bench_verify(
+    record: Annotated[Path, typer.Argument(help="Benchmark record JSON file.")],
+    expect: str | None = typer.Option(
+        None, "--expect", help="sha256 the author published. Fails if the record differs."
+    ),
+    jobset: Annotated[
+        Path | None,
+        typer.Option("--jobset", help="Job set directory or file. Checks the job ids and splits."),
+    ] = None,
+) -> None:
+    """Check a record's structure and checksum. The checksum is not a signature."""
+    from localdive.benchmark.jobs import JobSetError, load_jobset
+    from localdive.benchmark.records import RecordError, verify
+
+    try:
+        loaded_set = None if jobset is None else load_jobset(jobset)
+        data = verify(record, expect=expect, jobset=loaded_set)
+    except (RecordError, JobSetError) as exc:
+        typer.echo(f"FAILED: {exc}", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(f"OK: {record} sha256 {data['sha256']}")
+
+
+@bench_app.command("summarize")
+def bench_summarize(
+    records: Annotated[list[Path], typer.Argument(help="Benchmark record JSON files.")],
+    jobset: Annotated[
+        Path | None,
+        typer.Option("--jobset", help="Job set directory or file. Checks the job ids and splits."),
+    ] = None,
+    allow_mixed: bool = typer.Option(
+        False, "--allow-mixed", help="Add up records from different benchmark versions or sets."
+    ),
+) -> None:
+    """Print pass counts, false done claims and p50 and p90 timings of verified records."""
+    from localdive.benchmark.jobs import JobSetError, load_jobset
+    from localdive.benchmark.records import RecordError, summarize, verify
+
+    try:
+        loaded_set = None if jobset is None else load_jobset(jobset)
+        loaded = [verify(path, jobset=loaded_set) for path in records]
+        table = summarize(loaded, allow_mixed=allow_mixed)
+    except (RecordError, JobSetError) as exc:
+        typer.echo(f"FAILED: {exc}", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(table)
+    if loaded_set is None and any(record["jobs"] for record in loaded):
+        typer.echo("\nSplits are as each record states them. Pass --jobset to check them.")
+
+
+@bench_app.command("reaction")
+def bench_reaction(
+    variant: str = typer.Option("visual", "--variant", help="visual or spoken."),
+    trials: int = typer.Option(200, "--trials", min=1, help="Number of targets or commands."),
+    target_size: int = typer.Option(64, "--target-size", min=1, help="Target side in pixels."),
+    seed: int | None = typer.Option(None, "--seed", help="Seed for target positions."),
+    width: int = typer.Option(1000, "--width", min=100, help="Window width in pixels."),
+    height: int = typer.Option(700, "--height", min=100, help="Window height in pixels."),
+    gpu: str | None = typer.Option(None, "--gpu", help="GPU name, or none without a card."),
+    vram_gb: float | None = typer.Option(None, "--vram-gb", help="GPU memory in GiB."),
+    ram_gb: float | None = typer.Option(None, "--ram-gb", help="System memory in GiB."),
+    refresh_hz: float | None = typer.Option(None, "--refresh-hz", help="Display refresh rate."),
+    output: Annotated[Path, typer.Option("--output", "-o", help="Destination record JSON.")] = (
+        Path("reaction-benchmark.json")
+    ),
+) -> None:
+    """Time clicks on randomly placed targets and write a checksummed record."""
+    import random
+
+    from localdive.benchmark.reaction import ReactionError, run_reaction
+    from localdive.benchmark.records import RecordError, write_record
+
+    hardware: dict[str, Any] = {}
+    if gpu is not None:
+        hardware["gpu"] = None if gpu.lower() == "none" else gpu
+        found = None if gpu.lower() == "none" else _attr("adapter_memory_gb")() or None
+        hardware["vram_gb"] = vram_gb if vram_gb is not None else found
+    for name, value in (("ram_gb", ram_gb), ("refresh_hz", refresh_hz)):
+        if value is not None:
+            hardware[name] = value
+    chosen = seed if seed is not None else random.SystemRandom().randrange(2**31)
+    try:
+        record = run_reaction(
+            variant=variant,
+            trials=trials,
+            target_size=target_size,
+            seed=chosen,
+            width=width,
+            height=height,
+            hardware=hardware,
+        )
+        write_record(output, record)
+    except (RecordError, ReactionError, ValueError, ImportError, OSError) as exc:
+        typer.echo(f"Could not run the reaction benchmark: {_describe_error(exc)}", err=True)
+        if isinstance(exc, RecordError):
+            typer.echo(
+                "Pass the missing hardware fields with --gpu (use none without a graphics "
+                "card), --vram-gb, --ram-gb and --refresh-hz.",
+                err=True,
+            )
+        raise typer.Exit(1) from None
+    typer.echo(f"Seed {chosen}. Record written to {output}")

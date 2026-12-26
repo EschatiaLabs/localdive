@@ -7,6 +7,7 @@ the audio hardware. Every failure is an AudioError that says what went wrong.
 
 from __future__ import annotations
 
+import sys
 import threading
 import time
 from collections import deque
@@ -22,6 +23,9 @@ BLOCK = 512
 _IDLE_SECONDS = 30.0
 """The output stays open for the next reply, because the echo filter learns its delay. An output
 that never closes would keep laptops awake and headsets busy."""
+_MAC_BLOCK_SECONDS = 0.02
+"""Core Audio can ask for less than a millisecond at a time, and then the reply crackles as soon as
+another thread is busy. Other systems choose the length of a block themselves."""
 _DEAD_SECONDS = 3.0
 _POLL = 0.2
 
@@ -386,7 +390,7 @@ def resolve_device(
 
 
 def measure_latency(device: int | str | None = None) -> float:
-    """Round-trip milliseconds of a short capture, for ``localdive doctor --voice``."""
+    """Round-trip milliseconds of a short capture, for ``localdive doctor --audio-latency``."""
     pa = _portaudio()
     resolved = resolve_device(device, kind="input", samplerate=SAMPLE_RATE, channels=1)
     started = time.monotonic()
@@ -513,11 +517,14 @@ class AudioPlayer:
     def drain(self) -> None:
         """Block until the user has heard everything or stop() was called."""
         while not self._played.wait(_POLL):
-            if self._chunks and time.monotonic() - self._beat > _DEAD_SECONDS:
+            if self._stalled(_DEAD_SECONDS):
                 self.close()
                 raise AudioError("the speaker does not take any sound")
         # The device still holds what was handed over last.
         self._stopped.wait(getattr(self._stream, "latency", 0.0))
+
+    def _stalled(self, timeout: float) -> bool:
+        return bool(self._chunks) and time.monotonic() - self._beat > timeout
 
     def close(self) -> None:
         self.stop()
@@ -543,10 +550,13 @@ class AudioPlayer:
                     samplerate=sample_rate,
                     channels=self.channels,
                 )
+                mac = sys.platform == "darwin"
+                blocksize = round(sample_rate * _MAC_BLOCK_SECONDS) if mac else 0
                 self._stream = _portaudio().OutputStream(
                     samplerate=sample_rate,
                     channels=self.channels,
                     dtype="float32",
+                    blocksize=blocksize,
                     device=resolved,
                     callback=self._fill,
                 )

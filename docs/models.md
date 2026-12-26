@@ -177,11 +177,11 @@ The decider catalog contains these entries:
 
 Tags and licenses for `gemma4:e4b` and `qwen3.5:9b` are in the [source list](notes/models-sources.md#16-gb).
 
-Deem-4B is the trained English model, Karar-4B is Turkish and Wähler-4B is German. [Deem-4B](https://huggingface.co/eschatialabs/Deem-4B) is Apache-2.0 licensed. The Qwen entries are stock models. Any other catalog value is treated as a raw Ollama tag, and any runtime model must supply logprobs.
+Deem-4B is the trained English model, Karar-4B is Turkish and Wähler-4B is German. For the Turkish or German option text and calibration temperatures, select Karar-4B or Wähler-4B in a `[decider]` table, with its Ollama tag as `model`, and set `decider.language = "tr"` or `"de"`; the catalog name alone keeps `en` (see [decider keys](configuration.md#decider-keys)). [Deem-4B](https://huggingface.co/eschatialabs/Deem-4B) is Apache-2.0 licensed. The Qwen entries are stock models. Any other catalog value is treated as a raw Ollama tag, and any runtime model must supply logprobs.
 
 `--decider NAME` on `do` and `run` selects a model for one invocation. The top-level `decider = "deem-4b"` config key sets a saved choice. Both override the profile default. To specify the runtime, model and optional calibration yourself, use a top-level `[decider]` table in `config.toml` instead of the `decider` string. See [configuration](configuration.md) for an example and the confidence-gate setting.
 
-Calibration applies fitted temperatures to probabilities by decision group. Deem-4B's built-in temperatures were fitted on 3,224 rows of JevAlt held-out decision data. That fitting data contains no GUI data yet, so it does not establish calibrated confidence for desktop actions. Karar-4B and Wähler-4B use `calib-Karar-4B.json` and `calib-Wahler-4B.json` from the same source folder. A model without a fitted temperature produces uncalibrated confidence scores.
+Calibration applies fitted temperatures to probabilities by decision group. Deem-4B's built-in temperatures were fitted on 3,224 rows of JevAlt held-out decision data. That fitting data contains no GUI data yet, so it does not establish calibrated confidence for desktop actions. To fit temperatures on your own desktop runs, see [the desktop benchmark](benchmark.md#fit-decider-temperatures). Karar-4B and Wähler-4B use `calib-Karar-4B.json` and `calib-Wahler-4B.json` from the same source folder. A model without a fitted temperature produces uncalibrated confidence scores.
 
 The language model is optional. With no brain configured, `run` never routes to `answer`, text to type comes from quotes only and startup continues without a language model.
 

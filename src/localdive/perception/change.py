@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from PIL import ImageChops
@@ -25,6 +25,18 @@ _CLOCK_WIDTH, _CLOCK_HEIGHT = 200, 24
 #: another screen. A spinner, a cursor or a ticking counter stays far below it, and carets and
 #: clocks are already left out of the share.
 APPROVAL_CHANGE_LIMIT = 0.02
+#: Around the control the yes is for, a toast, a new color or one new digit in its label is
+#: above this. A blinking caret is left out.
+TARGET_CHANGE_LIMIT = 0.001
+#: In logical UI units: the margin around a control, or the box around a bare place.
+_TARGET_PADDING, _TARGET_SIDE = 16, 64
+#: What moves on its own is left out of the window share up to this share of the window. Past
+#: it, too little would be left to compare, and the yes stays bound to the whole window.
+_MOVING_LIMIT = 0.5
+
+Box = tuple[int, int, int, int]
+#: role, name and box of a control in the accessibility tree.
+Control = tuple[str, str, Box]
 
 
 def _measure(
@@ -142,19 +154,111 @@ class ScreenSignature:
     title: str
     shot: Shot
     box: tuple[int, int, int, int] | None
+    target: Box | None = None
+    control: Control | None = None
+    moving: Box | None = None
 
 
-def sign(window: Window | None, shot: Shot) -> ScreenSignature:
-    """Remember the active window and the picture. No window size means the whole screen."""
+def target_box(place: tuple[int, int] | None, control: Control | None) -> Box | None:
+    """The control with a margin around it, or a box around the place when no control is known."""
+    if control is not None and control[2][2] > 0 and control[2][3] > 0:
+        x, y, width, height = control[2]
+        pad = _TARGET_PADDING
+        return x - pad, y - pad, width + 2 * pad, height + 2 * pad
+    if place is not None:
+        half = _TARGET_SIDE // 2
+        return place[0] - half, place[1] - half, _TARGET_SIDE, _TARGET_SIDE
+    return None
+
+
+def sign(
+    window: Window | None,
+    shot: Shot,
+    *,
+    place: tuple[int, int] | None = None,
+    control: Control | None = None,
+    moving: Box | None = None,
+) -> ScreenSignature:
+    """Remember the active window and the picture. No window size means the whole screen.
+
+    place and control bind the yes to what it is for: the picture around it, and the role, name
+    and box the accessibility tree gives it. moving is the part that changes on its own, from
+    motion().
+    """
     box = window.box if window is not None and window.box[2] > 0 and window.box[3] > 0 else None
-    return ScreenSignature(window.app if window else "", window.title if window else "", shot, box)
+    return ScreenSignature(
+        window.app if window else "",
+        window.title if window else "",
+        shot,
+        box,
+        target_box(place, control),
+        control,
+        moving,
+    )
+
+
+def motion(
+    capture: Callable[[], Shot],
+    shot: Shot,
+    box: Box | None,
+    *,
+    samples: int = 3,
+    gap_s: float = 0.05,
+) -> Box | None:
+    """The part of box, or of the screen, that changes on its own after shot, in desktop units."""
+    moving: Box | None = None
+    for _ in range(samples):
+        time.sleep(gap_s)
+        changed = changed_box(shot, capture(), box)
+        if changed is not None:
+            moving = changed if moving is None else _union(moving, changed)
+    return moving
+
+
+def _union(first: Box, second: Box) -> Box:
+    left, top = min(first[0], second[0]), min(first[1], second[1])
+    right = max(first[0] + first[2], second[0] + second[2])
+    bottom = max(first[1] + first[3], second[1] + second[3])
+    return left, top, right - left, bottom - top
+
+
+def _masked(shot: Shot, area: Box) -> Shot:
+    left, top, right, bottom = _pixels(area, shot)
+    image = shot.image.copy()
+    image.paste((0, 0, 0), (left, top, max(left, right), max(top, bottom)))
+    return replace(shot, image=image)
 
 
 def moved_on(asked: ScreenSignature, now: ScreenSignature) -> bool:
-    """True when another window is in front or the window shows something else than before."""
+    """True when another window is in front or the window shows something else than before.
+
+    A yes for a control also moves on when another control is there now, or when the picture
+    around it changed at all. What moved on its own when either was signed is left out of the
+    window share, never out of the picture around the control.
+    """
     if (asked.app, asked.title) != (now.app, now.title):
         return True
-    return difference(asked.shot, now.shot, now.box) > APPROVAL_CHANGE_LIMIT
+    if asked.control is not None and now.control != asked.control:
+        return True
+    if (
+        asked.target is not None
+        and difference(asked.shot, now.shot, asked.target) > TARGET_CHANGE_LIMIT
+    ):
+        return True
+    first, second = asked.shot, now.shot
+    moving = asked.moving if now.moving is None else now.moving
+    if asked.moving is not None and now.moving is not None:
+        moving = _union(asked.moving, now.moving)
+    whole = now.box or _extent(now.shot)
+    if moving is not None and moving[2] * moving[3] <= _MOVING_LIMIT * whole[2] * whole[3]:
+        first, second = _masked(first, moving), _masked(second, moving)
+    return difference(first, second, now.box) > APPROVAL_CHANGE_LIMIT
+
+
+def _extent(shot: Shot) -> Box:
+    """The part of the desktop that a picture shows, in the units the mouse uses."""
+    x, y, width, height = (round(side / shot.scale) for side in (*shot.origin, *shot.image.size))
+    return x, y, width, height
 
 
 def wait_until_still(

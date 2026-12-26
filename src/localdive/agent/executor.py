@@ -5,6 +5,7 @@ a text or the picture shows it, or when nothing had to be done.
 """
 
 import json
+import os
 import re
 import time
 from collections.abc import Callable
@@ -21,6 +22,7 @@ from PIL import Image
 from localdive import ledger
 from localdive.a11y.types import ElementSource
 from localdive.actions.apps import open_target
+from localdive.agent.cache import RadixCache
 from localdive.agent.commands import Command
 from localdive.agent.finder import (
     Finder,
@@ -36,6 +38,7 @@ from localdive.agent.phrases import SITES, WEB_SEARCH
 from localdive.agent.result import CommandFailed, failure
 from localdive.agent.scene import (
     ENTRIES,
+    Box,
     Place,
     Scene,
     center,
@@ -75,6 +78,7 @@ from localdive.interfaces import (
 from localdive.perception.change import (
     ScreenSignature,
     difference,
+    motion,
     moved_on,
     sign,
     wait_until_still,
@@ -83,7 +87,7 @@ from localdive.perception.screen import downscale
 from localdive.perception.windows import Window, WindowSource
 from localdive.providers.openai_compat import vision_message
 from localdive.safety.killswitch import KillSwitch, PausedError, StoppedError
-from localdive.safety.policy import Deed, SafetyPolicy
+from localdive.safety.policy import Deed, SafetyPolicy, press_risk
 
 _EFFECT_S = 1.5  # how long an action may take to show something
 _OPEN_S = 15.0
@@ -149,6 +153,9 @@ class Executor:
         brain: Brain | None = None,
         launch: Callable[[str], None] = open_target,
         log_path: Path | None = None,
+        cache: RadixCache | None = None,
+        before_act: Callable[[Place | None], None] | None = None,
+        a11y_actions: str = "auto",
     ) -> None:
         self.stop = stop or KillSwitch()
         self.bus = bus or EventBus()
@@ -166,10 +173,14 @@ class Executor:
             clear_ring=self.clear_ring,
             # Only the overlay of `localdive up` has a bar.
             bar=getattr(overlay, "bar", lambda: None),
+            cache=cache,
         )
         self.brain = brain
         self.launch = launch
         self.log_path = log_path
+        self.before_act = before_act
+        mode = a11y_actions.strip().lower()
+        self._a11y_actions = mode if mode in {"auto", "always", "turbo", "off"} else "auto"
         self.step = 0
         self._hands = hands
         self._doing: tuple[str, dict[str, Any]] = ("", {})
@@ -228,6 +239,7 @@ class Executor:
         self, action: str, arguments: dict[str, Any], work: Callable[[], StepResult]
     ) -> StepResult:
         begun = time.monotonic()
+        self.finder.invalidate()
         self._doing, self._approved, self._pressed = (action, arguments), "", 0
         self._asked_on, self._reasked = None, False
         self.report("planned")
@@ -244,6 +256,7 @@ class Executor:
             )
         status = "done" if result.ok else "denied" if result.code == "declined" else "failed"
         seconds = round(time.monotonic() - begun, 2)
+        self.finder.invalidate()
         self.report(status, error=result.error, how=result.how, seconds=seconds)
         return result
 
@@ -273,14 +286,15 @@ class Executor:
         if self.overlay is not None:
             self.overlay.clear()
 
-    def _show(self, spot: Spot, label: str) -> Point:
+    def _show(self, spot: Spot, label: str, *, glide: bool = True) -> Point:
         point = Point(*spot.place, box=spot.element.box if spot.element else None, note=label)
         self.bus.emit("point", point=point, target=spot.name, note=label)
         if self.overlay is not None:
             self.overlay.show_point(point, label)
             # The action at the point starts once the ghost cursor arrives there.
-            with ledger.span("pointer_glide", via="ghost"):
-                self.overlay.glide_to(point)
+            if glide:
+                with ledger.span("pointer_glide", via="ghost"):
+                    self.overlay.glide_to(point)
         return point
 
     def _permit(
@@ -311,9 +325,14 @@ class Executor:
         question = f"{what}? {judged.reason}"
         if not judged.confirmation_required or self.policy.dry_run:
             return
-        now = sign(scene.window, scene.shot)
+        moving = motion(self.finder.capture, scene.shot, scene.box)
+        now = _signature(scene.window, scene.shot, spot, moving)
         if question == self._approved:
-            if self._asked_on is not None and not moved_on(self._asked_on, now):
+            # The eyes may have looked since the scene was taken, so look once more right now.
+            latest = _signature(scene.window, self.finder.capture(), spot, moving)
+            if self._asked_on is not None and not any(
+                moved_on(self._asked_on, then) for then in (now, latest)
+            ):
                 return
             # The yes was for another screen. Ask once more, and never act on the old one.
             self._approved = ""
@@ -332,6 +351,7 @@ class Executor:
         self.bus.emit("confirm_request", prompt=question, action=action, arguments=arguments)
         with ledger.span("confirm_wait"):
             approved = self.ask(question)
+        self.finder.invalidate()
         self.bus.emit("confirm_reply", approved=approved, action=action)
         if not approved:
             raise CommandFailed("You said no, so nothing was done.", "declined", judged.reason)
@@ -377,22 +397,82 @@ class Executor:
 
     # Acting and proving
 
+    def _prefer_a11y_actions(self) -> bool:
+        """Whether to try direct accessibility actions before pointer/keyboard input."""
+        if self._a11y_actions in {"always", "turbo"}:
+            return True
+        if self._a11y_actions != "auto":
+            return False
+        return bool(
+            os.environ.get("WAYLAND_DISPLAY")
+            or os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland"
+        )
+
+    def _allow_a11y_fallback(self) -> bool:
+        return self._a11y_actions in {"auto", "always", "turbo"}
+
+    def _turbo_a11y(self) -> bool:
+        return self._a11y_actions == "turbo"
+
+    def _prepare_a11y_target(self, scene: Scene, spot: Spot, verb: str = "click") -> Scene:
+        """Pre-send visual safety check: ensure target window is in front and unoccluded."""
+        if scene.window is not None:
+            front = self.windows.target()
+            if (
+                front is None or front.id != scene.window.id or not front.focused
+            ) and self.windows.activate(scene.window):
+                scene = self.finder.now()
+        top = self.finder.window_at(spot.place)
+        if top is not None and scene.window is not None and not same_app(top, scene.window):
+            self.windows.activate(scene.window)
+            top = self.finder.window_at(spot.place)
+            if top is not None and not same_app(top, scene.window):
+                raise CommandFailed(
+                    f"{title(top)} covers {spot.name}, so I did not {verb}.",
+                    "needs_user",
+                    "Another window covers the control.",
+                    f"Move or close {title(top)}, then try again.",
+                )
+            scene = self.finder.now()
+        return scene
+
     def _effect(
         self,
         scene: Scene,
         act: Callable[[], None],
         place: Place | None = None,
         seconds: float = _EFFECT_S,
+        *,
+        move_pointer: bool = True,
+        should_wait: Callable[[], bool] | None = None,
+        fast_proof: bool = False,
     ) -> Scene | None:
         """Do something and return the desktop afterwards, or None when nothing changed."""
         self._opening = None
-        if place is not None:
+        if place is not None and move_pointer:
             self.hands.move(*place)
         self.clear_ring()
-        before = self.finder.settle(scene)
+        before = scene if fast_proof else self.finder.settle(scene)
+        if self.before_act is not None:
+            self.before_act(place)
         act()
+        self.finder.invalidate()
+        if should_wait is not None and not should_wait():
+            return None
         end = time.monotonic() + seconds
         with ledger.span("proof_wait", act=self._doing[0]) as proof:
+            if fast_proof:
+                for delay in (0.0, 0.03):
+                    self._unless_stopped()
+                    if delay:
+                        time.sleep(delay)
+                    after = self.finder.read(self.windows.target(), self.finder.capture())
+                    if changed(before, after, place):
+                        self.finder.record_change(before, after)
+                        if place is not None and not self._approved:
+                            self._opening = before, after, act, place
+                        proof.set(ok=True)
+                        return after
             while True:
                 shot = wait_until_still(
                     self.finder.capture, check=self._unless_stopped, box=before.box
@@ -413,10 +493,89 @@ class Executor:
         if self.stop.stopped:
             raise StoppedError("Task stopped")
 
-    def _hit(
+    def _a11y_invoke(self, scene: Scene, spot: Spot) -> tuple[bool, Scene | None]:
+        """Invoke a control directly through the accessibility backend (e.g. AT-SPI2 DoAction)."""
+        element = spot.element
+        invoke = getattr(self.finder.elements, "invoke", None)
+        if element is None or not element.ref or not callable(invoke):
+            return False, None
+        scene = self._prepare_a11y_target(scene, spot, "click")
+        invoked = False
+
+        def act() -> None:
+            nonlocal invoked
+            self.stop.check()
+            with ledger.span("input_dispatch", via="a11y"):
+                invoked = bool(invoke(element))
+
+        after = self._effect(
+            scene,
+            act,
+            spot.place,
+            move_pointer=False,
+            should_wait=lambda: invoked,
+            fast_proof=self._turbo_a11y(),
+        )
+        return invoked, (after if invoked else None)
+
+    def _a11y_set_text(
+        self, scene: Scene, spot: Spot, text: str, *, replace: bool
+    ) -> tuple[bool, Scene | None]:
+        """Write text directly through the accessibility backend (e.g. AT-SPI2 EditableText)."""
+        element = spot.element
+        set_text = getattr(self.finder.elements, "set_text", None)
+        if element is None or not element.ref or not callable(set_text):
+            return False, None
+        scene = self._prepare_a11y_target(scene, spot, "type")
+        written = False
+
+        def act() -> None:
+            nonlocal written
+            self.stop.check()
+            with ledger.span("input_dispatch", via="a11y"):
+                written = bool(set_text(element, text, replace=replace))
+
+        after = self._effect(
+            scene,
+            act,
+            spot.place,
+            move_pointer=False,
+            should_wait=lambda: written,
+            fast_proof=self._turbo_a11y(),
+        )
+        return written, (after if written else None)
+
+    def _a11y_set_value(
+        self, scene: Scene, spot: Spot, value: float
+    ) -> tuple[bool, Scene | None]:
+        """Set a numeric control directly through the accessibility backend (e.g. AT-SPI2 Value)."""
+        element = spot.element
+        set_value = getattr(self.finder.elements, "set_value", None)
+        if element is None or not element.ref or not callable(set_value):
+            return False, None
+        scene = self._prepare_a11y_target(scene, spot, "change")
+        updated = False
+
+        def act() -> None:
+            nonlocal updated
+            self.stop.check()
+            with ledger.span("input_dispatch", via="a11y"):
+                updated = bool(set_value(element, value))
+
+        after = self._effect(
+            scene,
+            act,
+            spot.place,
+            move_pointer=False,
+            should_wait=lambda: updated,
+            fast_proof=self._turbo_a11y(),
+        )
+        return updated, (after if updated else None)
+
+    def _hit_pointer(
         self, scene: Scene, spot: Spot, button: str = "left", double: bool = False
     ) -> Scene | None:
-        """Click a control, after making sure that the click lands in its window."""
+        """Click a control with the mouse, after making sure that the click lands in its window."""
         front = self.windows.target()
         if scene.window is not None and (
             (
@@ -448,6 +607,38 @@ class Executor:
             scene, lambda: self.hands.click(*spot.place, button, double), spot.place
         )
 
+    def _hit(
+        self, scene: Scene, spot: Spot, button: str = "left", double: bool = False
+    ) -> Scene | None:
+        """Click a control via direct accessibility action (when enabled) or mouse input."""
+        can_a11y = (
+            button == "left"
+            and not double
+            and spot.element is not None
+            and bool(spot.element.ref)
+        )
+        prefer_a11y = can_a11y and self._prefer_a11y_actions()
+        risky = bool(press_risk(spot.name, spot.role))
+        if prefer_a11y:
+            dispatched, after = self._a11y_invoke(scene, spot)
+            if dispatched:
+                if after is None:
+                    raise _no_effect("Click", spot, scene)
+                return after
+        try:
+            after = self._hit_pointer(scene, spot, button, double)
+        except (CommandFailed, StoppedError, PausedError):
+            raise
+        except Exception:
+            if can_a11y and self._allow_a11y_fallback() and not prefer_a11y and not risky:
+                dispatched, after = self._a11y_invoke(scene, spot)
+                if dispatched:
+                    if after is None:
+                        raise _no_effect("Click", spot, scene) from None
+                    return after
+            raise
+        return after
+
     def _press(
         self, scene: Scene, spot: Spot, button: str = "left", double: bool = False
     ) -> StepResult:
@@ -457,7 +648,14 @@ class Executor:
             self._permit("open", scene, f'Open "{spot.name}"', spot)
         else:
             self._permit("press", scene, f'{verb} "{spot.name}" in {title(scene.window)}', spot)
-        point = self._show(spot, verb)
+        turbo = (
+            self._turbo_a11y()
+            and button == "left"
+            and not double
+            and spot.element is not None
+            and bool(spot.element.ref)
+        )
+        point = self._show(spot, verb, glide=not turbo)
         if self.policy.dry_run:
             return StepResult(True, f"Would {verb.lower()} {spot.name}.", how=spot.how, point=point)
         after = self._hit(scene, spot, button, double)
@@ -564,14 +762,32 @@ class Executor:
         if spot.role in {"tab", "listitem", *STATES}:
             return self._press(scene, spot)
         self._permit("type", scene, f"Change {spot.name}", spot, text=wanted)
-        point = self._show(spot, "Set")
+        turbo = (
+            self._turbo_a11y()
+            and spot.element is not None
+            and bool(spot.element.ref)
+            and spot.role in {"slider", "textbox"}
+        )
+        point = self._show(spot, "Set", glide=not turbo)
         if self.policy.dry_run:
             return StepResult(True, f"Would set {spot.name} to {wanted}.", how=spot.how)
         if spot.role == "slider":
             done = self._slide(scene, spot, wanted)
         elif spot.role == "textbox" or not wanted:
-            self._hit(scene, spot)
-            done = self._fill(spot, wanted)
+            if self._prefer_a11y_actions():
+                written, after = self._a11y_set_text(scene, spot, wanted, replace=True)
+                if written:
+                    if after is None:
+                        raise _unproven(
+                            f"I set {spot.name}, but I cannot see whether it worked."
+                        )
+                    done = self._proven(spot, after, wanted)
+                else:
+                    self._hit(scene, spot)
+                    done = self._fill(spot, wanted)
+            else:
+                self._hit(scene, spot)
+                done = self._fill(spot, wanted)
         else:
             done = self._choose(scene, spot, wanted)
         return replace(done, how=spot.how, point=point)
@@ -651,7 +867,7 @@ class Executor:
         return StepResult(True, f"{spot.name} is {wanted} now.", changed=True)
 
     def _slide(self, scene: Scene, spot: Spot, wanted: str) -> StepResult:
-        """Move a slider with the arrow keys and read what each one does."""
+        """Move a slider directly via accessibility or with arrow keys, proving the result."""
         goal, value = _number(wanted), _number(spot.element.value) if spot.element else None
         if goal is None or value is None:
             raise _unproven(
@@ -659,6 +875,19 @@ class Executor:
                 "The app does not say where the slider is.",
                 'Move it yourself, or say for example "press right 5 times".',
             )
+        if self._prefer_a11y_actions():
+            updated, after = self._a11y_set_value(scene, spot, goal)
+            if updated:
+                if after is None:
+                    raise _unproven(
+                        f"I set {spot.name}, but I cannot see whether it moved to {goal:g}."
+                    )
+                moved = _number(self._value(spot, after))
+                if moved is not None and (moved == goal or abs(goal - moved) < 0.01):
+                    return StepResult(True, f"{spot.name} is {moved:g} now.", changed=True)
+                raise _unproven(
+                    f"I set {spot.name}, but I cannot see that it moved to {goal:g}."
+                )
         self._hit(scene, spot)
         value = _number(self._value(spot, self.finder.now())) or value
         size = 0.0
@@ -668,6 +897,7 @@ class Executor:
             count = min(200, max(1, round(abs(goal - value) / size))) if size else 1
             for _ in range(count):
                 self.hands.press_keys(["right" if goal > value else "left"])
+            self.finder.invalidate()
             self.finder.rest(0.15)
             moved = _number(self._value(spot, self.finder.now()))
             if moved is None or moved == value:
@@ -689,14 +919,64 @@ class Executor:
         where = spot.name if spot else title(scene.window)
         text = command.text
         self._permit("type", scene, f"Type {_quoted(text)} into {where}", spot, text=text)
-        point = self._show(spot, "Type here") if spot else None
+        turbo = (
+            self._turbo_a11y()
+            and spot is not None
+            and spot.element is not None
+            and bool(spot.element.ref)
+        )
+        point = self._show(spot, "Type here", glide=not turbo) if spot else None
         how = spot.how if spot else "keyboard"
         if self.policy.dry_run:
             return StepResult(True, f"Would type into {where}.", how=how, point=point)
+        if (
+            spot is not None
+            and spot.element is not None
+            and spot.element.ref
+            and self._prefer_a11y_actions()
+        ):
+            written, after = self._a11y_set_text(scene, spot, text, replace=False)
+            if written:
+                if after is not None and self._arrived(scene, after, spot, text):
+                    return StepResult(
+                        True,
+                        f"Typed {_quoted(text)} into {where}.",
+                        changed=True,
+                        how=how,
+                        point=point,
+                    )
+                raise _unproven(
+                    f"I typed into {where}, but I cannot see whether the text arrived there."
+                )
         if spot is not None and not (spot.element and spot.element.focused):
             self._hit(scene, spot)
         ready = _in_front(self.finder.now())
-        after = self._write(ready, text)
+        try:
+            after = self._write(ready, text)
+        except (CommandFailed, StoppedError, PausedError):
+            raise
+        except Exception:
+            if (
+                spot is not None
+                and spot.element is not None
+                and spot.element.ref
+                and self._allow_a11y_fallback()
+                and not self._prefer_a11y_actions()
+            ):
+                written, after = self._a11y_set_text(ready, spot, text, replace=False)
+                if written:
+                    if after is not None and self._arrived(ready, after, spot, text):
+                        return StepResult(
+                            True,
+                            f"Typed {_quoted(text)} into {where}.",
+                            changed=True,
+                            how=how,
+                            point=point,
+                        )
+                    raise _unproven(
+                        f"I typed into {where}, but I cannot see whether the text arrived there."
+                    ) from None
+            raise
         fallback = after is None
         if fallback:
             # Some windows (Spotify's search field) update without a picture change that the
@@ -898,6 +1178,8 @@ class Executor:
         """Open an app or an address and wait for its window."""
         known = {window.id for window in scene.windows}
         before = self.finder.capture()
+        if self.before_act is not None:
+            self.before_act(None)
         self.launch(what)
         end = time.monotonic() + _OPEN_S
         while time.monotonic() < end:
@@ -1153,6 +1435,16 @@ def _no_window(action: str, what: str) -> CommandFailed:
         "not_found",
         f"{what} would go into the terminal or get lost.",
         "Open the app first, or name the field.",
+    )
+
+
+def _signature(
+    window: Window | None, shot: Shot, spot: Spot | None, moving: Box | None
+) -> ScreenSignature:
+    """The screen a question is asked on, bound to the control it is about."""
+    control = (spot.role, spot.name, spot.element.box) if spot and spot.element else None
+    return sign(
+        window, shot, place=spot.place if spot else None, control=control, moving=moving
     )
 
 

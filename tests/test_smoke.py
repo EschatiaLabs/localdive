@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+import typing
 from pathlib import Path
 
 import pytest
@@ -70,7 +71,12 @@ def test_dependency_markers_and_extras() -> None:
     assert f"cryptography<49; {intel}" in dependencies
     for extra in ("voice", "ui", "macos", "windows"):
         assert set(extras[extra]) <= set(extras["all"])
-    assert set(extras["voice"]) == {"sherpa-onnx>=2.0.4", "sounddevice>=0.5"}
+    assert set(extras["voice"]) == {
+        "sherpa-onnx>=2.0.4",
+        "sounddevice>=0.5",
+        "pyobjc-framework-AVFoundation>=10.0; sys_platform == 'darwin'",
+        "soxr>=0.5; sys_platform == 'darwin'",
+    }
     assert set(extras["ui"]) == {"PySide6>=6.7"}
 
 
@@ -185,3 +191,12 @@ def test_lazy_module_exports_resolve_cleanly() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_api_annotations_still_resolve_after_lazy_imports() -> None:
+    from localdive import api
+
+    runtime_hints = typing.get_type_hints(api.Runtime.__init__)
+    assert {"screen", "actuator", "brain", "elements", "windows"} <= runtime_hints.keys()
+    assert typing.get_type_hints(api.attach_overlay)["overlay"] is not None
+    assert typing.get_type_hints(api.attach_voice)["tts"] is not None
