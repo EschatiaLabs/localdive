@@ -741,6 +741,8 @@ class AudioSettingsPanel(QWidget):
         if self._test_active:
             return
         self._drain_queue_nowait()
+        event_queue: queue.SimpleQueue[tuple[str, Any]] = queue.SimpleQueue()
+        self._test_queue = event_queue
         stop_event = threading.Event()
         self._test_stop = stop_event
         self._test_stop_holder[0] = stop_event
@@ -757,7 +759,6 @@ class AudioSettingsPanel(QWidget):
             input_gain_db=self.input_gain_spin.value(),
         )
         vad_threshold = float(self.vad_threshold_spin.value())
-        event_queue = self._test_queue
         tester = self._mic_tester
 
         def emit_level(rms: float, speech: bool) -> None:

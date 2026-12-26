@@ -199,6 +199,53 @@ def test_audio_panel_mic_test_stops_cleanly_on_teardown(qapp) -> None:
     assert panel._test_active is False
 
 
+def test_late_mic_test_completion_does_not_stop_a_new_test(qapp) -> None:
+    first_started = threading.Event()
+    first_release = threading.Event()
+    first_finished = threading.Event()
+    second_started = threading.Event()
+    second_stopped = threading.Event()
+    stop_events: list[threading.Event] = []
+
+    def slow_tester(device, agc, vad_threshold, stop_event, on_level):
+        stop_events.append(stop_event)
+        if len(stop_events) == 1:
+            first_started.set()
+            first_release.wait(timeout=2.0)
+            first_finished.set()
+        else:
+            second_started.set()
+            stop_event.wait(timeout=2.0)
+            second_stopped.set()
+        return 0.08, True
+
+    panel = AudioSettingsPanel(
+        "en",
+        config.profile_config("balanced"),
+        device_lister=lambda: [],
+        mic_tester=slow_tester,
+    )
+    try:
+        panel.start_mic_test()
+        assert first_started.wait(timeout=1.0)
+        panel.stop_mic_test()
+
+        panel.start_mic_test()
+        assert second_started.wait(timeout=1.0)
+        first_release.set()
+        assert first_finished.wait(timeout=1.0)
+        QTest.qWait(100)
+
+        assert panel._test_active is True
+        panel.stop_mic_test()
+        assert second_stopped.wait(timeout=1.0)
+    finally:
+        first_release.set()
+        for stop_event in stop_events:
+            stop_event.set()
+        panel.close()
+
+
 def test_audio_panel_sliders_spinboxes_and_apply_to_config(qapp) -> None:
     cfg = config.profile_config("balanced")
     cfg["listen"]["model"] = "accurate"
