@@ -278,6 +278,78 @@ def test_the_eyes_look_again_when_the_window_changed_during_the_question(bench: 
     assert pane.done == ["deleted"]
 
 
+def test_a_small_change_on_the_button_after_the_yes_asks_again(bench: Any) -> None:
+    """Far below the share of the window: a new word on the button itself."""
+    pane = practice()
+    desk = bench(pane)
+    button = pane.controls[3]
+    changes = iter(["now"])
+    desk.while_asking = lambda: setattr(button, "value", next(changes, button.value))
+
+    assert desk.say("Click Delete everything").ok
+
+    assert len(desk.questions) == 2
+    assert pane.done == ["deleted"]
+    assert "approval_dropped" in desk.log.read_text()
+
+
+def test_a_button_that_keeps_changing_after_the_yes_is_never_pressed(bench: Any) -> None:
+    pane = practice()
+    desk = bench(pane)
+    button = pane.controls[3]
+    count = iter(range(100))
+    desk.while_asking = lambda: setattr(button, "value", str(next(count)))
+
+    result = desk.say("Click Delete everything")
+
+    assert (result.ok, result.code) == (False, "unverified")
+    assert pane.done == []
+
+
+def test_the_screen_is_looked_at_again_after_the_eyes_and_before_the_click(bench: Any) -> None:
+    """The eyes take seconds. What changes while they look must not get the old yes."""
+    pane = practice()
+    desk = bench(pane, tree=False)
+    button = pane.controls[3]
+    eyes = desk.desktop.locate
+    looks: list[str] = []
+
+    def slow_eyes(shot: Any, target: str, window: Any = None) -> Any:
+        looks.append(target)
+        if len(looks) == 2:
+            button.value = "now"
+        return eyes(shot, target, window)
+
+    desk.desktop.locate = slow_eyes
+    desk.while_asking = lambda: setattr(pane, "typed", "a note below")
+
+    result = desk.say("Click Delete everything")
+
+    assert len(looks) >= 2
+    assert len(desk.questions) == 2 or (result.ok, result.code) == (False, "unverified")
+    assert "approval_dropped" in desk.log.read_text()
+
+
+def test_a_video_in_the_window_does_not_take_the_yes_away(bench: Any) -> None:
+    """3 percent of the window shows another frame on every look."""
+    pane = practice()
+    desk = bench(pane)
+    capture = desk.desktop.capture
+    frames = iter(range(10_000))
+
+    def playing(monitor: int | None = None) -> Any:
+        shot = capture(monitor)
+        shot.image.paste((40 + next(frames) * 37 % 200, 0, 0), (400, 300, 500, 360))
+        return shot
+
+    desk.desktop.capture = playing
+
+    assert desk.say("Click Delete everything").ok
+
+    assert len(desk.questions) == 1
+    assert pane.done == ["deleted"]
+
+
 def menu_of(desk: Bench, pane: Pane, *entries: str) -> Callable[[], None]:
     """Open a menu that also covers a part of the desktop beside the window."""
 

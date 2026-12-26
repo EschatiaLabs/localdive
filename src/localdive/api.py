@@ -32,6 +32,7 @@ from localdive.perception.screen import MSSScreen, downscale, png_base64
 from localdive.perception.windows import Window, WindowSource, make_windows
 from localdive.providers import make_brain
 from localdive.report import logged_run
+from localdive.safety import question
 from localdive.safety.killswitch import KillSwitch
 from localdive.safety.policy import SafetyPolicy
 from localdive.safety.takeover import TakeoverWatcher
@@ -89,7 +90,9 @@ class Runtime:
             from localdive.actions.input import PynputActuator
 
             speed = float(self.config.get("cursor_speed", 0.2))
-            self._actuator = PynputActuator(stop=self.stop, cursor_speed=speed)
+            self._actuator = PynputActuator(
+                stop=self.stop, cursor_speed=speed, allowed=_input_allowed
+            )
         return self._actuator
 
     def get_brain(self) -> Brain:
@@ -204,8 +207,9 @@ _task_confirmer: ContextVar[Callable[[str], bool] | None] = ContextVar(
 )
 
 
-# A question waits for a person. Until it is answered, no other call may send input: a click
-# or a key that lands on the question would answer it.
+# A question waits for a person. Until it is answered, no other call may send input or speak:
+# a click, a key or a spoken "yes" that reaches the question would answer it. The mark in the
+# runtime folder carries this to the other localdive processes, such as localdive mcp.
 _questions = 0
 _questions_lock = threading.Lock()
 
@@ -215,21 +219,39 @@ def _question_open() -> Iterator[None]:
     global _questions
     with _questions_lock:
         _questions += 1
+    if not question.opened():
+        with _questions_lock:
+            _questions -= 1
+        raise CommandFailed(
+            "The confirmation safety marker could not be acquired, so nothing was done.",
+            "unavailable",
+            "Other localdive processes could not be prevented from answering the question.",
+            "Check that the user runtime folder is writable, then try again.",
+        )
     try:
         yield
     finally:
+        question.closed()
         with _questions_lock:
             _questions -= 1
 
 
 def _refuse_while_asking() -> None:
-    if _questions:
+    if _questions or question.open_elsewhere():
         raise CommandFailed(
             "A question is waiting for the person, so nothing was done.",
             "waiting",
             "Only the person at this computer can answer it.",
             "Answer the question, then try again.",
         )
+
+
+@contextmanager
+def _input_allowed() -> Iterator[None]:
+    """Hold back a question while one press goes out, and refuse the press while one waits."""
+    with _questions_lock:
+        _refuse_while_asking()
+        yield
 
 
 def configure(config: dict[str, Any]) -> None:
@@ -524,6 +546,7 @@ def point(target: str, note: str = "") -> dict[str, Any]:
 
 def say(text: str) -> dict[str, Any]:
     try:
+        _refuse_while_asking()
         runtime = _get_runtime()
         # The overlay shows the text, also where nothing can speak it.
         silent = runtime.overlay is not None and not runtime.has_voice()
@@ -653,9 +676,12 @@ def _loop(
     planner = str(runtime.config.get("planner", "decision"))
     if planner not in {"decision", "llm"}:
         raise ValueError("planner must be 'decision' or 'llm'")
+    # Without a confirmer of the caller, the loops ask in the overlay through _ask, which holds
+    # every other call back while the question is open.
+    confirm = _task_confirmer.get() or (_ask if runtime.overlay is not None else None)
     common: dict[str, Any] = {
         "overlay": runtime.overlay,
-        "confirm": _task_confirmer.get(),
+        "confirm": confirm,
         "tts": runtime.tts,
         "bus": runtime.bus,
         "policy": _policy(runtime),

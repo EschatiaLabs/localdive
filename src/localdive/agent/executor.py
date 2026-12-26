@@ -37,6 +37,7 @@ from localdive.agent.phrases import SITES, WEB_SEARCH
 from localdive.agent.result import CommandFailed, failure
 from localdive.agent.scene import (
     ENTRIES,
+    Box,
     Place,
     Scene,
     center,
@@ -76,6 +77,7 @@ from localdive.interfaces import (
 from localdive.perception.change import (
     ScreenSignature,
     difference,
+    motion,
     moved_on,
     sign,
     wait_until_still,
@@ -151,6 +153,7 @@ class Executor:
         launch: Callable[[str], None] = open_target,
         log_path: Path | None = None,
         cache: RadixCache | None = None,
+        before_act: Callable[[Place | None], None] | None = None,
     ) -> None:
         self.stop = stop or KillSwitch()
         self.bus = bus or EventBus()
@@ -173,6 +176,7 @@ class Executor:
         self.brain = brain
         self.launch = launch
         self.log_path = log_path
+        self.before_act = before_act
         self.step = 0
         self._hands = hands
         self._doing: tuple[str, dict[str, Any]] = ("", {})
@@ -316,9 +320,14 @@ class Executor:
         question = f"{what}? {judged.reason}"
         if not judged.confirmation_required or self.policy.dry_run:
             return
-        now = sign(scene.window, scene.shot)
+        moving = motion(self.finder.capture, scene.shot, scene.box)
+        now = _signature(scene.window, scene.shot, spot, moving)
         if question == self._approved:
-            if self._asked_on is not None and not moved_on(self._asked_on, now):
+            # The eyes may have looked since the scene was taken, so look once more right now.
+            latest = _signature(scene.window, self.finder.capture(), spot, moving)
+            if self._asked_on is not None and not any(
+                moved_on(self._asked_on, then) for then in (now, latest)
+            ):
                 return
             # The yes was for another screen. Ask once more, and never act on the old one.
             self._approved = ""
@@ -396,6 +405,8 @@ class Executor:
             self.hands.move(*place)
         self.clear_ring()
         before = self.finder.settle(scene)
+        if self.before_act is not None:
+            self.before_act(place)
         act()
         self.finder.invalidate()
         end = time.monotonic() + seconds
@@ -906,6 +917,8 @@ class Executor:
         """Open an app or an address and wait for its window."""
         known = {window.id for window in scene.windows}
         before = self.finder.capture()
+        if self.before_act is not None:
+            self.before_act(None)
         self.launch(what)
         end = time.monotonic() + _OPEN_S
         while time.monotonic() < end:
@@ -1161,6 +1174,16 @@ def _no_window(action: str, what: str) -> CommandFailed:
         "not_found",
         f"{what} would go into the terminal or get lost.",
         "Open the app first, or name the field.",
+    )
+
+
+def _signature(
+    window: Window | None, shot: Shot, spot: Spot | None, moving: Box | None
+) -> ScreenSignature:
+    """The screen a question is asked on, bound to the control it is about."""
+    control = (spot.role, spot.name, spot.element.box) if spot and spot.element else None
+    return sign(
+        window, shot, place=spot.place if spot else None, control=control, moving=moving
     )
 
 
