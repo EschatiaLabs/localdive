@@ -19,9 +19,12 @@ ROOT = "/org/a11y/atspi/accessible/root"
 REGISTRY = "org.a11y.atspi.Registry"
 DAEMON = "org.freedesktop.DBus"
 ACCESSIBLE = "org.a11y.atspi.Accessible"
+ACTION = "org.a11y.atspi.Action"
+EDITABLE_TEXT = "org.a11y.atspi.EditableText"
 PROPERTIES = "org.freedesktop.DBus.Properties"
 COMPONENT = "org.a11y.atspi.Component"
 TEXT = "org.a11y.atspi.Text"
+VALUE = "org.a11y.atspi.Value"
 WINDOW = Window(11, " Files ", "pcmanfm", 4242, (100, 100, 800, 600), focused=True)
 
 
@@ -49,14 +52,23 @@ class Item:
         description: str = "",
         attributes: dict[str, str] | None = None,
         labels: list[str] | None = None,
+        actions: list[str] | None = None,
+        caret: int | None = None,
     ) -> None:
         self.path, self.role, self.name = path, role, name
         self.state, self.box, self.inside = state, box, inside
         self.text, self.value, self.description = text, value, description
         self.attributes, self.labels = attributes or {}, labels or []
+        self.actions = list(actions or ())
+        self.caret = caret
+        self.invoked: list[int] = []
+        self.grabbed_focus = 0
         self.children: list[Item] = []
         #: A hung app answers nothing at all.
         self.hangs = False
+        self.hangs_on_action = False
+        self.no_get_actions = False
+        self.no_insert_text = False
         self.empty_first_time = False
 
 
@@ -228,8 +240,22 @@ class FakeBus:
         if item.hangs:
             return None
         if fields.get(HeaderFields.interface) == PROPERTIES:
+            if member == "Set":
+                if body[0] == VALUE and body[1] == "CurrentValue":
+                    if item.value is None:
+                        return new_error(
+                            message, "org.freedesktop.DBus.Error.InvalidArgs", "no value"
+                        )
+                    item.value = float(body[2][1])
+                    return new_method_return(message, None, ())
+                return new_error(message, "org.freedesktop.DBus.Error.UnknownProperty", str(body))
             if body[1] == "CharacterCount":
                 return new_method_return(message, "v", (("i", len(item.text or "")),))
+            if body[1] == "CaretOffset":
+                pos = len(item.text or "") if item.caret is None else item.caret
+                return new_method_return(message, "v", (("i", pos),))
+            if body[1] == "NActions":
+                return new_method_return(message, "v", (("i", len(item.actions)),))
             if body[1] == "CurrentValue":
                 return new_method_return(message, "v", (("d", item.value),))
             if body[1] == "Description":
@@ -239,6 +265,39 @@ class FakeBus:
                 item.empty_first_time = False
                 return new_method_return(message, "v", (("i", 0 if empty else len(item.children)),))
             return new_method_return(message, "v", (("s", item.name),))
+        if fields.get(HeaderFields.interface) == ACTION:
+            if member == "GetActions":
+                if item.no_get_actions:
+                    return new_error(message, "org.freedesktop.DBus.Error.UnknownMethod", member)
+                return new_method_return(
+                    message, "a(sss)", ([(name, "", "") for name in item.actions],)
+                )
+            if member == "GetName":
+                idx = int(body[0])
+                name = item.actions[idx] if 0 <= idx < len(item.actions) else ""
+                return new_method_return(message, "s", (name,))
+            if member == "DoAction":
+                if item.hangs_on_action:
+                    return None
+                idx = int(body[0])
+                if 0 <= idx < len(item.actions):
+                    item.invoked.append(idx)
+                    return new_method_return(message, "b", (True,))
+                return new_method_return(message, "b", (False,))
+        if fields.get(HeaderFields.interface) == EDITABLE_TEXT:
+            if member == "SetTextContents":
+                if item.text is None:
+                    return new_error(message, "org.freedesktop.DBus.Error.UnknownMethod", member)
+                item.text = str(body[0])
+                item.caret = len(item.text)
+                return new_method_return(message, "b", (True,))
+            if member == "InsertText":
+                if item.text is None or item.no_insert_text:
+                    return new_error(message, "org.freedesktop.DBus.Error.UnknownMethod", member)
+                pos, chunk = int(body[0]), str(body[1])
+                item.text = item.text[:pos] + chunk + item.text[pos:]
+                item.caret = pos + len(chunk)
+                return new_method_return(message, "b", (True,))
         if member == "GetChildren":
             if item.empty_first_time:
                 item.empty_first_time = False
@@ -250,6 +309,9 @@ class FakeBus:
             return new_method_return(message, "au", ([item.state & 0xFFFFFFFF, item.state >> 32],))
         if member == "GetRoleName":
             return new_method_return(message, "s", (item.role,))
+        if member == "GrabFocus":
+            item.grabbed_focus += 1
+            return new_method_return(message, "b", (True,))
         if member == "GetExtents":
             return new_method_return(
                 message,
@@ -574,3 +636,80 @@ def test_atspi_marks_only_title_bar_close_buttons_as_closing_window(buses: Buses
         ("Close", True),
         ("Close", False),
     ]
+
+
+def test_invoke_calls_matching_atspi_action_and_skips_menu_actions(buses: Buses) -> None:
+    app = tree()
+    save = next(item for item in walk(app) if item.name == "Save")
+    save.actions = ["ShowMenu", "Press"]
+    check = next(item for item in walk(app) if item.role == "check box")
+    check.actions = ["showMenu", "Toggle"]
+    sync = next(item for item in walk(app) if item.name == "Sync now")
+    sync.actions = ["click"]
+    buses.use(app)
+
+    source = atspi.AtspiSource(FakeWindows())
+    snapshot = source.snapshot()
+    by_name = {element.name: element for element in snapshot.elements if element.role != "text"}
+
+    assert by_name["Save"].ref.startswith("atspi:")
+    assert source.invoke(by_name["Save"]) is True
+    assert save.invoked == [1]
+    assert save.grabbed_focus == 1
+
+    assert source.invoke(by_name["Dark mode"]) is True
+    assert check.invoked == [1]
+    assert check.grabbed_focus == 1
+
+    # Disabled controls are never invoked over AT-SPI2.
+    assert source.invoke(by_name["Sync now"]) is False
+    assert sync.invoked == []
+    assert sync.grabbed_focus == 0
+
+
+def test_invoke_falls_back_to_nactions_and_handles_modal_timeout(buses: Buses) -> None:
+    app = tree()
+    save = next(item for item in walk(app) if item.name == "Save")
+    save.actions = ["click"]
+    save.no_get_actions = True
+    buses.use(app)
+
+    source = atspi.AtspiSource(FakeWindows())
+    snapshot = source.snapshot()
+    save_el = next(element for element in snapshot.elements if element.name == "Save")
+
+    assert source.invoke(save_el) is True
+    assert save.invoked == [0]
+
+    # A button that opens a modal dialog can hang DoAction; reset the bus and let proof_wait check.
+    save.hangs_on_action = True
+    assert source.invoke(save_el, timeout_s=0.05) is True
+    assert source._bus is None
+
+
+def test_set_text_and_set_value_drive_editable_fields_and_sliders_over_atspi(buses: Buses) -> None:
+    app = tree()
+    search = next(item for item in walk(app) if item.name == "Search")
+    search.caret = 5
+    user = next(item for item in walk(app) if item.path.endswith("/frame/4"))
+    user.no_insert_text = True
+    volume = next(item for item in walk(app) if item.name == "Volume")
+    buses.use(app)
+
+    source = atspi.AtspiSource(FakeWindows())
+    snapshot = source.snapshot()
+    by_name = {element.name: element for element in snapshot.elements if element.role != "text"}
+
+    assert source.set_text(by_name["Search"], " world", replace=False) is True
+    assert search.text == "hello world"
+
+    assert source.set_text(by_name["Search"], "replaced", replace=True) is True
+    assert search.text == "replaced"
+
+    # Empty field falls back to SetTextContents when InsertText is unsupported.
+    assert source.set_text(by_name["User name"], "ada", replace=False) is True
+    assert user.text == "ada"
+
+    # Slider updated in one Properties.Set call.
+    assert source.set_value(by_name["Volume"], 0.8) is True
+    assert volume.value == pytest.approx(0.8)

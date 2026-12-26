@@ -1,9 +1,31 @@
-"""Keep a task inside the windows of one app."""
+"""Keep a task inside its limits: the windows of one app and a number of actions."""
 
 from __future__ import annotations
 
 from localdive.agent.result import CommandFailed
 from localdive.perception.windows import Window, WindowSource
+
+
+class ActionBudget:
+    """Counts the actions of one task and refuses the one after the limit. 0: no limit.
+
+    It sits in the executor, below every model, so commands that need no model count as well.
+    """
+
+    def __init__(self, limit: int = 0) -> None:
+        if limit < 0:
+            raise ValueError("max_actions must not be negative")
+        self.limit = limit
+        self.spent = 0
+
+    def spend(self) -> None:
+        if self.limit and self.spent >= self.limit:
+            raise CommandFailed(
+                f"Reached the {self.limit}-action limit",
+                "limit",
+                fix="Split the task into smaller commands, or raise max_actions.",
+            )
+        self.spent += 1
 
 
 class ScopedWindows:

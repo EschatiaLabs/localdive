@@ -6,7 +6,7 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-from localdive import api, history
+from localdive import api, history, report
 from localdive.agent.prompts import with_context
 from localdive.cli import app
 from localdive.interfaces import BrainReply
@@ -97,6 +97,7 @@ def test_typed_text_is_left_out(
 
     assert "[text omitted]" in kept()[0]["goal"]
     assert "swordfish" not in history.history_path().read_text(encoding="utf-8")
+    assert "swordfish" not in report.log_path().read_text(encoding="utf-8")
 
 
 def test_an_api_key_is_left_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -146,38 +147,66 @@ def test_the_language_model_reads_past_tasks_only_when_it_runs_here(
     assert len(kept()) == 2
 
 
-@pytest.mark.parametrize("local", [True, False])
-def test_each_model_is_checked_on_its_own(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, local: bool
+def test_the_decision_model_never_reads_past_tasks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     class Decider(ActionThenComplete):
         def runs_here(self) -> bool:
-            return local
+            return True
 
     keep("open the budget sheet")
-    brain, decider = SeenBrain(local=not local), Decider()
+    brain, decider = SeenBrain(), Decider()
     desktop_runtime(tmp_path, monkeypatch, **ON)
     runtime = api._get_runtime()
     runtime._brain, runtime._decider = brain, decider
 
     assert api.run_task("Now press the button")["ok"]
 
-    assert decider.states
-    assert all(("past_tasks" in state) is local for state in decider.states)
+    assert decider.states and "budget" not in str(decider.states)
     # The words to type come from the request alone, never from an earlier one.
     assert brain.prompts and not any("budget" in prompt for prompt in brain.prompts)
 
 
-def test_routing_reads_past_tasks_only_when_a_model_decides(tmp_path: Path) -> None:
+def test_routing_never_reads_past_tasks(tmp_path: Path) -> None:
     keep("open the budget sheet")
     decider = LocalDecider("act")
     task_runtime(tmp_path, decider=decider, config=ON)
 
-    api.route("Open Settings and turn on dark mode")
-    assert decider.states == []
-
     api.route("Carry on as before")
-    assert "open the budget sheet" in str(decider.states[0]["past_tasks"])
+
+    assert decider.states and "budget" not in str(decider.states)
+
+
+@pytest.mark.parametrize("local", [True, False])
+def test_an_answer_reads_past_tasks_only_from_a_language_model_that_runs_here(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, local: bool
+) -> None:
+    keep("open the budget sheet")
+    brain, decider = SeenBrain(local=local), LocalDecider("answer")
+    desktop_runtime(tmp_path, monkeypatch, **ON)
+    runtime = api._get_runtime()
+    runtime._brain, runtime._decider = brain, decider
+
+    api.run_task("What did I do before?", mode="auto")
+
+    assert ("open the budget sheet" in brain.prompts[-1]) is local
+    assert decider.states and "budget" not in str(decider.states)
+
+
+def test_a_model_that_takes_over_from_a_fixed_command_reads_past_tasks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keep("open the budget sheet")
+    brain = SeenBrain()
+    desktop_runtime(tmp_path, monkeypatch, planner="llm", **ON)
+    api._get_runtime()._brain = brain
+
+    api.run_task("Click Nowhere")
+
+    assert any(
+        "Fixed commands ran first" in prompt and "open the budget sheet" in prompt
+        for prompt in brain.prompts
+    )
 
 
 def test_a_model_that_cannot_say_where_it_runs_gets_nothing() -> None:

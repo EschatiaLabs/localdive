@@ -59,16 +59,16 @@ The action log (`actions.jsonl`, see [configuration](configuration.md)) holds on
 An action record has `kind: "action"`, as before. A span record is written when its task ends:
 
 ```json
-{"v": 1, "kind": "span", "task": "20261225T101500-1", "name": "capture", "t": 0.482, "dur": 0.031, "n": 2}
+{"v": 1, "kind": "span", "task": "20261225T101500-4242-1", "name": "capture", "t": 0.482, "dur": 0.031, "n": 2}
 ```
 
 | Field | Meaning |
 |---|---|
-| `task` | The task. Every span of one task has the same value |
+| `task` | The task: UTC start time, process id and a counter. Every span of one task has the same value |
 | `name` | The stage |
 | `t` | Seconds from clock zero to the start of the stage |
 | `dur` | Seconds the stage took |
 | `n` | The number of this stage within the task, from 1 |
 | other fields | Per stage, as in the table above |
 
-Records are written in the order the stages end. Sort by `t` for the order they began. A log from before the ledger has no `v` and no spans, and `localdive report` reads it without complaint.
+Records are written in the order the stages end. Sort by `t` for the order they began. A log from before the ledger has no `v` and no spans, and `localdive report` reads it without complaint. A span with a newer `v` than this version knows is skipped.

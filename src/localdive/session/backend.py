@@ -102,6 +102,10 @@ class LocalBackend:
             bus.on("point", on_point),
             bus.on("action", on_action),
             bus.on("say", lambda text, **_: emit("say", {"text": text})),
+            bus.on(
+                "takeover",
+                lambda active=False, **_: emit("takeover", {"active": bool(active)}),
+            ),
         ]
 
         def task() -> dict[str, Any]:

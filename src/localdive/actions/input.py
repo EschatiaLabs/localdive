@@ -5,7 +5,7 @@ import sys
 import time
 import unicodedata
 from collections.abc import Callable, Collection, Iterator
-from contextlib import ExitStack, contextmanager
+from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from typing import TYPE_CHECKING, Any, Protocol
 
 from localdive.perception.screen import enable_dpi_awareness
@@ -233,6 +233,7 @@ class PynputActuator:
 
     cursor_speed is the time in seconds the pointer takes to its target, 0 is at once.
     last_input is the time.monotonic() of the last event, pointer the last place it was moved to.
+    allowed holds every press: it may raise to refuse it, and nothing else can start meanwhile.
     """
 
     def __init__(
@@ -243,6 +244,7 @@ class PynputActuator:
         platform: str | None = None,
         sleep: Callable[[float], None] = time.sleep,
         cursor_speed: float = 0.0,
+        allowed: Callable[[], AbstractContextManager[None]] = nullcontext,
     ) -> None:
         enable_dpi_awareness()
         self.backend = backend or make_backend()
@@ -252,6 +254,7 @@ class PynputActuator:
         self.last_input = 0.0
         self.pointer: tuple[int, int] | None = None
         self._sleep = sleep
+        self._allowed = allowed
         self._pressed: list[tuple[Callable[..., None], tuple[Any, ...]]] = []
         # A thread that is cut off at exit does not get to release anything itself.
         atexit.register(self._release)
@@ -268,18 +271,27 @@ class PynputActuator:
         event(*values)
         self.last_input = time.monotonic()
 
+    def _press(self, event: Callable[..., None], *values: Any) -> None:
+        with self._allowed():
+            self._send(event, *values)
+
     @contextmanager
     def _holding(
         self, down: Callable[..., None], up: Callable[..., None], *values: Any
     ) -> Iterator[None]:
+        pressing = False
         self._pressed.append((up, values))
         try:
-            self._send(down, *values)
+            with self._allowed():
+                pressing = True
+                self._send(down, *values)
             yield
         finally:
             if (up, values) in self._pressed:
                 self._pressed.remove((up, values))
-                self._send(up, *values)
+                # A refused press was never sent, so there is nothing to let go of.
+                if pressing:
+                    self._send(up, *values)
 
     def _release(self) -> None:
         while self._pressed:
@@ -346,7 +358,7 @@ class PynputActuator:
             if character in _TYPED_KEYS:
                 self._tap(_TYPED_KEYS[character])
             elif unicodedata.category(character) not in {"Cc", "Cs"}:
-                self._send(self.backend.type_character, character)
+                self._press(self.backend.type_character, character)
             if count % _TYPE_GROUP == 0:
                 self._sleep(_TYPE_S)
 
@@ -406,7 +418,7 @@ class PynputActuator:
             self.move(x, y)
         for _ in range(amount):
             self._check()
-            self._send(self.backend.scroll_by, *step)
+            self._press(self.backend.scroll_by, *step)
             self._sleep(_SCROLL_S)
 
 

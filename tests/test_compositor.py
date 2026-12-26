@@ -54,9 +54,30 @@ def _fake_x11(monkeypatch: pytest.MonkeyPatch, fake) -> None:
 
 
 def test_compositor_unknown_without_libx11(monkeypatch: pytest.MonkeyPatch) -> None:
+    def missing(library):
+        raise OSError(f"{library}: cannot open shared object file")
+
     monkeypatch.setattr(compositor, "sys", SimpleNamespace(platform="linux"))
     monkeypatch.setattr(compositor.ctypes.util, "find_library", lambda name: None)
+    monkeypatch.setattr(compositor.ctypes, "CDLL", missing)
     assert x11_compositor_running(":99") is None
+
+
+def test_compositor_falls_back_to_soname_when_find_library_returns_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    loaded: list[str] = []
+    fake = FakeX11(owner=12345)
+
+    def load(library: str) -> FakeX11:
+        loaded.append(library)
+        return fake
+
+    monkeypatch.setattr(compositor, "sys", SimpleNamespace(platform="linux"))
+    monkeypatch.setattr(compositor.ctypes.util, "find_library", lambda name: None)
+    monkeypatch.setattr(compositor.ctypes, "CDLL", load)
+    assert x11_compositor_running(":99") is True
+    assert loaded == ["libX11.so.6"]
 
 
 def test_compositor_unknown_when_libx11_fails_to_load(monkeypatch: pytest.MonkeyPatch) -> None:

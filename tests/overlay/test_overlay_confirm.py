@@ -48,7 +48,7 @@ def test_spoken_answer(text: str, expected: bool | None) -> None:
 
 
 def test_a_typed_y_or_n_still_answers_the_standalone_card(qapp) -> None:
-    allowed = ConfirmCard("Send?", timeout=5.0)
+    allowed = ConfirmCard("Send?", timeout=5.0, arm=0.0)
     allowed.show_card()
     QTest.keyClick(allowed, Qt.Key.Key_Y)
     assert allowed.result is True
@@ -108,7 +108,7 @@ def test_inline_confirm_keyboard_defaults_to_first_and_last_option(qapp) -> None
 
 
 def test_standalone_confirm_keeps_allow_deny_and_timeout_behavior(qapp, pump) -> None:
-    allowed = ConfirmCard("Send?", timeout=5.0)
+    allowed = ConfirmCard("Send?", timeout=5.0, arm=0.0)
     allowed.show_card()
     QTest.keyClick(allowed, Qt.Key.Key_Return)
     assert allowed.result is True
@@ -172,3 +172,106 @@ def test_a_key_sent_by_the_program_never_answers_the_standalone_card(qapp) -> No
     _synthetic_key(card, Qt.Key.Key_Y)
 
     assert card.result is None and not card.resolved
+
+
+@pytest.fixture
+def card_clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The time the card sees, moved by hand."""
+    from localdive.overlay import confirm
+
+    now = [100.0]
+    monkeypatch.setattr(confirm, "_now", lambda: now[0])
+    return now
+
+
+class _HeldKey:
+    """A real key that is held down: the system repeats it."""
+
+    def __init__(self, key: Qt.Key, text: str = "") -> None:
+        self._key, self._text = key, text
+
+    def spontaneous(self) -> bool:
+        return True
+
+    def isAutoRepeat(self) -> bool:  # noqa: N802
+        return True
+
+    def key(self) -> Qt.Key:
+        return self._key
+
+    def text(self) -> str:
+        return self._text
+
+
+def test_a_stray_enter_or_y_right_after_the_card_appears_never_allows(qapp, card_clock) -> None:
+    """The card takes the focus, so the next key of a person typing elsewhere lands on it."""
+    card = ConfirmCard("Send?", timeout=5.0)
+    card.show_card()
+
+    QTest.keyClick(card, Qt.Key.Key_Return)
+    QTest.keyClick(card, Qt.Key.Key_Y)
+    QTest.keyClick(card._inline, Qt.Key.Key_Return)
+    QTest.mouseClick(card._allow, Qt.MouseButton.LeftButton)
+    assert card.result is None and not card.resolved
+
+    card_clock[0] += 1.0
+    QTest.keyClick(card, Qt.Key.Key_Return)
+    assert card.result is True
+
+
+def test_an_immediate_allow_button_invocation_waits_for_the_card_to_arm(qapp, card_clock) -> None:
+    card = ConfirmCard("Send?", timeout=5.0)
+    card.show_card()
+
+    card._allow.click()
+    assert card.result is None and not card.resolved
+
+    card_clock[0] += 1.0
+    card._allow.click()
+    assert card.result is True
+
+
+def test_a_no_counts_at_once_on_the_standalone_card(qapp, card_clock) -> None:
+    card = ConfirmCard("Send?", timeout=5.0)
+    card.show_card()
+
+    QTest.keyClick(card, Qt.Key.Key_N)
+
+    assert card.result is False
+
+
+def test_a_held_key_never_allows_the_standalone_card(qapp, card_clock) -> None:
+    card = ConfirmCard("Send?", timeout=5.0)
+    card.show_card()
+    card_clock[0] += 1.0
+
+    card.keyPressEvent(_HeldKey(Qt.Key.Key_Return))
+    card.keyPressEvent(_HeldKey(Qt.Key.Key_Y, "y"))
+
+    assert card.result is None and not card.resolved
+
+
+def test_the_card_waits_again_after_it_got_the_focus_back(qapp, card_clock) -> None:
+    card = ConfirmCard("Send?", timeout=5.0)
+    card.show_card()
+    card_clock[0] += 1.0
+
+    QApplication.sendEvent(card, QEvent(QEvent.Type.WindowActivate))
+    QTest.keyClick(card, Qt.Key.Key_Y)
+    assert card.result is None
+
+    card_clock[0] += 1.0
+    QTest.keyClick(card, Qt.Key.Key_Y)
+    assert card.result is True
+
+
+def test_a_click_on_allow_counts_once_the_card_was_on_screen_long_enough(qapp, card_clock) -> None:
+    """Getting the focus back by a click on the card does not make that click wait again."""
+    card = ConfirmCard("Send?", timeout=5.0)
+    card.show_card()
+    card_clock[0] += 1.0
+    QApplication.sendEvent(card, QEvent(QEvent.Type.WindowActivate))
+
+    QTest.mouseClick(card._allow, Qt.MouseButton.LeftButton)
+
+    assert card.result is True

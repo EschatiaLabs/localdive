@@ -6,7 +6,14 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 
 ### Added
 
-- Set `task_history = true` and localdive keeps a line per finished task in `history.jsonl`, so that a request such as "continue where I left off" can build on earlier ones. It is off by default, leaves out quoted and typed text and API keys, and sends the last three tasks only to models on this machine. `localdive history` prints them and `localdive history clear` deletes them (#78).
+- Set `task_history = true` and localdive keeps a line per finished task in `history.jsonl`, so that a request such as "continue where I left off" can build on earlier ones. It is off by default, leaves out quoted and typed text and API keys, and sends the last three tasks only to a language model on this machine. `localdive history` prints them and `localdive history clear` deletes them (#78).
+- `localdive setup --hosted hf|ollama --yes` adds an explicitly labelled API-key test route while keeping credentials in environment variables.
+- Set `decision_log` in `config.toml` to a file path, and localdive records the probabilities of every decision there, without the goal, typed text or option texts. The desktop benchmark turns it on, and `tests/desktop/fit_temperatures.py` fits decider temperatures on the judged runs (#218, thanks @nexxucc).
+- Opt-in wake word. Set `listen.wake_word = "hey computer"` and always-listening mode waits for the phrase before it starts a sentence. A local keyword spotter finds it, `localdive setup --yes` and `localdive models pull voice` download the model only when the key is set, and a wake word that nothing follows is logged without saving any audio (#19).
+
+### Fixed
+
+- `localdive logs` leaves typed text out of the request line again when the text was not in quotes.
 
 ## [0.2.5] - 2026-12-19
 

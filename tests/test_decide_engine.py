@@ -9,7 +9,7 @@ import pytest
 from PIL import Image
 
 from localdive.config import available_deciders, profile_config, resolve_decider, resolve_model
-from localdive.decide import JevDecider, make_decider
+from localdive.decide import DecisionLog, JevDecider, make_decider
 from localdive.decide.calibrate import rescale
 from localdive.decide.readout import softmax
 from localdive.decide.types import Question
@@ -344,6 +344,45 @@ def test_engine_applies_language_calibration(language: str, temperature: float) 
 
     assert decision.calibrated is True
     assert list(decision.fields["action"].probs.values()) == pytest.approx(expected)
+    raw = decision.fields["action"].raw_probs
+    assert raw is not None
+    assert list(raw.values()) == pytest.approx(softmax([-0.1, -1.5, -2.5]))
+    assert decision.language == language
+
+
+def test_the_log_holds_the_probabilities_before_calibration(tmp_path: Path) -> None:
+    server = FakeServer({"A": -0.1, "B": -1.5, "C": -2.5})
+    decider = server.decider(prompt="jev", calibration="builtin:deem-4b", language="tr")
+    log = DecisionLog(tmp_path / "new" / "decisions.jsonl")
+
+    log.write("action", "choice", decider.decide({"goal": "Secret"}, CHOICE), 3)
+
+    row = json.loads(log.path.read_text(encoding="utf-8"))
+    assert row.pop("time")
+    probs = dict(zip(["left", "right", "unknown"], softmax([-0.1, -1.5, -2.5]), strict=True))
+    assert row.pop("probs") == pytest.approx(probs)
+    assert row == {
+        "question": "action",
+        "kind": "choice",
+        "language": "tr",
+        "model": "test:1b",
+        "source": "tokens",
+        "chosen": "left",
+        "step": 3,
+    }
+
+
+def test_the_log_marks_answers_without_token_probabilities(tmp_path: Path) -> None:
+    server = FakeServer("A", '{"answer": "A"}', '{"answer": "C"}', '{"answer": "A"}')
+    log = DecisionLog(tmp_path / "decisions.jsonl")
+
+    decision = server.decider().decide({}, CHOICE)
+    log.write("action", "choice", decision, 1)
+
+    row = json.loads(log.path.read_text(encoding="utf-8"))
+    assert decision.fields["action"].raw_probs is None
+    assert row["source"] == "answers"
+    assert row["probs"] == decision.fields["action"].probs
 
 
 def test_make_decider_rejects_settings_that_cannot_work() -> None:

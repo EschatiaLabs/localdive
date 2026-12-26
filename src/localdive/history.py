@@ -1,13 +1,12 @@
 """Keep one line per finished task, so that a later task knows what came before.
 
-Off unless task_history is set. The file stays on this machine, and its lines reach only the models
-that run here.
+Off unless task_history is set. The file stays on this machine, and its lines reach only a
+language model that runs here.
 """
 
 import json
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -23,17 +22,6 @@ _CLIP = 160
 _TAIL = 64 * 1024
 
 
-@dataclass(frozen=True)
-class PastRuns:
-    """The past tasks as each model may see them: empty for a model that runs elsewhere."""
-
-    brain: str = ""
-    decider: str = ""
-
-
-NO_PAST = PastRuns()
-
-
 def history_path() -> Path:
     return Path(user_data_dir("localdive")) / "history.jsonl"
 
@@ -42,7 +30,7 @@ def visible_to(model: object, past: str) -> str:
     """past when the model says that it runs on this machine. A model that cannot say gets none."""
     if not past or model is None:
         return ""
-    runs_here = getattr(getattr(model, "client", model), "runs_here", None)
+    runs_here = getattr(model, "runs_here", None)
     return past if callable(runs_here) and runs_here() else ""
 
 

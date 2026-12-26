@@ -5,7 +5,7 @@ import pytest
 from fake_desktop import Desktop, Pane
 from localdive import report
 from localdive.agent.result import CommandFailed
-from localdive.agent.scope import ScopedWindows, scoped
+from localdive.agent.scope import ActionBudget, ScopedWindows, scoped
 
 
 def two_apps() -> tuple[Desktop, Pane, Pane]:
@@ -89,3 +89,25 @@ def test_the_run_log_names_the_scope_next_to_planner_and_profile(tmp_path: Path)
     assert "planner: decision, profile: tiny, scope: Notes" in (tmp_path / "scoped.log").read_text()
     plain = (tmp_path / "plain.log").read_text()
     assert "planner: decision, profile: tiny\n" in plain and "scope" not in plain
+
+
+def test_a_budget_refuses_the_action_after_its_limit() -> None:
+    budget = ActionBudget(2)
+    budget.spend()
+    budget.spend()
+
+    with pytest.raises(CommandFailed) as raised:
+        budget.spend()
+
+    assert (str(raised.value), raised.value.code) == ("Reached the 2-action limit", "limit")
+    assert "max_actions" in raised.value.fix
+    assert budget.spent == 2
+
+
+def test_a_budget_of_zero_never_refuses() -> None:
+    budget = ActionBudget()
+    for _ in range(1000):
+        budget.spend()
+
+    with pytest.raises(ValueError, match="max_actions"):
+        ActionBudget(-1)
