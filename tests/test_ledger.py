@@ -153,6 +153,47 @@ def test_spans_of_other_threads_join_the_task(tmp_path: Path) -> None:
     assert [item["name"] for item in spans_of(path)] == ["pointer_glide", "task_total"]
 
 
+def test_model_timing_from_a_call_under_the_kill_switch_reaches_the_open_span(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from localdive.safety.killswitch import KillSwitch
+
+    led, _, path = made(tmp_path)
+    monkeypatch.setattr(ledger, "default", led)
+
+    def model() -> str:
+        # The kill switch runs this on a thread of its own.
+        ledger.note_ollama({"prompt_eval_count": 7, "eval_duration": 3})
+        return "answer"
+
+    with led.task(), led.span("decide", tag="action"):
+        assert KillSwitch().during(model) == "answer"
+        with led.span("ground"):
+            KillSwitch().during(lambda: ledger.note_ollama({"prompt_eval_count": 2}))
+    decide = next(item for item in spans_of(path) if item["name"] == "decide")
+    ground = next(item for item in spans_of(path) if item["name"] == "ground")
+    assert decide["prompt_eval_count"] == 7 and decide["eval_duration"] == 3
+    assert ground["prompt_eval_count"] == 2
+
+
+def test_a_span_opened_under_the_kill_switch_does_not_stay_open_for_the_caller(
+    tmp_path: Path,
+) -> None:
+    from localdive.safety.killswitch import KillSwitch
+
+    led, _, path = made(tmp_path)
+
+    def inner() -> None:
+        with led.span("capture"):
+            pass
+
+    with led.task(), led.span("decide"):
+        KillSwitch().during(inner)
+        led.note(after=1)
+    decide = next(item for item in spans_of(path) if item["name"] == "decide")
+    assert decide["after"] == 1
+
+
 # The flag
 
 
@@ -183,6 +224,40 @@ def test_the_config_flag_turns_the_ledger_off_for_a_whole_task(
     assert [item["name"] for item in spans_of(log)] == ["capture", "task_total"]
 
 
+def test_the_first_action_after_turning_the_ledger_off_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log = tmp_path / "actions.jsonl"
+    monkeypatch.setattr(ledger, "default", Ledger())
+
+    def executor() -> Any:
+        # As in api._executor: the runtime, and with it the flag, is read inside the task.
+        api.Runtime({"action_log": str(log), "ledger": False}, screen=Desktop(Pane(1, "A")))
+        return object()
+
+    def work(_: Any) -> Any:
+        with ledger.span("capture"):
+            raise RuntimeError("no screen")
+
+    monkeypatch.setattr(api, "_executor", executor)
+    assert api._act(work)["ok"] is False
+    assert not log.exists()
+    assert not ledger.default.recent
+
+
+def test_action_log_false_means_no_file_and_the_spans_stay_in_memory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The live benchmark sets action_log = false and reads the spans from memory.
+    monkeypatch.setattr(ledger, "default", Ledger())
+    runtime = api.Runtime({"action_log": False}, screen=Desktop(Pane(1, "A")))
+    assert api._log_path(runtime) is None
+    assert ledger.default.path is None
+    with ledger.task(), ledger.span("capture"):
+        pass
+    assert [item["name"] for item in ledger.default.recent] == ["capture", "task_total"]
+
+
 def test_the_flag_is_on_by_default() -> None:
     from localdive.config import _DEFAULTS
 
@@ -204,6 +279,63 @@ def test_an_old_log_without_a_version_loads(tmp_path: Path) -> None:
     assert summary["tasks"][0]["stages"]["capture"]["count"] == 1
 
 
+def test_a_span_of_a_newer_schema_is_skipped(tmp_path: Path) -> None:
+    path = tmp_path / "actions.jsonl"
+    now = {"v": 1, "kind": "span", "task": "a", "name": "capture", "t": 0.1, "dur": 0.2}
+    newer = {**now, "v": ledger.SCHEMA_VERSION + 1}
+    path.write_text(f"{json.dumps(now)}\n{json.dumps(newer)}\n", encoding="utf-8")
+    assert ledger.load(path) == [now]
+
+
+def test_fields_cannot_overwrite_the_keys_of_a_span(tmp_path: Path) -> None:
+    led, clock, path = made(tmp_path)
+    with led.task() as name:
+        clock.tick(0.5)
+        with led.span("capture", t=99, dur=99, task="other", kind="x", v=9, n=7):
+            clock.tick(0.25)
+    capture = next(item for item in spans_of(path) if item["name"] == "capture")
+    assert (capture["task"], capture["t"], capture["dur"], capture["n"]) == (name, 0.5, 0.25, 1)
+    assert (capture["kind"], capture["v"]) == ("span", ledger.SCHEMA_VERSION)
+
+
+def test_task_ids_of_two_processes_differ() -> None:
+    import os
+
+    led = Ledger(wall=lambda: 0.0)
+    with led.task() as name:
+        pass
+    assert name is not None and str(os.getpid()) in name
+
+
+def test_the_log_is_written_without_holding_the_lock(tmp_path: Path) -> None:
+    import io
+    import threading
+
+    led = Ledger()
+    free: list[bool] = []
+
+    class Log:
+        parent = tmp_path
+
+        def open(self, *args: Any, **kwargs: Any) -> io.StringIO:
+            def other() -> None:
+                got = led._lock.acquire(timeout=1)
+                free.append(got)
+                if got:
+                    led._lock.release()
+
+            thread = threading.Thread(target=other)
+            thread.start()
+            thread.join()
+            return io.StringIO()
+
+    unused: Any = Log()
+    led.path = unused
+    with led.task():
+        pass
+    assert free == [True]
+
+
 def test_a_missing_log_is_an_empty_one(tmp_path: Path) -> None:
     assert ledger.load(tmp_path / "none.jsonl") == []
     assert "No timed tasks" in ledger.render(ledger.summarize([]))[0]
@@ -218,6 +350,41 @@ def test_action_records_carry_the_version(tmp_path: Path) -> None:
     executor.report("planned")
     record = json.loads(path.read_text(encoding="utf-8"))
     assert (record["v"], record["kind"]) == (ledger.SCHEMA_VERSION, "action")
+
+
+def test_the_records_of_the_decision_and_llm_loops_carry_the_version_and_kind(
+    tmp_path: Path,
+) -> None:
+    from localdive.agent.decision import ActionOption
+    from localdive.agent.loop import AgentLoop
+
+    path = tmp_path / "actions.jsonl"
+    desktop = Desktop(Pane(1, "A"), tree=False)
+    unused: Any = object()
+    decision = DecisionLoop(
+        unused,
+        desktop,
+        desktop,
+        desktop,
+        desktop,
+        windows=desktop,
+        log_path=path,
+    )
+    decision._emit_action("planned", ActionOption("wait", "Wait", "wait"), 1)
+    decision._log_dropped_approval("click", 0)
+    llm = AgentLoop(
+        unused,
+        desktop,
+        desktop,
+        desktop,
+        vision=True,
+        windows=desktop,
+        log_path=path,
+    )
+    llm._emit_action("planned", "click", {"x": 1, "y": 2}, 1)
+    records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    assert len(records) == 3
+    assert all((item["v"], item["kind"]) == (ledger.SCHEMA_VERSION, "action") for item in records)
 
 
 def test_a_log_that_cannot_be_written_does_not_stop_the_task(tmp_path: Path) -> None:
@@ -443,6 +610,74 @@ def test_the_end_of_a_sentence_leaves_the_voice_timing(monkeypatch: pytest.Monke
     assert led.take_heard() is None
 
 
+@pytest.mark.parametrize("path", ["complete", "long pause", "push to talk", "too long"])
+def test_the_voice_clock_starts_at_the_end_of_the_speech_and_not_after_stt(
+    monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    # Audio arrives at real-time pace and the recognizer blocks for a while, as a real one does.
+    clock = Ticks(500.0)
+    led = Ledger(clock=clock)
+    monkeypatch.setattr(ledger, "default", led)
+    monkeypatch.setattr("localdive.voice.listener.time.monotonic", clock)
+    block = 512
+    stt = 0.4
+    spoken_until: list[float] = []
+
+    class Utterance:
+        def feed(self, samples: np.ndarray) -> str:
+            return "stop"
+
+        def text(self) -> str:
+            clock.tick(stt)
+            return "stop"
+
+    class Recognizer:
+        def begin(self) -> Utterance:
+            return Utterance()
+
+    class Detector:
+        def is_speech(self, samples: np.ndarray) -> bool:
+            clock.tick(block / 16_000)
+            loud = float(np.abs(samples).max()) > 0.05
+            if loud:
+                spoken_until.append(clock())
+            return loud
+
+        def reset(self) -> None:
+            pass
+
+    heard: list[str] = []
+    sentences = Sentences(
+        Recognizer(),
+        Detector(),
+        lambda kind, value: heard.append(kind),
+        hands_free=path != "push to talk",
+        complete=lambda text: path == "complete",
+    )
+    if path == "push to talk":
+        sentences.hold(True)
+        for _ in range(10):
+            sentences.feed(np.full(block, 0.1, dtype=np.float32))
+        sentences.hold(False)
+        for _ in range(20):
+            sentences.feed(np.full(block, 0.0, dtype=np.float32))
+    elif path == "too long":
+        # Speech that never stops is cut at the longest length, while it is still going on.
+        while "final" not in heard:
+            sentences.feed(np.full(block, 0.1, dtype=np.float32))
+    else:
+        for value, count in ((0.1, 10), (0.0, 40)):
+            for _ in range(count):
+                sentences.feed(np.full(block, value, dtype=np.float32))
+    assert "final" in heard
+    origin = led.take_heard()
+    assert origin is not None and origin.stt_start is not None
+    assert origin.zero == pytest.approx(spoken_until[-1], abs=0.04)
+    # stt_final starts after clock zero, and the recognizer time is not part of the clock.
+    assert origin.stt_start - origin.zero >= 0.0
+    assert origin.stt_final == pytest.approx(stt)
+
+
 def test_an_old_transcript_is_not_taken_for_a_new_request() -> None:
     clock = Ticks()
     led = Ledger(clock=clock)
@@ -486,6 +721,35 @@ def test_a_request_of_the_session_gets_its_clock_zero_from_the_speech(
     typed = session._active or session._waiting[0]
     assert typed.origin is not None and typed.origin.kind == "typed"
     session.stop()
+
+
+# Input that the loops send without the executor
+
+
+@pytest.mark.parametrize("planner", ["decision", "llm"])
+def test_input_that_a_loop_sends_itself_is_timed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, planner: str
+) -> None:
+    from localdive.agent.loop import AgentLoop
+
+    led, _, path = made(tmp_path)
+    monkeypatch.setattr(ledger, "default", led)
+    desktop = Desktop(Pane(1, "A"), tree=False)
+    unused: Any = object()
+    loop: Any
+    if planner == "decision":
+        loop = DecisionLoop(unused, desktop, desktop, desktop, desktop, windows=desktop)
+    else:
+        loop = AgentLoop(unused, desktop, desktop, desktop, vision=True, windows=desktop)
+    with led.task():
+        loop.actuator.click(5, 5)
+        loop.actuator.type_text("hi")
+    spans = spans_of(path)
+    assert [item.get("input") for item in spans if item["name"] == "input_dispatch"] == [
+        "click",
+        "type_text",
+    ]
+    assert ledger.derive(spans)["speech_end_to_first_command"] is not None
 
 
 # One whole task on the fake desktop
