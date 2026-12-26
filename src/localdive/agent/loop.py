@@ -130,6 +130,11 @@ def _boolean(value: object) -> bool:
     return bool(value)
 
 
+def _recoverable(result: StepResult) -> bool:
+    ambiguity = result.code == "needs_user" and result.fix.startswith("Say it more exactly")
+    return result.code in _RECOVERABLE or ambiguity
+
+
 @dataclass(frozen=True)
 class ToolCall:
     name: str
@@ -269,6 +274,7 @@ class AgentLoop:
         executed = {
             _fingerprint(*command_event(command)) for command in (prior_commands or [])
         }
+        failed_calls: set[tuple[str, str]] = set()
         schemas = tool_schemas(normalized)
         allowed = tool_names(normalized)
         scope = self.windows if isinstance(self.windows, ScopedWindows) else None
@@ -302,6 +308,12 @@ class AgentLoop:
                     f"Active window: {active or 'Unavailable'}\n"
                     f"Recent actions:\n{recent}\nGrounder notes:\n{grounding}"
                 )
+                if failed_calls:
+                    listed = "; ".join(f"{name} {args}" for name, args in sorted(failed_calls))
+                    prompt += (
+                        "\nThese calls already failed. Choose a different tool or different "
+                        f"arguments: {listed}"
+                    )
                 use_vision = (
                     getattr(self.brain, "vision", True) if self.vision is None else self.vision
                 )
@@ -360,7 +372,7 @@ class AgentLoop:
                             # The screen may still be settling (an app opening, a dialog loading).
                             # Wait and look again instead of failing on the second identical call.
                             repeats += 1
-                            if repeats > 3:
+                            if repeats >= _MAX_MISSES:
                                 reason = (
                                     f"Stopped before repeating {call.name}; "
                                     "the screen was checked again."
@@ -369,7 +381,7 @@ class AgentLoop:
                                     AgentResult(False, reason, step, reason, "unverified")
                                 )
                             self._history.append(
-                                f"Already did {call.name}; waited and looked again "
+                                f"Already tried {call.name}; waited and looked again "
                                 "instead of repeating."
                             )
                             self._sleep(2.0)
@@ -378,15 +390,17 @@ class AgentLoop:
                         result = self._execute_proven(call)
                         if not result.ok:
                             misses += 1
-                            if result.code in _RECOVERABLE and misses <= _MAX_MISSES:
+                            if _recoverable(result) and misses <= _MAX_MISSES:
+                                arguments = json.dumps(call.arguments, sort_keys=True)
+                                executed.add(fingerprint)
+                                failed_calls.add((call.name, arguments))
                                 details = " ".join(
                                     part
                                     for part in (result.error, result.reason, result.fix)
                                     if part
                                 )
                                 self._record_failure(
-                                    f"FAILED: {call.name} "
-                                    f"{json.dumps(call.arguments, sort_keys=True)}: {details} "
+                                    f"FAILED: {call.name} {arguments}: {details} "
                                     "Try another way.",
                                     step,
                                 )

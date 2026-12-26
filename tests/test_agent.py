@@ -774,13 +774,20 @@ def test_drag_between_maps_the_screenshot_grid_through_the_executor() -> None:
     assert executor.calls == [("drag_between", (10, 20), (90, 80))]
 
 
-def test_executor_misses_have_a_fixed_task_cap() -> None:
+@pytest.mark.parametrize(
+    ("code", "fix"),
+    [
+        ("not_found", ""),
+        ("needs_user", 'Say it more exactly, for example "the second Open".'),
+    ],
+)
+def test_executor_misses_have_a_fixed_task_cap(code: str, fix: str) -> None:
     class Missing(FakeExecutor):
         def click_on(
             self, target: str, button: str = "left", double: bool = False
         ) -> StepResult:
             self.calls.append(("click", target, button, double))
-            return StepResult(False, "Missing.", error="Missing.", code="not_found")
+            return StepResult(False, "Missing.", error="Missing.", code=code, fix=fix)
 
     brain = FakeBrain([native("click", {"target": f"Missing {number}"}) for number in range(6)])
     executor = Missing()
@@ -788,9 +795,72 @@ def test_executor_misses_have_a_fixed_task_cap() -> None:
 
     result = loop.run("Find a control")
 
-    assert (result.ok, result.code) == (False, "not_found")
+    assert (result.ok, result.code) == (False, code)
     assert len(executor.calls) == 5
     assert len(brain.calls) == 5
+
+
+def test_an_ambiguous_executor_target_returns_its_fix_to_the_model() -> None:
+    class AmbiguousOnce(FakeExecutor):
+        def click_on(
+            self, target: str, button: str = "left", double: bool = False
+        ) -> StepResult:
+            self.calls.append(("click", target, button, double))
+            if len(self.calls) == 1:
+                return StepResult(
+                    False,
+                    "There are 2 controls named Open, so I did not choose one.",
+                    error="There are 2 controls named Open, so I did not choose one.",
+                    code="needs_user",
+                    reason="The request does not say which one.",
+                    fix='Say it more exactly, for example "the second Open".',
+                )
+            return StepResult(True, f"Clicked {target}.", changed=True)
+
+    brain = FakeBrain(
+        [
+            native("click", {"target": "Open"}),
+            native("click", {"target": "the second Open"}),
+            native("done", {"summary": "Opened the second item"}),
+        ]
+    )
+    brain.vision = False
+    executor = AmbiguousOnce()
+    loop, _, _ = make_loop(brain, executor=executor)
+
+    result = loop.run("Open the right item")
+
+    assert result.ok
+    prompt = brain.calls[1][0][-1]["content"]
+    assert 'Say it more exactly, for example "the second Open".' in prompt
+    assert "These calls already failed" in prompt
+    assert 'click {"target": "Open"}' in prompt
+
+
+def test_a_failed_executor_call_uses_the_existing_repeat_stop() -> None:
+    class Ambiguous(FakeExecutor):
+        def click_on(
+            self, target: str, button: str = "left", double: bool = False
+        ) -> StepResult:
+            self.calls.append(("click", target, button, double))
+            return StepResult(
+                False,
+                "There are 2 controls named Open, so I did not choose one.",
+                error="There are 2 controls named Open, so I did not choose one.",
+                code="needs_user",
+                fix='Say it more exactly, for example "the second Open".',
+            )
+
+    brain = FakeBrain([native("click", {"target": "Open"}) for _ in range(6)])
+    executor = Ambiguous()
+    loop, _, _ = make_loop(brain, executor=executor)
+
+    result = loop.run("Open the right item")
+
+    assert (result.ok, result.code) == (False, "unverified")
+    assert len(executor.calls) == 1
+    assert len(brain.calls) == 5
+    assert "before repeating click" in result.reason
 
 
 def test_typing_failure_reobserves_before_another_planned_attempt(

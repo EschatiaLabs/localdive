@@ -116,6 +116,9 @@ This also applies after a typing error, since some text may already have reached
 the field. A directly parsed command stays on the model-free path when accessibility
 proves it. If that command misses, or only the eyes locate its target, the LLM planner
 checks the resulting screen and continues without repeating actions that already ran.
+Recoverable action misses and ambiguous duplicate control names also return to the planner,
+up to four misses per task. The next prompt includes the failed calls and the suggested fix;
+a refusal, declined confirmation, stop or takeover still ends the task.
 
 Examples:
 
