@@ -692,6 +692,55 @@ def test_a_typing_error_finds_the_close_name(bench: Any) -> None:
     assert pane.done == ["page appearance"]
 
 
+def browser(desk_of: Any, name: str, seen_for: str) -> tuple[Bench, Pane]:
+    """A window with one button, and eyes that point at it whatever it is called."""
+    pane = Pane(1, "Edge")
+    pane.button(name, lambda: setattr(pane, "typed", "pressed"))
+    desk = desk_of(pane)
+    box = pane.controls[0].box
+    desk.desktop.sees[seen_for] = (pane.box[0] + box[0] + 5, pane.box[1] + box[1] + 5)
+    return desk, pane
+
+
+@pytest.mark.parametrize("answer", ["no", "unclear"])
+def test_a_control_with_another_name_is_not_clicked(bench: Any, answer: str) -> None:
+    desk, _ = browser(bench, "Favorites", "Delete")
+    desk.brain = Seer(answer)
+
+    result = desk.say("Click Delete")
+
+    assert (result.ok, result.code) == (False, "not_found")
+    assert "Delete" in result.summary and "Favorites" in result.reason
+    assert desk.desktop.input() == []
+
+
+def test_a_control_with_another_name_is_not_pointed_at(bench: Any) -> None:
+    desk, _ = browser(bench, "Refresh", "Recycle Bin")
+    desk.brain = Seer("no")
+
+    result = desk.executor().run(Command("point", "Recycle Bin"))
+
+    assert (result.ok, result.code) == (False, "not_found")
+    assert not any(kind == "point" and data["point"].found for kind, data in desk.events)
+
+
+def test_a_control_described_in_other_words_is_clicked(bench: Any) -> None:
+    desk, pane = browser(bench, "Open Navigation", "hamburger menu")
+    desk.brain = Seer("yes")
+
+    assert desk.say("Click the hamburger menu").ok
+    assert pane.typed == "pressed"
+    assert "hamburger menu" in desk.brain.questions[0]
+    assert "Open Navigation" in desk.brain.questions[0]
+
+
+def test_without_a_model_to_ask_the_eyes_are_trusted(bench: Any) -> None:
+    desk, pane = browser(bench, "Open Navigation", "hamburger menu")
+
+    assert desk.say("Click the hamburger menu").ok
+    assert pane.typed == "pressed"
+
+
 def test_broken_eyes_are_a_model_error_with_a_fix(bench: Any) -> None:
     desk = bench(practice(), tree=False)
     broken = ModelError("Ollama does not answer.", "unreachable", "Start it.")

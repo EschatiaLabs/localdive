@@ -31,6 +31,7 @@ from localdive.agent.targets import (
     CONTROLS,
     ROLES,
     Reading,
+    called,
     clean,
     close,
     exact,
@@ -90,6 +91,7 @@ class Finder:
         clear_ring: Callable[[], None],
         bar: Callable[[], Bar | None] = lambda: None,
         cache: RadixCache | None = None,
+        means: Callable[[str, Spot, Scene], bool] = lambda target, spot, scene: True,
     ) -> None:
         self.screen = ledger.timed_screen(screen)
         self.elements = elements
@@ -99,6 +101,7 @@ class Finder:
         self.bus = bus
         self.clear_ring = clear_ring
         self.bar = bar
+        self.means = means
         self.capture: Callable[[], Shot] = screen.capture
         self._seen = cache if cache is not None else RadixCache()
         self._snapshot: tuple[tuple[Any, ...] | None, Snapshot] | None = None
@@ -361,6 +364,21 @@ class Finder:
             element = control_at(place, controls)
             name = element.name if element and element.name else short(target)
             spot = Spot(place, name, "eyes", element)
+            # The eyes sometimes point at another control, like Favorites for Delete. A different
+            # name can still be right: the hamburger menu is called Open Navigation, and some
+            # lists are named after the value they show.
+            if (
+                element
+                and element.name
+                and element.name != element.value
+                and not called(target, element)
+                and not self.means(target, spot, scene)
+            ):
+                note = f"{element.name} is not {short(target)}."
+                self.bus.emit(
+                    "point", point=replace(point, found=False), target=target, note=note
+                )
+                return None, ""
             self._seen.put(self._seen_path(question, scene), spot)
             return spot, ""
         self.bus.emit("point", point=replace(point, found=False), target=target, note=point.note)

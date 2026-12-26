@@ -178,6 +178,7 @@ class Executor:
             # Only the overlay of `localdive up` has a bar.
             bar=getattr(overlay, "bar", lambda: None),
             cache=cache,
+            means=self._means,
         )
         self.brain = brain
         self.launch = launch
@@ -473,6 +474,16 @@ class Executor:
         with suppress(ValueError, AttributeError):
             return {"yes": True, "no": False}.get(json.loads(reply.content or "{}").get("answer"))
         return None
+
+    def _means(self, target: str, spot: Spot, scene: Scene) -> bool:
+        """Whether a control with another name is the one the user described."""
+        if not getattr(self.brain, "vision", False):
+            return True  # nobody to ask
+        question = (
+            f"The user asked for {_quoted(target)}. The picture shows the {spot.role} named "
+            f"{_quoted(spot.name)}. Is that the control the user means?"
+        )
+        return self._sees(_row(scene, spot), question) is True
 
     # Acting and proving
 

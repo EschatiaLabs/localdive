@@ -480,6 +480,13 @@ def close(description: str, elements: Iterable[Element]) -> list[Element]:
     return best
 
 
+def called(description: str, element: Element) -> bool:
+    """Whether the description uses the name of this control, or nearly that name."""
+    return any(exact(reading, [element]) for reading in readings(description)) or bool(
+        close(description, [element])
+    )
+
+
 def nearest_names(description: str, elements: Iterable[Element], limit: int = 5) -> list[str]:
     """The names to show when nothing was found, the closest ones first."""
     text = clean(description)
