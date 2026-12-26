@@ -77,6 +77,7 @@ def test_optional_fields_round_trip(tmp_path: Path) -> None:
     ("mutate", "message"),
     [
         (lambda d: d.update(schema_version=2), "schema_version"),
+        (lambda d: d.update(schema_version=True), "schema_version"),
         (lambda d: d.update(name=""), "'name'"),
         (lambda d: d.update(jobs=[]), "'jobs'"),
         (lambda d: d["jobs"][0].update(split="train"), "'split'"),

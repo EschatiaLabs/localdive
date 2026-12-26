@@ -228,6 +228,9 @@ def validate(body: Mapping[str, Any]) -> None:
     _check_hardware(_check_block(body, "hardware", HARDWARE_FIELDS, NULLABLE_HARDWARE))
     _check_software(_check_block(body, "software", SOFTWARE_FIELDS, ()))
     settings = _check_block(body, "settings", SETTINGS_FIELDS, ())
+    if type(settings["seed"]) is not int:
+        raise RecordError("settings.seed must be a whole number.")
+    _require_text(settings, "planner_mode", "settings")
     if not isinstance(settings["flags"], dict):
         raise RecordError("settings.flags must be an object.")
     started = _timestamp(body, "started_at")
@@ -315,6 +318,8 @@ def _closed(block: Mapping[str, Any], fields: tuple[str, ...], name: str) -> Non
 
 
 def _check_software(software: Mapping[str, Any]) -> None:
+    for name in ("localdive_version", "localdive_commit", "brain_provider"):
+        _require_text(software, name, "software")
     models = software["models"]
     if not isinstance(models, list) or not all(
         isinstance(m, dict) and all(isinstance(m.get(k), str) and m[k] for k in _MODEL_KEYS)
@@ -323,11 +328,14 @@ def _check_software(software: Mapping[str, Any]) -> None:
         raise RecordError(
             f"software.models must be a list of entries with {', '.join(_MODEL_KEYS)}."
         )
+    for model in models:
+        _closed(model, _MODEL_KEYS, "software model")
     runtime = software["runtime"]
     if not isinstance(runtime, dict) or not all(
         isinstance(runtime.get(k), str) and runtime[k] for k in ("name", "version")
     ):
         raise RecordError("software.runtime needs a name and a version.")
+    _closed(runtime, ("name", "version"), "software runtime")
 
 
 _MODEL_KEYS = ("role", "name", "quantization")

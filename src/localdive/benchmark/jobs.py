@@ -90,9 +90,10 @@ def load_jobset(path: Path | str) -> JobSet:
 def parse_jobset(data: object, sha256: str) -> JobSet:
     if not isinstance(data, dict):
         raise JobSetError("The job set must be a JSON object.")
-    if data.get("schema_version") != SCHEMA_VERSION:
+    version = data.get("schema_version")
+    if type(version) is not int or version != SCHEMA_VERSION:
         raise JobSetError(
-            f"Unsupported job set schema_version {data.get('schema_version')!r}, "
+            f"Unsupported job set schema_version {version!r}, "
             f"expected {SCHEMA_VERSION}."
         )
     name = _text(data, "name", "job set")
