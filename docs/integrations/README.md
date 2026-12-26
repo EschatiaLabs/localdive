@@ -19,3 +19,8 @@ user's machine; there is no account and no hosted relay.
   [LM Studio](../../integrations/presets/lm-studio.md),
   [llama.cpp](../../integrations/presets/llama-cpp.md) and
   [MLX](../../integrations/presets/mlx.md).
+- [Raycast commands](../../integrations/launchers/README.md): run a task, point at a control or open
+  the bar from Raycast on macOS. To install them, copy the
+  [raycast folder](../../integrations/launchers/raycast/), add it in Raycast under
+  **Settings > Extensions > Script Commands**, and allow Raycast to record the screen and to use
+  Accessibility.
