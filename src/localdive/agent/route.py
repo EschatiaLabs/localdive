@@ -28,10 +28,16 @@ _ACTION_WORDS = re.compile(
     r"\b(?:click|double|press|tap|select|open|type|search|close|drag|scroll|choose)\b",
     re.IGNORECASE,
 )
+# A second step after the read ("and copy it", "then reply") means the request is more than a read.
+_CONTINUES = re.compile(r"\b(?:and|then|after|before|next|also|plus)\b|[;,]", re.IGNORECASE)
 
 
 def _reads_visible_text(request: str) -> bool:
-    return bool(_READ_TEXT.search(request)) and not _ACTION_WORDS.search(request)
+    return (
+        bool(_READ_TEXT.search(request))
+        and not _ACTION_WORDS.search(request)
+        and not _CONTINUES.search(request)
+    )
 
 
 def route(

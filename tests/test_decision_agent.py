@@ -785,6 +785,18 @@ def test_reading_request_without_brain_is_routed_by_the_model_and_say_is_not_a_r
     assert len(say.calls) == 1
 
 
+def test_reading_followed_by_another_step_is_left_to_the_model() -> None:
+    for request in (
+        "Read the text and copy it to Notepad.",
+        "Read the title and write it in the empty field.",
+        "Read the text in this email and reply to Anna.",
+        "Read the word on the sign, then tell me the time.",
+    ):
+        decider = FakeDecider(["act"])
+        assert route(request, "", decider, EventBus()) == "act", request
+        assert len(decider.calls) == 1, request
+
+
 def test_unquoted_text_is_requested_once_with_deterministic_limits() -> None:
     field = Element(0, "textbox", "New task", "", (10, 10, 100, 20), focused=True)
     source = FakeElements(snapshot_with(field))
