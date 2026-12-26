@@ -16,6 +16,7 @@ from urllib.parse import quote_plus
 from localdive.agent.phrases import (
     JAPANESE_TE,
     KEYS,
+    KOREAN_STEMS,
     LANGUAGES,
     LONG_KEYS,
     MODIFIERS,
@@ -138,6 +139,20 @@ _QUOTE = re.compile(r"\"([^\"]+)\"|(?<!\w)'(.+?)'(?!\w)|`([^`]+)`|「([^」]+)�
 _END = r"(?P<end>[\s.!?…。？！]*)"
 _JA_SCRIPT = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 _JA_KANA = re.compile(r"[\u3040-\u30ff]")
+# "설정을 열고" and "설정을 열어서" are a step that goes on: no name or text may hold such a
+# verb, like the Turkish apostrophe check. "검색어" is a word of its own, not 검색 going on.
+_KO_CONNECTOR = re.compile(
+    "|".join(
+        rf"(?<={stem})(?:하)?(?:고|서|[아어여]서?|해(?:서)?)(?=\s|$)"
+        for stem in KOREAN_STEMS.split("|")
+        if stem != "검색"
+    )
+    + r"|(?<=검색)(?:하)?(?:고|서|[아어여]서|해(?:서)?)(?=\s|$)"
+)
+# A Korean request holds at most this many connectors. More go to the model, because every
+# "확인 클릭하고" can end a step and an unclear ending makes the parser try them all.
+_KO_MOST = 8
+
 _JA_BAD_NAME = re.compile(
     r"[、。！？を]|(?:です|ます|した|ている|てる|ない|ません|ですか|ますか|の)$"
     r"|(?:入力|クリック|タップ|スクロール|検索|選択|コピー|ペースト|貼り付け)して"
@@ -158,7 +173,7 @@ _NEW = re.compile(r"(?:an?|bir|eine?n?|une?|una|uma?|yeni) ")
 _PERCENT = re.compile(r"(\d+(?:[.,]\d+)?) ?(?:%|percent|prozent|por ciento|pour cent)")
 _COMPUTER = re.compile(
     r"(?:computer|pc|laptop|mac|bilgisayar|rechner|ordenador|ordinateur|computador"
-    r"|パソコン|コンピューター?)"
+    r"|パソコン|コンピューター?|컴퓨터)"
 )
 _CONTEXT_MENU = re.compile(r"(?:(?:context|right[- ]click|kontext) ?)?menu(?: context\w+)?")
 # "7 artı 5 yap" is a calculation and no setting.
@@ -180,6 +195,8 @@ class _Language:
         rules = (
             _TURKISH
             if code == "tr"
+            else _KOREAN
+            if code == "ko"
             else _JAPANESE
             if code == "ja"
             else (*(_GERMAN if code == "de" else ()), *_RULES)
@@ -206,8 +223,8 @@ class _Language:
         self.no_text = self.compile("@no_text")
         self.no_note = self.compile("@no_note")
         self.field = self.compile(r"(?:^|.*[\s-])@field(?!\w).*")
-        # Turkish and Japanese say these words first, every other language last.
-        sov = code in ("tr", "ja")
+        # Turkish, Japanese and Korean say these words first, every other language last.
+        sov = code in ("tr", "ja", "ko")
         self.in_it = self.compile(
             r"@in_it[\s、,]*"
             if code == "ja"
@@ -231,7 +248,7 @@ class _Language:
             rf".+(?:を|と)(?:{steps})"
             if code == "ja"
             else rf".+ (?:{steps})"
-            if code == "tr"
+            if code in ("tr", "ko")
             else rf"(?:@please )*(?:{steps})[ :].+"
         )
         if code == "ja":
@@ -243,6 +260,22 @@ class _Language:
                 rf"|(?:[\s、,]+|(?:{te}))@then[\s、,]*)[\s、,]*)"
                 rf"|[\s]*[、,][\s]*(?:@then[\s、,]*)?"
                 rf"|(?:{te}){not_suffix}[\s]*"
+            )
+        elif code == "ko":
+            # "설정을 열고 확인을 클릭": a verb stem with 고 ends a step, like the Turkish -ip.
+            # The split is zero-width so the left clause keeps its connective verb form.
+            converb = "|".join(
+                rf"(?<={stem}{tail}{go})(?=\s|$)"
+                for stem in KOREAN_STEMS.split("|")
+                for tail in ("", "하")
+                for go in ("고", "서")
+            )
+            self.connector = self.compile(
+                rf"(?P<strong>[\s,]*(?:;|[-=]*>|→|(?<!\s)[.!?]+(?=\s)|(?<=[\s,])@then(?=[\s,]))"
+                rf"[\s,]*)"
+                rf"|\s*,\s*"
+                rf"|\s+@and\s+"
+                rf"|(?:{converb})"
             )
         else:
             stems = TURKISH_STEMS.split("|") if code == "tr" else []
@@ -272,6 +305,8 @@ class _Language:
         """Every command of a sentence, split where both sides are commands."""
         plain = fold(text)
         if self.code == "ja" and not _JA_SCRIPT.search(plain):
+            return None
+        if self.code == "ko" and len(self.connector.findall(plain)) > _KO_MOST:
             return None
         for split in self.connector.finditer(plain):
             left, right = text[: split.start()], text[split.end() :]
@@ -368,6 +403,8 @@ class _Language:
             return None
         if case and self.code == "tr":
             text = _without_case(text, case)
+        elif case and self.code == "ko":
+            text = _without_josa(text)
         plain = fold(text)
         if (
             not text
@@ -381,6 +418,8 @@ class _Language:
             or (self.code == "ja" and _JA_BAD_NAME.search(plain))
             # "Chrome'da Ayarlar" is Ayarlar in Chrome, not a control with that whole name.
             or (self.code == "tr" and re.search(r"\w'[dt][ae](?:ki)? ", plain))
+            # "설정을 열고" is a step, no name may contain the 고 connector.
+            or (self.code == "ko" and _KO_CONNECTOR.search(plain))
         ):
             return None
         if split := self.and_.search(plain):
@@ -408,6 +447,8 @@ class _Language:
             return None
         if self.over_there.search(plain):
             return None
+        if self.code == "ko" and _KO_CONNECTOR.search(plain):
+            return None  # "hello 입력해서 world 입력해" is two steps
         for split in self.connector.finditer(plain):
             if self.clause(text[split.end() :]):
                 return None
@@ -487,6 +528,15 @@ def _without_case(text: str, case: str) -> str:
     return text
 
 
+def _without_josa(text: str) -> str:
+    """Take the Korean object particle off: "설정을" is 설정. Subject marks stay, because
+    many words end in 이 or 가 anyway."""
+    plain = fold(text)
+    if found := re.search(r"(?:을|를|은|는|으로|로|에|의|에서|한테|에게|부터|까지)$", plain):
+        return text[: found.start()].strip()
+    return text
+
+
 def _on(action: str, case: str = "", **fields: object) -> Callable[[_Language, Part], Made]:
     """A command for the control, window or app that the sentence names."""
 
@@ -523,7 +573,13 @@ def _press(lang: _Language, part: Part) -> Made:
     """Keys of the keyboard, otherwise a button on the screen."""
     raw = part["target"]
     times = 2 if "twice" in part else int(_number(part.get("number", "1")))
-    bare = _without_case(raw, "dative") if lang.code == "tr" else raw
+    bare = (
+        _without_case(raw, "dative")
+        if lang.code == "tr"
+        else _without_josa(raw)
+        if lang.code == "ko"
+        else raw
+    )
     if keys := lang.keys(bare):
         return [replace(step, amount=times if times > 1 else 0) for step in keys]
     name = lang.name(raw, "dative")
@@ -615,6 +671,8 @@ def _type_free(lang: _Language, part: Part) -> Made:
     text = part["text"]
     if lang.code == "tr":
         place = re.match(r"\S+'(?:[dt][ae]n?|y?[ae]) ", fold(text))
+    elif lang.code == "ko":
+        place = None  # "검색창에 hello 입력" goes through the field rule, here it is just text
     elif lang.code == "ja":
         ja_place = re.match(r"[A-Za-z0-9\u30a0-\u30ff\u4e00-\u9fff]+に\S", text)
         place = ja_place or _JA_BAD_NAME.search(text)
@@ -693,7 +751,13 @@ def _drag(lang: _Language, part: Part) -> Made:
 
 def _open(lang: _Language, part: Part) -> Made:
     raw = part["target"].strip() + part["end"].strip(" .!…")
-    candidate = _without_case(raw, "dative") if lang.code == "tr" else raw
+    candidate = (
+        _without_case(raw, "dative")
+        if lang.code == "tr"
+        else _without_josa(raw)
+        if lang.code == "ko"
+        else raw
+    )
     address = (
         None if (lang.code == "ja" and _JA_SCRIPT.search(candidate)) else _URL.fullmatch(candidate)
     )
@@ -976,6 +1040,53 @@ _TURKISH: tuple[tuple[str, Command | Callable[[_Language, Part], Made]], ...] = 
     ("@T @close", _close),
     ("@T @quit", lambda lang, part: _close(lang, {**part, "case": "ablative"})),
     ("@T @goto", _go),
+    ("@T @open", _open),
+)
+
+# Korean also puts the verb last, so the target comes first: "설정을 열어".
+_KOREAN: tuple[tuple[str, Command | Callable[[_Language, Part], Made]], ...] = (
+    *_SHORTCUTS,
+    ("@popup @close", Command("press", keys=("esc",))),
+    ("@window @close", Command("close")),
+    ("@window @minimize", Command("minimize")),
+    ("@T @window @close", _close),
+    ("@T @window @minimize", _on("minimize", "accusative")),
+    ("@T @minimize", _on("minimize", "accusative")),
+    ("@bottom(?:으로|로|까지)? @go_down", _scroll_end("down", "bottom")),
+    ("@top(?:으로|로|까지)? @go_up", _scroll_end("up", "top")),
+    ("@top(?:으로|로|까지)? @scroll", _scroll_end("up", "top")),
+    ("@T @the_end @go_down", _scroll_end("down", "bottom")),
+    ("@T @the_top @go_up", _scroll_end("up", "top")),
+    ("(?:@T )?@down @scroll", _scroll("down")),
+    ("(?:@T )?@up @scroll", _scroll("up")),
+    ("@left @scroll", _scroll("left")),
+    ("@right_to @scroll", _scroll("right")),
+    ("@scroll @go_down", _scroll("down")),
+    ("@scroll @go_up", _scroll("up")),
+    ("@scroll", Command("scroll", direction="down", amount=5)),
+    ("@N ?@second @wait", _wait(1)),
+    ("@N ?@minute @wait", _wait(60)),
+    ("@T @double", _on("double_click", "dative")),
+    ("@T @right", _on("right_click", "dative")),
+    ("@T @N ?@times @click", _clicks),
+    ("@T @click", _on("click", "dative")),
+    ("@T @key(?: @N ?@times| (?P<twice>@twice))? @press", _press),
+    ("@T(?: @N ?@times| (?P<twice>@twice))? @press", _press),
+    ("@T @pick", _on("click", "accusative", on=True)),
+    ("@Q (?:@type|@enter)", _type),
+    (r"(?P<target>.+?@field)에? @X @type", _type),
+    (r"(?P<target>.+?(?:에|에서|으로|로)) @X @type", _type),
+    ("@W@X @type", _write),
+    ("@web (?:@Q|@X) @search", _search(WEB_SEARCH)),
+    (r"@S(?:에서|에)?\s?(?:@Q|@X) @search", _search()),
+    ("@here (?:@Q|@X) @search", _search(here=True)),
+    ("(?:@Q|@X) @search", _search()),
+    ("@T @to_window @switch", _on("switch")),
+    ("@T @switch", _switch),
+    ("@T @goto", _go),
+    ("(?P<target>@toggles) @on", _toggle(True, "accusative")),
+    ("(?P<target>@toggles) @off", _toggle(False, "accusative")),
+    ("@T @close", _close),
     ("@T @open", _open),
 )
 

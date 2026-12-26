@@ -1,4 +1,4 @@
-"""The words of the instant commands in eight languages.
+"""The words of the instant commands in nine languages.
 
 Every value is a regular expression for text without accents in lower case, because commands.fold
 prepares the request like that. commands.py puts the words into its sentence patterns.
@@ -1319,6 +1319,132 @@ JAPANESE_TE = (
     "|待って|探して|見せて|教えて|指して|消して|入れて|貼り付けて|切り取って"
 )
 
+# Korean also puts the verb last and marks the object with particles (을, 를); the polite
+# endings -어요 and -주세요 turn a stem into a request.
+KOREAN = {
+    "the": "(?!)",
+    "not": "(?!)",
+    # "안 클릭해" and "설정 못 열어" say no, and 않 ends every long negation.
+    "never": r"(?<!\w)(?:안|못)(?!\w)|않",
+    "word": "(?!)",
+    "please": r"부디|제발|localdive",
+    "thanks": r"고마워(?:요)?|감사(?:합니다|해(?:요)?)?",
+    "then": r"(?:그리고\s?)?(?:그다음(?:에)?|다음에|그 후|이어서|마지막으로|그러고 나면)",
+    "and": r"그리고|이어서|&",
+    "at": r"(?!)",
+    "pronoun": (
+        "이것|그것|저것|이거|그거|저거|나|저|전부|모두|다|무언가|뭘|뭐|여기|거기|그리고"
+    ),
+    "in_it": "(?!)",
+    "by_it": "(?!)",
+    "over_there": "(?!)",
+    "unsure": (
+        r"만약|혹시|아니면|말고|대신|다른|별도|모든|가장|제일|언제|왜|어떻게|무엇|무엇을|뭐|누구|누가"
+        r"|원래|보통|사실|원해|원하는|필요"
+    ),
+    "copy": r"복사해(?:요|서|줘|어)?|복사",
+    "paste": r"붙여넣어(?:요|주세|줘|어)?|붙여넣기",
+    "cut": r"잘라내(?:요|주세|줘|어)?|잘라",
+    "undo": r"실행\s?취소",
+    "redo": r"(?:다시|재)\s?실행",
+    "save": r"저장해(?:요|줘|어)?|저장",
+    "select_all": r"전체\s?선택",
+    "new_tab": r"새\s?탭",
+    "close_tab": r"탭\s?닫[아기]",
+    "next_tab": r"다음\s?탭",
+    "previous_tab": r"이전\s?탭",
+    "reload": r"새로고침",
+    "back": r"뒤로(?:\s?가(?:요|세요|주세|줘)?)?",
+    "forward": r"앞으로\s?가(?:요|세요|주세|줘)?",
+    "moment": r"잠깐(?:만)?|기다리(?:요|세요|줘|어)?|기다려|기다릴",
+    "times": r"번|회",
+    "twice": r"두\s?번",
+    "some": r"조금|약간|살짝",
+    "many": "많이",
+    "pages": "페이지",
+    "open": (
+        r"열어(?:요|주세(?:요)?|줘|어)?|열고|켜(?:줘|어|주세요)?"
+        r"|(?:실행|시작)해(?:요|서|줘|어|세요)?|(?:실행|시작)하고"
+    ),
+    "click": r"클릭해?(?:요|서|줘|어)?|클릭하고|클릭하세요",
+    "double": r"(?:두\s?번|더블)\s?클릭",
+    "right": r"(?:오른쪽|우)\s?클릭",
+    "pick": (
+        r"(?:선택|고르|골라)(?:해?(?:요|서|줘|어)?|어|아|세요|주세|줘)?"
+        r"|선택하고|고르고|골라서"
+    ),
+    "press": r"(?:누르|눌러|쳐)(?:주세요|주세|줘|어)?|누르고|눌러서|쳐서|치서",
+    "key": "키",
+    "type": (
+        r"(?:입력|적어|적|써|쓰|기입)해?(?:요|서|줘|어)?"
+        r"|(?:적어|써|쓰)(?:주세요|주세|줘|어)?|입력하고|입력하고서|적고|써서"
+    ),
+    "enter": (
+        r"(?:입력|적어|적|써|쓰|기입)해?(?:요|서|줘|어)?"
+        r"|(?:적어|써|쓰)(?:주세요|주세|줘|어)?|입력하고|적고|써서"
+    ),
+    "field": (
+        r"입력창|입력\s?상자|상자|필드|창|에디터|양식|채팅|터미널|검색창|검색\s?상자"
+        r"|텍스트\s?상자|메모장|바"
+    ),
+    "scroll": r"스크롤",
+    "down": r"아래(?:로|까지)?|내려",
+    "up": r"위\s?(?:쪽(?:으로|로)?|로|까지)?|올라|올려",
+    "left": r"왼쪽(?:으로)?",
+    "right_to": r"오른쪽(?:으로)?",
+    "go_down": (
+        r"내려\s?(?:갔|갔|가(?:요|세요|주세(?:요)?|줘|어)?)?"
+        r"|내려(?:요|세요|주세(?:요)?|줘|어)?|스크롤\s?(?:해(?:요|줘|어)?|하세요)?"
+    ),
+    "go_up": (
+        r"올라\s?가(?:요|세요|주세(?:요)?|줘|어)?|올라(?:요|세요|주세(?:요)?|줘|어)?"
+        r"|올려(?:요|서|줘|어)?"
+    ),
+    "bottom": r"(?:가장|맨)\s?아래",
+    "top": r"(?:가장|맨)\s?위",
+    "the_end": r"끝까지|마지막까지",
+    "the_top": r"(?:맨|처음)\s?위까지|처음까지",
+    "switch": r"전환해?(?:요|서|줘|어)?|바꿔(?:요|서|줘|어)?|전환하고|바꾸고",
+    "to_window": r"(?:창|윈도우|앱|응용\s?프로그램)(?:으로|로|에)?",
+    "close": (
+        r"(?:닫아|닫|끄|꺼)(?:요|서|줘|어)?|닫고|닫아서|끄고|꺼서"
+        r"|종료해?(?:요|서|줘)?"
+    ),
+    "minimize": r"최소화해?(?:요|서|줘)?",
+    "window": r"(?:이|현재|활성)?\s?창",
+    "popup": r"팝업|메뉴|대화\s?상자",
+    "goto": r"가(?:요|세요|주세|줘)?|가서|(?:이동|방문)해?(?:요|서|줘|어)?|(?:이동|방문)하고",
+    "search": r"검색해?(?:요|서|줘|어)?|찾아(?:요|서|줘|어)?|검색하고|찾아서",
+    "web": r"인터넷에서|온라인에서|웹에서",
+    "site": r"(?P<site>[\w.-]+)(?:에서)?",
+    "here": r"(?:여기|현재\s?(?:페이지|화면|창))(?:에서)?",
+    "where": r"어디(?:에|에 있어|에 있니|에 있지)?",
+    "show": r"보여(?:요|줘|어)?",
+    "wait": r"기다리(?:요|세요|주세|줘|어)?|기다려|기다릴",
+    "second": r"초(?:\s?(?:동안|만))?",
+    "minute": r"분(?:\s?동안)?",
+    "no_name": (
+        "버튼|링크|탭|메뉴|상자|체크박스|입력창|입력 상자|텍스트 상자|박스|아이콘|파일|폴더|창|앱"
+        "|응용 프로그램|항목|페이지|화면|목록|슬라이더|대화 상자|팝업|키"
+    ),
+    "no_text": (
+        r"(?:이것|그것|저것|이거|그거|저거|내|제|누구의|내\s?이름|비밀번호|암호|사용자\s?이름|아이디"
+        r"|이름|주소|날짜|시간|코드|메시지|메일|글|시|비밀|패스워드"
+        r"|무엇|무엇을|뭐|뭘|어디|누구|누가|언제|왜|어떻게)"
+    ),
+    "no_note": r".*(?:메일|편지|시|소설|글|코드|프로그램|보고서)",
+    "on": r"켜(?:줘|어|주세요)?",
+    "off": r"(?:꺼|끄)(?:줘|어|주세요)?",
+    # Settings worth toggling that share their verbs with open and close.
+    "toggles": r".*(?:모드|테마|블루투스|블루라이트|와이파이|wi-?fi|마이크|알림|위치|진동|절전)",
+}
+
+# Verb stems that can take the connective -고: "설정을 열고 확인을 클릭" are two steps.
+KOREAN_STEMS = (
+    "열|닫|클릭|누르|눌러|쳐|입력|적|써|쓰|기입|선택|고르|골라|가|스크롤|전환|바꿔|기다리|저장"
+    "|복사|붙여넣|잘라|실행|시작|켜|검색|찾|이동|뒤로|앞으로|보여|종료|최소화|방문"
+)
+
 LANGUAGES = {
     "en": ENGLISH,
     "tr": TURKISH,
@@ -1328,6 +1454,7 @@ LANGUAGES = {
     "it": ITALIAN,
     "pt": PORTUGUESE,
     "ja": JAPANESE,
+    "ko": KOREAN,
 }
 
 NUMBERS = {
@@ -1350,7 +1477,7 @@ NUMBERS = {
     for word in words.split()
 }
 
-# Names of keys in the eight languages. The values are the names that the input layer knows.
+# Names of keys in the nine languages. The values are the names that the input layer knows.
 KEYS = {
     word: key
     for key, words in {
@@ -1362,12 +1489,13 @@ KEYS = {
         "mod": "mod",
         "enter": (
             "enter return eingabe eingabetaste entertaste intro entree invio giris"
-            " エンター リターン 改行"
+            " エンター リターン 改行 엔터 엔터키"
         ),
-        "esc": "esc escape echap kacis エスケープ",
-        "tab": "tab tabulator tabulatortaste tabulador tabulation タブ",
+        "esc": "esc escape echap kacis エスケープ 이스케이프",
+        "tab": "tab tabulator tabulatortaste tabulador tabulation タブ 탭",
         "space": (
             "space spacebar leertaste leerzeichen espacio espace spazio espaco bosluk スペース"
+            " 스페이스"
         ),
         "backspace": "backspace rucktaste retroceso バックスペース",
         "delete": "delete del entf entfernen suprimir supr suppr canc デリート",
@@ -1416,7 +1544,9 @@ MODIFIERS = {"ctrl", "shift", "alt", "cmd", "win", "mod"}
 
 SITES = {
     "google": "https://www.google.com/search?q={}",
+    "구글": "https://www.google.com/search?q={}",
     "youtube": "https://www.youtube.com/results?search_query={}",
+    "유튜브": "https://www.youtube.com/results?search_query={}",
     "wikipedia": "https://www.wikipedia.org/search-redirect.php?search={}",
     "github": "https://github.com/search?q={}",
     "duckduckgo": "https://duckduckgo.com/?q={}",
