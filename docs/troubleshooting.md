@@ -97,6 +97,10 @@ Check whether that app runs as administrator. A standard localdive process canno
 
 For X11, confirm that `DISPLAY` is set inside the desktop session. For Wayland, use an X11 session or XWayland. A headless SSH session has no screen or input desktop by default. Native Wayland backends remain on the roadmap.
 
+### NixOS
+
+NixOS does not ship `/etc/ld.so.cache` or FHS paths like `/usr/bin/python3`. Enable AT-SPI2 in your system configuration (`services.gnome.at-spi2-core.enable = true;`), and if you install localdive outside Nixpkgs (for example with `uv` or `pip`), expose `libX11` (and `libGL` / `libEGL` for the Qt overlay) via `programs.nix-ld.libraries` or `LD_LIBRARY_PATH` so XKB key mapping and X11 compositor detection can load `libX11.so.6`.
+
 ## Overlay or voice dependencies are missing
 
 The full installer includes both extras. Reinstall with:
