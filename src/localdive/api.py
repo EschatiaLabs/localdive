@@ -215,7 +215,15 @@ def _question_open() -> Iterator[None]:
     global _questions
     with _questions_lock:
         _questions += 1
-    question.opened()
+    if not question.opened():
+        with _questions_lock:
+            _questions -= 1
+        raise CommandFailed(
+            "The confirmation safety marker could not be acquired, so nothing was done.",
+            "unavailable",
+            "Other localdive processes could not be prevented from answering the question.",
+            "Check that the user runtime folder is writable, then try again.",
+        )
     try:
         yield
     finally:

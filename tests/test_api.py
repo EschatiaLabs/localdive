@@ -1070,6 +1070,17 @@ def test_a_question_in_another_localdive_process_refuses_input_and_speech_here(
     assert api.say("Done")["ok"] and tts.spoken == ["Done"]
 
 
+def test_a_question_is_refused_when_the_cross_process_marker_cannot_be_acquired(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(question, "opened", lambda: False)
+
+    with pytest.raises(CommandFailed) as refused, api._question_open():
+        pytest.fail("an unmarked question must not open")
+
+    assert refused.value.code == "unavailable"
+
+
 def test_a_question_left_by_a_process_that_died_refuses_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -65,13 +65,17 @@ def _unmark(handle: IO[bytes], path: Path) -> None:
         path.unlink()
 
 
-def opened() -> None:
-    """Count one more open question in this process, and mark it on the first."""
+def opened() -> bool:
+    """Count one more open question and report whether other processes can see it."""
     global _open, _held
     with _lock:
         _open += 1
         if _open == 1:
             _held = _mark(folder() / f"{_PREFIX}{os.getpid()}")
+            if _held is None:
+                _open -= 1
+                return False
+        return _held is not None
 
 
 def closed() -> None:

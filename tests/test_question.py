@@ -9,8 +9,8 @@ from localdive.safety import question
 def test_the_mark_stays_while_any_question_of_the_process_is_open() -> None:
     mark = question.folder() / f"question-{os.getpid()}"
 
-    question.opened()
-    question.opened()
+    assert question.opened()
+    assert question.opened()
     question.closed()
     assert mark.exists()
     question.closed()
@@ -31,14 +31,13 @@ def test_a_mark_nobody_holds_is_left_by_a_process_that_ended() -> None:
     assert not question.open_elsewhere()
 
 
-def test_a_folder_that_cannot_be_written_never_stops_the_question(
+def test_a_folder_that_cannot_be_written_reports_that_the_marker_was_not_acquired(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     blocked = tmp_path / "file"
     blocked.write_text("")
     monkeypatch.setattr(question, "folder", lambda: blocked / "localdive")
 
-    question.opened()
-    question.closed()
+    assert not question.opened()
 
     assert not question.open_elsewhere()
