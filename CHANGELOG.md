@@ -4,6 +4,10 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Fixed
+
+- `localdive do` in a terminal can click a control behind the empty part of the bar of a running `localdive up` (#430).
+
 ## [0.3.0] - 2026-12-26
 
 ### Added

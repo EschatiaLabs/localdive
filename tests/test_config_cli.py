@@ -7,7 +7,7 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import anyio
 import pytest
@@ -28,7 +28,7 @@ from localdive.config import (
     save_config,
 )
 from localdive.events import EventBus
-from localdive.interfaces import Point, Shot
+from localdive.interfaces import Bar, Point, Shot
 from localdive.perception.windows import NoWindows, Window
 from localdive.providers.detect import RuntimeInfo
 from localdive.session.events import Event
@@ -1752,3 +1752,26 @@ def test_gpu_memory_is_zero_when_nvidia_smi_fails(
 def test_profile_config_picks_adapter_for_single_model_server(model: str, adapter: str) -> None:
     config = profile_config("balanced", runtime="vllm", models=[model])
     assert config["eyes"]["adapter"] == adapter
+
+
+def test_up_tells_other_processes_where_its_bar_is(monkeypatch: pytest.MonkeyPatch) -> None:
+    control = FakeInstanceControl()
+    bar = Bar((0, 0, 800, 640), ((0, 560, 800, 80),))
+    seen: list[Bar | None] = []
+
+    def fake_run_up(config: dict[str, Any]) -> int:
+        seen.append(control.bar())
+        api.attach_overlay(cast(Any, SimpleNamespace(bar=lambda: bar)))
+        seen.append(control.bar())
+        return 0
+
+    monkeypatch.setattr(api, "_runtime", None)
+    monkeypatch.setattr(cli, "_instance_control", lambda: control)
+    monkeypatch.setattr(cli, "_display_available", lambda: True)
+    monkeypatch.setattr(cli, "_qt_application", lambda: None)
+    monkeypatch.setitem(sys.modules, "localdive.overlay.app", SimpleNamespace(run_up=fake_run_up))
+
+    result = CliRunner().invoke(cli.app, ["up", "--no-voice"])
+
+    assert result.exit_code == 0, result.output
+    assert seen == [None, bar]

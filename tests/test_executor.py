@@ -20,6 +20,7 @@ from localdive.agent.result import AgentResult, ConfirmationUnavailable
 from localdive.interfaces import Bar, BrainReply, ModelError, Point
 from localdive.safety.killswitch import KillSwitch, StoppedError
 from localdive.safety.policy import SafetyPolicy
+from localdive.session.instance import InstanceControl
 
 
 class Seer:
@@ -2005,6 +2006,33 @@ def test_the_bar_blocks_only_the_clicks_it_takes(
         assert executor.finder.window_at(spot.place).title == pane.title
     else:
         assert executor.finder.window_at(spot.place).title == "localdive"
+
+
+@pytest.mark.parametrize(
+    ("part", "clicked"),
+    [((0, 560, 800, 80), True), ((0, 0, 800, 640), False)],
+    ids=["see-through part", "visible part"],
+)
+def test_the_bar_of_a_running_instance_blocks_only_the_clicks_it_takes(
+    bench: Any, part: Any, clicked: bool
+) -> None:
+    pane = practice("settings")
+    desk = bench(pane)
+    # `localdive do` has no bar of its own and asks `localdive up` for its bar.
+    executor = desk.executor()
+    scene = executor.finder.look()
+    spot = executor.finder.named("Back", scene)
+    desk.desktop.panes.insert(0, Pane(9, "localdive", (0, 0, 800, 640), own=True))
+    desk.desktop.raise_ = lambda pane: None
+    control = InstanceControl()
+    control.bar = lambda: Bar((0, 0, 800, 640), (part,))
+    assert control.start(on_show=lambda: None, on_stop=lambda: None)
+    try:
+        hit = executor.finder.window_at(spot.place)
+    finally:
+        control.close()
+
+    assert hit.title == (pane.title if clicked else "localdive")
 
 
 class _DirectA11yAdapter:

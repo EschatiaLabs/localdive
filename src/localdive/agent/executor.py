@@ -89,6 +89,7 @@ from localdive.perception.windows import Window, WindowSource
 from localdive.providers.openai_compat import vision_message
 from localdive.safety.killswitch import KillSwitch, PausedError, StoppedError
 from localdive.safety.policy import Deed, SafetyPolicy, press_risk
+from localdive.session.instance import running_bar
 
 _EFFECT_S = 1.5  # how long an action may take to show something
 _OPEN_S = 15.0
@@ -167,6 +168,8 @@ class Executor:
         self.policy = policy or SafetyPolicy()
         self.ask = ask
         self.overlay = overlay
+        # Only the overlay of `localdive up` has a bar. Another process asks that one for it.
+        own_bar = getattr(overlay, "bar", lambda: None)
         self.finder = Finder(
             screen,
             elements,
@@ -175,8 +178,7 @@ class Executor:
             stop=self.stop,
             bus=self.bus,
             clear_ring=self.clear_ring,
-            # Only the overlay of `localdive up` has a bar.
-            bar=getattr(overlay, "bar", lambda: None),
+            bar=lambda: own_bar() or running_bar(),
             cache=cache,
         )
         self.brain = brain

@@ -15,7 +15,7 @@ from platformdirs import user_data_dir
 from localdive import __version__, ledger
 from localdive.config import load_config, resolve_model
 from localdive.events import EventBus
-from localdive.interfaces import STT, TTS, Actuator, Brain, Grounder, Overlay, Point, Screen
+from localdive.interfaces import STT, TTS, Actuator, Bar, Brain, Grounder, Overlay, Point, Screen
 from localdive.safety.killswitch import KillSwitch
 
 if TYPE_CHECKING:
@@ -309,6 +309,12 @@ def use_runtime(runtime: Runtime) -> None:
 
 def attach_overlay(overlay: Overlay) -> None:
     _get_runtime().overlay = overlay
+
+
+def shown_bar() -> Bar | None:
+    """Where the bar of this process is. None when it has none."""
+    bar = getattr(_runtime.overlay if _runtime else None, "bar", None)
+    return bar() if bar else None
 
 
 def attach_voice(

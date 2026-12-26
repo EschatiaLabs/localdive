@@ -13,9 +13,11 @@ from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import IO
+from typing import IO, Any
 
 from platformdirs import user_state_path
+
+from localdive.interfaces import Bar
 
 _COMMANDS = frozenset({"show", "stop"})
 _MAX_MESSAGE_BYTES = 4096
@@ -68,6 +70,8 @@ class InstanceControl:
         self._token = ""
         self._on_show: Callable[[], None] = lambda: None
         self._on_stop: Callable[[], None] = lambda: None
+        self.bar: Callable[[], Bar | None] = lambda: None
+        """Where the bar of this instance is, for the commands that run in another process."""
 
     def start(self, *, on_show: Callable[[], None], on_stop: Callable[[], None]) -> bool:
         """Become the one instance, or ask the running one to show itself and return False."""
@@ -148,10 +152,15 @@ class InstanceControl:
             return {"ok": False}
         token = str(payload.get("token", ""))
         command = str(payload.get("command", ""))
-        if not secrets.compare_digest(token, self._token) or command not in _COMMANDS:
+        if not secrets.compare_digest(token, self._token):
             return {"ok": False}
-        callback = self._on_show if command == "show" else self._on_stop
         try:
+            if command == "bar":
+                bar = self.bar()
+                return {"ok": False} if bar is None else {"ok": True, **asdict(bar)}
+            if command not in _COMMANDS:
+                return {"ok": False}
+            callback = self._on_show if command == "show" else self._on_stop
             callback()
         except Exception:
             return {"ok": False}
@@ -162,18 +171,39 @@ def notify_instance(command: str, *, directory: Path | None = None) -> bool:
     """Send a supported command to the current user's primary instance."""
     if command not in _COMMANDS:
         return False
+    reply = _ask_instance(command, directory)
+    return reply is not None and reply.get("ok") is True
+
+
+def running_bar(*, directory: Path | None = None) -> Bar | None:
+    """Ask the running instance where its bar is now. None when that cannot be learned."""
+    reply: dict[str, Any] | None = _ask_instance("bar", directory)
+    if reply is None or reply.get("ok") is not True:
+        return None
+    try:
+        return Bar(_box(reply["window"]), tuple(_box(part) for part in reply["parts"]))
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _box(raw: Any) -> tuple[int, int, int, int]:
+    x, y, width, height = raw
+    return int(x), int(y), int(width), int(height)
+
+
+def _ask_instance(command: str, directory: Path | None) -> dict[str, object] | None:
+    """Send one command to the running instance and return its reply."""
     state = _InstanceState.read(directory or instance_directory())
     if state is None:
-        return False
+        return None
     payload = json.dumps({"command": command, "token": state.token}).encode("utf-8") + b"\n"
     try:
         with socket.create_connection(("127.0.0.1", state.port), timeout=0.5) as connection:
             connection.settimeout(0.5)
             connection.sendall(payload)
-            reply = _receive_message(connection)
+            return _receive_message(connection)
     except OSError:
-        return False
-    return reply is not None and reply.get("ok") is True
+        return None
 
 
 def _take(lock: IO[bytes]) -> bool:

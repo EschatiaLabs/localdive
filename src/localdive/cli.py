@@ -258,6 +258,7 @@ def up(
         _start_hosted(config, err=headless)
         apply_up_overrides(config)
         _attr("api").configure(config)
+        control.bar = lambda: _attr("api").shown_bar()
 
         if headless:
             from localdive.session.duplex import create_local_session

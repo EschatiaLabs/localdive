@@ -11,8 +11,9 @@ from pathlib import Path
 
 import pytest
 
+from localdive.interfaces import Bar
 from localdive.session import instance
-from localdive.session.instance import InstanceControl, notify_instance
+from localdive.session.instance import InstanceControl, notify_instance, running_bar
 
 HOLD = """
 import sys, time
@@ -117,3 +118,36 @@ def test_unknown_instance_command_is_rejected(tmp_path: Path) -> None:
         assert notify_instance("delete", directory=tmp_path) is False
     finally:
         control.close()
+
+
+def test_another_process_learns_the_bar_of_the_running_instance(tmp_path: Path) -> None:
+    shown: list[Bar | None] = [Bar((1, 2, 800, 640), ((1, 562, 800, 80), (370, 500, 60, 60)))]
+    control = InstanceControl(tmp_path)
+    control.bar = lambda: shown[0]
+    assert control.start(on_show=lambda: None, on_stop=lambda: None) is True
+    try:
+        assert running_bar(directory=tmp_path) == shown[0]
+        shown[0] = None
+        assert running_bar(directory=tmp_path) is None
+    finally:
+        control.close()
+    assert running_bar(directory=tmp_path) is None
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        {"ok": False},
+        {"ok": True},
+        {"ok": True, "window": [0, 0, 800], "parts": []},
+        {"ok": True, "window": [0, 0, 800, 640], "parts": [["a", 0, 1, 1]]},
+        {"ok": True, "window": [0, 0, 800, 640], "parts": 5},
+    ],
+    ids=["older instance", "no bar", "short window", "not numbers", "not a list"],
+)
+def test_a_reply_that_does_not_describe_a_bar_counts_as_no_bar(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, reply: dict[str, object]
+) -> None:
+    monkeypatch.setattr(instance, "_ask_instance", lambda command, directory: reply)
+
+    assert running_bar(directory=tmp_path) is None
