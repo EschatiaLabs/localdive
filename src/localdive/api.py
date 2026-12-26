@@ -13,6 +13,7 @@ from platformdirs import user_data_dir
 from localdive import __version__, ledger
 from localdive.a11y.types import Element, ElementSource
 from localdive.agent import route as router
+from localdive.agent.cache import RadixCache
 from localdive.agent.commands import Command, parse
 from localdive.agent.decision import DecisionLoop
 from localdive.agent.executor import Executor, StepResult
@@ -67,6 +68,7 @@ class Runtime:
         self.windows = windows or make_windows()
         self.bus = bus or EventBus()
         self.stop = stop or KillSwitch()
+        self.radix_cache = RadixCache()
         pinned = int(config.get("monitor") or 0) or None
         self.screen = screen or MSSScreen(monitor=pinned)
         self.overlay = overlay
@@ -312,6 +314,7 @@ def _executor(windows: WindowSource | None = None) -> Executor:
         overlay=runtime.overlay,
         brain=runtime.get_optional_brain(),
         log_path=_log_path(runtime),
+        cache=runtime.radix_cache,
     )
 
 
@@ -390,7 +393,9 @@ def screenshot(monitor: int | None = None, max_side: int = 1280) -> dict[str, An
 def locate(target: str) -> dict[str, Any]:
     """Find a control without touching it."""
     try:
-        spot = _executor().find(target)
+        executor = _executor()
+        hits = executor.finder._seen.hits
+        spot = executor.find(target)
     except Exception as exc:
         return _failed(exc, found=False)
     x, y = spot.place
@@ -403,6 +408,7 @@ def locate(target: str) -> dict[str, Any]:
         "box": spot.box,
         "note": spot.name,
         "how": spot.how,
+        "cached": executor.finder._seen.hits > hits,
     }
 
 
@@ -655,7 +661,13 @@ def _loop(
     executor = _executor(windows)
     hands = (runtime.screen, runtime.get_grounder(), runtime.get_actuator())
     if planner == "llm" and mode != "auto":
-        return AgentLoop(runtime.get_brain(), *hands, executor=executor, **common)
+        return AgentLoop(
+            runtime.get_brain(),
+            *hands,
+            executor=executor,
+            lookahead=int(runtime.config.get("lookahead_steps", 1)),
+            **common,
+        )
     return DecisionLoop(
         runtime.get_decider(),
         runtime.get_elements(),
