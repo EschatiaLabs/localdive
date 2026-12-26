@@ -277,7 +277,8 @@ def fold(text: str) -> str:
     """Lower case without accents, with exactly one character for each character of the text."""
     plain = []
     for char in text:
-        base = "i" if char in "ıİ" else char
+        # Phones and macOS write a curly apostrophe: "Ayarlar’ı aç" is "Ayarlar'ı aç".
+        base = "i" if char in "ıİ" else "'" if char == "’" else char
         if base < "\u0250" or "\u1e00" <= base < "\u1f00":
             # Only Latin letters. Taking a Korean syllable apart would make "delete" a "photo".
             base = unicodedata.normalize("NFD", base)[0]

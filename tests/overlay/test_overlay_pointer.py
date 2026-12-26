@@ -1,6 +1,5 @@
 import sys
-import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Iterable, Iterator
 from types import SimpleNamespace
 
 import pytest
@@ -8,6 +7,7 @@ from PySide6.QtCore import QAbstractAnimation, QPoint, QPointF, QRect, Qt, QVari
 from PySide6.QtGui import QGuiApplication, QPolygonF
 from PySide6.QtTest import QTest
 
+from conftest import wait_for  # same directory, placed on sys.path by pytest
 from localdive import cli
 from localdive.interfaces import Point
 from localdive.overlay import theme
@@ -52,9 +52,36 @@ def test_global_physical_points_route_across_two_hidpi_screens(overlay: PointerO
     assert layer is overlay.layers[1]
     assert layer.screen_name == "right"
     assert layer.device_pixel_ratio == 2.0
-    assert layer.physical_geometry == QRect(400, 0, 800, 480)
+    assert layer.global_geometry == QRect(400, 0, 800, 480)
     assert layer._ring == QPoint(200, 60)
     assert layer.geometry() == QRect(400, 0, 400, 240)
+
+
+def test_macos_points_are_not_divided_by_the_retina_ratio(qapp, backdrop, monkeypatch) -> None:
+    monkeypatch.setattr(QGuiApplication, "platformName", staticmethod(lambda: "cocoa"))
+    layer = PointerLayer(FakeScreen("retina", QRect(0, 0, 400, 240), 2.0), parent=backdrop)
+
+    assert layer.device_pixel_ratio == 2.0
+    assert layer.global_geometry == QRect(0, 0, 400, 240)
+    assert layer.to_local(100, 100) == QPoint(100, 100)
+    assert layer.to_local_rect((100, 100, 140, 120)) == QRect(QPoint(100, 100), QPoint(140, 120))
+
+
+def test_macos_points_reach_the_retina_screen_they_are_on(qapp, backdrop, monkeypatch) -> None:
+    """Bounds in physical pixels would let the first screen take points of the one beside it."""
+    monkeypatch.setattr(QGuiApplication, "platformName", staticmethod(lambda: "cocoa"))
+    screens = [
+        FakeScreen("middle", QRect(0, 0, 400, 240), 2.0),
+        FakeScreen("left", QRect(-400, 0, 400, 240), 2.0),
+        FakeScreen("right", QRect(400, 0, 400, 240), 2.0),
+    ]
+    overlay = PointerOverlay(screens=screens, parent=backdrop)
+
+    for x, name in [(200, "middle"), (-200, "left"), (600, "right")]:
+        layer = overlay.layer_for(x, 120)
+        assert layer is not None
+        assert layer.screen_name == name
+        assert layer.to_local(x, 120) == QPoint(200, 120)
 
 
 def test_pointer_clears_the_previous_screen(overlay: PointerOverlay) -> None:
@@ -65,6 +92,14 @@ def test_pointer_clears_the_previous_screen(overlay: PointerOverlay) -> None:
     assert left._ring is None
     assert not left.isVisible()
     assert right.isVisible()
+
+
+def test_box_is_a_position_and_a_size(overlay: PointerOverlay) -> None:
+    """Point.box is x, y, width, height. Read as two corners, this one lands on the left screen."""
+    layer = overlay.show_box((500, 100, 40, 20), "Send")
+
+    assert layer is overlay.layers[1]
+    assert layer._box == QRect(QPoint(50, 50), QPoint(70, 60))
 
 
 def test_pointer_hide_clears_every_layer(overlay: PointerOverlay) -> None:
@@ -141,15 +176,6 @@ def reduced_motion() -> Iterator[None]:
     theme.set_reduced_motion(True)
     yield
     theme.set_reduced_motion(None)
-
-
-def wait_for(condition: Callable[[], bool], timeout_ms: int, message: str) -> None:
-    deadline = time.monotonic() + timeout_ms / 1000
-    while not condition():
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            pytest.fail(message)
-        QTest.qWait(min(10, max(1, int(remaining * 1000))))
 
 
 def _is_between(point: QPointF, start: QPoint, target: QPoint) -> bool:
@@ -237,7 +263,7 @@ def test_glide_started_midway_picks_the_ghost_up_where_it_is(
 
 
 def test_glide_started_right_after_a_finished_one_keeps_the_ghost_visible(
-    qapp, backdrop, screens, motion
+    qapp, backdrop, screens, motion, pump
 ) -> None:
     fade_out_ms = theme.GHOST_LINGER_MS + theme.GHOST_FADE_MS
     layer = PointerLayer(screens[0], parent=backdrop)
@@ -260,8 +286,9 @@ def test_glide_started_right_after_a_finished_one_keeps_the_ghost_visible(
     assert alphas and min(alphas) == 1.0, (len(alphas), min(alphas))
     wait_for(
         lambda: layer._ghost_alpha == 0.0,
-        fade_out_ms + 2000,
+        pump,
         "the ghost did not fade out after the glide",
+        timeout=(fade_out_ms + 2000) / 1000,
     )
 
 
@@ -413,7 +440,7 @@ def test_shaped_layer_masks_box_border_and_ghost_polygon(qapp, backdrop, screens
     theme.set_reduced_motion(True)
     try:
         layer = PointerLayer(screens[0], parent=backdrop, shaped=True)
-        layer.show_box((200, 60, 320, 140))
+        layer.show_box((200, 60, 120, 80))
         layer.glide_to(80, 60, 0)
 
         mask = layer.mask()

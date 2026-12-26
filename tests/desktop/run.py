@@ -12,10 +12,13 @@ Finished runs are kept in OUT/results.jsonl and are not repeated. With --budget 
 stops early with exit code 3; start it again to continue. Exit code 4: the model server is stuck,
 or a human takes over the desktop during a task. Invalid runs are not counted and stop the run.
 Exit code 5: the server does not have the models of the preset.
+
+OUT/decisions.jsonl holds the decisions of the decision planner, for fit_temperatures.py.
 """
 
 import argparse
 import contextlib
+import hashlib
 import json
 import os
 import platform
@@ -27,6 +30,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+import uuid
 from collections import Counter, defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -115,6 +119,17 @@ def actions_file() -> Path:
 def action_lines() -> list[str]:
     file = actions_file()
     return file.read_text(encoding="utf-8").splitlines() if file.exists() else []
+
+
+def read_actions(lines: list[str]) -> list[dict[str, Any]]:
+    """The action records of log lines. The latency ledger writes its spans to the same file."""
+    rows = []
+    for line in lines:
+        with contextlib.suppress(ValueError):
+            row = json.loads(line)
+            if isinstance(row, dict) and row.get("kind") != "span":
+                rows.append(row)
+    return rows
 
 
 def mode_of(task: Task) -> str:
@@ -383,21 +398,42 @@ def processor_name() -> str:
 
 def system_info() -> dict[str, Any]:
     """Collect OS, CPU, RAM, and GPU memory details for a benchmark row."""
+    os_name = platform.system().lower()
+    apple = os_name == "darwin" and platform.machine() == "arm64"
     ram_gb = 0.0
     gpu_gb = 0.0
     with contextlib.suppress(Exception):
         from localdive.cli import gpu_memory_gb, system_ram_gb
 
         ram_gb = float(system_ram_gb())
-        gpu_gb = float(gpu_memory_gb())
-    return {
-        "os": platform.system().lower(),
+        if not apple:
+            gpu_gb = float(gpu_memory_gb())
+    info: dict[str, Any] = {
+        "os": os_name,
         "os_version": platform.version(),
         "cpu": processor_name(),
         "ram_gb": round(ram_gb, 1),
-        "gpu": nvidia_gpu_name(),
-        "gpu_memory_gb": round(gpu_gb, 1),
+        "gpu": apple_chip_name() if apple else nvidia_gpu_name(),
+        "gpu_memory_gb": None if apple else round(gpu_gb, 1),
     }
+    if apple:
+        # The GPU shares the memory already counted in ram_gb.
+        info["gpu_memory_type"] = "shared"
+    return info
+
+
+def apple_chip_name() -> str:
+    """Identify the integrated GPU by its Apple Silicon chip."""
+    try:
+        name = subprocess.check_output(
+            ["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return "Apple Silicon"
+    return name.strip() or "Apple Silicon"
 
 
 def nvidia_gpu_name() -> str | None:
@@ -445,6 +481,53 @@ def preset_models(config: dict[str, Any], tags: list[dict[str, Any]]) -> dict[st
     return found
 
 
+SENSITIVE_KEY_TOKENS = ("api_key", "apikey", "token", "secret", "password", "authorization")
+
+
+def _strip_sensitive(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            str(k): _strip_sensitive(v)
+            for k, v in value.items()
+            if not any(tok in str(k).lower() for tok in SENSITIVE_KEY_TOKENS)
+        }
+    if isinstance(value, list):
+        return [_strip_sensitive(item) for item in value]
+    return value
+
+
+def config_fingerprint(config: dict[str, Any]) -> str:
+    """Return a stable short hash of task-relevant configuration, excluding credentials."""
+    from localdive.config import resolve_decider
+
+    effective: dict[str, Any] = {}
+    for key in ("planner", "calibration", "grounding", "context", "max_steps", "temperature"):
+        if key in config:
+            effective[key] = _strip_sensitive(config[key])
+    for role in ("brain", "eyes"):
+        if role in config:
+            effective[role] = _strip_sensitive(config[role])
+    decider = resolve_decider(config)
+    if decider:
+        effective["decider"] = _strip_sensitive(decider)
+    # Include any extra task-relevant top-level keys (adapters, model options, etc.)
+    # The decision log is a path in the results folder and changes nothing about the task.
+    unrelated = {"host", "port", "ui", "telemetry", "logging", "decision_log"}
+    for key, val in config.items():
+        if key not in effective and key not in unrelated:
+            effective[key] = _strip_sensitive(val)
+    encoded = json.dumps(effective, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:12]
+
+
+def result_key(row: dict[str, Any]) -> tuple[Any, ...]:
+    """Return the deduplication and resume key for a benchmark result row."""
+    return (
+        *(row.get(name, "ollama" if name == "runtime" else None) for name in RESULT_KEY),
+        str(row.get("config_fingerprint") or ""),
+    )
+
+
 def run_metadata(
     env: dict[str, str],
     config: dict[str, Any],
@@ -455,6 +538,7 @@ def run_metadata(
         "localdive_version": localdive_version(env),
         "system": system_info(),
         "models": preset_models(config, tags),
+        "config_fingerprint": config_fingerprint(config),
     }
 
 
@@ -617,9 +701,7 @@ def perform(
             else:
                 run = use_driver(via, task, world.say(), env, timeout)
             run.seconds = run.seconds or time.monotonic() - started
-            for line in action_lines()[lines:]:
-                with contextlib.suppress(ValueError):
-                    run.actions.append(json.loads(line))
+            run.actions.extend(read_actions(action_lines()[lines:]))
             time.sleep(0.5)
             presses = len(mouse.places) - pressed if mouse.works else None
             with contextlib.suppress(Exception):
@@ -754,10 +836,7 @@ def load(folder: Path) -> list[dict[str, Any]]:
     for line in file.read_text(encoding="utf-8").splitlines():
         if line:
             row = json.loads(line)
-            key = tuple(
-                row.get(name, "ollama" if name == "runtime" else None) for name in RESULT_KEY
-            )
-            rows[key] = row
+            rows[result_key(row)] = row
     return list(rows.values())
 
 
@@ -777,9 +856,11 @@ def report(folders: list[Path]) -> str:
             hardware_parts.extend(
                 str(system[key]) for key in ("cpu", "gpu") if system.get(key)
             )
+            shared = system.get("gpu_memory_type") == "shared"
             if system.get("ram_gb"):
-                hardware_parts.append(f"{system['ram_gb']}GB RAM")
-            if system.get("gpu_memory_gb"):
+                label = "unified memory" if shared else "RAM"
+                hardware_parts.append(f"{system['ram_gb']}GB {label}")
+            if not shared and system.get("gpu_memory_gb"):
                 hardware_parts.append(f"{system['gpu_memory_gb']}GB VRAM")
             hardware = " / ".join(hardware_parts)
             models = row.get("models") or {}
@@ -796,6 +877,9 @@ def report(folders: list[Path]) -> str:
                         f"{row['label']} {row['preset']} {runtime} {row['planner']} {row['via']}",
                         f"({hardware})" if hardware else "",
                         f"[{', '.join(model_labels)}]" if model_labels else "",
+                        f"cfg={row['config_fingerprint']}"
+                        if row.get("config_fingerprint")
+                        else "",
                         f"v{row['localdive_version']}"
                         if row.get("localdive_version")
                         else "",
@@ -967,6 +1051,19 @@ def report(folders: list[Path]) -> str:
     return "\n".join(text) + "\n"
 
 
+def keep_decisions(new: Path, out: Path, row: dict[str, Any]) -> None:
+    """Move the decisions of one task run into OUT/decisions.jsonl, marked with that run."""
+    if not new.exists():
+        return
+    mark = {key: row[key] for key in ("attempt", "task", "run")}
+    with (out / "decisions.jsonl").open("a", encoding="utf-8") as stream:
+        for line in new.read_text(encoding="utf-8").splitlines():
+            # A run that hit the time limit can leave half a line.
+            with contextlib.suppress(ValueError):
+                stream.write(json.dumps({**mark, **json.loads(line)}, ensure_ascii=False) + "\n")
+    new.unlink()
+
+
 def chosen(names: list[str]) -> list[Task]:
     if not names:
         picked = list(TASKS)
@@ -1038,8 +1135,9 @@ def main() -> int:
     out: Path = options.out
     out.mkdir(parents=True, exist_ok=True)
     file = out / "results.jsonl"
+    decisions = out.resolve() / "decisions.new.jsonl"
     finished = {
-        tuple(row.get(name, "ollama" if name == "runtime" else None) for name in RESULT_KEY)
+        result_key(row)
         for row in load(out)
         if row["passed"] is not None and (row["passed"] or not options.rerun_failures)
     }
@@ -1056,21 +1154,27 @@ def main() -> int:
 
     for preset in options.preset:
         for planner in options.planner:
-            changes = {"planner": planner, **json.loads(options.config)}
-            plan = [
-                (run, via, task)
-                for run in range(1, options.runs + 1)
-                for via in options.via
-                for task in tasks
-                if (label, preset, options.runtime, planner, via, task.name, run) not in finished
-                and (task.call is None or via in {"api", "mcp"})
-                and not (via == "api" and task.kind == "approve")
-            ]
-            if not plan:
-                continue
-            benchmark_started = time.monotonic()
-            expected_rows = len(plan)
+            changes = {
+                "planner": planner,
+                **json.loads(options.config),
+                "decision_log": str(decisions),
+            }
             with configured(env, preset, changes) as config:
+                fp = config_fingerprint(config)
+                plan = [
+                    (run, via, task)
+                    for run in range(1, options.runs + 1)
+                    for via in options.via
+                    for task in tasks
+                    if (label, preset, options.runtime, planner, via, task.name, run, fp)
+                    not in finished
+                    and (task.call is None or via in {"api", "mcp"})
+                    and not (via == "api" and task.kind == "approve")
+                ]
+                if not plan:
+                    continue
+                benchmark_started = time.monotonic()
+                expected_rows = len(plan)
                 tags: list[dict[str, Any]] = []
                 if served:
                     tags = ask_server(options.server + "/api/tags")["models"]
@@ -1080,6 +1184,7 @@ def main() -> int:
                 metadata = run_metadata(env, config, tags)
                 if not options.no_warm_up:
                     warm_up(env, mouse)
+                decisions.unlink(missing_ok=True)
                 for run, via, task in plan:
                     if options.budget and time.monotonic() - started > options.budget:
                         print("time budget used, start again to continue")
@@ -1093,7 +1198,10 @@ def main() -> int:
                         encoded = json.dumps(arguments, ensure_ascii=False, sort_keys=True)
                         request = f"{action} {encoded}"
                     row["request"] = request
+                    # A repeated run has the same key, so its decisions need a mark of their own.
+                    row["attempt"] = uuid.uuid4().hex
                     row |= perform(task, via, env, options.timeout, mouse, picture)
+                    keep_decisions(decisions, out, row)
                     row["expected_rows"] = expected_rows
                     row["benchmark_elapsed_seconds"] = round(
                         time.monotonic() - benchmark_started, 1

@@ -1,11 +1,13 @@
+from __future__ import annotations
+
 import math
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
-import numpy as np
-from PIL import Image
-
 if TYPE_CHECKING:
+    import numpy as np
+    from PIL import Image
+
     from localdive.perception.windows import Window
 
 
@@ -71,7 +73,7 @@ class Screen(Protocol):
 
 
 class Grounder(Protocol):
-    def locate(self, shot: Shot, target: str, window: "Window | None" = None) -> Point:
+    def locate(self, shot: Shot, target: str, window: Window | None = None) -> Point:
         """Find target on the screen. A control that is hard to see is looked for in window."""
         ...
 
@@ -121,6 +123,14 @@ class TTS(Protocol):
     def speak(self, text: str) -> None: ...
 
     def stop(self) -> None: ...
+
+
+@dataclass(frozen=True)
+class Bar:
+    """Where the bar is, in the units of the mouse. Its window is larger than what it shows."""
+
+    window: tuple[int, int, int, int]
+    parts: tuple[tuple[int, int, int, int], ...]
 
 
 class Overlay(Protocol):

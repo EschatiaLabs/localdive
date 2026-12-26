@@ -9,6 +9,7 @@ import pytest
 from PIL import Image
 
 from fake_desktop import Clock, Desktop, Pane
+from localdive.agent.commands import Command
 from localdive.agent.executor import StepResult
 from localdive.agent.loop import AgentLoop, parse_json_calls
 from localdive.agent.scope import ScopedWindows
@@ -158,6 +159,7 @@ def make_loop(
     max_side: int = 1280,
     screen: FakeScreen | None = None,
     windows: Any = None,
+    executor: Any = None,
 ) -> tuple[AgentLoop, RecordingActuator, FakeScreen]:
     actuator = RecordingActuator()
     screen = screen or FakeScreen()
@@ -174,8 +176,25 @@ def make_loop(
         windows=cast(Any, windows or FakeWindows()),
         log_path=log_path,
         max_side=max_side,
+        executor=executor,
     )
     return loop, actuator, screen
+
+
+class FakeExecutor:
+    """Records executor commands without a real desktop."""
+
+    def __init__(self) -> None:
+        self.step = 0
+        self.calls: list[Any] = []
+
+    def run(self, command: Any) -> StepResult:
+        self.calls.append(command)
+        return StepResult(True, f"Did {command.action}.", changed=True)
+
+    def click_on(self, target: str, button: str = "left", double: bool = False) -> StepResult:
+        self.calls.append(("click", target, button, double))
+        return StepResult(True, f"Clicked {target}.", changed=True)
 
 
 def test_three_step_task_uses_one_capture_per_step(tmp_path: Path) -> None:
@@ -187,7 +206,10 @@ def test_three_step_task_uses_one_capture_per_step(tmp_path: Path) -> None:
         ]
     )
     log_path = tmp_path / "actions.jsonl"
-    loop, actuator, screen = make_loop(brain, log_path=log_path)
+    events: list[dict[str, Any]] = []
+    bus = EventBus()
+    bus.on("action", lambda **data: events.append(data))
+    loop, actuator, screen = make_loop(brain, bus=bus, log_path=log_path)
 
     result = loop.run("Test the app")
 
@@ -199,6 +221,9 @@ def test_three_step_task_uses_one_capture_per_step(tmp_path: Path) -> None:
     logged = log_path.read_text()
     assert "hello" not in logged
     assert "[text omitted]" in logged
+    published = json.dumps(events)
+    assert "hello" not in published
+    assert "[text omitted]" in published
 
 
 def test_loop_captures_the_monitor_of_the_active_window() -> None:
@@ -306,6 +331,135 @@ def test_a_no_ends_the_task_without_clicking() -> None:
     assert actuator.events == []
     assert replies == [False]
     assert "Allow click?" in overlay.prompts[0]
+
+
+class ChangingScreen(FakeScreen):
+    """A screen whose color can change while a question is open."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.color = "white"
+
+    def capture(self, monitor: int | None = None) -> Shot:
+        self.captures += 1
+        return Shot(Image.new("RGB", (100, 100), self.color), 1, (0, 0), 1.0)
+
+
+class AskingOverlay(FakeOverlay):
+    """Runs something while the question is open, like a person who waits."""
+
+    def __init__(self, answers: list[bool], meanwhile: Any) -> None:
+        super().__init__(answers)
+        self.meanwhile = meanwhile
+
+    def ask_confirm(self, prompt: str) -> bool:
+        self.meanwhile(len(self.prompts))
+        return super().ask_confirm(prompt)
+
+
+def test_a_changed_screen_after_a_yes_asks_again_and_never_clicks_on_the_old_yes() -> None:
+    screen = ChangingScreen()
+    overlay = AskingOverlay(
+        [True, False], lambda number: setattr(screen, "color", "black") if number == 0 else None
+    )
+    bus = EventBus()
+    logged: list[str] = []
+    bus.on("action", lambda **data: logged.append(data["status"]))
+    brain = FakeBrain([native("click", {"target": "Send"}), native("done", {"summary": "Sent"})])
+    loop, actuator, _ = make_loop(brain, overlay=overlay, bus=bus, screen=screen)
+
+    result = loop.run("Click Send")
+
+    assert (result.ok, result.code) == (False, "declined")
+    assert actuator.events == []
+    assert len(overlay.prompts) == 2
+    assert "approval_dropped" in logged
+
+
+def test_a_new_window_after_a_yes_asks_again_in_the_llm_path() -> None:
+    class Switching(FakeWindows):
+        title = "Editor"
+
+        def target(self) -> Window | None:
+            return Window(7, title=self.title, app="TestApp", box=(0, 0, 400, 300))
+
+    windows = Switching()
+    overlay = AskingOverlay(
+        [True, False], lambda number: setattr(windows, "title", "Bank") if number == 0 else None
+    )
+    brain = FakeBrain([native("click", {"target": "Send"}), native("done", {"summary": "Sent"})])
+    loop, actuator, _ = make_loop(brain, overlay=overlay, windows=windows)
+
+    result = loop.run("Click Send")
+
+    assert (result.ok, result.code) == (False, "declined")
+    assert actuator.events == []
+    assert len(overlay.prompts) == 2
+
+
+def test_a_yes_on_an_unchanged_screen_clicks_once_in_the_llm_path() -> None:
+    screen = ChangingScreen()
+    overlay = AskingOverlay([True], lambda number: None)
+    brain = FakeBrain([native("click", {"target": "Send"}), native("done", {"summary": "Sent"})])
+    loop, actuator, _ = make_loop(brain, overlay=overlay, screen=screen)
+
+    assert loop.run("Click Send").ok
+    assert len(overlay.prompts) == 1
+    assert actuator.events == [("click", 10, 20, "left", False)]
+
+
+def test_a_screen_that_keeps_changing_never_clicks_in_the_llm_path() -> None:
+    screen = ChangingScreen()
+    colors = iter(["black", "red", "blue", "green"])
+    overlay = AskingOverlay([True, True], lambda number: setattr(screen, "color", next(colors)))
+    brain = FakeBrain([native("click", {"target": "Send"}), native("done", {"summary": "Sent"})])
+    loop, actuator, _ = make_loop(brain, overlay=overlay, screen=screen)
+
+    result = loop.run("Click Send")
+
+    assert not result.ok
+    assert actuator.events == []
+    assert len(overlay.prompts) == 2
+
+
+def test_a_screen_that_changes_while_the_eyes_look_after_a_yes_is_never_clicked() -> None:
+    """The grounder is a model call of seconds. The yes must hold after it, right before input."""
+    screen = ChangingScreen()
+
+    class SlowEyes(FakeGrounder):
+        def locate(self, shot: Shot, target: str, window: Window | None = None) -> Point:
+            screen.color = "black"
+            return super().locate(shot, target, window)
+
+    overlay = AskingOverlay([True], lambda number: None)
+    brain = FakeBrain([native("click", {"target": "Send"}), native("done", {"summary": "Sent"})])
+    loop, actuator, _ = make_loop(brain, overlay=overlay, screen=screen, grounder=SlowEyes())
+
+    result = loop.run("Click Send")
+
+    assert (result.ok, result.code) == (False, "unverified")
+    assert actuator.events == []
+
+
+class PlayingScreen(FakeScreen):
+    """A video in a corner of the window, 5 percent of it, with another frame each time."""
+
+    def capture(self, monitor: int | None = None) -> Shot:
+        self.captures += 1
+        image = Image.new("RGB", (100, 100), "white")
+        color = (40 + self.captures * 37 % 200, 0, 0)
+        image.paste(color, (70, 70, 90, 95))
+        return Shot(image, 1, (0, 0), 1.0)
+
+
+def test_a_video_in_the_window_does_not_take_the_yes_away_in_the_llm_path() -> None:
+    overlay = AskingOverlay([True], lambda number: None)
+    brain = FakeBrain([native("click", {"target": "Send"}), native("done", {"summary": "Sent"})])
+    loop, actuator, _ = make_loop(brain, overlay=overlay, screen=PlayingScreen())
+
+    assert loop.run("Click Send").ok
+    assert len(overlay.prompts) == 1
+    assert actuator.events == [("click", 10, 20, "left", False)]
 
 
 def test_stop_event_mid_task() -> None:
@@ -449,6 +603,38 @@ def test_show_me_registry_and_json_fallback() -> None:
     assert calls[0].arguments == {"target": "Save", "note": "Here"}
 
 
+def test_the_same_action_shares_a_fingerprint_across_shapes() -> None:
+    from localdive.agent.loop import _fingerprint
+
+    assert _fingerprint("click", {"target": "OK"}) == _fingerprint(
+        "click", {"target": " ok ", "button": "left", "double": False}
+    )
+    assert _fingerprint("type_text", {"text": "ha", "target": "Answer"}) == _fingerprint(
+        "type_text", {"text": "ha", "target": " answer ", "enter": False}
+    )
+    assert _fingerprint("type_text", {"text": "a  b"}) != _fingerprint(
+        "type_text", {"text": "a b"}
+    )
+    assert _fingerprint("type_text", {"text": "ha"}) != _fingerprint(
+        "type_text", {"text": "ha", "enter": True}
+    )
+    assert _fingerprint("point", {"target": "Save", "note": "one"}) == _fingerprint(
+        "point", {"target": "save", "note": "the same one"}
+    )
+    assert _fingerprint("click", {"target": "OK"}) != _fingerprint(
+        "click", {"target": "OK", "double": True}
+    )
+    assert _fingerprint("scroll", {"direction": "down"}) != _fingerprint(
+        "scroll", {"direction": "up"}
+    )
+    assert _fingerprint("type_text", {"text": "ha"}) != _fingerprint(
+        "type_text", {"text": "ho"}
+    )
+    assert _fingerprint("open", {"what": "/tmp/Report"}) != _fingerprint(
+        "open", {"what": "/tmp/report"}
+    )
+
+
 @pytest.mark.parametrize("native_tools", [False, True])
 def test_repeated_type_plan_requires_a_fresh_observation(native_tools: bool) -> None:
     actions = [
@@ -505,6 +691,302 @@ def test_typing_can_repeat_after_a_fresh_observation() -> None:
     assert result.ok
     assert actuator.events == [("type", "ha"), ("type", "ha")]
     assert screen.captures == 3
+
+
+def test_a_repeated_executor_call_waits_and_looks_again() -> None:
+    brain = FakeBrain(
+        [
+            native("type_text", {"target": "City", "text": "Ada"}),
+            native("type_text", {"target": "City", "text": "Ada"}),
+            native("done", {"summary": "Typed Ada"}),
+        ]
+    )
+    executor = FakeExecutor()
+    loop, _, screen = make_loop(brain, executor=executor)
+    waits: list[float] = []
+    loop._sleep = waits.append
+
+    result = loop.run("Type Ada into City")
+
+    assert result.ok
+    assert len(executor.calls) == 1
+    assert waits == [2.0]
+    assert screen.captures == 3
+
+
+def test_a_repeated_action_in_a_new_shape_waits_and_looks_again() -> None:
+    brain = FakeBrain(
+        [
+            native("click", {"target": "OK"}),
+            native("click", {"target": "  ok ", "button": "left", "double": False}),
+            native("done", {"summary": "Clicked OK"}),
+        ]
+    )
+    executor = FakeExecutor()
+    loop, _, screen = make_loop(brain, executor=executor)
+    waits: list[float] = []
+    loop._sleep = waits.append
+
+    result = loop.run("Click OK")
+
+    assert result.ok
+    assert len(executor.calls) == 1
+    assert waits == [2.0]
+    assert screen.captures == 3
+
+
+@pytest.mark.parametrize("code", ["not_found", "unverified", "error"])
+def test_an_executor_miss_goes_back_to_the_model(code: str) -> None:
+    class MissOnce(FakeExecutor):
+        def click_on(
+            self, target: str, button: str = "left", double: bool = False
+        ) -> StepResult:
+            self.calls.append(("click", target, button, double))
+            if len(self.calls) == 1:
+                return StepResult(
+                    False,
+                    "The first action missed.",
+                    error="The first action missed.",
+                    code=code,
+                    reason="The target was not ready.",
+                )
+            return StepResult(True, f"Clicked {target}.", changed=True)
+
+    brain = FakeBrain(
+        [
+            native("click", {"target": "Missing"}),
+            native("click", {"target": "OK"}),
+            native("done", {"summary": "Recovered"}),
+        ]
+    )
+    brain.vision = False
+    executor = MissOnce()
+    loop, _, _ = make_loop(brain, executor=executor)
+
+    result = loop.run("Finish the task")
+
+    assert result.ok
+    assert [call[1] for call in executor.calls] == ["Missing", "OK"]
+    assert "FAILED: click" in brain.calls[1][0][-1]["content"]
+    assert "The target was not ready" in brain.calls[1][0][-1]["content"]
+
+
+def test_a_failed_type_omits_its_text_from_recovery_context() -> None:
+    secret = "private-value-941"
+
+    class MissingType(FakeExecutor):
+        def run(self, command: Any) -> StepResult:
+            self.calls.append(command)
+            if command.action == "type":
+                return StepResult(
+                    False,
+                    "The text did not arrive.",
+                    error="The text did not arrive.",
+                    code="unverified",
+                )
+            return StepResult(True, f"Did {command.action}.", changed=True)
+
+    brain = FakeBrain(
+        [
+            native("type_text", {"target": "Password", "text": secret}),
+            native("click", {"target": "Cancel"}),
+            native("done", {"summary": "Cancelled"}),
+        ]
+    )
+    brain.vision = False
+    errors: list[str] = []
+    bus = EventBus()
+    bus.on("error", lambda **data: errors.append(data["error"]))
+    loop, _, _ = make_loop(brain, bus=bus, executor=MissingType())
+
+    result = loop.run("Clear the form")
+
+    assert result.ok
+    prompt = brain.calls[1][0][-1]["content"]
+    assert secret not in prompt
+    assert "[text omitted]" in prompt
+    assert all(secret not in error for error in errors)
+
+
+def test_an_executor_decline_still_ends_the_task() -> None:
+    class Declining(FakeExecutor):
+        def click_on(
+            self, target: str, button: str = "left", double: bool = False
+        ) -> StepResult:
+            self.calls.append(("click", target, button, double))
+            return StepResult(False, "Declined.", error="Declined.", code="declined")
+
+    brain = FakeBrain(
+        [
+            native("click", {"target": "Send"}),
+            native("click", {"target": "Send again"}),
+        ]
+    )
+    executor = Declining()
+    loop, _, _ = make_loop(brain, executor=executor)
+
+    result = loop.run("Send the message")
+
+    assert (result.ok, result.code) == (False, "declined")
+    assert len(brain.calls) == 1
+    assert len(executor.calls) == 1
+
+
+def test_a_stopped_handover_does_not_start_the_model_loop() -> None:
+    brain = FakeBrain(
+        [
+            native("click", {"target": "OK"}),
+            native("done", {"summary": "Clicked OK"}),
+        ]
+    )
+    stop = KillSwitch()
+    stop.stop()
+    executor = FakeExecutor()
+    loop, _, _ = make_loop(brain, stop=stop, executor=executor)
+
+    result = loop.run("Click OK", prior_attempts=[])
+
+    assert (result.ok, result.code) == (False, "stopped")
+    assert brain.calls == []
+    assert executor.calls == []
+
+
+def test_handover_does_not_repeat_typed_text_with_enter() -> None:
+    brain = FakeBrain(
+        [
+            native(
+                "type_text",
+                {"target": "Search", "text": "localdive", "enter": True},
+            ),
+            native("done", {"summary": "The search is open"}),
+        ]
+    )
+    executor = FakeExecutor()
+    loop, _, _ = make_loop(brain, executor=executor)
+
+    result = loop.run(
+        "Search for localdive",
+        prior_attempts=[Command("type", "Search", text="localdive")],
+        prior_proven=True,
+    )
+
+    assert result.ok
+    assert executor.calls == []
+
+
+def test_drag_between_maps_the_screenshot_grid_through_the_executor() -> None:
+    class Dragging(FakeExecutor):
+        def drag_between(
+            self, start: tuple[int, int], end: tuple[int, int]
+        ) -> StepResult:
+            self.calls.append(("drag_between", start, end))
+            return StepResult(True, "Dragged between the points.", changed=True)
+
+    brain = FakeBrain(
+        [
+            native(
+                "drag_between",
+                {"from_x": 100, "from_y": 200, "to_x": 900, "to_y": 800},
+            ),
+            native("done", {"summary": "Drew the line"}),
+        ]
+    )
+    executor = Dragging()
+    loop, _, _ = make_loop(brain, executor=executor)
+
+    result = loop.run("Draw a line")
+
+    assert result.ok
+    assert executor.calls == [("drag_between", (10, 20), (90, 80))]
+
+
+@pytest.mark.parametrize(
+    ("code", "fix"),
+    [
+        ("not_found", ""),
+        ("needs_user", 'Say it more exactly, for example "the second Open".'),
+    ],
+)
+def test_executor_misses_have_a_fixed_task_cap(code: str, fix: str) -> None:
+    class Missing(FakeExecutor):
+        def click_on(
+            self, target: str, button: str = "left", double: bool = False
+        ) -> StepResult:
+            self.calls.append(("click", target, button, double))
+            return StepResult(False, "Missing.", error="Missing.", code=code, fix=fix)
+
+    brain = FakeBrain([native("click", {"target": f"Missing {number}"}) for number in range(6)])
+    executor = Missing()
+    loop, _, _ = make_loop(brain, executor=executor)
+
+    result = loop.run("Find a control")
+
+    assert (result.ok, result.code) == (False, code)
+    assert len(executor.calls) == 4
+    assert len(brain.calls) == 4
+
+
+def test_an_ambiguous_executor_target_returns_its_fix_to_the_model() -> None:
+    class AmbiguousOnce(FakeExecutor):
+        def click_on(
+            self, target: str, button: str = "left", double: bool = False
+        ) -> StepResult:
+            self.calls.append(("click", target, button, double))
+            if len(self.calls) == 1:
+                return StepResult(
+                    False,
+                    "There are 2 controls named Open, so I did not choose one.",
+                    error="There are 2 controls named Open, so I did not choose one.",
+                    code="needs_user",
+                    reason="The request does not say which one.",
+                    fix='Say it more exactly, for example "the second Open".',
+                )
+            return StepResult(True, f"Clicked {target}.", changed=True)
+
+    brain = FakeBrain(
+        [
+            native("click", {"target": "Open"}),
+            native("click", {"target": "the second Open"}),
+            native("done", {"summary": "Opened the second item"}),
+        ]
+    )
+    brain.vision = False
+    executor = AmbiguousOnce()
+    loop, _, _ = make_loop(brain, executor=executor)
+
+    result = loop.run("Open the right item")
+
+    assert result.ok
+    prompt = brain.calls[1][0][-1]["content"]
+    assert 'Say it more exactly, for example "the second Open".' in prompt
+    assert "These calls already failed" in prompt
+    assert 'click {"target": "Open"}' in prompt
+
+
+def test_a_failed_executor_call_uses_the_existing_repeat_stop() -> None:
+    class Ambiguous(FakeExecutor):
+        def click_on(
+            self, target: str, button: str = "left", double: bool = False
+        ) -> StepResult:
+            self.calls.append(("click", target, button, double))
+            return StepResult(
+                False,
+                "There are 2 controls named Open, so I did not choose one.",
+                error="There are 2 controls named Open, so I did not choose one.",
+                code="needs_user",
+                fix='Say it more exactly, for example "the second Open".',
+            )
+
+    brain = FakeBrain([native("click", {"target": "Open"}) for _ in range(6)])
+    executor = Ambiguous()
+    loop, _, _ = make_loop(brain, executor=executor)
+
+    result = loop.run("Open the right item")
+
+    assert (result.ok, result.code) == (False, "unverified")
+    assert len(executor.calls) == 1
+    assert len(brain.calls) == 5
+    assert "before repeating click" in result.reason
 
 
 def test_typing_failure_reobserves_before_another_planned_attempt(
@@ -661,3 +1143,17 @@ def test_time_budget_stops_the_language_model_loop(monkeypatch: pytest.MonkeyPat
     assert (result.ok, result.code, result.steps) == (False, "limit", 3)
     assert result.summary == "Reached the 10-second limit"
     assert "max_seconds" in result.fix
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments"),
+    [
+        ("scroll", {"direction": "down", "amount": [5]}),
+        ("wait", {"seconds": {"value": 1}}),
+        ("press_keys", {"keys": 5}),
+    ],
+)
+def test_malformed_arguments_still_get_a_fingerprint(name: str, arguments: dict) -> None:
+    from localdive.agent.loop import _fingerprint
+
+    assert _fingerprint(name, arguments) in {_fingerprint(name, dict(arguments))}

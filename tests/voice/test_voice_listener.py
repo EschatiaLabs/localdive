@@ -3,6 +3,7 @@ from __future__ import annotations
 import queue
 import time
 from collections.abc import Callable
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -267,3 +268,179 @@ def test_a_microphone_without_sound_is_reported(microphone: type[FakeMicrophone]
         assert microphone.made[0].opens >= 2
     finally:
         listener.close()
+
+
+def test_listener_reports_sustained_digital_silence_once_and_clears_on_audio(
+    microphone: type[FakeMicrophone],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(listener_module, "_DEVICE_TIMEOUT", 5.0)
+    events: queue.SimpleQueue = queue.SimpleQueue()
+    listener = make_listener(events)
+    device = microphone.made[0]
+    try:
+        # 110 blocks at 512 samples / 16 kHz = 3.52 s (> 3.0 s threshold).
+        for _ in range(110):
+            device.on_block(np.zeros(BLOCK, dtype=np.float32))
+        assert events.get(timeout=1) == ("mic.silent", True)
+        assert listener.silent_mic is True
+        # Extra silent blocks must not emit duplicate warnings.
+        for _ in range(40):
+            device.on_block(np.zeros(BLOCK, dtype=np.float32))
+        with pytest.raises(queue.Empty):
+            events.get(timeout=0.05)
+
+        # Normal low-level analog noise floor (above 1e-6, below speech) clears silent state once.
+        device.on_block(np.full(BLOCK, 1e-4, dtype=np.float32))
+        assert events.get(timeout=1) == ("mic.silent", False)
+        assert listener.silent_mic is False
+        device.on_block(np.full(BLOCK, 1e-4, dtype=np.float32))
+        with pytest.raises(queue.Empty):
+            events.get(timeout=0.05)
+    finally:
+        listener.close()
+
+
+def test_listener_does_not_flag_ambient_noise_as_silent(
+    microphone: type[FakeMicrophone],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(listener_module, "_DEVICE_TIMEOUT", 5.0)
+    events: queue.SimpleQueue = queue.SimpleQueue()
+    listener = make_listener(events)
+    device = microphone.made[0]
+    try:
+        # 4.0 s of quiet analog noise floor (5e-5 > 1e-6) must never trigger mic.silent.
+        for _ in range(130):
+            device.on_block(np.full(BLOCK, 5e-5, dtype=np.float32))
+        with pytest.raises(queue.Empty):
+            events.get(timeout=0.05)
+        assert listener.silent_mic is False
+    finally:
+        listener.close()
+
+
+def test_listener_resets_silence_accumulator_on_mute_and_revive(
+    microphone: type[FakeMicrophone],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(listener_module, "_DEVICE_TIMEOUT", 5.0)
+    events: queue.SimpleQueue = queue.SimpleQueue()
+    listener = make_listener(events)
+    device = microphone.made[0]
+    try:
+        # 2.5 s of silence (< 3.0 s), then mute, then extra zeros while muted, then unmute.
+        for _ in range(78):
+            device.on_block(np.zeros(BLOCK, dtype=np.float32))
+        listener.mute(True)
+        deadline = time.monotonic() + 1
+        while device.is_open and time.monotonic() < deadline:
+            time.sleep(0.005)
+        for _ in range(120):
+            device.on_block(np.zeros(BLOCK, dtype=np.float32))
+        listener.mute(False)
+        while not device.is_open and time.monotonic() < deadline:
+            time.sleep(0.005)
+        # Only 2.0 s after unmuting must not carry over pre-mute silence.
+        for _ in range(62):
+            device.on_block(np.zeros(BLOCK, dtype=np.float32))
+        with pytest.raises(queue.Empty):
+            events.get(timeout=0.05)
+        assert listener.silent_mic is False
+
+        # Another 1.5 s crosses 3.0 s and fires mic.silent(True).
+        for _ in range(48):
+            device.on_block(np.zeros(BLOCK, dtype=np.float32))
+        assert events.get(timeout=1) == ("mic.silent", True)
+
+        # Lower timeout so _revive() runs, clears silent_mic, and resets the accumulator.
+        monkeypatch.setattr(listener_module, "_DEVICE_TIMEOUT", 0.05)
+        # Nudge queue so _run() picks up the shorter timeout immediately.
+        device.on_block(np.zeros(BLOCK, dtype=np.float32))
+        assert events.get(timeout=1) == ("mic.silent", False)
+        assert listener.silent_mic is False
+        # One zero block after revive must not immediately re-trigger.
+        monkeypatch.setattr(listener_module, "_DEVICE_TIMEOUT", 5.0)
+        device.on_block(np.zeros(BLOCK, dtype=np.float32))
+        with pytest.raises(queue.Empty):
+            events.get(timeout=0.05)
+    finally:
+        listener.close()
+
+
+def test_native_input_reports_silence_and_recovery(
+    microphone: type[FakeMicrophone],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(listener_module, "_DEVICE_TIMEOUT", 5.0)
+    events: queue.SimpleQueue = queue.SimpleQueue()
+    native = Mock()
+    listener = Listener(
+        Mock(), lambda kind, value: events.put((kind, value)), EchoFilter(), native=native
+    )
+    try:
+        receive = native.open_input.call_args.args[0]
+        for _ in range(int(listener_module.SILENT_SECONDS * SECOND) + 1):
+            receive(np.zeros(BLOCK, dtype=np.float32))
+        assert events.get(timeout=1) == ("mic.silent", True)
+        receive(np.full(BLOCK, 0.1, dtype=np.float32))
+        assert events.get(timeout=1) == ("mic.silent", False)
+    finally:
+        listener.close()
+
+
+def test_native_input_bypasses_echo_and_recovers_on_device_loss(
+    microphone: type[FakeMicrophone],
+) -> None:
+    events = queue.SimpleQueue()
+    native = Mock()
+    native.open_input.side_effect = [True, False]
+    echo = Mock(wraps=EchoFilter())
+    sentences = Mock()
+    sentences.feed.side_effect = events.put
+    listener = Listener(sentences, Mock(), echo, native=native)
+    try:
+        device = microphone.made[0]
+        assert not device.is_open
+        frame = np.full(BLOCK, 0.1, dtype=np.float32)
+        native.open_input.call_args.args[0](frame)
+        assert events.get(timeout=1) is frame
+        echo.reference.assert_not_called()
+        echo.clean.assert_not_called()
+        # The tap goes quiet. Reopening it fails on the new device.
+        deadline = time.monotonic() + 1
+        while not device.is_open and time.monotonic() < deadline:
+            time.sleep(0.005)
+        assert device.is_open
+        native.close_input.assert_called_once()
+        device.on_block(frame)
+        assert events.get(timeout=1) is frame
+        echo.clean.assert_called_once()
+    finally:
+        listener.close()
+    assert not device.is_open
+
+
+def test_quiet_residual_cannot_start_speech_over_native_playback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    playing = True
+    ear = Ear(native_playing=lambda: playing)
+    # Replay a VAD false positive, including the loudest residual at about -58 dBFS.
+    monkeypatch.setattr(FakeDetector, "is_speech", lambda self, block: True)
+    ear.say(0.0013, 0.256)
+    assert not ear.of("start")
+    ear.say(0.4, 0.032)
+    assert ear.of("partial") == ["stop"]
+    assert ear.recognizer.utterances[0].blocks == 9
+
+    ear.sentences.reset()
+    playing = False
+    ear.say(0.0013, 0.032)
+    assert len(ear.of("start")) == 2
+
+
+def test_native_playback_does_not_gate_the_talk_key() -> None:
+    ear = Ear(native_playing=lambda: True, hands_free=False)
+    ear.sentences.hold(True)
+    assert len(ear.of("start")) == 1

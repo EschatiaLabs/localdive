@@ -1,6 +1,10 @@
 import base64
 import json
+import os
+import subprocess
+import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -11,12 +15,13 @@ from PIL import Image
 from fake_desktop import Clock, Control, Desktop, Pane
 from localdive import api
 from localdive.a11y.types import Snapshot
-from localdive.agent.result import AgentResult, ConfirmationUnavailable
+from localdive.agent.result import AgentResult, CommandFailed, ConfirmationUnavailable
 from localdive.decide.types import Decision, FieldResult
 from localdive.grounding.grounder import MAX_SIDE
 from localdive.interfaces import BrainReply, ModelError, Point, Shot
 from localdive.perception.windows import NoWindows, Window
 from localdive.providers import OllamaBrain
+from localdive.safety import question
 from localdive.voice.setup import VoiceUnavailable
 
 
@@ -223,11 +228,30 @@ def test_locate_touches_nothing_and_tells_where_it_looked(
         "box": (70, 70, 140, 36),
         "note": "OK",
         "how": "accessibility",
+        "cached": False,
     }
     assert (missing["ok"], missing["found"], missing["code"]) == (False, False, "not_found")
     assert [(data["target"], data["point"].found) for data in points][0] == ("OK", True)
     assert not any(data["point"].found for data in points[1:])
     assert desk.events == []
+
+
+def test_locate_reports_a_radix_cache_hit_on_a_repeated_lookup(tmp_path: Path) -> None:
+    runtime = api.Runtime(
+        {"action_log": str(tmp_path / "actions.jsonl")},
+        screen=FakeScreen(),
+        grounder=FakeGrounder(),
+        elements=FakeElements(),
+        windows=NO_WINDOWS,
+    )
+    api.use_runtime(runtime)
+
+    first = api.locate("the vision-only control")
+    second = api.locate("the vision-only control")
+
+    assert first["ok"] and second["ok"]
+    assert first["cached"] is False
+    assert second["cached"] is True
 
 
 class FakeVoice:
@@ -335,6 +359,54 @@ def test_risky_action_is_refused_without_confirmation(
     assert declined["code"] == "declined"
     assert declined["error"].startswith("You said no") and "refused" not in declined["error"]
     assert desk.input() == []
+
+
+def test_no_call_can_act_or_answer_while_a_question_waits_for_the_person(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every MCP tool calls one of these functions, so what they cannot do here, no tool can."""
+    desk = desktop_runtime(tmp_path, monkeypatch)
+    asked, answer = threading.Event(), threading.Event()
+    verdict: list[bool] = []
+
+    def person(prompt: str) -> bool:
+        asked.set()
+        assert answer.wait(5)
+        return verdict[0]
+
+    outcome: list[dict[str, Any]] = []
+
+    def first_task() -> None:
+        with api._with_task_confirmer(person):
+            outcome.append(api.click(target="Send"))
+
+    worker = threading.Thread(target=first_task)
+    worker.start()
+    assert asked.wait(5)
+
+    calls = [
+        lambda: api.press_keys(["enter"]),
+        lambda: api.click(target="OK"),
+        lambda: api.click(x=30, y=60),
+        lambda: api.type_text("yes", enter=True),
+        lambda: api.open("Settings"),
+        lambda: api.scroll("down"),
+        lambda: api.run_task("Click OK"),
+    ]
+    results = [call() for call in calls]
+
+    assert [(r["ok"], r["code"]) for r in results] == [(False, "waiting")] * len(calls)
+    assert all("waiting for the person" in r["error"] for r in results)
+    assert desk.input() == []
+    assert worker.is_alive() and outcome == []
+
+    verdict.append(False)
+    answer.set()
+    worker.join(5)
+
+    assert outcome[0]["code"] == "declined"
+    assert desk.input() == []
+    assert api.click(target="OK")["ok"]
 
 
 def test_allow_risky_in_the_configuration_asks_nothing(
@@ -521,6 +593,174 @@ def test_the_language_model_never_repeats_a_proven_action(
     assert not result["ok"] and result["code"] == "unverified"
     assert desk.presses("OK") == 1
     assert "before repeating click" in result["reason"]
+
+
+def test_a_repeated_action_is_caught_even_in_a_new_shape(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class ShapeShifter:
+        vision = False
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def step(self, messages: list[dict], tools: list[dict], **options: Any) -> BrainReply:
+            self.calls += 1
+            if self.calls == 1:
+                arguments: dict[str, Any] = {"target": "OK"}
+            else:
+                # The same click in another shape: other case, spare spaces and
+                # default fields spelled out. A person still calls it repeated.
+                arguments = {"target": "  ok ", "button": "left", "double": False}
+            call = {"name": "click", "arguments": arguments}
+            return BrainReply(tool_calls=[{"function": call}])
+
+    desk = desktop_runtime(tmp_path, monkeypatch, planner="llm")
+    shifter = ShapeShifter()
+    api._get_runtime()._brain = shifter
+
+    result = api.run_task("Finish the current operation")
+
+    assert not result["ok"] and result["code"] == "unverified"
+    assert desk.presses("OK") == 1
+    assert shifter.calls == 5
+    assert "before repeating click" in result["reason"]
+
+
+def test_llm_planner_checks_an_eyes_only_parsed_command_without_repeating_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class CheckThenDone:
+        vision = False
+
+        def __init__(self) -> None:
+            self.prompts: list[str] = []
+
+        def step(self, messages: list[dict], tools: list[dict], **options: Any) -> BrainReply:
+            self.prompts.append(messages[-1]["content"])
+            if len(self.prompts) == 1:
+                call = {"name": "click", "arguments": {"target": "OK"}}
+            else:
+                call = {"name": "done", "arguments": {"summary": "The button was clicked"}}
+            return BrainReply(tool_calls=[{"function": call}])
+
+    desk = desktop_runtime(tmp_path, monkeypatch, planner="llm", tree=False)
+    brain = CheckThenDone()
+    api._get_runtime()._brain = brain
+
+    result = api.run_task("Click OK")
+
+    assert result["ok"]
+    assert desk.presses("OK") == 1
+    assert len(brain.prompts) == 2
+    assert "Fixed commands ran first" in brain.prompts[0]
+    assert "Clicked OK" in brain.prompts[0]
+
+
+def test_llm_handover_does_not_repeat_typed_text_in_its_note(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    secret = "private-value-941"
+
+    class CheckThenDone:
+        vision = False
+
+        def __init__(self) -> None:
+            self.prompts: list[str] = []
+
+        def step(self, messages: list[dict], tools: list[dict], **options: Any) -> BrainReply:
+            self.prompts.append(messages[-1]["content"])
+            call = {"name": "done", "arguments": {"summary": "The text was entered"}}
+            return BrainReply(tool_calls=[{"function": call}])
+
+    desktop_runtime(tmp_path, monkeypatch, planner="llm", tree=False)
+    brain = CheckThenDone()
+    api._get_runtime()._brain = brain
+
+    result = api.run_task(f'Type "{secret}" into Subject')
+
+    assert result["ok"]
+    assert len(brain.prompts) == 1
+    assert brain.prompts[0].count(secret) == 1
+
+
+def test_llm_planner_takes_over_when_a_parsed_command_misses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Recover:
+        vision = False
+
+        def __init__(self) -> None:
+            self.prompts: list[str] = []
+
+        def step(self, messages: list[dict], tools: list[dict], **options: Any) -> BrainReply:
+            self.prompts.append(messages[-1]["content"])
+            name = "click" if len(self.prompts) == 1 else "done"
+            arguments = {"target": "OK"} if name == "click" else {"summary": "Recovered"}
+            return BrainReply(tool_calls=[{"function": {"name": name, "arguments": arguments}}])
+
+    desk = desktop_runtime(tmp_path, monkeypatch, planner="llm")
+    brain = Recover()
+    api._get_runtime()._brain = brain
+
+    result = api.run_task("Click Export")
+
+    assert result["ok"]
+    assert desk.presses("OK") == 1
+    assert "could not find Export" in brain.prompts[0]
+
+
+def test_llm_planner_does_not_repeat_an_unverified_parsed_action(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class ContinueElsewhere:
+        vision = False
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def step(self, messages: list[dict], tools: list[dict], **options: Any) -> BrainReply:
+            self.calls += 1
+            if self.calls == 1:
+                call = {"name": "click", "arguments": {"target": "Idle"}}
+            elif self.calls == 2:
+                call = {"name": "click", "arguments": {"target": "OK"}}
+            else:
+                call = {"name": "done", "arguments": {"summary": "Recovered"}}
+            return BrainReply(tool_calls=[{"function": call}])
+
+    desk = desktop_runtime(tmp_path, monkeypatch, planner="llm")
+    assert desk.active is not None
+    desk.active.button("Idle")
+    api._get_runtime()._brain = ContinueElsewhere()
+
+    result = api.run_task("Click Idle")
+
+    assert result["ok"]
+    assert desk.presses("Idle") == 1
+    assert desk.presses("OK") == 1
+
+
+def test_llm_planner_keeps_the_accessibility_fast_path_model_free(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Uncalled:
+        vision = False
+        calls = 0
+
+        def step(self, messages: list[dict], tools: list[dict], **options: Any) -> BrainReply:
+            self.calls += 1
+            raise AssertionError("The model must not run for a proven plain command")
+
+    desk = desktop_runtime(tmp_path, monkeypatch, planner="llm")
+    brain = Uncalled()
+    api._get_runtime()._brain = brain
+
+    result = api.run_task("Click OK")
+
+    assert result["ok"]
+    assert desk.presses("OK") == 1
+    assert brain.calls == 0
 
 
 class BrokenBrain:
@@ -944,3 +1184,242 @@ def test_a_task_scoped_to_an_app_without_a_window_does_nothing_and_names_it(
         assert "Calculator" in result["summary"]
         assert "Apps with a window now: Editor." in result["fix"]
     assert desk.events == []
+
+
+_PERSON_ASKED_ELSEWHERE = """
+import os
+import sys
+from localdive import api
+from localdive.safety import question
+
+question.user_runtime_dir = lambda *args, **kwargs: sys.argv[1]
+with api._question_open():
+    print("open", flush=True)
+    if sys.stdin.readline().strip() == "die":
+        # Ends with the question still open, as a crash or a kill would.
+        os._exit(1)
+"""
+
+
+# Runs the rest of its command line as a child and waits for it, like the python.exe of a
+# venv on Windows.
+_LAUNCHER = """
+import subprocess
+import sys
+
+sys.exit(subprocess.call(sys.argv[1:], stdin=sys.stdin, stdout=sys.stdout))
+"""
+
+
+def _asking_process(folder: Path, launcher: bool = False) -> "subprocess.Popen[str]":
+    source = str(Path(api.__file__).parents[1])
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([source, os.environ.get("PYTHONPATH", "")])}
+    command = [sys.executable, "-c", _PERSON_ASKED_ELSEWHERE, str(folder)]
+    if launcher:
+        command = [sys.executable, "-c", _LAUNCHER, *command]
+    child = subprocess.Popen(
+        command,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        env=env,
+    )
+    assert child.stdout is not None and child.stdout.readline().strip() == "open"
+    return child
+
+
+def test_a_question_in_another_localdive_process_refuses_input_and_speech_here(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """localdive mcp runs apart from localdive up, and its tools must wait for that question too."""
+    desk = desktop_runtime(tmp_path, monkeypatch)
+    tts = FakeTTS()
+    api._get_runtime().tts = tts
+    child = _asking_process(question.folder())
+    try:
+        results = [
+            api.click(x=30, y=60),
+            api.click(target="OK"),
+            api.press_keys(["enter"]),
+            api.type_text("yes", enter=True),
+            api.run_task("Click OK"),
+            api.say("yes"),
+        ]
+    finally:
+        assert child.stdin is not None
+        child.stdin.write("\n")
+        child.stdin.close()
+        child.wait(10)
+
+    assert [(r["ok"], r["code"]) for r in results] == [(False, "waiting")] * len(results)
+    assert desk.input() == [] and tts.spoken == []
+    assert api.click(target="OK")["ok"]
+    assert api.say("Done")["ok"] and tts.spoken == ["Done"]
+
+
+def test_a_question_is_refused_when_the_cross_process_marker_cannot_be_acquired(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(question, "opened", lambda: False)
+
+    with pytest.raises(CommandFailed) as refused, api._question_open():
+        pytest.fail("an unmarked question must not open")
+
+    assert refused.value.code == "unavailable"
+
+
+def test_a_question_left_by_a_process_that_died_refuses_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    desk = desktop_runtime(tmp_path, monkeypatch)
+    # On Windows sys.executable is a launcher and the interpreter that holds the question runs
+    # as its child, so a kill would leave the question open. The asker ends itself instead.
+    child = _asking_process(question.folder(), launcher=True)
+    assert child.stdin is not None
+    child.stdin.write("die\n")
+    child.stdin.close()
+    assert child.wait(10) == 1
+    # Windows may release the locks of an ended process a moment later.
+    deadline = time.monotonic() + 5
+    while question.open_elsewhere() and time.monotonic() < deadline:
+        time.sleep(0.05)
+
+    assert api.click(target="OK")["ok"]
+    assert desk.input() == [("left", "OK")]
+
+
+class AskingBrain:
+    """Asks the person once, then is done."""
+
+    vision = False
+
+    def __init__(self) -> None:
+        self.turns = 0
+
+    def step(self, messages: list[dict], tools: list[dict], **options: Any) -> BrainReply:
+        self.turns += 1
+        if self.turns == 1:
+            call = {"name": "ask_user", "arguments": {"question": "Is this the right file?"}}
+        else:
+            call = {"name": "done", "arguments": {"summary": "Finished"}}
+        return BrainReply(tool_calls=[{"function": call}])
+
+
+class QuestionOverlay:
+    """The overlay of localdive up. While its question is open, it tries to act once more."""
+
+    def __init__(self) -> None:
+        self.while_open: list[dict[str, Any]] = []
+
+    def ask_confirm(self, prompt: str) -> bool:
+        self.while_open.append(api.press_keys(["enter"]))
+        return False
+
+    def __getattr__(self, name: str) -> Any:
+        return lambda *args, **kwargs: None
+
+
+@pytest.mark.parametrize("planner", ["decision", "llm"])
+def test_a_question_the_loop_asks_in_the_overlay_refuses_other_input(
+    tmp_path: Path, planner: str
+) -> None:
+    runtime = task_runtime(
+        tmp_path, brain=AskingBrain(), decider=FixedDecider("ask"), config={"planner": planner}
+    )
+    overlay = QuestionOverlay()
+    api.attach_overlay(overlay)  # type: ignore[arg-type]
+
+    api.run_task("Get the report ready", max_steps=2)
+
+    assert overlay.while_open
+    assert [(r["ok"], r["code"]) for r in overlay.while_open] == [(False, "waiting")] * len(
+        overlay.while_open
+    )
+    assert runtime.get_actuator().events == []  # type: ignore[attr-defined]
+
+
+def test_input_that_was_already_on_its_way_stops_at_the_next_press_once_a_question_opens(
+    tmp_path: Path,
+) -> None:
+    """The check at the start of a call is not enough: a question can open while it presses."""
+
+    class Keys:
+        keys = {"enter", "ctrl"}
+
+        def __init__(self) -> None:
+            self.events: list[tuple[Any, ...]] = []
+
+        def position(self) -> tuple[int, int]:
+            return (0, 0)
+
+        def __getattr__(self, name: str) -> Any:
+            return lambda *values: self.events.append((name, *values))
+
+    keys = Keys()
+    runtime = task_runtime(tmp_path)
+    runtime._actuator = None
+    runtime.config["cursor_speed"] = 0
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("localdive.actions.input.make_backend", lambda: keys)
+        actuator = runtime.get_actuator()
+    opened, answered = threading.Event(), threading.Event()
+
+    def person() -> None:
+        with api._question_open():
+            opened.set()
+            answered.wait(5)
+
+    asker = threading.Thread(target=person)
+
+    def between_keys(seconds: float) -> None:
+        if not asker.is_alive() and not opened.is_set():
+            asker.start()
+            assert opened.wait(5)
+
+    actuator._sleep = between_keys  # type: ignore[attr-defined]
+    try:
+        with pytest.raises(CommandFailed) as refused:
+            actuator.press_keys(["ctrl", "enter"])
+        with pytest.raises(CommandFailed):
+            actuator.type_text("yes")
+    finally:
+        answered.set()
+        asker.join(5)
+
+    assert refused.value.code == "waiting"
+    # ctrl went down before the question, and was let go; enter never went down.
+    assert keys.events == [("key_down", "ctrl"), ("key_up", "ctrl")]
+    actuator.press_keys(["enter"])
+    assert keys.events[-2:] == [("key_down", "enter"), ("key_up", "enter")]
+
+
+def test_task_replays_provider_replies_on_mock_desktop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from localdive.decide import make_decider
+    from localdive.providers import make_brain
+    from model_http_fixture import ReplayFixture
+
+    settings = {"runtime": "ollama", "model": "test:1b", "base_url": "http://synthetic.invalid"}
+    cassette = Path(__file__).parent / "fixtures" / "decide" / "mock_desktop_http_replay.json"
+    transport = ReplayFixture(cassette.read_text(encoding="utf-8"), compare_png_pixels=True)
+    desk = desktop_runtime(tmp_path, monkeypatch)
+    runtime = api._get_runtime()
+    runtime._brain = make_brain(settings, transport=transport)
+    runtime._decider = make_decider(settings, transport=transport)
+
+    result = api.run_task("Finish the current operation")
+
+    # Only the visual reply needs a stable screenshot. Keep the desktop click above intact.
+    def fixed_capture(monitor=None):
+        return Shot(Image.new("RGB", (800, 600), "#204060"), 1, (0, 0), 1.0)
+
+    monkeypatch.setattr(desk, "capture", fixed_capture)
+    answered = api.run_task("What is open?", mode="auto")
+
+    assert result["ok"], result
+    assert result["summary"] == "Clicked OK."
+    assert desk.presses("OK") == 1
+    assert answered["summary"] == "A short reply"
+    assert desk.presses("Send") == 0
+    transport.verify_consumed()

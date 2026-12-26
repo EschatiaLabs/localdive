@@ -30,6 +30,7 @@ _USER_FOLDERS = (
     ("localdive.config", "user_config_dir", "config", str),
     ("localdive.hotkeys", "user_data_dir", "data", str),
     ("localdive.report", "user_data_dir", "data", str),
+    ("localdive.safety.question", "user_runtime_dir", "runtime", str),
     ("localdive.session.instance", "user_state_path", "state", Path),
     ("localdive.voice.models", "user_cache_dir", "cache", str),
 )
@@ -78,9 +79,14 @@ def _blocked_screen(*_: object, **__: object) -> None:
     raise RuntimeError(_REAL_DESKTOP_NOTE)
 
 
+def _blocked_input(*_: object, **__: object) -> None:
+    # Not a RuntimeError: a task reports those as a failed step, and the test would still pass.
+    pytest.fail(f"The real mouse or keyboard. {_REAL_DESKTOP_NOTE}")
+
+
 @pytest.fixture(autouse=True)
 def _no_real_desktop(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A test that reaches the real windows or the real screen capture fails at once.
+    """A test that reaches the real windows, screen capture, mouse or keyboard fails at once.
 
     Only the desktop tests may do that, and they are selected instead: with LOCALDIVE_DESKTOP=1,
     or under tests/integration where the x11 job runs them against a real X server.
@@ -90,3 +96,4 @@ def _no_real_desktop(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyP
     monkeypatch.setattr("localdive.perception.windows._platform_windows", _BlockedWindows)
     monkeypatch.setattr(mss, "mss", _blocked_screen)
     monkeypatch.setattr(mss, "MSS", _blocked_screen)
+    monkeypatch.setattr("localdive.actions.input.make_backend", _blocked_input)

@@ -7,7 +7,9 @@ This roadmap records planned phases and dependencies. Items move only after thei
 - Local brain and grounding through OpenAI-compatible endpoints.
 - Do and Show me modes with risk confirmation and dry-run previews.
 - Windows, macOS and Linux X11 capture and input.
-- Local STT, TTS, VAD and push-to-talk components.
+- Accessibility-tree perception through UI Automation on Windows, AX on macOS and AT-SPI on Linux, with screenshot grounding as the fallback.
+- Task scopes for a selected app (`--app`) and a time budget (`--max-seconds`).
+- Local STT, TTS and VAD components, with always-listening as the default mode and push-to-talk as an option.
 - MCP server and native Hermes Agent plugin.
 - npm launcher, Homebrew tap and Scoop bucket, plus GitHub and local-wheel installers.
 
@@ -28,11 +30,10 @@ This roadmap records planned phases and dependencies. Items move only after thei
 
 ## Later: interaction and agent capabilities
 
-- Add an opt-in always-on wake word without changing the push-to-talk default.
+- Add an opt-in wake word mode. Always listening stays the default.
 - Expand multilingual speech profiles and publish their model licenses and hardware results.
-- Add accessibility-tree perception alongside screenshots, with scoped app and window controls.
 - Evaluate more local brain and grounding models with recorded task success, unintended actions and stop latency.
-- Add scoped workflows for a selected app, folder, time budget or action budget.
+- Add task scopes for a selected window, a folder and an action budget.
 
 ## Explicitly outside this release
 

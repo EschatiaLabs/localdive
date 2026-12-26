@@ -6,7 +6,7 @@ import json
 import re
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
@@ -14,6 +14,7 @@ from typing import Any
 
 from PIL import Image
 
+from localdive import ledger
 from localdive.a11y.types import Element, ElementSource, Snapshot
 from localdive.agent.commands import ACTIONS, Command
 from localdive.agent.executor import Executor, StepResult
@@ -29,9 +30,12 @@ from localdive.agent.result import (
 from localdive.agent.route import route
 from localdive.agent.scope import ScopedWindows
 from localdive.agent.targets import normal
+from localdive.decide.engine import MAX_OPTIONS
+from localdive.decide.log import DecisionLog
 from localdive.decide.types import UNKNOWN, Decider, Decision, FieldResult, Question
 from localdive.events import EventBus
 from localdive.interfaces import TTS, Actuator, Brain, Grounder, Overlay, Point, Screen, Shot
+from localdive.perception.change import ScreenSignature, motion, moved_on, sign, target_box
 from localdive.perception.screen import capture_for, downscale
 from localdive.perception.windows import Window, WindowSource, make_windows
 from localdive.providers.openai_compat import vision_message
@@ -93,15 +97,54 @@ def _tokens(text: str) -> set[str]:
     return set(_WORDS.findall(text.lower()))
 
 
+def _label_relevance(
+    label: str,
+    query_tokens: set[str],
+    matcher: difflib.SequenceMatcher[str],
+) -> float:
+    label_tokens = _tokens(label)
+    overlap = len(query_tokens & label_tokens) / max(len(label_tokens), 1)
+    matcher.set_seq2(label)
+    return overlap * 2 + matcher.ratio()
+
+
 def _relevance(element: Element, goal: str, text_to_type: str) -> float:
     query = f"{goal} {text_to_type}".strip().lower()
     label = f"{element.role} {element.name}".strip().lower()
-    query_tokens = _tokens(query)
-    label_tokens = _tokens(label)
-    overlap = len(query_tokens & label_tokens) / max(len(label_tokens), 1)
-    ratio = difflib.SequenceMatcher(None, query, label).ratio()
+    base = _label_relevance(label, _tokens(query), difflib.SequenceMatcher(None, query, ""))
     focused_boost = 0.05 if element.focused else 0.0
-    return overlap * 2 + ratio + focused_boost
+    return base + focused_boost
+
+
+def _rank_scored(
+    elements: tuple[Element, ...],
+    goal: str,
+    text_to_type: str = "",
+) -> list[tuple[float, Element]]:
+    query = f"{goal} {text_to_type}".strip().lower()
+    query_tokens = _tokens(query)
+    matcher = difflib.SequenceMatcher(None, query, "")
+    base_scores: dict[str, float] = {}
+    scored: list[tuple[float, Element]] = []
+    for element in elements:
+        if not element.enabled:
+            continue
+        label = f"{element.role} {element.name}".strip().lower()
+        base = base_scores.get(label)
+        if base is None:
+            base = _label_relevance(label, query_tokens, matcher)
+            base_scores[label] = base
+        focused_boost = 0.05 if element.focused else 0.0
+        scored.append((base + focused_boost, element))
+    scored.sort(
+        key=lambda item: (
+            -item[0],
+            item[1].box[1],
+            item[1].box[0],
+            item[1].id,
+        ),
+    )
+    return scored
 
 
 def rank_elements(
@@ -110,23 +153,22 @@ def rank_elements(
     text_to_type: str = "",
 ) -> list[Element]:
     """Rank enabled elements by goal overlap, fuzzy similarity and reading order."""
-    enabled = [element for element in elements if element.enabled]
-    return sorted(
-        enabled,
-        key=lambda element: (
-            -_relevance(element, goal, text_to_type),
-            element.box[1],
-            element.box[0],
-            element.id,
-        ),
-    )
+    return [element for _, element in _rank_scored(elements, goal, text_to_type)]
 
 
-def _named_in(element: Element, goal: str, text_to_type: str) -> bool:
+def _named_in(
+    element: Element,
+    goal: str,
+    text_to_type: str,
+    *,
+    wanted: str | None = None,
+) -> bool:
     """Whether the goal says the name of the control."""
     name = normal(element.name or "")
-    wanted = normal(f"{goal} {text_to_type}".strip())
-    return bool(name) and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", wanted) is not None
+    if not name:
+        return False
+    target = normal(f"{goal} {text_to_type}".strip()) if wanted is None else wanted
+    return re.search(rf"(?<!\w){re.escape(name)}(?!\w)", target) is not None
 
 
 def _quoted_text(goal: str) -> str:
@@ -160,20 +202,29 @@ def build_options(
     text_to_type: str,
     *,
     eyes_available: bool = True,
+    allow_done: bool = True,
 ) -> list[ActionOption]:
-    ranked = rank_elements(snapshot.elements, goal, text_to_type)
-    options = [_element_option(element, text_to_type) for element in ranked[:9]]
-    relevant = sum(_relevance(element, goal, text_to_type) >= 0.45 for element in ranked)
-    named = any(_named_in(element, goal, text_to_type) for element in ranked)
-    if eyes_available and (relevant < 3 or not named or snapshot.source == "none"):
-        options.append(
-            ActionOption(
-                "eyes",
-                "click what the vision model points to for the goal",
-                "eyes",
-                target=goal,
+    scored = _rank_scored(snapshot.elements, goal, text_to_type)
+    actions: list[ActionOption] = []
+    if eyes_available:
+        relevant = sum(score >= 0.45 for score, _ in scored)
+        wanted = normal(f"{goal} {text_to_type}".strip())
+        needs_eyes = (
+            relevant < 3
+            or snapshot.source == "none"
+            or not any(
+                _named_in(element, goal, text_to_type, wanted=wanted) for _, element in scored
             )
         )
+        if needs_eyes:
+            actions.append(
+                ActionOption(
+                    "eyes",
+                    "click what the vision model points to for the goal",
+                    "eyes",
+                    target=goal,
+                )
+            )
 
     focused = next((element for element in snapshot.elements if element.focused), None)
     if (
@@ -182,18 +233,21 @@ def build_options(
         and focused.role in _FIELD_ROLES
         and not _contains_text(focused, text_to_type)
     ):
-        options.append(ActionOption("type", f'type "{text_to_type}"', "type"))
-    options.extend(
+        actions.append(ActionOption("type", f'type "{text_to_type}"', "type"))
+    actions.extend(
         [
             ActionOption("enter", "press enter", "enter"),
             ActionOption("scroll_down", "scroll down", "scroll_down"),
             ActionOption("scroll_up", "scroll up", "scroll_up"),
             ActionOption("wait", "wait for the screen to update", "wait"),
-            ActionOption("done", "the goal is complete", "done"),
-            ActionOption("ask", "ask the user a question first", "ask"),
         ]
     )
-    return options
+    if allow_done:
+        actions.append(ActionOption("done", "the goal is complete", "done"))
+    actions.append(ActionOption("ask", "ask the user a question first", "ask"))
+
+    slots = MAX_OPTIONS - len(actions)
+    return [_element_option(element, text_to_type) for _, element in scored[:slots]] + actions
 
 
 def _focused_state(snapshot: Snapshot) -> dict[str, object] | None:
@@ -254,18 +308,19 @@ class DecisionLoop:
         max_side: int = 1280,
         sleep: Callable[[float], None] = time.sleep,
         log_path: Path | None = None,
+        decision_log: DecisionLog | None = None,
         instructions: str = "",
         windows: WindowSource | None = None,
         executor: Executor | None = None,
     ) -> None:
+        self.screen = ledger.timed_screen(screen)
         self.windows = windows or make_windows()
         # A scoped source keeps every step in the windows of one app.
         self._scope = self.windows if isinstance(self.windows, ScopedWindows) else None
         self.decider = decider
         self.elements = elements
-        self.screen = screen
         self.grounder = grounder
-        self.actuator = actuator
+        self.actuator = ledger.timed_actuator(actuator)
         self.brain = brain
         self.overlay = overlay
         self.confirm = confirm
@@ -278,11 +333,16 @@ class DecisionLoop:
         self.max_side = max_side
         self._sleep = sleep
         self._log_path = log_path
+        self._decision_log = decision_log
         self.instructions = instructions
         self.executor = executor
         self._context = ""
         self._history: list[str] = []
         self._eyes_available = True
+        # The screen a yes was given for, until the action it allowed is sent.
+        self._approval: ScreenSignature | None = None
+        if self.executor is not None:
+            self.executor.before_act = self._still_approved
         self._unchanged = 0
         self._max_seconds = 0.0
         self._deadline: float | None = None
@@ -329,6 +389,8 @@ class DecisionLoop:
     def _run_actions(self, goal: str, mode: str, max_steps: int) -> AgentResult:
         text_to_type = self._text_to_type(goal)
         for step in range(1, max_steps + 1):
+            # A yes holds for the step it was given in, never for a later one.
+            self._approval = None
             try:
                 proposed: Command | None = None
                 self.stop.wait()
@@ -346,9 +408,8 @@ class DecisionLoop:
                     goal,
                     text_to_type,
                     eyes_available=self._eyes_available,
+                    allow_done=self.executor is None or bool(self._history),
                 )
-                if self.executor is not None and not self._history:
-                    options = [option for option in options if option.kind != "done"]
                 state: dict[str, object] = {
                     "goal": goal,
                     "text_to_type": text_to_type,
@@ -366,14 +427,17 @@ class DecisionLoop:
                     abstain=True,
                 )
                 model_image, _ = downscale(shot.image, self.max_side)
-                decision = self.stop.during(
-                    partial(
-                        self.decider.decide,
-                        state,
-                        {"action": question},
-                        image=model_image,
+                with ledger.span("decide", tag="action"):
+                    decision = self.stop.during(
+                        partial(
+                            self.decider.decide,
+                            state,
+                            {"action": question},
+                            image=model_image,
+                        )
                     )
-                )
+                if self._decision_log is not None:
+                    self._decision_log.write("action", "choice", decision, step)
                 field = decision.fields["action"]
                 self._emit_decision("action", options, field, decision)
                 option = self._selected_option(options, field)
@@ -392,7 +456,7 @@ class DecisionLoop:
                             return self._finish(False, unsure, step, code="needs_user")
                         prompt = self._confidence_prompt(option)
                         try:
-                            approved = self._ask(prompt, option.value)
+                            approved = self._ask(prompt, option.value, shot, window)
                         except ConfirmationUnavailable as exc:
                             return self._finish(False, unsure, step, str(exc), "needs_user")
                         if not approved:
@@ -443,10 +507,13 @@ class DecisionLoop:
                     if self._complete(goal, summary, step):
                         return self._finish(True, summary, step)
                 else:
-                    if mode == "do" and not self._authorized(option, snapshot, text_to_type):
+                    if mode == "do" and not self._authorized(option, snapshot, text_to_type, shot):
                         return self._end(declined(step))
                     self._emit_action("planned", option, step)
-                    summary = self._execute(option, goal, shot, text_to_type, mode)
+                    try:
+                        summary = self._execute(option, goal, shot, text_to_type, mode)
+                    finally:
+                        self._approval = None
                     self._emit_action("done", option, step)
                 self._history.append(summary)
                 after_shot = capture_for(
@@ -471,9 +538,10 @@ class DecisionLoop:
 
     def _snapshot(self, window: Window | None) -> Snapshot:
         """Read window, or the window the user means when there is no scope."""
-        if window is None:
-            return self.elements.snapshot()
-        return self.elements.snapshot(window=window)
+        with ledger.span("a11y_read"):
+            if window is None:
+                return self.elements.snapshot()
+            return self.elements.snapshot(window=window)
 
     def _propose_command(
         self,
@@ -600,19 +668,22 @@ class DecisionLoop:
             shot = capture_for(self.screen, self._scoped_window() or self.windows.target())
             image, _ = downscale(shot.image, self.max_side)
             try:
-                decision = self.stop.during(
-                    partial(
-                        self.decider.decide,
-                        state,
-                        {"goal_complete": Question(type="noul")},
-                        image=image,
+                with ledger.span("decide", tag="goal_check"):
+                    decision = self.stop.during(
+                        partial(
+                            self.decider.decide,
+                            state,
+                            {"goal_complete": Question(type="noul")},
+                            image=image,
+                        )
                     )
-                )
                 break
             except PausedError:
                 # The action was already proved. Recheck completion on the fresh screen after
                 # the person is done, without running the action a second time.
                 continue
+        if self._decision_log is not None:
+            self._decision_log.write("goal_complete", "noul", decision, step)
         field = decision.fields["goal_complete"]
         self.bus.emit(
             "decision",
@@ -645,6 +716,7 @@ class DecisionLoop:
                     self.decider,
                     self.bus,
                     can_answer=self.brain is not None,
+                    decision_log=self._decision_log,
                 )
             )
             # Routing can use up the time. Then no branch may start more model work.
@@ -748,16 +820,70 @@ class DecisionLoop:
             self.overlay is not None and hasattr(self.overlay, "ask_confirm")
         )
 
-    def _ask(self, prompt: str, action: str) -> bool:
-        self.bus.emit("confirm_request", prompt=prompt, action=action, arguments={})
-        if self.confirm is not None:
-            approved = self.confirm(prompt)
-        elif self.overlay is not None and hasattr(self.overlay, "ask_confirm"):
-            approved = self.overlay.ask_confirm(prompt)
-        else:
-            approved = False
-        self.bus.emit("confirm_reply", approved=approved, action=action)
-        return approved
+    def _ask(
+        self,
+        prompt: str,
+        action: str,
+        shot: Shot | None = None,
+        window: Window | None = None,
+    ) -> bool:
+        """Ask. With a picture, a yes counts only for the screen that was there when asked.
+
+        After a yes the screen is looked at again. When it is another one, the answer is dropped
+        and the question comes once more. Another change after that ends the task.
+        """
+        asked = self._signed(window or self.windows.target(), shot) if shot is not None else None
+        for attempt in range(2):
+            self.bus.emit("confirm_request", prompt=prompt, action=action, arguments={})
+            # Only the wait on the person is timed here. The re-look below is a capture span.
+            with ledger.span("confirm_wait"):
+                if self.confirm is not None:
+                    approved = self.confirm(prompt)
+                elif self.overlay is not None and hasattr(self.overlay, "ask_confirm"):
+                    approved = self.overlay.ask_confirm(prompt)
+                else:
+                    approved = False
+            self.bus.emit("confirm_reply", approved=approved, action=action)
+            if not approved or asked is None:
+                return approved
+            front = self._scoped_window() or self.windows.target()
+            now = self._signed(front, capture_for(self.screen, front))
+            if not moved_on(asked, now):
+                self._approval = asked
+                return True
+            self._log_dropped_approval(action, attempt)
+            asked = now
+        raise CommandFailed(
+            "The screen kept changing, so nothing was done.",
+            "unverified",
+            "A yes only counts for the screen it was given for.",
+            "Try again when the window stays as it is.",
+        )
+
+    def _log_dropped_approval(self, action: str, attempt: int) -> None:
+        error = (
+            "The screen changed after the yes, so I asked again."
+            if attempt == 0
+            else "The screen changed again after the yes."
+        )
+        self.bus.emit(
+            "action", status="approval_dropped", action=action, arguments={}, step=0, error=error
+        )
+        if self._log_path is None:
+            return
+        record = {
+            "v": ledger.SCHEMA_VERSION,
+            "kind": "action",
+            "time": datetime.now(timezone.utc).isoformat(),
+            "status": "approval_dropped",
+            "action": action,
+            "arguments": {},
+            "step": 0,
+            "error": error,
+        }
+        self._log_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._log_path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
 
     def _option_action(self, option: ActionOption, text_to_type: str) -> tuple[str, dict[str, Any]]:
         element = option.element
@@ -779,6 +905,7 @@ class DecisionLoop:
         option: ActionOption,
         snapshot: Snapshot,
         text_to_type: str,
+        shot: Shot | None = None,
     ) -> bool:
         if self.policy.dry_run:
             return True
@@ -795,7 +922,9 @@ class DecisionLoop:
             return False
         if not decision.confirmation_required:
             return True
-        return self._ask(f"Allow {action}? {decision.reason}", action)
+        return self._ask(
+            f"Allow {action}? {decision.reason}", action, shot, self._scoped_window()
+        )
 
     def _execute(
         self,
@@ -815,6 +944,7 @@ class DecisionLoop:
                 return "vision target not found"
             self._show(point, "Would click" if dry_run else "Click")
             if not dry_run:
+                self._still_approved((point.x, point.y))
                 self.actuator.click(point.x, point.y)
             return f"clicked vision target: {'previewed' if dry_run else 'screen checked'}"
         element = option.element
@@ -822,10 +952,13 @@ class DecisionLoop:
             point = Point(*element.center, box=element.box)
             self._show(point, "Would click" if dry_run else "Click")
             if not dry_run:
+                self._still_approved(element.center)
                 self.actuator.click(*element.center)
             if option.kind == "type_element" and not dry_run:
                 self.actuator.type_text(text_to_type)
             return f"{option.text}: {'previewed' if dry_run else 'screen checked'}"
+        if not dry_run:
+            self._still_approved()
         if option.kind == "type" and not dry_run:
             self.actuator.type_text(text_to_type)
         elif option.kind == "enter" and not dry_run:
@@ -835,6 +968,26 @@ class DecisionLoop:
         elif option.kind == "wait" and not dry_run:
             self._sleep(0.5)
         return f"{option.text}: {'previewed' if dry_run else 'screen checked'}"
+
+    def _signed(self, window: Window | None, shot: Shot) -> ScreenSignature:
+        """The screen at a question, with the part of the window that moves on its own."""
+        box = window.box if window is not None else None
+        moving = motion(lambda: capture_for(self.screen, window), shot, box)
+        return sign(window, shot, moving=moving)
+
+    def _still_approved(self, place: tuple[int, int] | None = None) -> None:
+        """Look again after the last model call and right before the input a yes allowed."""
+        if self._approval is None:
+            return
+        asked = replace(self._approval, target=target_box(place, None))
+        front = self._scoped_window() or self.windows.target()
+        if moved_on(asked, sign(front, capture_for(self.screen, front), place=place)):
+            raise CommandFailed(
+                "The screen changed after the yes, so nothing was done.",
+                "unverified",
+                "A yes only counts for the screen it was given for.",
+                "Try again when the window stays as it is.",
+            )
 
     def _execute_show(self, option: ActionOption, goal: str, shot: Shot) -> str:
         if option.kind == "eyes":
@@ -871,7 +1024,11 @@ class DecisionLoop:
             options=[
                 {
                     "value": option.value,
-                    "text": option.text,
+                    "text": (
+                        "type [text omitted]"
+                        if option.kind in {"type", "type_element"}
+                        else option.text
+                    ),
                     "probability": field.probs.get(option.value, 0.0),
                 }
                 for option in options
@@ -886,24 +1043,26 @@ class DecisionLoop:
 
     def _emit_action(self, status: str, option: ActionOption, step: int) -> None:
         action, arguments = self._option_action(option, "")
+        reported = dict(arguments)
+        if "text" in reported:
+            reported["text"] = "[text omitted]"
         self.bus.emit(
             "action",
             status=status,
             action=action,
-            arguments=arguments,
+            arguments=reported,
             step=step,
             error="",
         )
         if self._log_path is None:
             return
-        logged = dict(arguments)
-        if "text" in logged:
-            logged["text"] = "[text omitted]"
         record = {
+            "v": ledger.SCHEMA_VERSION,
+            "kind": "action",
             "time": datetime.now(timezone.utc).isoformat(),
             "status": status,
             "action": action,
-            "arguments": logged,
+            "arguments": reported,
             "step": step,
             "error": "",
         }

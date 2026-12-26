@@ -94,9 +94,14 @@ localdive keeps the last run, whatever started it: the command line, the bar, an
 
 ```sh
 localdive logs
+localdive logs --redact
 ```
 
-Text that localdive typed is left out. Your request and the names on the screen are in it, so read it before you share it.
+An MCP client gets the same log from the `last_run` tool.
+
+Text that localdive typed is left out. `--redact` also replaces home paths, UNC shares and your OS username. Your request and the names on the screen are still in it, so read it before you share it.
+
+To see how long each stage of the last tasks took, run `localdive report`. Add `--json` for the numbers as JSON. See [latency ledger](latency.md).
 
 ## Setup and diagnostics
 
@@ -110,7 +115,10 @@ Text that localdive typed is left out. Your request and the names on the screen 
 | `localdive doctor` | Uses every part once and says what works |
 | `localdive doctor --quick` | The same without asking the models |
 | `localdive doctor --models-only` | Checks the configured models without interacting with the desktop |
-| `localdive doctor --voice` | Checks the speech models and the microphone too |
+| `localdive doctor --ping` | Sends one tiny request to each configured provider. Warns first, and can incur charges |
+| `localdive doctor --json` | Prints the whole report as JSON for scripts and AI agents. Never contains key values |
+| `localdive doctor --voice` | Checks speech models, audio devices and the echo cancellation setting without recording |
+| `localdive doctor --audio-latency` | Includes the voice checks and records 50 ms of microphone input to measure latency |
 | `localdive config show` | Prints the settings in use |
 
 `setup --yes`, `models pull` and `doctor` end with exit code `1` when something needs a fix. See [troubleshooting](troubleshooting.md) for every line of the doctor.

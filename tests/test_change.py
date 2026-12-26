@@ -2,11 +2,22 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
 from localdive.interfaces import Shot
-from localdive.perception.change import changed_box, difference, wait_until_still
+from localdive.perception.change import (
+    APPROVAL_CHANGE_LIMIT,
+    _pieces,
+    changed_box,
+    difference,
+    motion,
+    moved_on,
+    sign,
+    wait_until_still,
+)
+from localdive.perception.windows import Window
 
 
 def shot(
@@ -272,3 +283,291 @@ def test_macos_retina_keeps_large_fast_path_threshold_at_5000_pixels() -> None:
     )
     assert difference(before, after) == pytest.approx(6000 / (2880 * 1800))
     assert changed_box(before, after) == (500, 5, 75, 20)
+
+
+# A yes belongs to the screen it was given for
+
+
+def _window(title: str = "Editor", app: str = "Notes") -> Window:
+    return Window(1, title, app, box=(0, 0, 400, 300))
+
+
+def _block(share: float) -> Callable[[ImageDraw.ImageDraw], None]:
+    """Paint this share of the 400 x 300 window."""
+    height = round(300 * share * 400 / 200)
+    return lambda canvas: canvas.rectangle((0, 0, 199, height - 1), fill="black")
+
+
+def test_the_same_window_and_picture_still_hold_the_approval() -> None:
+    assert not moved_on(sign(_window(), shot()), sign(_window(), shot()))
+
+
+def test_another_title_or_app_moves_on() -> None:
+    asked = sign(_window(), shot())
+    assert moved_on(asked, sign(_window("Bank"), shot()))
+    assert moved_on(asked, sign(_window(app="Bank"), shot()))
+    assert moved_on(asked, sign(None, shot()))
+
+
+def test_a_change_below_the_limit_holds_and_one_above_it_moves_on() -> None:
+    asked = sign(_window(), shot())
+    below = sign(_window(), shot(_block(APPROVAL_CHANGE_LIMIT / 2)))
+    above = sign(_window(), shot(_block(APPROVAL_CHANGE_LIMIT * 4)))
+    assert not moved_on(asked, below)
+    assert moved_on(asked, above)
+
+
+def test_a_window_without_a_size_compares_the_whole_screen() -> None:
+    nowhere = Window(1, "Editor", "Notes")
+    assert sign(nowhere, shot()).box is None
+    assert moved_on(sign(nowhere, shot()), sign(nowhere, shot(_block(1.0))))
+
+
+# The yes is also bound to the control it was given for
+
+_SEND = (300, 250, 80, 24)
+
+
+def _over_the_button(fill: str) -> Callable[[ImageDraw.ImageDraw], None]:
+    """A toast of 100 x 20 over the button: under 2 percent of the window."""
+    return lambda canvas: canvas.rectangle((290, 245, 389, 264), fill=fill)
+
+
+def _label(text: str) -> Callable[[ImageDraw.ImageDraw], None]:
+    return lambda canvas: canvas.text((310, 255), text, fill="black")
+
+
+def test_a_small_change_over_the_control_moves_on_where_the_window_share_does_not() -> None:
+    window, place = _window(), (340, 262)
+    toast = shot(_over_the_button("gray"))
+    relabelled = shot(_label("Pay"))
+    assert not moved_on(sign(window, shot()), sign(window, toast))
+    assert not moved_on(sign(window, shot(_label("Send"))), sign(window, relabelled))
+
+    asked = sign(window, shot(), place=place, control=("button", "Send", _SEND))
+    assert moved_on(asked, sign(window, toast, place=place, control=("button", "Send", _SEND)))
+    labelled = sign(window, shot(_label("Send")), place=place, control=("button", "Send", _SEND))
+    assert moved_on(
+        labelled, sign(window, relabelled, place=place, control=("button", "Send", _SEND))
+    )
+
+
+def test_another_control_at_the_place_moves_on() -> None:
+    window, place = _window(), (340, 262)
+    asked = sign(window, shot(), place=place, control=("button", "Send", _SEND))
+
+    assert moved_on(asked, sign(window, shot(), place=place, control=("button", "Pay", _SEND)))
+    moved = (300, 280, 80, 24)
+    assert moved_on(asked, sign(window, shot(), place=place, control=("button", "Send", moved)))
+    assert not moved_on(asked, sign(window, shot(), place=place, control=("button", "Send", _SEND)))
+
+
+def test_a_caret_next_to_the_control_still_holds_the_approval() -> None:
+    window, place = _window(), (340, 262)
+    caret = shot(lambda canvas: canvas.rectangle((385, 252, 386, 270), fill="black"))
+
+    asked = sign(window, shot(), place=place, control=("textbox", "To", _SEND))
+    assert not moved_on(asked, sign(window, caret, place=place, control=("textbox", "To", _SEND)))
+
+
+def test_one_new_digit_on_the_control_moves_on() -> None:
+    window, place, control = _window(), (340, 262), ("button", "Pay", _SEND)
+    asked = sign(window, shot(_label("Pay $100")), place=place, control=control)
+
+    assert moved_on(asked, sign(window, shot(_label("Pay $200")), place=place, control=control))
+
+
+# A part of the window that moves on its own, like a video, does not take every yes away
+
+
+def _video(frame: int) -> Callable[[ImageDraw.ImageDraw], None]:
+    """A video of 100 x 60 in the corner: 5 percent of the window, another frame each time."""
+    color = (40 + frame * 37 % 200, 0, 0)
+    return lambda canvas: canvas.rectangle((0, 0, 99, 59), fill=color)
+
+
+def _playing() -> Callable[[], Shot]:
+    frames = iter(range(1000))
+    return lambda: shot(_video(next(frames)))
+
+
+def test_what_moves_while_asking_is_left_out_of_the_window_share() -> None:
+    window, capture = _window(), _playing()
+    first = capture()
+    asked = sign(window, first, moving=motion(capture, first, window.box))
+    later = capture()
+    now = sign(window, later, moving=motion(capture, later, window.box))
+
+    assert asked.moving is not None
+    assert not moved_on(asked, now)
+    assert moved_on(sign(window, first), sign(window, later))
+
+
+def test_a_change_outside_of_the_moving_part_still_moves_on() -> None:
+    window, capture = _window(), _playing()
+    first = capture()
+    asked = sign(window, first, moving=motion(capture, first, window.box))
+    toast = shot(lambda canvas: canvas.rectangle((200, 100, 399, 159), fill="black"))
+
+    assert moved_on(asked, sign(window, toast))
+
+
+def test_motion_over_the_control_still_moves_on() -> None:
+    window, capture = _window(), _playing()
+    first = capture()
+    place = (50, 30)
+    asked = sign(window, first, place=place, moving=motion(capture, first, window.box))
+
+    assert moved_on(asked, sign(window, capture(), place=place))
+
+
+def test_motion_over_most_of_the_window_is_never_left_out() -> None:
+    window = _window()
+    frames = iter(range(1000))
+
+    def capture() -> Shot:
+        color = (40 + next(frames) * 37 % 200, 0, 0)
+        return shot(lambda canvas: canvas.rectangle((0, 0, 399, 199), fill=color))
+
+    first = capture()
+    asked = sign(window, first, moving=motion(capture, first, window.box))
+
+    assert moved_on(asked, sign(window, capture()))
+
+
+def _reference_pieces(mask: np.ndarray) -> list[tuple[int, int, int, int, int]]:
+    """Reference pure-Python 5x5 BFS returning sorted (count, left, top, right, bottom) tuples."""
+    rows, cols = np.nonzero(mask)
+    points = set(zip(cols.tolist(), rows.tolist(), strict=True))
+    stats: list[tuple[int, int, int, int, int]] = []
+    while points:
+        piece = [points.pop()]
+        for x, y in piece:
+            near = {(x + dx, y + dy) for dx in range(-2, 3) for dy in range(-2, 3)} & points
+            points -= near
+            piece.extend(near)
+        left = min(x for x, _ in piece)
+        right = max(x for x, _ in piece) + 1
+        top = min(y for _, y in piece)
+        bottom = max(y for _, y in piece) + 1
+        stats.append((len(piece), left, top, right, bottom))
+    return sorted(stats)
+
+
+def _vectorized_pieces(mask: np.ndarray) -> list[tuple[int, int, int, int, int]]:
+    rows, cols = np.nonzero(mask)
+    counts, lefts, tops, rights, bottoms = _pieces(rows, cols, mask.shape[1])
+    return sorted(
+        zip(
+            counts.tolist(),
+            lefts.tolist(),
+            tops.tolist(),
+            rights.tolist(),
+            bottoms.tolist(),
+            strict=True,
+        )
+    )
+
+
+def test_pieces_matches_reference_bfs_on_edge_cases() -> None:
+    # 0 pixels
+    assert _vectorized_pieces(np.zeros((10, 10), dtype=bool)) == []
+
+    # 1 pixel at top-left and bottom-right corners
+    single_tl = np.zeros((10, 10), dtype=bool)
+    single_tl[0, 0] = True
+    assert _vectorized_pieces(single_tl) == [(1, 0, 0, 1, 1)]
+
+    single_br = np.zeros((10, 10), dtype=bool)
+    single_br[9, 9] = True
+    assert _vectorized_pieces(single_br) == [(1, 9, 9, 10, 10)]
+
+    # Exact Chebyshev distance <= 2 vs == 3 boundaries (horizontal, vertical, diagonal)
+    for coords, expected_groups in [
+        ([(4, 4), (4, 6)], 1),  # horizontal gap of 1 px (dx=2) connects
+        ([(4, 4), (4, 7)], 2),  # horizontal gap of 2 px (dx=3) stays separate
+        ([(4, 4), (6, 4)], 1),  # vertical gap of 1 px (dy=2) connects
+        ([(4, 4), (7, 4)], 2),  # vertical gap of 2 px (dy=3) stays separate
+        ([(4, 4), (6, 6)], 1),  # diagonal radius=2 (dx=2, dy=2) connects
+        ([(4, 6), (6, 4)], 1),  # anti-diagonal radius=2 (dx=-2, dy=2) connects
+        ([(4, 4), (6, 7)], 2),  # (dx=3, dy=2) stays separate
+        ([(4, 4), (7, 6)], 2),  # (dx=2, dy=3) stays separate
+    ]:
+        mask = np.zeros((12, 12), dtype=bool)
+        for r, c in coords:
+            mask[r, c] = True
+        got = _vectorized_pieces(mask)
+        assert len(got) == expected_groups
+        assert got == _reference_pieces(mask)
+
+    # Opposite border pixels across consecutive rows must never wrap/alias
+    border = np.zeros((6, 6), dtype=bool)
+    border[0, 5] = True
+    border[1, 0] = True
+    border[3, 5] = True
+    border[4, 0] = True
+    assert _vectorized_pieces(border) == _reference_pieces(border)
+    assert len(_vectorized_pieces(border)) == 4
+
+    # Narrow 1-column and 2-column masks
+    narrow1 = np.zeros((10, 1), dtype=bool)
+    narrow1[[0, 2, 5, 6, 9], 0] = True
+    assert _vectorized_pieces(narrow1) == _reference_pieces(narrow1)
+
+    narrow2 = np.zeros((10, 2), dtype=bool)
+    narrow2[0, 1] = True
+    narrow2[2, 0] = True
+    narrow2[5, 1] = True
+    assert _vectorized_pieces(narrow2) == _reference_pieces(narrow2)
+
+    # Winding S-shaped chain requiring multiple union-find compression steps
+    snake = np.zeros((15, 15), dtype=bool)
+    for c in range(0, 14, 2):
+        snake[0, c] = True
+        snake[6, c] = True
+        snake[12, c] = True
+    for r in range(0, 7, 2):
+        snake[r, 12] = True
+    for r in range(6, 13, 2):
+        snake[r, 0] = True
+    got_snake = _vectorized_pieces(snake)
+    assert len(got_snake) == 1
+    assert got_snake == _reference_pieces(snake)
+
+
+def test_pieces_matches_reference_bfs_on_randomized_masks() -> None:
+    rng = np.random.default_rng(12345)
+    cases = [
+        (5, 5, 0.25),
+        (12, 1, 0.4),
+        (1, 15, 0.4),
+        (20, 20, 0.05),
+        (20, 20, 0.15),
+        (20, 20, 0.35),
+        (48, 64, 0.03),
+        (48, 64, 0.10),
+        (48, 64, 0.25),
+        (60, 80, 0.02),
+    ]
+    for height, width, density in cases:
+        for _ in range(3):
+            mask = rng.random((height, width)) < density
+            assert _vectorized_pieces(mask) == _reference_pieces(mask)
+
+
+def test_measure_preserves_5000_pixel_fast_path_boundary() -> None:
+    # 5000 pixels (100x50 block) still filters an adjacent blinking caret
+    def at_threshold(canvas: ImageDraw.ImageDraw) -> None:
+        canvas.rectangle((300, 200, 300, 217), fill="black")  # 18 px caret
+        canvas.rectangle((500, 300, 599, 347), fill="black")  # 100x48 = 4800 px block
+
+    assert changed_box(shot(), shot(at_threshold)) == (500, 300, 100, 48)
+    assert difference(shot(), shot(at_threshold)) == 4800 / (800 * 600)
+
+    # 5001 pixels crosses _LARGE and takes the full-bounds fast path
+    def over_threshold(canvas: ImageDraw.ImageDraw) -> None:
+        canvas.rectangle((300, 200, 300, 217), fill="black")  # 18 px
+        canvas.rectangle((500, 300, 599, 349), fill="black")  # 100x50 = 5000 px (total 5018 > 5000)
+
+    assert changed_box(shot(), shot(over_threshold)) == (300, 200, 300, 150)
+    assert difference(shot(), shot(over_threshold)) == 5018 / (800 * 600)
