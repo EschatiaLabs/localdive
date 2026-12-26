@@ -24,10 +24,14 @@ from localdive.config import (
     available_profiles,
     config_path,
     configured_secrets,
+    hosted_banner,
+    hosted_config,
+    hosted_host,
     load_config,
     profile_config,
     redact_secrets,
     redact_text,
+    require_hosted_consent,
     resolve_decider,
     resolve_voice,
     save_config,
@@ -100,6 +104,16 @@ def _instance_control() -> InstanceControl:
 
 def _autostart_manager() -> AutostartManager:
     return AutostartManager()
+
+
+def _start_hosted(config: dict[str, Any], *, err: bool = False) -> None:
+    try:
+        require_hosted_consent(config)
+    except ValueError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from None
+    if banner := hosted_banner(config):
+        typer.echo(banner, err=err)
 
 
 def run_headless(
@@ -176,6 +190,7 @@ def up(
         # An old login entry must not keep localdive from starting.
         with suppress(OSError):
             _autostart_manager().refresh()
+        _start_hosted(config, err=headless)
         if listen is not None:
             config["listen"]["mode"] = listen
         if voice is not None:
@@ -687,6 +702,7 @@ def _task_config(
     profile: str | None, decider: str | None, dry_run: bool, yolo: bool
 ) -> dict[str, Any]:
     config = profile_config(profile) if profile else _load_cli_config()
+    _start_hosted(config)
     if decider is not None:
         if not decider.strip():
             raise typer.BadParameter("decider cannot be empty")
@@ -855,6 +871,9 @@ def mcp(
     from localdive.mcp_server import main
 
     try:
+        config = load_config()
+        _start_hosted(config, err=True)
+        api.configure(config)
         main(http, allow_risky)
     except ValueError as error:
         raise typer.BadParameter(str(error), param_hint="--http") from None
@@ -985,8 +1004,27 @@ def setup(
     yes: bool = typer.Option(
         False, "--yes", help="Download the models, save the profile and check everything."
     ),
+    hosted: str | None = typer.Option(
+        None, "--hosted", help="Test with hosted API models: hf or ollama."
+    ),
 ) -> None:
     """Recommend a profile for this computer and install its models with --yes."""
+    if hosted is not None:
+        try:
+            config = hosted_config(hosted)
+        except ValueError as error:
+            raise typer.BadParameter(str(error), param_hint="--hosted") from None
+        host = hosted_host(config)
+        warning = (
+            f"Hosted test mode sends screen captures and typed text to {host}. "
+            "The aim of localdive is fully local. Continue?"
+        )
+        if not yes and not typer.confirm(warning, default=False):
+            typer.echo("Nothing was changed.")
+            raise typer.Exit(1)
+        path = save_config(config)
+        typer.echo(f"Saved hosted test mode for {hosted} in {path}")
+        return
     ram, gpu, apple = _computer()
     profile = recommend_profile(ram, gpu, apple)
     servers = detect_runtimes()
@@ -1285,6 +1323,8 @@ def doctor_checks(
     except (OSError, ValueError) as error:
         yield _config_error(error)
         return
+    if host := hosted_host(config):
+        yield Check("Hosted test mode", "note", f"{config.get('hosted')} at {host}")
     if not models_only and not ping:
         yield from _runtime_checks(config, quick)
     yield from _key_checks(config)
