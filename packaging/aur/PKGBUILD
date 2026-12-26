@@ -1,0 +1,43 @@
+pkgname=localdive
+pkgver=0.2.5
+pkgrel=1
+pkgdesc="Fully local open source AI computer-use assistant"
+arch=('any')
+url="https://github.com/EschatiaLabs/localdive"
+license=('Apache-2.0')
+depends=(
+    'bash'
+    'uv'
+    'dbus'
+    'fontconfig'
+    'glib2'
+    'libxcb'
+    'libx11'
+    'libglvnd'
+    'libxkbcommon'
+    'libxkbcommon-x11'
+    'xcb-util-cursor'
+    'xcb-util-wm'
+    'xcb-util-keysyms'
+    'portaudio'
+)
+
+_wheel="${pkgname}-${pkgver}-py3-none-any.whl"
+
+source=("${url}/releases/download/v${pkgver}/${_wheel}")
+noextract=("${_wheel}")
+sha256sums=('3ed239ef14afcf4590550bc8cc012cf0168237aa7d2b42eff1ff1e9e540bd708')
+
+package() {
+    install -Dm644 "${srcdir}/${_wheel}" \
+        "${pkgdir}/usr/share/${pkgname}/${_wheel}"
+
+    install -d "${pkgdir}/usr/bin"
+
+    cat > "${pkgdir}/usr/bin/${pkgname}" <<EOF
+#!/bin/sh
+exec uv tool run --python ">=3.11" --from "localdive[all] @ file:///usr/share/${pkgname}/${_wheel}" localdive "\$@"
+EOF
+
+    chmod 755 "${pkgdir}/usr/bin/${pkgname}"
+}
