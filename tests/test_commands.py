@@ -2,11 +2,13 @@
 """The instant parser: what a person says on the left, the commands it must give on the right."""
 
 import random
+import re
 import time
 
 import pytest
 
-from localdive.agent.commands import ACTIONS, Command, parse
+from localdive.agent.commands import ACTIONS, Command, _language, parse
+from localdive.agent.phrases import LANGUAGES, LONG_KEYS
 
 ENGLISH = """
 open Settings                                        => open Settings
@@ -33,6 +35,11 @@ Open example.com                                     => go to https://example.co
 go to example.com                                    => go to https://example.com
 Go to https://example.com/docs?a=1.                  => go to https://example.com/docs?a=1
 open localhost:8000                                  => go to http://localhost:8000
+open https://localhost:8443                          => go to https://localhost:8443
+open https://127.0.0.1/docs                          => go to https://127.0.0.1/docs
+open 127.0.0.1:8000                                  => go to http://127.0.0.1:8000
+open localhost.example.com                           => go to https://localhost.example.com
+open 123.example.com                                 => go to https://123.example.com
 go to wikipedia.org and search for cats              => go to https://wikipedia.org | search for "cats"
 Go to Privacy                                        => open Privacy
 open Settings, then Appearance, and turn on dark mode => open Settings | click Appearance | turn on dark mode
@@ -85,6 +92,15 @@ Press Ctrl+C                                         => press ctrl+c
 ctrl+c                                               => press ctrl+c
 press control and c                                  => press ctrl+c
 press Ctrl + Shift + T                               => press ctrl+shift+t
+press Cmd+,                                          => press cmd+,
+Press Ctrl + ,                                       => press ctrl+,
+press cmd-,                                          => press cmd+,
+Ctrl+.                                               => press ctrl+.
+press Ctrl++                                         => press ctrl++
+press ctrl +, then press enter                       => press ctrl++ | press enter
+open Notes, press Cmd+, and then press Escape        => open Notes | press cmd+, | press esc
+type ctrl+, into the search box                      => type "ctrl+," into search box
+press Ctrl+C.                                        => press ctrl+c
 press cmd c                                          => press cmd+c
 press command-shift-4                                => press cmd+shift+4
 press alt-tab                                        => press alt+tab
@@ -372,6 +388,8 @@ Geri düğmesine bas                                   => click Geri düğmesi
 Enter'a bas                                          => press enter
 enter tuşuna bas                                     => press enter
 Ctrl+C'ye bas                                        => press ctrl+c
+Ctrl+,'e bas                                         => press ctrl+,
+Ctrl++ tuşuna bas                                    => press ctrl++
 ctrl c'ye bas                                        => press ctrl+c
 Tab tuşuna 3 kez bas                                 => press tab 3 times
 rapor.txt dosyasına çift tıkla                       => double click rapor.txt dosyası
@@ -527,6 +545,7 @@ Auf Speichern klicken                                => click Speichern
 Drücke die Eingabetaste                              => press enter
 Drücke Enter                                         => press enter
 Drücke Strg+C                                        => press ctrl+c
+Drücke Strg+,                                        => press ctrl+,
 Drücke die Taste 7                                   => press 7
 Doppelklicke auf bericht.txt                         => double click bericht.txt
 Rechtsklick auf bericht.txt                          => right click bericht.txt
@@ -678,6 +697,7 @@ Clique sur Enregistrer                               => click Enregistrer
 Clique sur le bouton OK                              => click bouton OK
 Appuie sur Entrée                                    => press enter
 Appuie sur Ctrl+C                                    => press ctrl+c
+Appuie sur Ctrl+,                                    => press ctrl+,
 Double-clique sur rapport.txt                        => double click rapport.txt
 Fais un clic droit sur rapport.txt                   => right click rapport.txt
 Active le mode sombre                                => turn on mode sombre
@@ -858,6 +878,7 @@ Ctrl+Cを押して                                       => press ctrl+c
 コマンド＋Cを押して                                  => press cmd+c
 コントロールとCを押して                              => press ctrl+c
 Ctrl+Shift+Tを押して                                 => press ctrl+shift+t
+Ctrl+,を押して                                           => press ctrl+,
 Tabを3回押して                                       => press tab 3 times
 Tabを３回押して                                      => press tab 3 times
 下矢印を2回押して                                    => press down 2 times
@@ -905,6 +926,10 @@ Hello Worldと入力してください                        => type "Hello Wor
 コピーして                                           => press mod+c
 貼り付けて                                           => press mod+v
 元に戻して                                           => press mod+z
+全選択                                                  => press mod+a
+改行                                                   => press enter
+保存                                                   => press Save or mod+s
+最小化                                                  => minimize the window
 すべて選択してコピーして                             => press mod+a | press mod+c
 保存して                                             => press Save or mod+s
 新しいタブを開いて                                   => press mod+t
@@ -978,9 +1003,144 @@ OKをクリックしてどうなるか教えて
 Wordにこんにちはと入力して
 ボタンをクリックして、そこにAdaと入力して
 プライバシーのタブを閉じて
+上矢印
 """
 
-TABLES = (ENGLISH, TURKISH, GERMAN, SPANISH, FRENCH, ITALIAN, PORTUGUESE, JAPANESE)
+CHINESE = """
+打开设置                                                 => open 设置
+请打开Firefox                                           => open Firefox
+打开example.com                                        => go to https://example.com
+点击确定                                                 => click 确定
+点击 确定                                                => click 确定
+点击下一步三次                                              => click 下一步 | click 下一步 | click 下一步
+双击report.txt                                         => double click report.txt
+右键点击桌面                                               => right click 桌面
+输入你好                                                 => type "你好"
+在搜索框中输入“猫和狗”                                         => type "猫和狗" into 搜索框
+按回车                                                  => press enter
+按回车键                                                 => press enter
+按Ctrl+C                                              => press ctrl+c
+按Tab3次                                               => press tab 3 times
+按下箭头两次                                               => press down 2 times
+复制                                                   => press mod+c
+撤销                                                   => press mod+z
+保存                                                   => press Save or mod+s
+全选                                                   => press mod+a
+刷新页面                                                 => press mod+r
+返回                                                   => go back
+向下滚动                                                 => scroll down 5
+稍微向下滚动                                               => scroll down 3
+向下滚动3次                                               => scroll down 15
+向上滚动两页                                               => scroll up 20
+滚动到底部                                                => scroll to the bottom
+切换到Firefox                                           => switch to Firefox
+关闭Firefox                                            => close Firefox
+关闭窗口                                                 => close the window
+等3秒                                                  => wait 3 seconds
+打开设置然后点击隐私                                           => open 设置 | click 隐私
+打开设置，然后点击隐私。                                         => open 设置 | click 隐私
+先打开记事本，再输入你好                                         => open 记事本 | type "你好"
+输入你好然后按回车                                            => type "你好" | press enter
+点击搜索框，在那里输入Ada                                       => click 搜索框 | type "Ada"
+点击允许一次                                               => click 允许一次
+点击再试一次                                               => click 再试一次
+点击不再提醒                                               => click 不再提醒
+点击稍后再试                                               => click 稍后再试
+点击最后一页                                               => click 最后一页
+点击类别                                                 => click 类别
+点击保存按钮                                               => click 保存按钮
+点击确定按钮                                               => click 确定按钮
+按下一步                                                 => click 下一步
+按下箭头                                                 => press down
+按删除                                                  => click 删除
+按Enter                                               => press enter
+按Ctrl加C                                              => press ctrl+c
+按Tab３次                                               => press tab 3 times
+开启深色模式                                               => turn on 深色模式
+禁用蓝牙                                                 => turn off 蓝牙
+选择隐私                                                 => select 隐私
+访问example.com                                        => go to https://example.com
+转到设置                                                 => open 设置
+切换到隐私标签页                                             => click 隐私标签页
+关闭菜单                                                 => press esc
+后退                                                   => go back
+前进                                                   => go forward
+等３秒                                                  => wait 3 seconds
+等2分钟                                                 => wait 120 seconds
+在侧边栏里向下滚动                                            => scroll down 5 in 侧边栏
+滚动到评论                                                => scroll to 评论
+滚动到评论的底部                                             => scroll to the bottom of 评论
+滚动到最底部                                               => scroll to the bottom
+复制、粘贴                                                => press mod+c | press mod+v
+打开设置再点击隐私                                            => open 设置 | click 隐私
+打开设置，最后点击隐私                                          => open 设置 | click 隐私
+点击保存                                                 => click 保存
+点击复制链接                                               => click 复制链接
+点击退出登录                                               => click 退出登录
+点击等级                                                 => click 等级
+首先，打开设置，然后点击隐私                                       => open 设置 | click 隐私
+localdive，打开设置然后点击隐私                                 => open 设置 | click 隐私
+下一个标签页                                               => press ctrl+tab
+下一个选项卡                                               => press ctrl+tab
+切换到上一个标签页                                            => press ctrl+shift+tab
+在搜索框中输入你好，世界                                         => type "你好，世界" into 搜索框
+打开设置。谢谢                                              => open 设置
+在搜索框中输入你好，点击再来一局                                     => type "你好" into 搜索框 | click 再来一局
+点击不再提醒，然后点击确定                                        => click 不再提醒 | click 确定
+点击稍后再试，然后点击确定                                        => click 稍后再试 | click 确定
+输入你好、世界，然后按回车                                        => type "你好、世界" | press enter
+点击确定再来一局，然后点击X                                       => click 确定再来一局 | click X
+在搜索框中输入你好，现在出发                                       => type "你好，现在出发" into 搜索框
+"""
+
+CHINESE_NONE = """
+设置
+今天天气怎么样？
+打开设置吗
+如果勾选了就关闭它
+点击确定或者取消
+点击哪个按钮
+点击所有复选框
+不要点击确定
+别打开设置
+按住Shift
+点击按钮
+点击它
+输入密码
+输入
+写一首诗
+关闭电脑
+打开Spotify，播放音乐
+点击旁边的按钮
+在Word里输入你好
+输入你好按回车
+打开设置后点击隐私
+打開設定
+打开记事本输入你好
+打开Chrome访问example.com
+切换到Firefox按回车
+点击确定关闭窗口
+打开设置后选择隐私
+点击确定或取消
+写一段自我介绍
+写一个函数
+打开设置吧
+关闭蓝牙
+打开蓝牙
+点击某个按钮
+选择一个文件
+打开设置等3秒
+点击确定等一下
+在搜索框中输入你好，世界，点击再来一局
+在搜索框中输入你好，世界，点击不再提醒
+打开设置然后
+打开设置接着
+关闭电脑然后重启
+退出登录
+退出全屏
+"""
+
+TABLES = (ENGLISH, TURKISH, GERMAN, SPANISH, FRENCH, ITALIAN, PORTUGUESE, JAPANESE, CHINESE)
 UNCLEAR = (
     ENGLISH_NONE,
     TURKISH_NONE,
@@ -990,6 +1150,7 @@ UNCLEAR = (
     ITALIAN_NONE,
     PORTUGUESE_NONE,
     JAPANESE_NONE,
+    CHINESE_NONE,
 )
 CASES = [
     tuple(part.strip() for part in line.split(" => "))
@@ -1014,6 +1175,12 @@ def test_a_shortcut_after_a_click_may_be_a_menu_item() -> None:
     assert (parse("copy that") or [])[0].target == ""
 
 
+def test_private_characters_are_not_taken_for_hidden_text() -> None:
+    assert plain(parse("click the \uf8ff menu")) == "click \uf8ff menu"  # the Apple logo
+    assert parse("type \ue0b0 here") is None
+    assert parse("type a \uf02c here") is None
+
+
 def test_random_words_never_break_the_parser() -> None:
     words = [word for sentence, _ in CASES for word in sentence.split()]
     choose = random.Random(7)
@@ -1030,3 +1197,131 @@ def test_the_parser_takes_no_noticeable_time() -> None:
     for sentence, _ in CASES:
         parse(sentence)
     assert (time.perf_counter() - started) / len(CASES) < 0.05
+
+
+def test_a_long_chinese_request_takes_no_noticeable_time() -> None:
+    parse("点击确定")
+    started = time.perf_counter()
+    parse("点击确定，" * 40 + "嗯")
+    assert time.perf_counter() - started < 0.05
+
+
+def test_a_long_chinese_typing_request_takes_no_noticeable_time() -> None:
+    parse("点击确定")
+    started = time.perf_counter()
+    assert parse("在搜索框中输入你好，" * 20 + "按住Shift") is None
+    assert time.perf_counter() - started < 0.05
+    started = time.perf_counter()
+    parse("在搜索框中输入你好，" * 20 + "嗯")
+    assert time.perf_counter() - started < 0.05
+
+
+def fastest(text: str) -> float:
+    """The fastest of three parses: a busy runner may pause once, a slow parser is always slow."""
+    parse("点击确定")
+    times = []
+    for _ in range(3):
+        started = time.perf_counter()
+        parse(text)
+        times.append(time.perf_counter() - started)
+    return min(times)
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        "在搜索框中输入你好、",
+        "在搜索框中输入你好,",
+        "在搜索框中输入你好, ",
+        "在搜索框中输入你好，",
+        "在搜索框中输入你好然后",
+        "在搜索框中输入你好，然后",
+        "在搜索框中输入你好",
+    ],
+)
+def test_chinese_typing_steps_take_no_noticeable_time(step: str) -> None:
+    # 12 steps: still seconds if every split were read again (2^k), far below the limit if not.
+    # The ASCII comma also splits in the other eight languages, which read every part too.
+    assert parse(step * 12 + "按住Shift") is None
+    assert fastest(step * 12 + "按住Shift") < 0.05
+
+
+def test_the_parser_keeps_nothing_between_requests() -> None:
+    # A memo kept from an earlier parse() would make the timing tests above measure nothing.
+    parse("在搜索框中输入你好," * 12 + "按住Shift")
+    for code in LANGUAGES:
+        assert not _language(code).memo
+        assert not _language(code).folds
+
+
+@pytest.mark.parametrize("pattern", LONG_KEYS)
+def test_long_key_names_are_plain_words(pattern: str) -> None:
+    # keys() skips them in a text without any of their letters, which needs words and no spaces
+    # alone: no classes, escapes or other groups than (?:…).
+    assert re.fullmatch(r"(?:\(\?:|[^\\\[\].*+{}^$(])*", pattern)
+    assert not any(re.fullmatch(f"(?:{pattern})", " " * count) for count in range(6))
+
+
+@pytest.mark.parametrize(
+    ("sentence", "expected"),
+    [
+        ("افتح الإعدادات", "open الإعدادات"),
+        (
+            "من فضلك افتح الإعدادات، ثم انقر على المظهر ثم فعّل الوضع الداكن",
+            "open الإعدادات | click المظهر | turn on الوضع الداكن",
+        ),
+        ("انقر على زر حفظ", "click زر حفظ"),
+        ("انقر مرتين على صورة", "double click صورة"),
+        ("اضغط كنترول + شيفت + T", "press ctrl+shift+t"),
+        ("انقر بالزر الأيمن على حفظ", "right click حفظ"),
+        ("اضغط على Ctrl+Shift+T", "press ctrl+shift+t"),
+        ("عطّل البلوتوث", "turn off البلوتوث"),
+        ("مرر لأسفل", "scroll down 5"),
+        ("مرّر إلى الأعلى", "scroll up 5"),
+        ("أشر إلى زر البحث", "point at زر البحث"),
+        ('اكتب "مرحبًا، ثم افتح الملف!"', 'type "مرحبًا، ثم افتح الملف!"'),
+        ('افتح "أعمال ٢٠٢٦"', "open أعمال ٢٠٢٦"),
+        ("اكتب مرحبا", 'type "مرحبا"'),
+        ("انقر فوق موافق", "click موافق"),
+        ("عطّل البلوتوث والواي فاي", "turn off البلوتوث | turn off الواي فاي"),
+    ],
+)
+def test_arabic_commands(sentence: str, expected: str) -> None:
+    assert plain(parse(sentence)) == expected
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "هل تفتح الإعدادات؟",
+        "افتح الإعدادات؟",
+        "انقر على هذا",
+        "افتح هذا الملف",
+        "انقر على الزر المناسب",
+        "انقر على ذلك الزر",
+        "افتح الإعدادات بعد ذلك احذف كل شيء",
+        "انقر على زر",
+        "لا تفتح الملف",
+        "افتح الإعدادات ثم لا تضغط على حفظ",
+        "انقر على",
+        "افتح الملف إذا وجدته",
+        "افتح شيئًا",
+        "افتح الإعدادات ثم",
+        "افتح الملف أو الصورة",
+        "اكتب قصيدة عن البحر",
+        "افتح الإعدادات وامسح كل شيء",
+        "اضغط على هذا",
+        "انقر على زر حفظ ثم لا تغلق التطبيق",
+        "اكتب اسم المستخدم",
+        "اكتب كلمة المرور",
+        "اكتب هذا النص",
+        "اكتب شيئًا عن البحر",
+        "اكتب مرحبا في مربع البحث",
+        "اكتب مرحبا إلى أحمد",
+        "اكتب بريد إلكتروني إلى المدير",
+        "افتح الإعدادات واشرح لي الخيارات",
+        "عطّل البلوتوث وفعّل الواي فاي",
+    ],
+)
+def test_unclear_arabic(sentence: str) -> None:
+    assert parse(sentence) is None

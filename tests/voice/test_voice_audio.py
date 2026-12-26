@@ -761,3 +761,15 @@ def test_check_device_rate_and_list_devices_kind_and_rate_metadata(pa: FakePortA
     assert audio.check_device_rate(0, "input", 48_000) is True
     probed = list_devices("input", samplerate=16_000)
     assert probed[0].rate_supported is False
+
+
+@pytest.mark.parametrize(("platform", "blocksize"), [("darwin", 480), ("win32", 0), ("linux", 0)])
+def test_only_macos_gets_a_fixed_output_block(
+    pa: FakePortAudio, monkeypatch: pytest.MonkeyPatch, platform: str, blocksize: int
+) -> None:
+    monkeypatch.setattr(audio.sys, "platform", platform)
+    player = AudioPlayer()
+    player.begin()
+    player.enqueue(np.ones(10, dtype=np.float32), 24_000)
+    assert pa.outputs[0].kwargs["blocksize"] == blocksize
+    player.close()

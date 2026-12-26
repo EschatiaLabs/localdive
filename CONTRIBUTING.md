@@ -26,6 +26,7 @@ If a step fails on your machine, open a bug report with the `localdive doctor` o
 - Type hints on public functions. Ruff clean with `uv run ruff check .`.
 - A test for every module you touch. Unit tests use fakes, and no model runs in CI.
 - Cross-platform by default. Guard OS-specific imports and never assume a path separator or a shell.
+- Qt tests wait for conditions, not wall-clock time. After an asynchronous trigger (hotkey, bus event, queued action), poll with `wait_for` from `tests/overlay/conftest.py` instead of a fixed `pump(...)` sleep: the overlay delivers events through timer polls, so fixed sleeps race on loaded CI runners.
 - Short comments that explain why. The code should explain what.
 - No telemetry, no account, and no new network call without a config flag and a note in the PR.
 

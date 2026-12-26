@@ -54,7 +54,7 @@ Run `localdive stop` to end the current instance. Instance commands use an authe
 
 ## Interruptions and corrections
 
-Speech can interrupt TTS while the microphone stays open. `barge_in = "auto"` applies a higher audio threshold during playback. `barge_in = "always"` interrupts on any VAD speech start. `barge_in = "off"` ignores speech during playback.
+Speech can interrupt TTS while the microphone stays open. `barge_in = "auto"` checks recognized speech for echo. During native macOS playback it also ignores very quiet speech onsets. `barge_in = "always"` interrupts on any VAD speech start. `barge_in = "off"` ignores speech during playback.
 
 The following complete utterances cancel the active task:
 
@@ -72,7 +72,7 @@ The actuator checks cancellation between actions. A blocking operating-system ca
 
 ## Echo handling
 
-localdive subtracts its own reply speech from the microphone signal with a partitioned frequency-domain echo filter (`src/localdive/voice/echo.py`) that covers a 0.4 second tail. It is on by default; its quality has not been measured. During TTS playback it also raises the VAD gate in automatic mode and compares the final transcript with the sentence being spoken. A transcript with token overlap of 0.6 or more is treated as speaker echo and dropped.
+localdive uses [software echo cancellation or optional macOS voice processing](voice.md#interruption-and-echo-handling). The software path subtracts reply audio from the microphone signal with a partitioned frequency-domain filter that covers a 0.4 second tail. In automatic mode, localdive compares partial and final transcripts with the reply and removes a matching prefix. With native macOS playback, a detected speech block must also reach −50 dBFS RMS to start a hands-free interruption. The listener keeps the preceding half-second of audio so the first word is preserved. Push-to-talk bypasses this level check.
 
 Use headphones for the most reliable hands-free interruption. Speakers, room acoustics and microphone placement can still cause false interruptions or missed speech; set `listen.echo_cancellation = false` if you already use hardware echo cancellation or headphones.
 
@@ -82,7 +82,7 @@ Use headphones for the most reliable hands-free interruption. Speakers, room aco
 
 | Event | Data |
 |---|---|
-| `session.state` | `listening`, `speaking`, `stopping`, `thinking`, `acting`, `mic_muted`, `reply_voice` booleans, and `voice`, a state name (`off`, `loading`, `ready` or `unavailable`) |
+| `session.state` | `listening`, `speaking`, `stopping`, `thinking`, `acting`, `paused`, `mic_muted`, `reply_voice` booleans, and `voice`, a state name (`off`, `loading`, `ready` or `unavailable`) |
 | `shortcuts` | One field per action with a working shortcut (`push_to_talk`, `text_box`, `stop`), set to its key combination |
 | `model` | `role`, `model`, `phase`, and optionally `seconds`, `done` and `total` |
 | `input_audio.level` | `rms`, from 0 to 1 |
@@ -103,6 +103,7 @@ Use headphones for the most reliable hands-free interruption. Speakers, room aco
 | `drawings.clear` | Empty data object |
 | `confirm.request` | `response_id`, `prompt`, `options` |
 | `confirm.closed` | `response_id`, `choice` (empty when nobody answered) |
+| `takeover` | `active` boolean (true while human mouse takeover pauses an acting task) |
 | `response.done` | `response_id`, `status` (`completed`, `cancelled`, `failed` or `asked`) |
 | `notice` | `code`, `message`, `values` (an object; model errors add `kind`) |
 | `error` | `message` |

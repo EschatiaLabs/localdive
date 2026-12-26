@@ -36,6 +36,8 @@ from localdive.voice.setup import Part, VoiceSetup, microphone_silent, microphon
 LISTEN_MODES = {"always", "push_to_talk", "off"}
 BARGE_IN_MODES = {"auto", "always", "off"}
 HISTORY_TURNS = 6
+#: Seconds a confirmation waits for an answer before it counts as a no.
+QUESTION_TIMEOUT = 60.0
 """Earlier requests that a new one can refer to."""
 DOWNLOAD, NOT_NOW = "Download", "Not now"
 _LEVEL_SECONDS = 0.05
@@ -70,7 +72,7 @@ class Backend(Protocol):
         confirm: Confirm | None,
         cancelled: threading.Event,
     ) -> dict[str, Any]:
-        """Act or show. emit reports command, result, pointer and say."""
+        """Act or show. emit reports command, result, pointer, say and takeover."""
 
     def answer(
         self, text: str, route: str, turns: Sequence[Turn], cancelled: threading.Event
@@ -161,6 +163,7 @@ class DuplexSession:
         reply_voice: bool = True,
         partial_transcripts: bool = True,
         can_ask: bool = True,
+        question_timeout: float = QUESTION_TIMEOUT,
         bus: EventBus | None = None,
     ) -> None:
         if listen_mode not in LISTEN_MODES:
@@ -174,6 +177,7 @@ class DuplexSession:
         self.reply_voice = reply_voice and voice is not None
         self.partial_transcripts = partial_transcripts
         self.can_ask = can_ask
+        self.question_timeout = question_timeout
         self.bus = bus or EventBus()
 
         self._inbox: queue.SimpleQueue[Callable[[], None] | None] = queue.SimpleQueue()
@@ -196,6 +200,7 @@ class DuplexSession:
         self._speech: _Speech | None = None
 
         self._active: _Request | None = None
+        self._takeover = False
         self._waiting: deque[_Request] = deque()
         self._turns: deque[Turn] = deque(maxlen=HISTORY_TURNS)
         self._questions: list[_Question] = []
@@ -297,6 +302,7 @@ class DuplexSession:
             ),
             "thinking": request is not None and not acting and not request.response,
             "acting": acting,
+            "paused": self._takeover,
             "mic_muted": self._muted,
             "reply_voice": self.reply_voice,
             "voice": self._voice_state,
@@ -547,7 +553,14 @@ class DuplexSession:
                 self._answer(question, named[0] if named else question.options[not answer])
                 return
             if is_question(text):
-                return  # A question to the assistant leaves the confirmation open.
+                # A question to the assistant leaves the confirmation open, and says how to end it.
+                self._publish(
+                    "notice",
+                    code="answer_yes_or_no",
+                    message="Please answer yes or no.",
+                    values={},
+                )
+                return
         runs = self._active is not None and not self._active.done
         if (runs or self._waiting) and not is_follow_up(text):
             self._cancel(discard_speech=False)
@@ -565,6 +578,7 @@ class DuplexSession:
     def _next_request(self) -> None:
         # A cancelled task may still hold the mouse, so the next one waits until it has ended.
         if self._active is None and self._waiting and not self._closing.is_set():
+            self._set_takeover(False)
             self._active = self._waiting.popleft()
             self._active.turns = tuple(self._turns)
             reset_stop = getattr(self.backend, "reset_stop", None)
@@ -632,6 +646,7 @@ class DuplexSession:
 
     def _ended(self) -> None:
         self._active = None
+        self._set_takeover(False)
         self._next_request()
 
     def _routed(self, request: _Request, route: str) -> None:
@@ -657,6 +672,16 @@ class DuplexSession:
             self._show(request, f"{data['text']}\n")
             self._say(request, data["text"])
             self._end_reply(request)
+        elif kind == "takeover":
+            self._set_takeover(bool(data.get("active", False)))
+
+    def _set_takeover(self, active: bool) -> None:
+        active = bool(active)
+        if active == self._takeover:
+            return
+        self._takeover = active
+        self._publish("takeover", active=active)
+        self._publish_state()
 
     def _ran(self, request: _Request, result: dict[str, Any]) -> None:
         ok, code = result.get("ok"), result.get("code")
@@ -707,6 +732,7 @@ class DuplexSession:
 
     def _finish(self, request: _Request, status: str) -> None:
         request.done = True
+        self._set_takeover(False)
         self._publish("response.done", response_id=request.response_id, status=status)
         self._publish_state()
 
@@ -732,8 +758,10 @@ class DuplexSession:
             hints,
         )
         self._post(self._show_question, question)
+        # Nobody answering is a no, and it frees the input that waits for the question.
+        deadline = time.monotonic() + self.question_timeout
         while not question.answered.wait(0.2):
-            if self._closing.is_set():
+            if self._closing.is_set() or time.monotonic() >= deadline:
                 break
         self._post(self._drop_question, question)
         return question.choice

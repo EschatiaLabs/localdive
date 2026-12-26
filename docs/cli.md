@@ -94,9 +94,12 @@ localdive keeps the last run, whatever started it: the command line, the bar, an
 
 ```sh
 localdive logs
+localdive logs --redact
 ```
 
-Text that localdive typed is left out. Your request and the names on the screen are in it, so read it before you share it.
+An MCP client gets the same log from the `last_run` tool.
+
+Text that localdive typed is left out. `--redact` also replaces home paths, UNC shares and your OS username. Your request and the names on the screen are still in it, so read it before you share it.
 
 To see how long each stage of the last tasks took, run `localdive report`. Add `--json` for the numbers as JSON. See [latency ledger](latency.md).
 
@@ -105,7 +108,7 @@ To see how long each stage of the last tasks took, run `localdive report`. Add `
 | Command | What it does |
 |---|---|
 | `localdive setup` | Names the profile for this computer and the missing models. Changes nothing |
-| `localdive setup --yes` | Downloads the missing models, saves the profile and runs the doctor |
+| `localdive setup --yes` | Downloads the missing models, saves the profile and runs the doctor. With `listen.wake_word` set it also downloads the speech models |
 | `localdive models list` | Lists the profiles and the models on your servers |
 | `localdive models pull balanced` | Downloads, selects and checks one profile |
 | `localdive models pull voice` | Downloads the speech models |
@@ -114,7 +117,8 @@ To see how long each stage of the last tasks took, run `localdive report`. Add `
 | `localdive doctor --models-only` | Checks the configured models without interacting with the desktop |
 | `localdive doctor --ping` | Sends one tiny request to each configured provider. Warns first, and can incur charges |
 | `localdive doctor --json` | Prints the whole report as JSON for scripts and AI agents. Never contains key values |
-| `localdive doctor --voice` | Checks the speech models and the microphone too |
+| `localdive doctor --voice` | Checks speech models, audio devices and the echo cancellation setting without recording |
+| `localdive doctor --audio-latency` | Includes the voice checks and records 50 ms of microphone input to measure latency |
 | `localdive config show` | Prints the settings in use |
 
 `setup --yes`, `models pull` and `doctor` end with exit code `1` when something needs a fix. See [troubleshooting](troubleshooting.md) for every line of the doctor.

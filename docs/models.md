@@ -24,6 +24,19 @@ The tags below come directly from `src/localdive/models.toml`.
 
 `tiny`, `balanced` and `max` reuse their brain model for decisions. The `hermes` profile needs a separate download of `qwen3.5:4b` to choose actions. The brain client is separate from the decision runtime and writes words only when they are needed. The tiny profile is designed to keep only one model active at a time. The Hermes profile uses the Deixis eyes to supply screen coordinates because its brain has no vision input.
 
+The same memory tiers exist for LM Studio and for mlx-vlm on Apple Silicon. Each uses its brain model for decisions:
+
+| Profile | Hardware guide | Runtime | Brain | Eyes | Adapter |
+|---|---|---|---|---|---|
+| `lmstudio-tiny` | 8 GB RAM | LM Studio | `qwen/qwen3.5-2b` | `mertkayaai/deixis-0.8b` | `deixis` |
+| `lmstudio-balanced` | 16 GB RAM | LM Studio | `qwen/qwen3.5-4b` | `mertkayaai/deixis-4b` | `deixis` |
+| `lmstudio-max` | 24 GB GPU or Apple Silicon with 32 GB RAM | LM Studio | `qwen/qwen3.5-27b` | `mertkayaai/deixis-4b` | `deixis` |
+| `mlx-tiny` | Apple Silicon with 8 GB RAM | mlx-vlm | `mlx-community/Qwen3.5-2B-MLX-4bit` | `mlx-community/Holo-3.1-0.8B-4bit` | `holo` |
+| `mlx-balanced` | Apple Silicon with 16 GB RAM | mlx-vlm | `mlx-community/Qwen3.5-4B-MLX-4bit` | `mlx-community/Holo-3.1-4B-4bit` | `holo` |
+| `mlx-max` | Apple Silicon with 32 GB RAM | mlx-vlm | `mlx-community/Qwen3.5-27B-4bit` | `mlx-community/Holo-3.1-4B-4bit` | `holo` |
+
+`models pull` cannot download for these runtimes. Download and load the models in LM Studio, or let mlx-vlm fetch them from Hugging Face into its cache. `localdive models pull lmstudio-balanced` then saves the profile, and when a model is missing it names the ones to load. See the [LM Studio](../integrations/presets/lm-studio.md) and [MLX](../integrations/presets/mlx.md) guides.
+
 List the profiles before downloading anything:
 
 ```sh
@@ -56,6 +69,8 @@ The tested models ran in Ollama 0.40.24 on Hugging Face Jobs with localdive's ow
 
 - `plan`: the model sees a small editor window and the goal "Click the Export button". It passes when it answers with one click on that button.
 - `point`: the model looks for five controls in two screenshots. The score counts the answers that land inside the control.
+
+To benchmark an eyes model locally on labeled screenshots, run `localdive benchmark grounding` (see the [grounding benchmark guide](grounding-benchmark.md)).
 
 `plan` uses the tool-call loop (`planner = "llm"`). The default decision planner was not part of these tests. The Vision and Tool calls columns show what Ollama reports for the tag. The role follows the tests: a brain passed `plan`, and eyes hit at least four of the five controls. For a tag that is not tested yet, the role follows what Ollama reports. A tag is in the 8 GB list when its download and the memory Ollama reported for it both stay under 3 GB, and in the 16 GB list when both stay under 10 GB. That leaves room for the system, a browser and localdive's speech models.
 
@@ -175,11 +190,11 @@ The decider catalog contains these entries:
 
 Tags and licenses for `gemma4:e4b` and `qwen3.5:9b` are in the [source list](notes/models-sources.md#16-gb).
 
-Deem-4B is the trained English model, Karar-4B is Turkish and Wähler-4B is German. [Deem-4B](https://huggingface.co/eschatialabs/Deem-4B) is Apache-2.0 licensed. The Qwen entries are stock models. Any other catalog value is treated as a raw Ollama tag, and any runtime model must supply logprobs.
+Deem-4B is the trained English model, Karar-4B is Turkish and Wähler-4B is German. For the Turkish or German option text and calibration temperatures, select Karar-4B or Wähler-4B in a `[decider]` table, with its Ollama tag as `model`, and set `decider.language = "tr"` or `"de"`; the catalog name alone keeps `en` (see [decider keys](configuration.md#decider-keys)). [Deem-4B](https://huggingface.co/eschatialabs/Deem-4B) is Apache-2.0 licensed. The Qwen entries are stock models. Any other catalog value is treated as a raw Ollama tag, and any runtime model must supply logprobs.
 
 `--decider NAME` on `do` and `run` selects a model for one invocation. The top-level `decider = "deem-4b"` config key sets a saved choice. Both override the profile default. To specify the runtime, model and optional calibration yourself, use a top-level `[decider]` table in `config.toml` instead of the `decider` string. See [configuration](configuration.md) for an example and the confidence-gate setting.
 
-Calibration applies fitted temperatures to probabilities by decision group. Deem-4B's built-in temperatures were fitted on 3,224 rows of JevAlt held-out decision data. That fitting data contains no GUI data yet, so it does not establish calibrated confidence for desktop actions. Karar-4B and Wähler-4B use `calib-Karar-4B.json` and `calib-Wahler-4B.json` from the same source folder. A model without a fitted temperature produces uncalibrated confidence scores.
+Calibration applies fitted temperatures to probabilities by decision group. Deem-4B's built-in temperatures were fitted on 3,224 rows of JevAlt held-out decision data. That fitting data contains no GUI data yet, so it does not establish calibrated confidence for desktop actions. To fit temperatures on your own desktop runs, see [the desktop benchmark](benchmark.md#fit-decider-temperatures). Karar-4B and Wähler-4B use `calib-Karar-4B.json` and `calib-Wahler-4B.json` from the same source folder. A model without a fitted temperature produces uncalibrated confidence scores.
 
 The language model is optional. With no brain configured, `run` never routes to `answer`, text to type comes from quotes only and startup continues without a language model.
 
@@ -211,6 +226,9 @@ localdive detects these loopback servers:
 | llama.cpp | `http://127.0.0.1:8080/v1` |
 | mlx-vlm | `http://127.0.0.1:8080/v1` |
 | vLLM | `http://127.0.0.1:8000/v1` |
+| Rapid-MLX | `http://127.0.0.1:8000/v1` |
+
+vLLM and Rapid-MLX share port `8000`; localdive tells them apart by the `owned_by` field of `/v1/models`. Start Rapid-MLX with `rapid-mlx --no-telemetry serve <model> --port 8000`. `--no-telemetry` turns off its anonymous usage metadata for that run.
 
 For another server, open the configuration with `localdive config edit` and set `base_url` explicitly. The model value must match the identifier served by that endpoint.
 

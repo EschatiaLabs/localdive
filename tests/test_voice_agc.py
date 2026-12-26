@@ -152,6 +152,7 @@ def test_voice_setup_wires_vad_threshold_aec_agc_and_devices(
             echo: Any,
             *,
             device: Any = None,
+                native: Any = None,
             agc: Any = None,
         ) -> None:
             listener_calls.append({"echo": echo, "device": device, "agc": agc})

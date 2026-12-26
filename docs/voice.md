@@ -1,6 +1,6 @@
 # Voice
 
-localdive uses [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) for speech recognition, voice activity detection and speech synthesis. [sounddevice](https://python-sounddevice.readthedocs.io/) handles microphone input and playback through PortAudio. Processing runs on your machine.
+localdive uses [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) for speech recognition, voice activity detection and speech synthesis. By default, [sounddevice](https://python-sounddevice.readthedocs.io/) handles microphone input and playback through PortAudio. Processing runs on your machine.
 
 The `localdive[all]` installation includes the voice extra. The manual extra is `localdive[voice]` when you build a smaller installation.
 
@@ -21,6 +21,23 @@ Start the desktop interface with:
 ```sh
 localdive up
 ```
+
+## Wake word
+
+By default localdive starts a sentence whenever it hears someone speak. Set a wake word and it ignores the microphone until you say the phrase:
+
+```toml
+[listen]
+wake_word = "hey computer"
+```
+
+Say the phrase, then give your request. A short pause in between helps, above all before a single word such as "stop". One sentence can start within 8 seconds of the phrase, and then localdive goes back to waiting for the phrase. A cough or another noise does not end the wait. Losing the microphone or putting the computer to sleep does. The wake word applies to always-listening mode. The talk key, push-to-talk mode and the MCP `listen` tool work without it. Answering a confirmation by voice needs the phrase first, so that a stray "yes" in the room approves nothing; the buttons work without it.
+
+Every word of the phrase has to be in the English lexicon of the model. If one is missing, localdive says which, and the modes that need no phrase go on working. With a wake word set, saying "stop" during a reply also needs the phrase first.
+
+The phrase is spotted on your machine by the sherpa-onnx keyword spotter, and audio never leaves it. The model is `kws-zipformer-zh-en` (Zipformer keyword spotter, English and Chinese, 31 MB, checksum-verified). Its author publishes it under Apache-2.0 on the [model card](https://www.modelscope.cn/models/pkufool/icefall-kws-zipformer-zh-en-3M-2025-12-20), and a sherpa-onnx collaborator [confirmed that this covers the whole model folder](https://github.com/k2-fsa/sherpa-onnx/issues/3802#issuecomment-7663255872). The release archive itself has no license file, and the training data is not stated. `localdive setup --yes` and `localdive models pull voice` download it only when `listen.wake_word` is set and `listen.mode` is `always`.
+
+When the phrase is heard and no sentence follows, localdive writes one warning to the log with the reason. The 4 seconds of sound that end with the phrase are kept in memory for the session, for the last 5 of these, and are never saved.
 
 ## Speech recognition
 
@@ -85,9 +102,20 @@ The first use downloads the model weights. VoxCPM generates a complete waveform 
 
 Speech can interrupt reply audio while the microphone stays open. A stop word cancels the current task. Any other utterance cancels it and starts a correction with the previous request as context.
 
-While a confirmation is open, only a short, explicit yes such as "yes" or "go ahead" allows. "ok" or "sure" alone does not, a question such as "you sure?" leaves it open, and any "no" denies.
+While a confirmation is open, only a short, explicit yes such as "yes" or "go ahead" allows. "ok" or "sure" alone does not, a question such as "you sure?" leaves it open, and any "no" denies. Words that often only agree, such as 그래, 对 or ええ, do not allow alone either, and "si" allows only with its accent, as in "sí" or "sì". A yes said as a question comes through speech recognition without a question mark, so a spoken "yes" meaning "what?" still allows: answer "no" or "stop" when in doubt.
 
-localdive subtracts its own reply speech from the microphone signal with a partitioned frequency-domain echo filter (`src/localdive/voice/echo.py`) that covers a 0.4 second tail. Its quality has not been measured. Automatic barge-in also uses a higher VAD threshold during TTS and drops transcripts that closely match the sentence being played. Use headphones for reliable hands-free interruption. See [duplex sessions](duplex.md) for settings, event order and current limits.
+By default, `EchoFilter` uses the audio sent to the speaker to estimate and subtract the reply picked up by the microphone. The partitioned frequency-domain filter covers a 0.4 second tail. Its quality has not been measured.
+
+On macOS 10.15 or later, you can let the system cancel echo. Add this setting to the existing `[listen]` section of your configuration and restart localdive.
+
+```toml
+[listen]
+macos_voice_processing = true
+```
+
+While listening, localdive captures the microphone and plays replies through the same `AVAudioEngine`. Use the system default microphone and speaker. Selecting `listen.input_device` or `reply.output_device`, disabling `macos_voice_processing`, or failing to start the native engine puts localdive back on PortAudio and `EchoFilter`. Setting `echo_cancellation = false` disables both paths. If a device change stops the microphone, localdive reopens the audio devices.
+
+You can still speak over a reply. During native playback, automatic interruption ignores very quiet speech onsets to reduce false triggers. If quiet speech goes unnoticed, move closer to the microphone or use push-to-talk. Headphones help with loud speakers, rooms with a long echo, or repeated false interruptions. See [duplex sessions](duplex.md) for interruption settings and events.
 
 You can adjust microphone sensitivity and gain in `config.toml` or from the **Audio & Microphone** tab in the desktop settings dialog: `listen.vad_threshold` tunes Silero VAD sensitivity (`0.05` to `0.95`), `listen.input_gain_db` applies static gain (`-12.0` to `+24.0` dB), and `listen.agc = true` enables software automatic gain control with a noise-floor gate so quiet voices are boosted without amplifying background silence. See [configuration](configuration.md) for all settings.
 
@@ -109,6 +137,8 @@ The registry includes the English lexicon and text normalization data required b
 localdive doctor --voice
 ```
 
-The voice checks report missing voice extras, missing speech models, the microphones and a measured audio round trip. On macOS, grant **System Settings > Privacy & Security > Microphone** to the host app. On other systems, check the selected microphone and PortAudio installation when the doctor reports an audio-device error.
+The voice checks list models, audio devices and the selected echo path without recording. The native check verifies software support. The device is tested when listening starts. To measure latency and check for silence, run `localdive doctor --audio-latency`, which records 50 ms of microphone input.
+
+On macOS, grant **System Settings > Privacy & Security > Microphone** to the host app. On other systems, check the selected microphone and PortAudio installation when the doctor reports an audio-device error.
 
 No microphone permission is needed for typed tasks. The MCP tools `say` and `listen` need the voice extra and the speech models on the same machine.

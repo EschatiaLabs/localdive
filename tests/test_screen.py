@@ -713,3 +713,75 @@ def test_macos_display_scale_matches_backing_scale(monkeypatch: pytest.MonkeyPat
     assert retina.display_scale == 2.0
     assert standard.scale == 1.0
     assert standard.display_scale == 1.0
+
+
+def test_capture_uses_bgrx_fast_path_matching_mss_rgb_pixel_for_pixel() -> None:
+    from mss.screenshot import ScreenShot
+
+    # Distinct B, G, R, A byte values per pixel (including varied alpha bytes).
+    pixels = [
+        (10, 20, 30, 0),
+        (40, 50, 60, 127),
+        (70, 80, 90, 200),
+        (100, 110, 120, 255),
+        (130, 140, 150, 42),
+        (160, 170, 180, 99),
+    ]
+    bgra = bytearray(channel for pixel in pixels for channel in pixel)
+    monitor = {"left": 0, "top": 0, "width": 3, "height": 2}
+    reference = ScreenShot(bytearray(bgra), monitor)
+    expected_rgb = reference.rgb
+
+    class NoRgbScreenShot(ScreenShot):
+        @property
+        def rgb(self) -> bytes:
+            raise AssertionError("MSSScreen.capture should unpack bgra without reading .rgb")
+
+    class BgraMSS:
+        monitors = [monitor, monitor]
+
+        def grab(self, area: dict[str, int]) -> ScreenShot:
+            return NoRgbScreenShot(bytearray(bgra), area)
+
+    shot = MSSScreen(backend=BgraMSS(), cursor=lambda: (0, 0)).capture()
+
+    assert shot.image.mode == "RGB"
+    assert shot.image.size == (3, 2)
+    assert shot.image.tobytes() == expected_rgb
+    assert shot.image.getpixel((0, 0)) == (30, 20, 10)
+    assert shot.image.getpixel((1, 0)) == (60, 50, 40)
+    assert shot.image.getpixel((2, 1)) == (180, 170, 160)
+
+
+def test_capture_falls_back_to_rgb_when_frame_lacks_bgra() -> None:
+    rgb = bytes([30, 20, 10, 60, 50, 40, 90, 80, 70, 120, 110, 100])
+    monitor = {"left": 0, "top": 0, "width": 2, "height": 2}
+
+    class RgbOnlyCapture:
+        width = 2
+        height = 2
+
+        def __init__(self, payload: bytes, *, bgra: bytes | None = None) -> None:
+            self.rgb = payload
+            if bgra is not None:
+                self.bgra = bgra
+
+    class RgbOnlyMSS:
+        monitors = [monitor, monitor]
+
+        def __init__(self, frame: object) -> None:
+            self._frame = frame
+
+        def grab(self, area: dict[str, int]) -> object:
+            return self._frame
+
+    # Missing .bgra attribute
+    shot_missing = MSSScreen(
+        backend=RgbOnlyMSS(RgbOnlyCapture(rgb)), cursor=lambda: (0, 0)
+    ).capture()
+    assert shot_missing.image.tobytes() == rgb
+
+    # Explicit .bgra = None
+    frame_none = SimpleNamespace(width=2, height=2, bgra=None, rgb=rgb)
+    shot_none = MSSScreen(backend=RgbOnlyMSS(frame_none), cursor=lambda: (0, 0)).capture()
+    assert shot_none.image.tobytes() == rgb

@@ -31,6 +31,7 @@ This example selects the balanced profile and shows its shipped model values. Yo
 ```toml
 profile = "balanced"
 planner = "decision"
+lookahead_steps = 1
 act_min_confidence = 0.6
 max_side = 1280
 max_steps = 25
@@ -83,22 +84,25 @@ stop = "escape escape"
 
 | Key | Type and default | Meaning |
 |---|---|---|
-| `profile` | String, `balanced` | Selects `tiny`, `balanced`, `max` or `hermes` |
+| `profile` | String, `balanced` | Selects `tiny`, `balanced`, `max` or `hermes` for Ollama, or `lmstudio-*` and `mlx-*` for those runtimes. See [models](models.md#hardware-profiles) |
 | `instructions` | String, `""` | Adds your preferences for language, wording and choices to every plan and answer. |
 | `language` | String, `""` | Language code (for example `de`, `tr`, `fr`, `es`, `auto`); sets the overlay interface language (bar, tray and RTL layout) and selects matching multilingual STT and TTS models (empty or `en` keeps English voice defaults) |
 | `planner` | String, `decision` | Use the decision loop, or `llm` for the older language-model tool-call loop |
+| `lookahead_steps` | Integer, `1` | Maximum actions the `llm` planner may return in one response. Each queued action runs after a fresh screenshot; `1` disables lookahead |
 | `act_min_confidence` | Float, `0.6` | Act at or above this decision probability; ask below it |
 | `max_side` | Integer, `1280` | Longest screenshot side sent to a model, in pixels |
 | `max_steps` | Integer, `25` | Maximum agent steps for `localdive do`, and for MCP `run_task` when the client omits `max_steps` |
-| `max_seconds` | Number, `0` | Seconds a task may run. No step starts after that, and the task ends with the code `limit` (exit code `8`). `0` sets no time limit. Applies to `localdive do`, and to MCP `run_task` when the client omits `max_seconds` |
+| `max_seconds` | Number, `0` | Seconds a task may run. No step starts after that, and the task ends with the code `limit` (exit code `8`). `0` sets no time limit. Applies to `localdive do` and `localdive run` when `--max-seconds` is not given, and to MCP `run_task` when the client omits `max_seconds` |
 | `cursor_speed` | Float, `0.2` | Seconds the mouse pointer takes to its target. `0` moves it at once |
 | `monitor` | Integer, `0` | Display used for screenshots and grounding. `0` follows the display under the cursor; `1` to `N` pins that display |
 | `takeover` | Boolean, `true` | Pause the task automatically when you move the mouse and resume once still |
+| `a11y_actions` | String, `"auto"` | Direct accessibility control execution (`AT-SPI2` `DoAction`, `EditableText`, `Value` on Linux, always gated by pre-send visual occlusion checks, `SafetyPolicy` and post-action verification): `"auto"` (prefer on Wayland and fall back when pointer/keyboard input fails), `"always"` (try direct accessibility actions first everywhere with standard settle/proof waits and pointer/keyboard fallback), `"turbo"` (hybrid fast path: skip pointer glide and hover-settle on direct accessibility actions with immediate verification and automatic pointer/keyboard fallback for unsupported controls), or `"off"` |
 | `dry_run` | Boolean, `false` | Plan actions without sending mouse or keyboard input |
 | `allow_risky` | Boolean, `false` | Allow actions that would otherwise need confirmation |
 | `yolo` | Boolean, unset | Additional risk override used by the CLI and policy |
 | `action_log` | String, platform data path | Overrides the JSONL action log location |
 | `ledger` | Boolean, `true` | Time every stage of a task and write the spans to the action log. See [latency ledger](latency.md) |
+| `decision_log` | String, unset | Appends every decision of the decision model to this JSONL file: option IDs with their probabilities before calibration, without the goal, typed text or option texts |
 
 Use `allow_risky` for a persistent configuration choice. The CLI sets `yolo` for the current invocation when you pass `--yolo`. Both are false by default. See [safety](safety.md) before enabling either one.
 
@@ -109,15 +113,17 @@ The default action log is `actions.jsonl` below the `localdive` directory in the
 | Key | Type and default | Meaning |
 |---|---|---|
 | `listen.mode` | String, `always` | `always`, `push_to_talk` or `off` |
+| `listen.wake_word` | String, empty | Phrase that starts a sentence in always-listening mode, for example `"hey computer"`. Empty turns it off. See [voice](voice.md#wake-word) |
 | `listen.barge_in` | String, `auto` | `auto`, `always` or `off` interruption behavior during TTS |
 | `listen.partial_transcripts` | Boolean, `true` | Run interim STT while speech is active |
 | `listen.partial_interval` | Float, `0.6` | Minimum seconds between interim STT passes |
 | `listen.model` | String, voice registry default | Optional STT registry key, or `"light"` / `"accurate"` for multilingual presets |
+| `listen.macos_voice_processing` | Boolean, `false` | Use native echo cancellation on macOS with the system default microphone and speaker |
 | `listen.input_device` | String or integer, `""` (system default) | PortAudio input device name or index; empty uses the system default microphone |
 | `listen.agc` | Boolean, `false` | Enable software automatic gain control to boost quiet voices while keeping silence unamplified |
 | `listen.input_gain_db` | Float, `0.0` | Static microphone gain in decibels (`-12.0` to `24.0`), applied before VAD and STT |
 | `listen.vad_threshold` | Float, `0.5` | Silero VAD speech threshold (`0.05` to `0.95`); lower values are more sensitive, higher values reduce false triggers |
-| `listen.echo_cancellation` | Boolean, `true` | Enable acoustic echo cancellation (`EchoFilter`) to remove spoken replies from microphone input |
+| `listen.echo_cancellation` | Boolean, `true` | Enable software or native acoustic echo cancellation to remove spoken replies from microphone input |
 | `reply.voice` | Boolean, `true` | Speak replies when the voice extra and cached TTS model are available |
 | `reply.model` | String, voice registry default | Optional TTS registry key, or `"light"` / `"multilingual"` |
 | `reply.voice_name` | String, model default | Optional TTS speaker name |
@@ -141,6 +147,7 @@ calibration = "builtin:deem-4b"
 | `decider.runtime` | String, `ollama` in shipped profiles | Decision runtime: `ollama` or `openai` |
 | `decider.model` | String, `qwen3.5:4b` for `hermes`, otherwise the profile brain model | Model that scores the labeled action options |
 | `decider.calibration` | String, unset | Optional calibration JSON path or `builtin:deem-4b` |
+| `decider.language` | String, `en` | Language of the decisions: `en`, `tr` or `de`. Sets the language of the "not enough information" option in the prompt and picks the calibration temperatures for that language. Set `tr` for Karar-4B and `de` for Wähler-4B. The speech `language` key does not reach the decider, and the `decider = "name"` string and `--decider` keep `en` |
 | `decider.base_url` | String, runtime default | Optional decision endpoint override |
 | `decider.api_key_env` | String, unset | Environment variable name holding the Bearer token (inherited from `brain` when sharing the runtime; a literal `api_key` takes precedence over `api_key_env`) |
 | `decider.prefer_ipv4` | Boolean, `false` | Bind outbound HTTP sockets to IPv4 (`0.0.0.0`, inherited from `brain` when sharing the runtime) |
@@ -164,7 +171,7 @@ The `brain` section configures the language client. With the default decision pl
 | `brain.prefer_ipv4` | Boolean, `false` | Bind outbound HTTP sockets to IPv4 (`0.0.0.0`) to avoid IPv6 connect-timeout stalls on dual-stack hosts with unreachable AAAA records |
 | `brain.timeout` | Float, `60.0` | Request timeout in seconds |
 
-Known runtime names are `ollama`, `lmstudio`, `llama.cpp`, `mlx-vlm` and `vllm`. A custom runtime requires `base_url`.
+Known runtime names are `ollama`, `lmstudio`, `llama.cpp`, `mlx-vlm`, `vllm` and `rapid-mlx`. A custom runtime requires `base_url`.
 
 ## Eyes keys
 

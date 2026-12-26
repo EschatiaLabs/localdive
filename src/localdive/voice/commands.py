@@ -74,9 +74,9 @@ YES_PHRASES = (
     "نعم|أجل|أيوه|اسمح",
     "हाँ|हां|जी हाँ|जी हां|कर दो",
     "হ্যাঁ|হাঁ|করো",
-    "はい|うん|ええ|お願いします|許可",
-    "네|예|응|그래|허용|해줘",
-    "是|是的|对|允许|确定",
+    "はい|うん|お願いします|許可",
+    "네|예|응|허용|해줘",
+    "是|是的|允许|确定",
     "ndiyo|ruhusu",
 )
 # "ok" and its kin acknowledge. They may stand next to a yes phrase but never approve alone.
@@ -91,9 +91,9 @@ ACK_PHRASES = (
     "حسنا|موافق",
     "ठीक है|जी",
     "ঠিক আছে|জি",
-    "オーケー|いいよ|いいです",
-    "좋아",
-    "好|好的|行|可以",
+    "オーケー|いいよ|ええ",
+    "좋아|그래",
+    "好|好的|行|可以|对",
     "sawa|haya",
 )
 NO_PHRASES = (
@@ -148,13 +148,20 @@ ECHO_SHARE = 0.6
 def _tokens(text: str) -> Iterator[tuple[str, int, int]]:
     """Words with their place in the text. Characters stand alone where a script has no spaces."""
     word, start = "", 0
-    for index, char in enumerate(text + " "):
+    chars = enumerate(text + " ")
+    for index, char in chars:
         alone = _has_no_spaces(char)
         if word and (alone or unicodedata.category(char)[0] not in "LNM"):
             yield _plain(word), start, index
             word = ""
         if alone:
-            yield _plain(char), index, index + 1
+            # Keep decomposed kana together without shifting offsets used by without_echo.
+            end = index + 1
+            if 0x3040 <= ord(char) <= 0x30FF and text.startswith(("\u3099", "\u309a"), end):
+                _, mark = next(chars)
+                char += mark
+                end += 1
+            yield _plain(char), index, end
         elif unicodedata.category(char)[0] in "LNM":
             start = index if not word else start
             word += char
@@ -253,6 +260,11 @@ def yes_or_no(text: str) -> bool | None:
         return False
     if is_question(text):
         return None
+    # Without its accent, "si" is Swahili for "is not". Only "sí" and "sì" say yes.
+    words = tuple(
+        "" if word == "si" and text[start:end].casefold() == "si" else word
+        for word, start, end in _tokens(text)
+    )
     found, parts = False, 0
     while words:
         for size in range(min(_LONGEST, len(words)), 0, -1):

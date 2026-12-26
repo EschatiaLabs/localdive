@@ -16,7 +16,9 @@ from localdive.voice.audio import SAMPLE_RATE, AudioError, Microphone, refresh_d
 from localdive.voice.echo import EchoFilter
 
 if TYPE_CHECKING:
+    from localdive.voice.macos import MacVoicePlayer
     from localdive.voice.stt import Utterance
+    from localdive.voice.wake import WakeGate
 
 BEFORE = 0.5
 """Seconds from before the first detected sound that belong to a sentence."""
@@ -28,6 +30,8 @@ PAUSE = 0.35
 """Silence that ends a sentence which is known to be complete, such as "stop"."""
 LONG_PAUSE = 0.8
 """Silence that ends every other sentence."""
+WAKE_TAIL = 0.35
+"""Speech that goes on this long after the wake word is a request, not the end of the phrase."""
 LONGEST = 30.0
 """A longer sentence is cut."""
 SILENT_RMS = 1e-6
@@ -35,6 +39,8 @@ SILENT_RMS = 1e-6
 SILENT_SECONDS = 3.0
 """Continuous seconds of digital silence before warning that the microphone is silent."""
 _DEVICE_TIMEOUT = 2.0
+_BARGE_IN_RMS = 10 ** (-50 / 20)
+"""Minimum level to start hands-free speech over native playback, in linear RMS."""
 
 OnEvent = Callable[[str, Any], None]
 
@@ -58,9 +64,10 @@ class GainProcessor(Protocol):
 class Sentences:
     """Cuts a stream of audio blocks into sentences and reports them with ``on_event``:
 
-    ``level`` (loudness of a block), ``start`` (loudness, somebody speaks), ``partial`` (text so
-    far) and ``final`` (text, empty when it was noise). All times are measured in audio, so a
-    busy computer cuts a sentence at the same place as a fast one.
+    ``level`` (loudness of a block), ``wake`` (the wake word was said), ``start`` (loudness,
+    somebody speaks), ``partial`` (text so far) and ``final`` (text, empty when it was noise). All
+    times are measured in audio, so a busy computer cuts a sentence at the same place as a fast
+    one. With a wake ``gate`` hands-free listening starts a sentence only after the wake word.
     """
 
     def __init__(
@@ -71,30 +78,45 @@ class Sentences:
         *,
         hands_free: bool = True,
         complete: Callable[[str], bool] = lambda text: False,
+        native_playing: Callable[[], bool] | None = None,
+        wake: WakeGate | None = None,
     ) -> None:
+        self._wake = wake
         self._recognizer = recognizer
         self._detector = detector
         self._on_event = on_event
         self._hands_free = hands_free
         self._complete = complete
+        self._native_playing = native_playing
         self._before: deque[np.ndarray] = deque()
         self._held = False
         self._utterance: Utterance | None = None
         self._partial = ""
         self._text: str | None = None
         self._quiet = 0.0
+        self._zero = 0.0
         self._length = 0.0
         self._stt_began = 0.0
         self._stt_seconds = 0.0
+        self._voiced = 0.0
+        self._since_wake = 0.0
+        self._phrase_over = False
 
     def feed(self, block: np.ndarray) -> None:
         loudness = _rms(block)
         self._on_event("level", loudness)
         speech = self._detector.is_speech(block)
+        self._voiced = self._voiced + block.size / SAMPLE_RATE if speech else 0.0
         if self._utterance is None:
             self._before.append(block)
             _keep(self._before, BEFORE)
-            if self._hands_free and speech:
+            if self._hands_free and self._wake is not None and not self._held:
+                self._wait_for_wake(block, speech)
+            elif self._hands_free and speech:
+                # Silero can label a near-silent echo as speech. Keep the lead-in
+                # for recognition, but do not start an interruption on it alone.
+                if loudness < _BARGE_IN_RMS and self._native_playing and self._native_playing():
+                    return
                 self._begin()
             return
         self._listen(block)
@@ -113,6 +135,7 @@ class Sentences:
         else:
             self._quiet += seconds
             if self._text is None and self._quiet >= PAUSE:
+                self._zero = self._speech_end()
                 self._text = self._timed_text()
                 if self._complete(self._text):
                     self._end()
@@ -132,6 +155,34 @@ class Sentences:
         self._utterance = None
         self._before.clear()
         self._detector.reset()
+        self.sleep()
+
+    def sleep(self) -> None:
+        """Wait for the wake word again, for example because the microphone was gone."""
+        if self._wake is not None:
+            self._wake.close()
+
+    def _wait_for_wake(self, block: np.ndarray, speech: bool) -> None:
+        assert self._wake is not None
+        if not self._wake.open:
+            late = self._wake.hears(block)
+            if late is None:
+                return
+            # The wake word is spotted a little late. What was said since then is the request.
+            _keep(self._before, late)
+            self._since_wake = late
+            self._phrase_over = not speech or self._voiced < late
+            self._on_event("wake", self._wake.phrase)
+        elif not self._wake.waits(block):
+            return
+        else:
+            self._since_wake += block.size / SAMPLE_RATE
+            if not speech and not self._phrase_over:
+                self._phrase_over = True
+                self._before.clear()
+        if speech and (self._phrase_over or self._since_wake >= WAKE_TAIL):
+            self._phrase_over = True
+            self._begin()
 
     def _begin(self) -> None:
         self._utterance = self._recognizer.begin()
@@ -150,6 +201,11 @@ class Sentences:
             self._partial = text
             self._on_event("partial", text)
 
+    def _speech_end(self) -> float:
+        # The quiet time is counted in audio, so the end of the speech is that long ago. It is
+        # taken before the recognizer runs, because that blocks this thread.
+        return time.monotonic() - self._quiet
+
     def _timed_text(self) -> str:
         assert self._utterance is not None
         self._stt_began = time.monotonic()
@@ -159,12 +215,16 @@ class Sentences:
 
     def _end(self) -> None:
         assert self._utterance is not None
-        text = self._timed_text() if self._text is None else self._text
-        # The quiet time is counted in audio, so the end of the speech is that long ago.
-        zero = time.monotonic() - self._quiet
+        if self._text is None:
+            zero = self._speech_end()
+            text = self._timed_text()
+        else:
+            zero, text = self._zero, self._text
         origin = ledger.Origin(zero, "spoken", self._quiet, self._stt_seconds, self._stt_began)
         ledger.default.heard(origin)
         self._utterance = None
+        if self._wake is not None and self._hands_free:
+            self._wake.sentence(text, self._length)
         self._on_event("final", text)
 
 
@@ -183,6 +243,7 @@ class Listener:
         echo: EchoFilter | None = None,
         *,
         device: int | str | None = None,
+        native: MacVoicePlayer | None = None,
         agc: GainProcessor | None = None,
     ) -> None:
         self._sentences = sentences
@@ -192,13 +253,17 @@ class Listener:
         self._inbox: queue.SimpleQueue[
             Callable[[], None] | tuple[np.ndarray, np.ndarray | None] | None
         ] = queue.SimpleQueue()
+        self._native = native
+        self._closed = False
+        self._device_lock = threading.Lock()
         self._microphone = Microphone(self._on_block, device)
         self._muted = False
         self._waited = False
         self._lost = False
         self._silent_seconds = 0.0
         self._silent_mic = False
-        self._microphone.open()
+        self._block_at = 0.0
+        self._open()
         self._thread = threading.Thread(target=self._run, name="localdive-listener", daemon=True)
         self._thread.start()
 
@@ -216,11 +281,41 @@ class Listener:
         self._inbox.put(lambda: self._mute(muted))
 
     def close(self) -> None:
-        self._microphone.close()
+        with self._device_lock:
+            self._closed = True
+            self._close_input()
         self._inbox.put(None)
+
+    def _open(self, *, retry: bool = False) -> None:
+        # After a second timeout try PortAudio even if the engine claimed to start.
+        if (
+            self._native is not None
+            and not self._waited
+            and self._native.open_input(self._on_native_block)
+        ):
+            return
+        if retry:
+            refresh_devices()
+        self._microphone.open()
+
+    def _close_input(self) -> None:
+        if self._native is not None:
+            self._native.close_input()
+        self._microphone.close()
 
     def _on_block(self, block: np.ndarray) -> None:
         reference = self._echo.reference(block.size) if self._echo is not None else None
+        self._queue_block(block, reference)
+
+    def _on_native_block(self, block: np.ndarray) -> None:
+        self._queue_block(block, None)
+
+    def _queue_block(self, block: np.ndarray, reference: np.ndarray | None) -> None:
+        # The wall clock also counts while the computer sleeps.
+        now = time.time()
+        if now - self._block_at > _DEVICE_TIMEOUT:
+            self._inbox.put(self._sentences.sleep)
+        self._block_at = now
         self._inbox.put((block, reference))
 
     def _reset_silence(self, *, notify: bool = False) -> None:
@@ -248,8 +343,10 @@ class Listener:
         if self._agc is not None:
             self._agc.reset()
         if muted:
-            self._microphone.close()
+            with self._device_lock:
+                self._close_input()
         else:
+            self._waited = False
             self._revive()
 
     def _run(self) -> None:
@@ -285,13 +382,15 @@ class Listener:
         """No sound arrives: the device was unplugged or the computer slept. Open it again."""
         self._reset_silence(notify=True)
         reason = "it delivers no sound" if self._waited else ""
-        self._waited = True
-        self._microphone.close()
-        try:
-            refresh_devices()
-            self._microphone.open()
-        except AudioError as error:
-            reason = str(error)
+        with self._device_lock:
+            if self._closed:
+                return
+            self._close_input()
+            try:
+                self._open(retry=True)
+            except AudioError as error:
+                reason = str(error)
+            self._waited = True
         if reason and not self._lost:
             self._lost = True
             self._on_event("microphone", reason)
