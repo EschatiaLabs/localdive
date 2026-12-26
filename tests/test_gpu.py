@@ -144,7 +144,9 @@ def test_gpu_memory_asks_the_driver_without_nvidia_smi(monkeypatch: pytest.Monke
 def test_nvidia_smi_comes_before_the_driver(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cli.shutil, "which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(
-        cli.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(stdout="8192\n")
+        cli.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(stdout="8192\n", returncode=0),
     )
     monkeypatch.setattr(cli, "adapter_memory_gb", lambda: 24.0)
 

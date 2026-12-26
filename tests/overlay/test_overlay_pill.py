@@ -757,3 +757,18 @@ def test_the_orb_can_be_dragged_after_the_bar_folds(pill: Pill) -> None:
     )
 
     assert pill.pos() == start + QPoint(30, -20)
+
+
+def test_the_places_of_the_bar_leave_out_its_empty_part(pill: Pill, pump) -> None:
+    pill.show_pill()
+    pump(0.3)
+
+    window, parts = pill.places.window, pill.places.parts
+
+    assert window == (pill.x(), pill.y(), pill.width(), pill.height())
+    assert parts
+    assert sum(width * height for _, _, width, height in parts) < window[2] * window[3] / 2
+
+    pill.move(pill.x() + 30, pill.y() - 20)
+    assert pill.places.window[:2] == (window[0] + 30, window[1] - 20)
+    assert pill.places.parts[0][:2] == (parts[0][0] + 30, parts[0][1] - 20)

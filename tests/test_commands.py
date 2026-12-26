@@ -33,6 +33,11 @@ Open example.com                                     => go to https://example.co
 go to example.com                                    => go to https://example.com
 Go to https://example.com/docs?a=1.                  => go to https://example.com/docs?a=1
 open localhost:8000                                  => go to http://localhost:8000
+open https://localhost:8443                          => go to https://localhost:8443
+open https://127.0.0.1/docs                          => go to https://127.0.0.1/docs
+open 127.0.0.1:8000                                  => go to http://127.0.0.1:8000
+open localhost.example.com                           => go to https://localhost.example.com
+open 123.example.com                                 => go to https://123.example.com
 go to wikipedia.org and search for cats              => go to https://wikipedia.org | search for "cats"
 Go to Privacy                                        => open Privacy
 open Settings, then Appearance, and turn on dark mode => open Settings | click Appearance | turn on dark mode
@@ -85,6 +90,15 @@ Press Ctrl+C                                         => press ctrl+c
 ctrl+c                                               => press ctrl+c
 press control and c                                  => press ctrl+c
 press Ctrl + Shift + T                               => press ctrl+shift+t
+press Cmd+,                                          => press cmd+,
+Press Ctrl + ,                                       => press ctrl+,
+press cmd-,                                          => press cmd+,
+Ctrl+.                                               => press ctrl+.
+press Ctrl++                                         => press ctrl++
+press ctrl +, then press enter                       => press ctrl++ | press enter
+open Notes, press Cmd+, and then press Escape        => open Notes | press cmd+, | press esc
+type ctrl+, into the search box                      => type "ctrl+," into search box
+press Ctrl+C.                                        => press ctrl+c
 press cmd c                                          => press cmd+c
 press command-shift-4                                => press cmd+shift+4
 press alt-tab                                        => press alt+tab
@@ -372,6 +386,8 @@ Geri düğmesine bas                                   => click Geri düğmesi
 Enter'a bas                                          => press enter
 enter tuşuna bas                                     => press enter
 Ctrl+C'ye bas                                        => press ctrl+c
+Ctrl+,'e bas                                         => press ctrl+,
+Ctrl++ tuşuna bas                                    => press ctrl++
 ctrl c'ye bas                                        => press ctrl+c
 Tab tuşuna 3 kez bas                                 => press tab 3 times
 rapor.txt dosyasına çift tıkla                       => double click rapor.txt dosyası
@@ -527,6 +543,7 @@ Auf Speichern klicken                                => click Speichern
 Drücke die Eingabetaste                              => press enter
 Drücke Enter                                         => press enter
 Drücke Strg+C                                        => press ctrl+c
+Drücke Strg+,                                        => press ctrl+,
 Drücke die Taste 7                                   => press 7
 Doppelklicke auf bericht.txt                         => double click bericht.txt
 Rechtsklick auf bericht.txt                          => right click bericht.txt
@@ -678,6 +695,7 @@ Clique sur Enregistrer                               => click Enregistrer
 Clique sur le bouton OK                              => click bouton OK
 Appuie sur Entrée                                    => press enter
 Appuie sur Ctrl+C                                    => press ctrl+c
+Appuie sur Ctrl+,                                    => press ctrl+,
 Double-clique sur rapport.txt                        => double click rapport.txt
 Fais un clic droit sur rapport.txt                   => right click rapport.txt
 Active le mode sombre                                => turn on mode sombre
@@ -858,6 +876,7 @@ Ctrl+Cを押して                                       => press ctrl+c
 コマンド＋Cを押して                                  => press cmd+c
 コントロールとCを押して                              => press ctrl+c
 Ctrl+Shift+Tを押して                                 => press ctrl+shift+t
+Ctrl+,を押して                                           => press ctrl+,
 Tabを3回押して                                       => press tab 3 times
 Tabを３回押して                                      => press tab 3 times
 下矢印を2回押して                                    => press down 2 times
@@ -1012,6 +1031,12 @@ def test_a_shortcut_after_a_click_may_be_a_menu_item() -> None:
     edit, copy = parse("click Edit, then Copy") or []
     assert (edit.target, copy.target, copy.keys) == ("Edit", "Copy", ("mod", "c"))
     assert (parse("copy that") or [])[0].target == ""
+
+
+def test_private_characters_are_not_taken_for_hidden_text() -> None:
+    assert plain(parse("click the \uf8ff menu")) == "click \uf8ff menu"  # the Apple logo
+    assert parse("type \ue0b0 here") is None
+    assert parse("type a \uf02c here") is None
 
 
 def test_random_words_never_break_the_parser() -> None:
