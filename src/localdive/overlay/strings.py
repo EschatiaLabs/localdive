@@ -89,7 +89,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "Restart localdive to apply changes."
         ),
         "settings_not_installed": (
-            "This model is not listed by the selected runtime. Install it there before use."
+            "This model is not listed by the selected runtime. "
+            "Install it there before use."
         ),
         "settings_save": "Save",
         "settings_cancel": "Cancel",
@@ -109,67 +110,6 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_check_cancelled": "Check cancelled",
         "settings_check_stop": "Stop",
         "settings_saved": "Settings saved. Restart localdive to apply the model changes.",
-        "settings_tab_models": "Models",
-        "settings_tab_audio": "Audio & Microphone",
-        "audio_section_devices": "Devices and Microphone Test",
-        "audio_section_processing": "Listening and Signal Processing",
-        "audio_input_device": "Microphone (input)",
-        "audio_input_device_desc": (
-            "Choose which microphone localdive listens to. "
-            "System default follows your operating system."
-        ),
-        "audio_output_device": "Speaker (output)",
-        "audio_output_device_desc": (
-            "Choose which speaker plays spoken replies. "
-            "System default follows your operating system."
-        ),
-        "audio_system_default": "System default",
-        "audio_refresh_devices": "Refresh devices",
-        "audio_devices_unavailable": "Audio devices could not be listed; using system default.",
-        "audio_mic_test": "Test microphone",
-        "audio_mic_test_stop": "Stop test",
-        "audio_mic_level": "Input level",
-        "audio_mic_test_idle": "Click Test microphone and speak to check input level.",
-        "audio_mic_test_running": "Listening... Speak into your microphone.",
-        "audio_mic_test_signal": "Signal detected",
-        "audio_mic_test_no_signal": "No signal (check microphone or volume)",
-        "audio_mic_test_error": "Microphone test failed: {reason}",
-        "audio_vad_idle": "Quiet",
-        "audio_vad_speech": "Speech detected",
-        "audio_listen_mode": "Listen mode",
-        "audio_listen_mode_desc": (
-            "Always listens continuously, push to talk listens while holding the shortcut, "
-            "and off disables microphone input."
-        ),
-        "audio_listen_always": "Always listening",
-        "audio_listen_ptt": "Push to talk",
-        "audio_listen_off": "Off",
-        "audio_barge_in": "Barge-in",
-        "audio_barge_in_desc": (
-            "Controls whether speaking interrupts spoken replies: auto filters speaker echo, "
-            "always interrupts at once, and off waits until replies finish."
-        ),
-        "audio_barge_in_auto": "Auto (recommended)",
-        "audio_barge_in_always": "Always",
-        "audio_barge_in_off": "Off",
-        "audio_reply_voice": "Spoken replies",
-        "audio_reply_voice_desc": "Read replies aloud with the configured speech voice.",
-        "audio_agc": "Automatic Gain Control (AGC)",
-        "audio_agc_desc": "Automatically boosts quiet voices while keeping background silence low.",
-        "audio_input_gain": "Input gain (dB)",
-        "audio_input_gain_desc": (
-            "Manual microphone gain from -12 dB to +24 dB applied before speech detection."
-        ),
-        "audio_vad_threshold": "Voice sensitivity (VAD threshold)",
-        "audio_vad_threshold_desc": (
-            "Lower values are more sensitive to quiet speech; "
-            "higher values reduce false triggers from background noise."
-        ),
-        "audio_aec": "Echo cancellation (AEC)",
-        "audio_aec_desc": (
-            "Removes localdive's spoken replies from the microphone signal "
-            "so playback does not re-trigger listening."
-        ),
         "quit": "Quit",
         "unknown_error": "Unknown error",
     },
@@ -247,10 +187,12 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_no_runtime": "لم يتم العثور على بيئة تشغيل محلية",
         "settings_runtime_found": "تم العثور على: {summary}",
         "settings_hint": (
-            "اختر نماذج مثبّتة في بيئة التشغيل المحلية. أعد تشغيل localdive لتطبيق التغييرات."
+            "اختر نماذج مثبّتة في بيئة التشغيل المحلية. "
+            "أعد تشغيل localdive لتطبيق التغييرات."
         ),
         "settings_not_installed": (
-            "هذا النموذج غير موجود في قائمة بيئة التشغيل المحددة. ثبّته قبل الاستخدام."
+            "هذا النموذج غير موجود في قائمة بيئة التشغيل المحددة. "
+            "ثبّته قبل الاستخدام."
         ),
         "settings_save": "حفظ",
         "settings_cancel": "إلغاء",
@@ -259,7 +201,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_check": "حفظ وفحص",
         "settings_check_title": "فحص سريع للنماذج",
         "settings_check_hint": (
-            "يفحص كل نموذج محليًا مرة واحدة ويعرض زمن الاستجابة والذاكرة. لا يتفاعل مع سطح المكتب."
+            "يفحص كل نموذج محليًا مرة واحدة ويعرض زمن الاستجابة والذاكرة. "
+            "لا يتفاعل مع سطح المكتب."
         ),
         "settings_check_running": "جارٍ فحص النماذج...",
         "settings_check_passed": "نجحت جميع النماذج",
@@ -267,61 +210,6 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_check_cancelled": "تم إلغاء الفحص",
         "settings_check_stop": "إيقاف",
         "settings_saved": "تم حفظ الإعدادات. أعد تشغيل localdive لتطبيق تغييرات النماذج.",
-        "settings_tab_models": "النماذج",
-        "settings_tab_audio": "الصوت والميكروفون",
-        "audio_section_devices": "الأجهزة واختبار الميكروفون",
-        "audio_section_processing": "الاستماع ومعالجة الإشارة",
-        "audio_input_device": "الميكروفون (الإدخال)",
-        "audio_input_device_desc": (
-            "اختر الميكروفون الذي يستمع إليه localdive. يتبع الافتراضي للنظام إعدادات نظام التشغيل."
-        ),
-        "audio_output_device": "مكبر الصوت (الإخراج)",
-        "audio_output_device_desc": (
-            "اختر مكبر الصوت لتشغيل الردود الصوتية. يتبع الافتراضي للنظام إعدادات نظام التشغيل."
-        ),
-        "audio_system_default": "افتراضي النظام",
-        "audio_refresh_devices": "تحديث الأجهزة",
-        "audio_devices_unavailable": "تعذر سرد أجهزة الصوت؛ يتم استخدام افتراضي النظام.",
-        "audio_mic_test": "اختبار الميكروفون",
-        "audio_mic_test_stop": "إيقاف الاختبار",
-        "audio_mic_level": "مستوى الإدخال",
-        "audio_mic_test_idle": "انقر على اختبار الميكروفون وتحدث للتحقق من مستوى الإدخال.",
-        "audio_mic_test_running": "جارٍ الاستماع... تحدث في الميكروفون.",
-        "audio_mic_test_signal": "تم اكتشاف إشارة",
-        "audio_mic_test_no_signal": "لا توجد إشارة (تحقق من الميكروفون أو مستوى الصوت)",
-        "audio_mic_test_error": "فشل اختبار الميكروفون: {reason}",
-        "audio_vad_idle": "هادئ",
-        "audio_vad_speech": "تم اكتشاف كلام",
-        "audio_listen_mode": "وضع الاستماع",
-        "audio_listen_mode_desc": (
-            "الاستماع الدائم يعمل باستمرار، والضغط للتحدث يستمع أثناء الضغط على الاختصار، "
-            "وإيقاف يعطّل إدخال الميكروفون."
-        ),
-        "audio_listen_always": "استماع دائم",
-        "audio_listen_ptt": "اضغط للتحدث",
-        "audio_listen_off": "إيقاف",
-        "audio_barge_in": "المقاطعة أثناء الرد",
-        "audio_barge_in_desc": (
-            "يحدد ما إذا كان الكلام يقاطع الردود الصوتية: تلقائي يصفّي الصدى، "
-            "دائمًا يقاطع فورًا، وإيقاف ينتظر انتهاء الرد."
-        ),
-        "audio_barge_in_auto": "تلقائي (موصى به)",
-        "audio_barge_in_always": "دائمًا",
-        "audio_barge_in_off": "إيقاف",
-        "audio_reply_voice": "الردود الصوتية",
-        "audio_reply_voice_desc": "قراءة الردود بصوت مسموع باستخدام محرك النطق المحدد.",
-        "audio_agc": "التحكم التلقائي في الكسب (AGC)",
-        "audio_agc_desc": "يعزز الأصوات الهادئة تلقائيًا مع إبقاء صمت الخلفية منخفضًا.",
-        "audio_input_gain": "كسب الإدخال (dB)",
-        "audio_input_gain_desc": "تضخيم يدوي للميكروفون من -12 dB إلى +24 dB قبل اكتشاف الكلام.",
-        "audio_vad_threshold": "حساسية الصوت (عتبة VAD)",
-        "audio_vad_threshold_desc": (
-            "القيم الأقل أكثر حساسية للصوت الهادئ؛ والقيم الأعلى تقلل التشغيل الخاطئ بسبب الضوضاء."
-        ),
-        "audio_aec": "إلغاء الصدى (AEC)",
-        "audio_aec_desc": (
-            "يزيل ردود localdive الصوتية من إشارة الميكروفون حتى لا تعيد تشغيل الاستماع."
-        ),
         "quit": "إنهاء",
         "unknown_error": "خطأ غير معروف",
     },
@@ -394,7 +282,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_no_runtime": "কোনো স্থানীয় রানটাইম পাওয়া যায়নি",
         "settings_runtime_found": "পাওয়া গেছে: {summary}",
         "settings_hint": (
-            "আপনার স্থানীয় রানটাইমে ইনস্টল করা মডেল বেছে নিন। পরিবর্তন প্রয়োগ করতে localdive পুনরায় চালু করুন।"
+            "আপনার স্থানীয় রানটাইমে ইনস্টল করা মডেল বেছে নিন। "
+            "পরিবর্তন প্রয়োগ করতে localdive পুনরায় চালু করুন।"
         ),
         "settings_not_installed": "এই মডেলটি নির্বাচিত রানটাইমে নেই। ব্যবহারের আগে সেখানে ইনস্টল করুন।",
         "settings_save": "সংরক্ষণ",
@@ -413,60 +302,6 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_check_cancelled": "পরীক্ষা বাতিল হয়েছে",
         "settings_check_stop": "থামান",
         "settings_saved": "সেটিংস সংরক্ষিত হয়েছে। মডেল পরিবর্তন প্রয়োগ করতে localdive পুনরায় চালু করুন।",
-        "settings_tab_models": "মডেল",
-        "settings_tab_audio": "অডিও ও মাইক্রোফোন",
-        "audio_section_devices": "ডিভাইস ও মাইক্রোফোন পরীক্ষা",
-        "audio_section_processing": "শোনা ও সিগন্যাল প্রসেসিং",
-        "audio_input_device": "মাইক্রোফোন (ইনপুট)",
-        "audio_input_device_desc": (
-            "localdive কোন মাইক্রোফোন থেকে শুনবে তা বেছে নিন। "
-            "সিস্টেম ডিফল্ট আপনার অপারেটিং সিস্টেম অনুসরণ করে।"
-        ),
-        "audio_output_device": "স্পিকার (আউটপুট)",
-        "audio_output_device_desc": (
-            "ভয়েস উত্তর কোন স্পিকারে বাজবে তা বেছে নিন। সিস্টেম ডিফল্ট আপনার অপারেটিং সিস্টেম অনুসরণ করে।"
-        ),
-        "audio_system_default": "সিস্টেম ডিফল্ট",
-        "audio_refresh_devices": "ডিভাইস রিফ্রেশ করুন",
-        "audio_devices_unavailable": "অডিও ডিভাইস তালিকা পাওয়া যায়নি; সিস্টেম ডিফল্ট ব্যবহার করা হচ্ছে।",
-        "audio_mic_test": "মাইক্রোফোন পরীক্ষা করুন",
-        "audio_mic_test_stop": "পরীক্ষা বন্ধ করুন",
-        "audio_mic_level": "ইনপুট মাত্রা",
-        "audio_mic_test_idle": "ইনপুট মাত্রা দেখতে মাইক্রোফোন পরীক্ষা ক্লিক করে কথা বলুন।",
-        "audio_mic_test_running": "শুনছে... আপনার মাইক্রোফোনে কথা বলুন।",
-        "audio_mic_test_signal": "সিগন্যাল শনাক্ত হয়েছে",
-        "audio_mic_test_no_signal": "কোনো সিগন্যাল নেই (মাইক্রোফোন বা ভলিউম পরীক্ষা করুন)",
-        "audio_mic_test_error": "মাইক্রোফোন পরীক্ষা ব্যর্থ: {reason}",
-        "audio_vad_idle": "নীরব",
-        "audio_vad_speech": "কথা শনাক্ত হয়েছে",
-        "audio_listen_mode": "শোনার মোড",
-        "audio_listen_mode_desc": (
-            "সবসময় শুনতে থাকলে নিরবচ্ছিন্ন শোনে, পুশ টু টক শর্টকাট চেপে রাখলে শোনে, "
-            "এবং বন্ধ রাখলে মাইক্রোফোন নিষ্ক্রিয় থাকে।"
-        ),
-        "audio_listen_always": "সবসময় শোনা",
-        "audio_listen_ptt": "পুশ টু টক",
-        "audio_listen_off": "বন্ধ",
-        "audio_barge_in": "উত্তরের মাঝে বাধা দেওয়া",
-        "audio_barge_in_desc": (
-            "কথা বললে ভয়েস উত্তর থামবে কিনা তা নিয়ন্ত্রণ করে: স্বয়ংক্রিয় প্রতিধ্বনি বাদ দেয়, "
-            "সবসময় সাথে সাথে থামায়, বন্ধ উত্তর শেষ হওয়া পর্যন্ত অপেক্ষা করে।"
-        ),
-        "audio_barge_in_auto": "স্বয়ংক্রিয় (প্রস্তাবিত)",
-        "audio_barge_in_always": "সবসময়",
-        "audio_barge_in_off": "বন্ধ",
-        "audio_reply_voice": "ভয়েস উত্তর",
-        "audio_reply_voice_desc": "নির্বাচিত ভয়েস সিন্থেসাইজার দিয়ে উত্তর পড়ে শোনায়।",
-        "audio_agc": "স্বয়ংক্রিয় গেইন কন্ট্রোল (AGC)",
-        "audio_agc_desc": "নীরবতা কম রেখেই মৃদু কণ্ঠস্বর স্বয়ংক্রিয়ভাবে বাড়ায়।",
-        "audio_input_gain": "ইনপুট গেইন (dB)",
-        "audio_input_gain_desc": "কথা শনাক্তের আগে -12 dB থেকে +24 dB পর্যন্ত ম্যানুয়াল মাইক্রোফোন গেইন।",
-        "audio_vad_threshold": "কণ্ঠস্বর সংবেদনশীলতা (VAD থ্রেশহোল্ড)",
-        "audio_vad_threshold_desc": "কম মান বেশি সংবেদনশীল; বেশি মান ব্যাকগ্রাউন্ড শব্দে ভুল ট্রিগার কমায়।",
-        "audio_aec": "ইকো ক্যান্সেলেশন (AEC)",
-        "audio_aec_desc": (
-            "মাইক্রোফোন সিগন্যাল থেকে localdive-এর ভয়েস উত্তর সরিয়ে দেয় যাতে উত্তর শুনে আবার শোনা চালু না হয়।"
-        ),
         "quit": "প্রস্থান করুন",
         "unknown_error": "অজানা ত্রুটি",
     },
@@ -576,74 +411,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_check_cancelled": "Prüfung abgebrochen",
         "settings_check_stop": "Stoppen",
         "settings_saved": (
-            "Einstellungen gespeichert. Starte localdive neu, um die Modelländerungen anzuwenden."
-        ),
-        "settings_tab_models": "Modelle",
-        "settings_tab_audio": "Audio & Mikrofon",
-        "audio_section_devices": "Geräte und Mikrofontest",
-        "audio_section_processing": "Zuhören und Signalverarbeitung",
-        "audio_input_device": "Mikrofon (Eingang)",
-        "audio_input_device_desc": (
-            "Wähle das Mikrofon, über das localdive zuhört. "
-            "Systemstandard folgt der Einstellung des Betriebssystems."
-        ),
-        "audio_output_device": "Lautsprecher (Ausgang)",
-        "audio_output_device_desc": (
-            "Wähle das Ausgabegerät für Sprachantworten. "
-            "Systemstandard folgt der Einstellung des Betriebssystems."
-        ),
-        "audio_system_default": "Systemstandard",
-        "audio_refresh_devices": "Geräte aktualisieren",
-        "audio_devices_unavailable": (
-            "Audiogeräte konnten nicht geladen werden; Systemstandard wird verwendet."
-        ),
-        "audio_mic_test": "Mikrofon testen",
-        "audio_mic_test_stop": "Test stoppen",
-        "audio_mic_level": "Eingangspegel",
-        "audio_mic_test_idle": (
-            "Klicke auf Mikrofon testen und sprich, um den Eingangspegel zu prüfen."
-        ),
-        "audio_mic_test_running": "Hört zu... Sprich jetzt in dein Mikrofon.",
-        "audio_mic_test_signal": "Signal erkannt",
-        "audio_mic_test_no_signal": "Kein Signal (Mikrofon oder Lautstärke prüfen)",
-        "audio_mic_test_error": "Mikrofontest fehlgeschlagen: {reason}",
-        "audio_vad_idle": "Ruhe",
-        "audio_vad_speech": "Sprache erkannt",
-        "audio_listen_mode": "Zuhörmodus",
-        "audio_listen_mode_desc": (
-            "Immer hört durchgehend zu, Push-to-Talk hört beim Halten der Tastenkombination zu "
-            "und Aus deaktiviert das Mikrofon."
-        ),
-        "audio_listen_always": "Immer zuhören",
-        "audio_listen_ptt": "Push-to-Talk",
-        "audio_listen_off": "Aus",
-        "audio_barge_in": "Unterbrechen (Barge-in)",
-        "audio_barge_in_desc": (
-            "Steuert, ob Sprache laufende Antworten unterbricht: Auto filtert Lautsprecherecho, "
-            "Immer unterbricht sofort und Aus wartet bis zum Ende."
-        ),
-        "audio_barge_in_auto": "Auto (empfohlen)",
-        "audio_barge_in_always": "Immer",
-        "audio_barge_in_off": "Aus",
-        "audio_reply_voice": "Gesprochene Antworten",
-        "audio_reply_voice_desc": "Liest Antworten mit der eingestellten Sprachausgabe vor.",
-        "audio_agc": "Automatische Verstärkung (AGC)",
-        "audio_agc_desc": (
-            "Hebt leise Stimmen automatisch an, ohne Hintergrundstille zu verstärken."
-        ),
-        "audio_input_gain": "Eingangsverstärkung (dB)",
-        "audio_input_gain_desc": (
-            "Manuelle Mikrofonverstärkung von -12 dB bis +24 dB vor der Spracherkennung."
-        ),
-        "audio_vad_threshold": "Sprachempfindlichkeit (VAD-Schwelle)",
-        "audio_vad_threshold_desc": (
-            "Niedrigere Werte sind empfindlicher; "
-            "höhere Werte verringern Fehlauslösungen durch Umgebungsgeräusche."
-        ),
-        "audio_aec": "Echounterdrückung (AEC)",
-        "audio_aec_desc": (
-            "Entfernt gesprochene Antworten von localdive aus dem Mikrofonsignal, "
-            "damit sie das Zuhören nicht erneut auslösen."
+            "Einstellungen gespeichert. Starte localdive neu, "
+            "um die Modelländerungen anzuwenden."
         ),
         "quit": "Beenden",
         "unknown_error": "Unbekannter Fehler",
@@ -733,7 +502,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "Reinicia localdive para aplicar los cambios."
         ),
         "settings_not_installed": (
-            "Este modelo no aparece en el entorno seleccionado. Instálalo antes de usarlo."
+            "Este modelo no aparece en el entorno seleccionado. "
+            "Instálalo antes de usarlo."
         ),
         "settings_save": "Guardar",
         "settings_cancel": "Cancelar",
@@ -753,72 +523,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_check_cancelled": "Comprobación cancelada",
         "settings_check_stop": "Detener",
         "settings_saved": (
-            "Se guardó la configuración. Reinicia localdive para aplicar los cambios de modelo."
-        ),
-        "settings_tab_models": "Modelos",
-        "settings_tab_audio": "Audio y micrófono",
-        "audio_section_devices": "Dispositivos y prueba de micrófono",
-        "audio_section_processing": "Escucha y procesamiento de señal",
-        "audio_input_device": "Micrófono (entrada)",
-        "audio_input_device_desc": (
-            "Elige qué micrófono escucha localdive. "
-            "Predeterminado del sistema sigue el ajuste del sistema operativo."
-        ),
-        "audio_output_device": "Altavoz (salida)",
-        "audio_output_device_desc": (
-            "Elige qué altavoz reproduce las respuestas de voz. "
-            "Predeterminado del sistema sigue el ajuste del sistema operativo."
-        ),
-        "audio_system_default": "Predeterminado del sistema",
-        "audio_refresh_devices": "Actualizar dispositivos",
-        "audio_devices_unavailable": (
-            "No se pudieron listar los dispositivos de audio; se usa el predeterminado."
-        ),
-        "audio_mic_test": "Probar micrófono",
-        "audio_mic_test_stop": "Detener prueba",
-        "audio_mic_level": "Nivel de entrada",
-        "audio_mic_test_idle": "Pulsa Probar micrófono y habla para comprobar el nivel de entrada.",
-        "audio_mic_test_running": "Escuchando... Habla por tu micrófono.",
-        "audio_mic_test_signal": "Señal detectada",
-        "audio_mic_test_no_signal": "Sin señal (revisa el micrófono o el volumen)",
-        "audio_mic_test_error": "Error en la prueba de micrófono: {reason}",
-        "audio_vad_idle": "Silencio",
-        "audio_vad_speech": "Voz detectada",
-        "audio_listen_mode": "Modo de escucha",
-        "audio_listen_mode_desc": (
-            "Siempre escucha de forma continua, pulsar para hablar escucha al mantener "
-            "el atajo y desactivado apaga el micrófono."
-        ),
-        "audio_listen_always": "Escucha continua",
-        "audio_listen_ptt": "Pulsar para hablar",
-        "audio_listen_off": "Desactivado",
-        "audio_barge_in": "Interrupción por voz",
-        "audio_barge_in_desc": (
-            "Controla si hablar interrumpe las respuestas: automático filtra el eco, "
-            "siempre interrumpe al instante y desactivado espera a que terminen."
-        ),
-        "audio_barge_in_auto": "Automático (recomendado)",
-        "audio_barge_in_always": "Siempre",
-        "audio_barge_in_off": "Desactivado",
-        "audio_reply_voice": "Respuestas habladas",
-        "audio_reply_voice_desc": "Lee las respuestas en voz alta con la voz configurada.",
-        "audio_agc": "Control automático de ganancia (AGC)",
-        "audio_agc_desc": (
-            "Aumenta automáticamente las voces bajas sin amplificar el silencio de fondo."
-        ),
-        "audio_input_gain": "Ganancia de entrada (dB)",
-        "audio_input_gain_desc": (
-            "Amplificación manual del micrófono de -12 dB a +24 dB antes de detectar voz."
-        ),
-        "audio_vad_threshold": "Sensibilidad de voz (umbral VAD)",
-        "audio_vad_threshold_desc": (
-            "Valores más bajos aumentan la sensibilidad; "
-            "valores más altos reducen falsos disparos por ruido."
-        ),
-        "audio_aec": "Cancelación de eco (AEC)",
-        "audio_aec_desc": (
-            "Elimina las respuestas habladas de localdive de la señal del micrófono "
-            "para evitar que vuelvan a activar la escucha."
+            "Se guardó la configuración. Reinicia localdive "
+            "para aplicar los cambios de modelo."
         ),
         "quit": "Salir",
         "unknown_error": "Error desconocido",
@@ -930,72 +636,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_check_cancelled": "Vérification annulée",
         "settings_check_stop": "Arrêter",
         "settings_saved": (
-            "Paramètres enregistrés. Redémarrez localdive pour appliquer les changements de modèle."
-        ),
-        "settings_tab_models": "Modèles",
-        "settings_tab_audio": "Audio et micro",
-        "audio_section_devices": "Périphériques et test du micro",
-        "audio_section_processing": "Écoute et traitement du signal",
-        "audio_input_device": "Microphone (entrée)",
-        "audio_input_device_desc": (
-            "Choisissez le microphone écouté par localdive. "
-            "Par défaut suit le réglage de votre système."
-        ),
-        "audio_output_device": "Haut-parleur (sortie)",
-        "audio_output_device_desc": (
-            "Choisissez le haut-parleur utilisé pour les réponses vocales. "
-            "Par défaut suit le réglage de votre système."
-        ),
-        "audio_system_default": "Par défaut du système",
-        "audio_refresh_devices": "Actualiser les périphériques",
-        "audio_devices_unavailable": (
-            "Impossible de lister les périphériques audio; réglage par défaut utilisé."
-        ),
-        "audio_mic_test": "Tester le micro",
-        "audio_mic_test_stop": "Arrêter le test",
-        "audio_mic_level": "Niveau d’entrée",
-        "audio_mic_test_idle": "Cliquez sur Tester le micro et parlez pour vérifier le niveau.",
-        "audio_mic_test_running": "Écoute en cours... Parlez dans votre microphone.",
-        "audio_mic_test_signal": "Signal détecté",
-        "audio_mic_test_no_signal": "Aucun signal (vérifiez le micro ou le volume)",
-        "audio_mic_test_error": "Échec du test du micro : {reason}",
-        "audio_vad_idle": "Calme",
-        "audio_vad_speech": "Voix détectée",
-        "audio_listen_mode": "Mode d’écoute",
-        "audio_listen_mode_desc": (
-            "Toujours écoute en continu, appuyer pour parler écoute en maintenant le raccourci, "
-            "et désactivé coupe le microphone."
-        ),
-        "audio_listen_always": "Écoute continue",
-        "audio_listen_ptt": "Appuyer pour parler",
-        "audio_listen_off": "Désactivé",
-        "audio_barge_in": "Interruption vocale",
-        "audio_barge_in_desc": (
-            "Détermine si votre voix interrompt les réponses : auto filtre l’écho, "
-            "toujours interrompt aussitôt, désactivé attend la fin."
-        ),
-        "audio_barge_in_auto": "Auto (recommandé)",
-        "audio_barge_in_always": "Toujours",
-        "audio_barge_in_off": "Désactivé",
-        "audio_reply_voice": "Réponses vocales",
-        "audio_reply_voice_desc": "Lit les réponses à voix haute avec la voix configurée.",
-        "audio_agc": "Contrôle automatique du gain (AGC)",
-        "audio_agc_desc": (
-            "Amplifie automatiquement les voix faibles sans augmenter le silence ambiant."
-        ),
-        "audio_input_gain": "Gain d’entrée (dB)",
-        "audio_input_gain_desc": (
-            "Gain manuel du microphone de -12 dB à +24 dB appliqué avant la détection vocale."
-        ),
-        "audio_vad_threshold": "Sensibilité vocale (seuil VAD)",
-        "audio_vad_threshold_desc": (
-            "Une valeur basse augmente la sensibilité; "
-            "une valeur élevée limite les déclenchements dus au bruit."
-        ),
-        "audio_aec": "Annulation d’écho (AEC)",
-        "audio_aec_desc": (
-            "Retire les réponses vocales de localdive du signal du microphone "
-            "afin qu’elles ne redéclenchent pas l’écoute."
+            "Paramètres enregistrés. Redémarrez localdive "
+            "pour appliquer les changements de modèle."
         ),
         "quit": "Quitter",
         "unknown_error": "Erreur inconnue",
@@ -1073,7 +715,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_no_runtime": "कोई स्थानीय रनटाइम नहीं मिला",
         "settings_runtime_found": "मिला: {summary}",
         "settings_hint": (
-            "अपने स्थानीय रनटाइम में इंस्टॉल किए गए मॉडल चुनें। बदलाव लागू करने के लिए localdive पुनः शुरू करें।"
+            "अपने स्थानीय रनटाइम में इंस्टॉल किए गए मॉडल चुनें। "
+            "बदलाव लागू करने के लिए localdive पुनः शुरू करें।"
         ),
         "settings_not_installed": "यह मॉडल चुने गए रनटाइम में सूचीबद्ध नहीं है। उपयोग से पहले इसे इंस्टॉल करें।",
         "settings_save": "सहेजें",
@@ -1092,61 +735,6 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_check_cancelled": "जाँच रद्द की गई",
         "settings_check_stop": "रोकें",
         "settings_saved": "सेटिंग सहेजी गई। मॉडल बदलाव लागू करने के लिए localdive पुनः शुरू करें।",
-        "settings_tab_models": "मॉडल",
-        "settings_tab_audio": "ऑडियो और माइक्रोफ़ोन",
-        "audio_section_devices": "डिवाइस और माइक्रोफ़ोन परीक्षण",
-        "audio_section_processing": "सुनना और सिग्नल प्रोसेसिंग",
-        "audio_input_device": "माइक्रोफ़ोन (इनपुट)",
-        "audio_input_device_desc": (
-            "चुनें कि localdive किस माइक्रोफ़ोन को सुने। सिस्टम डिफ़ॉल्ट आपके ऑपरेटिंग सिस्टम की सेटिंग मानता है।"
-        ),
-        "audio_output_device": "स्पीकर (आउटपुट)",
-        "audio_output_device_desc": (
-            "चुनें कि बोले गए उत्तर किस स्पीकर पर बजें। सिस्टम डिफ़ॉल्ट आपके ऑपरेटिंग सिस्टम की सेटिंग मानता है।"
-        ),
-        "audio_system_default": "सिस्टम डिफ़ॉल्ट",
-        "audio_refresh_devices": "डिवाइस रीफ़्रेश करें",
-        "audio_devices_unavailable": "ऑडियो डिवाइस सूचीबद्ध नहीं हो सके; सिस्टम डिफ़ॉल्ट उपयोग हो रहा है।",
-        "audio_mic_test": "माइक्रोफ़ोन जाँचें",
-        "audio_mic_test_stop": "जाँच रोकें",
-        "audio_mic_level": "इनपुट स्तर",
-        "audio_mic_test_idle": "इनपुट स्तर देखने के लिए माइक्रोफ़ोन जाँचें पर क्लिक करें और बोलें।",
-        "audio_mic_test_running": "सुन रहा है... अपने माइक्रोफ़ोन में बोलें।",
-        "audio_mic_test_signal": "सिग्नल मिला",
-        "audio_mic_test_no_signal": "कोई सिग्नल नहीं (माइक्रोफ़ोन या वॉल्यूम जाँचें)",
-        "audio_mic_test_error": "माइक्रोफ़ोन परीक्षण विफल: {reason}",
-        "audio_vad_idle": "शांत",
-        "audio_vad_speech": "आवाज़ मिली",
-        "audio_listen_mode": "सुनने का मोड",
-        "audio_listen_mode_desc": (
-            "हमेशा लगातार सुनता है, पुश टू टॉक शॉर्टकट दबाए रखने पर सुनता है, "
-            "और बंद माइक्रोफ़ोन को अक्षम करता है।"
-        ),
-        "audio_listen_always": "हमेशा सुनें",
-        "audio_listen_ptt": "पुश टू टॉक",
-        "audio_listen_off": "बंद",
-        "audio_barge_in": "उत्तर में टोकना",
-        "audio_barge_in_desc": (
-            "तय करता है कि बोलने पर उत्तर रुके या नहीं: ऑटो इको हटाता है, "
-            "हमेशा तुरंत रोकता है, और बंद उत्तर पूरा होने तक रुकता है।"
-        ),
-        "audio_barge_in_auto": "ऑटो (अनुशंसित)",
-        "audio_barge_in_always": "हमेशा",
-        "audio_barge_in_off": "बंद",
-        "audio_reply_voice": "आवाज़ में उत्तर",
-        "audio_reply_voice_desc": "सेट की गई आवाज़ से उत्तर बोलकर सुनाता है।",
-        "audio_agc": "ऑटोमैटिक गेन कंट्रोल (AGC)",
-        "audio_agc_desc": "पृष्ठभूमि की शांति को बढ़ाए बिना धीमी आवाज़ को बढ़ाता है।",
-        "audio_input_gain": "इनपुट गेन (dB)",
-        "audio_input_gain_desc": "आवाज़ पहचान से पहले -12 dB से +24 dB तक मैनुअल माइक्रोफ़ोन गेन।",
-        "audio_vad_threshold": "आवाज़ संवेदनशीलता (VAD सीमा)",
-        "audio_vad_threshold_desc": (
-            "कम मान अधिक संवेदनशील होते हैं; अधिक मान शोर से होने वाले गलत ट्रिगर कम करते हैं।"
-        ),
-        "audio_aec": "इको कैंसलेशन (AEC)",
-        "audio_aec_desc": (
-            "माइक्रोफ़ोन सिग्नल से localdive के बोले गए उत्तर हटाता है ताकि वे दोबारा सुनना चालू न करें।"
-        ),
         "quit": "बाहर निकलें",
         "unknown_error": "अज्ञात त्रुटि",
     },
@@ -1235,7 +823,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "Riavvia localdive per applicare le modifiche."
         ),
         "settings_not_installed": (
-            "Questo modello non è presente nel runtime selezionato. Installalo prima di usarlo."
+            "Questo modello non è presente nel runtime selezionato. "
+            "Installalo prima di usarlo."
         ),
         "settings_save": "Salva",
         "settings_cancel": "Annulla",
@@ -1255,72 +844,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_check_cancelled": "Verifica annullata",
         "settings_check_stop": "Ferma",
         "settings_saved": (
-            "Impostazioni salvate. Riavvia localdive per applicare le modifiche ai modelli."
-        ),
-        "settings_tab_models": "Modelli",
-        "settings_tab_audio": "Audio e microfono",
-        "audio_section_devices": "Dispositivi e test microfono",
-        "audio_section_processing": "Ascolto ed elaborazione segnale",
-        "audio_input_device": "Microfono (ingresso)",
-        "audio_input_device_desc": (
-            "Scegli il microfono ascoltato da localdive. "
-            "Predefinito di sistema segue il sistema operativo."
-        ),
-        "audio_output_device": "Altoparlante (uscita)",
-        "audio_output_device_desc": (
-            "Scegli l’altoparlante per le risposte vocali. "
-            "Predefinito di sistema segue il sistema operativo."
-        ),
-        "audio_system_default": "Predefinito di sistema",
-        "audio_refresh_devices": "Aggiorna dispositivi",
-        "audio_devices_unavailable": (
-            "Impossibile elencare i dispositivi audio; uso il predefinito di sistema."
-        ),
-        "audio_mic_test": "Prova microfono",
-        "audio_mic_test_stop": "Ferma prova",
-        "audio_mic_level": "Livello ingresso",
-        "audio_mic_test_idle": "Fai clic su Prova microfono e parla per verificare il livello.",
-        "audio_mic_test_running": "In ascolto... Parla nel microfono.",
-        "audio_mic_test_signal": "Segnale rilevato",
-        "audio_mic_test_no_signal": "Nessun segnale (controlla microfono o volume)",
-        "audio_mic_test_error": "Test del microfono non riuscito: {reason}",
-        "audio_vad_idle": "Silenzio",
-        "audio_vad_speech": "Voce rilevata",
-        "audio_listen_mode": "Modalità di ascolto",
-        "audio_listen_mode_desc": (
-            "Sempre ascolta di continuo, premi per parlare ascolta mentre tieni premuta "
-            "la scorciatoia, e disattivato spegne il microfono."
-        ),
-        "audio_listen_always": "Ascolto continuo",
-        "audio_listen_ptt": "Premi per parlare",
-        "audio_listen_off": "Disattivato",
-        "audio_barge_in": "Interruzione vocale",
-        "audio_barge_in_desc": (
-            "Stabilisce se la voce interrompe le risposte: auto filtra l’eco, "
-            "sempre interrompe subito, disattivato attende la fine."
-        ),
-        "audio_barge_in_auto": "Auto (consigliato)",
-        "audio_barge_in_always": "Sempre",
-        "audio_barge_in_off": "Disattivato",
-        "audio_reply_voice": "Risposte vocali",
-        "audio_reply_voice_desc": "Legge le risposte ad alta voce con la voce configurata.",
-        "audio_agc": "Controllo automatico del guadagno (AGC)",
-        "audio_agc_desc": (
-            "Amplifica automaticamente le voci basse senza alzare il silenzio di fondo."
-        ),
-        "audio_input_gain": "Guadagno ingresso (dB)",
-        "audio_input_gain_desc": (
-            "Amplificazione manuale del microfono da -12 dB a +24 dB prima del rilevamento."
-        ),
-        "audio_vad_threshold": "Sensibilità vocale (soglia VAD)",
-        "audio_vad_threshold_desc": (
-            "Valori più bassi sono più sensibili; "
-            "valori più alti riducono falsi avvii dovuti al rumore."
-        ),
-        "audio_aec": "Cancellazione eco (AEC)",
-        "audio_aec_desc": (
-            "Rimuove le risposte vocali di localdive dal segnale del microfono "
-            "per evitare attivazioni indesiderate."
+            "Impostazioni salvate. Riavvia localdive "
+            "per applicare le modifiche ai modelli."
         ),
         "quit": "Esci",
         "unknown_error": "Errore sconosciuto",
@@ -1403,7 +928,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "変更の適用にはlocaldiveの再起動が必要です。"
         ),
         "settings_not_installed": (
-            "選択したランタイムにこのモデルはありません。使用前にインストールしてください。"
+            "選択したランタイムにこのモデルはありません。"
+            "使用前にインストールしてください。"
         ),
         "settings_save": "保存",
         "settings_cancel": "キャンセル",
@@ -1421,63 +947,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_check_cancelled": "確認をキャンセルしました",
         "settings_check_stop": "停止",
         "settings_saved": (
-            "設定を保存しました。モデルの変更を適用するにはlocaldiveを再起動してください。"
+            "設定を保存しました。モデルの変更を適用するには"
+            "localdiveを再起動してください。"
         ),
-        "settings_tab_models": "モデル",
-        "settings_tab_audio": "オーディオとマイク",
-        "audio_section_devices": "デバイスとマイクテスト",
-        "audio_section_processing": "聞き取りと信号処理",
-        "audio_input_device": "マイク (入力)",
-        "audio_input_device_desc": (
-            "localdiveが聞き取るマイクを選びます。システム既定はOSの設定に従います。"
-        ),
-        "audio_output_device": "スピーカー (出力)",
-        "audio_output_device_desc": (
-            "音声回答を再生するスピーカーを選びます。システム既定はOSの設定に従います。"
-        ),
-        "audio_system_default": "システム既定",
-        "audio_refresh_devices": "デバイスを更新",
-        "audio_devices_unavailable": (
-            "オーディオデバイスを取得できませんでした。システム既定を使用します。"
-        ),
-        "audio_mic_test": "マイクをテスト",
-        "audio_mic_test_stop": "テストを停止",
-        "audio_mic_level": "入力レベル",
-        "audio_mic_test_idle": "マイクをテストを押して話し、入力レベルを確認してください。",
-        "audio_mic_test_running": "聞き取り中... マイクに向かって話してください。",
-        "audio_mic_test_signal": "信号を検出しました",
-        "audio_mic_test_no_signal": "信号がありません (マイクや音量を確認してください)",
-        "audio_mic_test_error": "マイクテストに失敗しました: {reason}",
-        "audio_vad_idle": "静か",
-        "audio_vad_speech": "音声を検出",
-        "audio_listen_mode": "聞き取りモード",
-        "audio_listen_mode_desc": (
-            "常時聞き取りは連続して待機し、プッシュトゥトークはショートカット押下中のみ聞き取り、"
-            "オフはマイク入力を無効にします。"
-        ),
-        "audio_listen_always": "常時聞き取り",
-        "audio_listen_ptt": "プッシュトゥトーク",
-        "audio_listen_off": "オフ",
-        "audio_barge_in": "割り込み (バージイン)",
-        "audio_barge_in_desc": (
-            "発話で音声回答を中断するか選びます: 自動はエコーを抑え、"
-            "常時は即座に中断し、オフは回答終了まで待ちます。"
-        ),
-        "audio_barge_in_auto": "自動 (推奨)",
-        "audio_barge_in_always": "常時",
-        "audio_barge_in_off": "オフ",
-        "audio_reply_voice": "音声回答",
-        "audio_reply_voice_desc": "設定された音声合成で回答を読み上げます。",
-        "audio_agc": "自動ゲイン制御 (AGC)",
-        "audio_agc_desc": "無音時のノイズを抑えつつ、小さな声を自動で増幅します。",
-        "audio_input_gain": "入力ゲイン (dB)",
-        "audio_input_gain_desc": "音声検出前に適用する手動マイク増幅量 (-12 dB から +24 dB)。",
-        "audio_vad_threshold": "音声感度 (VADしきい値)",
-        "audio_vad_threshold_desc": (
-            "低い値ほど敏感になり、高い値ほど環境音による誤検出を減らします。"
-        ),
-        "audio_aec": "エコーキャンセル (AEC)",
-        "audio_aec_desc": "localdiveの音声回答をマイク信号から除去し、再反応を防ぎます。",
         "quit": "終了",
         "unknown_error": "不明なエラー",
     },
@@ -1574,64 +1046,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_check_cancelled": "확인 취소됨",
         "settings_check_stop": "중지",
         "settings_saved": (
-            "설정을 저장했습니다. 모델 변경 사항을 적용하려면 localdive를 다시 시작하세요."
-        ),
-        "settings_tab_models": "모델",
-        "settings_tab_audio": "오디오 및 마이크",
-        "audio_section_devices": "장치 및 마이크 테스트",
-        "audio_section_processing": "듣기 및 신호 처리",
-        "audio_input_device": "마이크 (입력)",
-        "audio_input_device_desc": (
-            "localdive가 사용할 마이크를 선택합니다. 시스템 기본값은 운영체제 설정을 따릅니다."
-        ),
-        "audio_output_device": "스피커 (출력)",
-        "audio_output_device_desc": (
-            "음성 답변을 재생할 스피커를 선택합니다. 시스템 기본값은 운영체제 설정을 따릅니다."
-        ),
-        "audio_system_default": "시스템 기본값",
-        "audio_refresh_devices": "장치 새로 고침",
-        "audio_devices_unavailable": (
-            "오디오 장치 목록을 불러올 수 없어 시스템 기본값을 사용합니다."
-        ),
-        "audio_mic_test": "마이크 테스트",
-        "audio_mic_test_stop": "테스트 중지",
-        "audio_mic_level": "입력 레벨",
-        "audio_mic_test_idle": "마이크 테스트를 누르고 말해 입력 레벨을 확인하세요.",
-        "audio_mic_test_running": "듣는 중... 마이크에 대고 말씀하세요.",
-        "audio_mic_test_signal": "신호 감지됨",
-        "audio_mic_test_no_signal": "신호 없음 (마이크나 볼륨을 확인하세요)",
-        "audio_mic_test_error": "마이크 테스트 실패: {reason}",
-        "audio_vad_idle": "조용함",
-        "audio_vad_speech": "음성 감지됨",
-        "audio_listen_mode": "듣기 모드",
-        "audio_listen_mode_desc": (
-            "항상은 계속 듣고, 눌러서 말하기는 단축키를 누르는 동안만 들으며, "
-            "끄기는 마이크 입력을 비활성화합니다."
-        ),
-        "audio_listen_always": "항상 듣기",
-        "audio_listen_ptt": "눌러서 말하기",
-        "audio_listen_off": "끄기",
-        "audio_barge_in": "말 끼어들기",
-        "audio_barge_in_desc": (
-            "말할 때 음성 답변을 중단할지 제어합니다: 자동은 스피커 에코를 걸러내고, "
-            "항상은 즉시 중단하며, 끄기는 답변이 끝날 때까지 기다립니다."
-        ),
-        "audio_barge_in_auto": "자동 (권장)",
-        "audio_barge_in_always": "항상",
-        "audio_barge_in_off": "끄기",
-        "audio_reply_voice": "음성 답변",
-        "audio_reply_voice_desc": "설정된 음성 합성기로 답변을 읽어 줍니다.",
-        "audio_agc": "자동 게인 제어 (AGC)",
-        "audio_agc_desc": "배경 정적은 증폭하지 않으면서 작은 목소리를 자동으로 키웁니다.",
-        "audio_input_gain": "입력 게인 (dB)",
-        "audio_input_gain_desc": "음성 감지 전에 적용되는 수동 마이크 증폭 (-12 dB ~ +24 dB).",
-        "audio_vad_threshold": "음성 민감도 (VAD 임계값)",
-        "audio_vad_threshold_desc": (
-            "값이 낮을수록 민감해지고, 높을수록 주변 소음 오작동이 줄어듭니다."
-        ),
-        "audio_aec": "에코 제거 (AEC)",
-        "audio_aec_desc": (
-            "마이크 신호에서 localdive의 음성 답변을 제거해 다시 감지되지 않게 합니다."
+            "설정을 저장했습니다. 모델 변경 사항을 적용하려면 "
+            "localdive를 다시 시작하세요."
         ),
         "quit": "종료",
         "unknown_error": "알 수 없는 오류",
@@ -1719,7 +1135,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "Reinicie o localdive para aplicar as alterações."
         ),
         "settings_not_installed": (
-            "Este modelo não está listado no runtime selecionado. Instale-o antes de usar."
+            "Este modelo não está listado no runtime selecionado. "
+            "Instale-o antes de usar."
         ),
         "settings_save": "Salvar",
         "settings_cancel": "Cancelar",
@@ -1739,73 +1156,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_check_cancelled": "Verificação cancelada",
         "settings_check_stop": "Parar",
         "settings_saved": (
-            "Configurações salvas. Reinicie o localdive para aplicar as alterações de modelo."
-        ),
-        "settings_tab_models": "Modelos",
-        "settings_tab_audio": "Áudio e microfone",
-        "audio_section_devices": "Dispositivos e teste de microfone",
-        "audio_section_processing": "Escuta e processamento de sinal",
-        "audio_input_device": "Microfone (entrada)",
-        "audio_input_device_desc": (
-            "Escolha qual microfone o localdive ouve. "
-            "Padrão do sistema segue o sistema operacional."
-        ),
-        "audio_output_device": "Alto-falante (saída)",
-        "audio_output_device_desc": (
-            "Escolha qual alto-falante reproduz as respostas por voz. "
-            "Padrão do sistema segue o sistema operacional."
-        ),
-        "audio_system_default": "Padrão do sistema",
-        "audio_refresh_devices": "Atualizar dispositivos",
-        "audio_devices_unavailable": (
-            "Não foi possível listar dispositivos de áudio; usando o padrão do sistema."
-        ),
-        "audio_mic_test": "Testar microfone",
-        "audio_mic_test_stop": "Parar teste",
-        "audio_mic_level": "Nível de entrada",
-        "audio_mic_test_idle": (
-            "Clique em Testar microfone e fale para conferir o nível de entrada."
-        ),
-        "audio_mic_test_running": "Ouvindo... Fale no seu microfone.",
-        "audio_mic_test_signal": "Sinal detectado",
-        "audio_mic_test_no_signal": "Sem sinal (verifique o microfone ou o volume)",
-        "audio_mic_test_error": "Falha no teste do microfone: {reason}",
-        "audio_vad_idle": "Silêncio",
-        "audio_vad_speech": "Fala detectada",
-        "audio_listen_mode": "Modo de escuta",
-        "audio_listen_mode_desc": (
-            "Sempre ouve continuamente, pressionar para falar ouve enquanto segura o atalho "
-            "e desativado desliga o microfone."
-        ),
-        "audio_listen_always": "Sempre ouvindo",
-        "audio_listen_ptt": "Pressionar para falar",
-        "audio_listen_off": "Desativado",
-        "audio_barge_in": "Interrupção por voz",
-        "audio_barge_in_desc": (
-            "Controla se falar interrompe respostas faladas: automático filtra o eco, "
-            "sempre interrompe na hora e desativado aguarda terminar."
-        ),
-        "audio_barge_in_auto": "Automático (recomendado)",
-        "audio_barge_in_always": "Sempre",
-        "audio_barge_in_off": "Desativado",
-        "audio_reply_voice": "Respostas faladas",
-        "audio_reply_voice_desc": "Lê as respostas em voz alta com a voz configurada.",
-        "audio_agc": "Controle automático de ganho (AGC)",
-        "audio_agc_desc": (
-            "Aumenta automaticamente vozes baixas sem amplificar o silêncio de fundo."
-        ),
-        "audio_input_gain": "Ganho de entrada (dB)",
-        "audio_input_gain_desc": (
-            "Ganho manual do microfone de -12 dB a +24 dB aplicado antes da detecção de voz."
-        ),
-        "audio_vad_threshold": "Sensibilidade de voz (limiar VAD)",
-        "audio_vad_threshold_desc": (
-            "Valores menores aumentam a sensibilidade; "
-            "valores maiores reduzem disparos falsos por ruído."
-        ),
-        "audio_aec": "Cancelamento de eco (AEC)",
-        "audio_aec_desc": (
-            "Remove as respostas faladas do localdive do sinal do microfone para evitar reativação."
+            "Configurações salvas. Reinicie o localdive "
+            "para aplicar as alterações de modelo."
         ),
         "quit": "Sair",
         "unknown_error": "Erro desconhecido",
@@ -1914,74 +1266,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_check_cancelled": "Ukaguzi umeghairiwa",
         "settings_check_stop": "Simamisha",
         "settings_saved": (
-            "Mipangilio imehifadhiwa. Anzisha upya localdive ili kutumia mabadiliko ya modeli."
-        ),
-        "settings_tab_models": "Modeli",
-        "settings_tab_audio": "Sauti na Maikrofoni",
-        "audio_section_devices": "Vifaa na Jaribio la Maikrofoni",
-        "audio_section_processing": "Kusikiliza na Uchakataji wa Ishara",
-        "audio_input_device": "Maikrofoni (ingizo)",
-        "audio_input_device_desc": (
-            "Chagua maikrofoni ambayo localdive inasikiliza. "
-            "Chaguo-msingi la mfumo linafuata mfumo wako wa uendeshaji."
-        ),
-        "audio_output_device": "Spika (tokeo)",
-        "audio_output_device_desc": (
-            "Chagua spika inayocheza majibu ya sauti. "
-            "Chaguo-msingi la mfumo linafuata mfumo wako wa uendeshaji."
-        ),
-        "audio_system_default": "Chaguo-msingi la mfumo",
-        "audio_refresh_devices": "Onyesha upya vifaa",
-        "audio_devices_unavailable": (
-            "Vifaa vya sauti havikuweza kuorodheshwa; chaguo-msingi linatumika."
-        ),
-        "audio_mic_test": "Jaribu maikrofoni",
-        "audio_mic_test_stop": "Simamisha jaribio",
-        "audio_mic_level": "Kiwango cha ingizo",
-        "audio_mic_test_idle": (
-            "Bofya Jaribu maikrofoni kisha zungumza ili kuangalia kiwango cha sauti."
-        ),
-        "audio_mic_test_running": "Inasikiliza... Zungumza kwenye maikrofoni yako.",
-        "audio_mic_test_signal": "Ishara imegunduliwa",
-        "audio_mic_test_no_signal": "Hakuna ishara (kagua maikrofoni au sauti)",
-        "audio_mic_test_error": "Jaribio la maikrofoni limeshindwa: {reason}",
-        "audio_vad_idle": "Kimya",
-        "audio_vad_speech": "Sauti imegunduliwa",
-        "audio_listen_mode": "Hali ya kusikiliza",
-        "audio_listen_mode_desc": (
-            "Daima husikiliza mfululizo, bonyeza kuzungumza husikiliza ukishikilia njia ya mkato, "
-            "na imezimwa huzima maikrofoni."
-        ),
-        "audio_listen_always": "Sikiliza daima",
-        "audio_listen_ptt": "Bonyeza kuzungumza",
-        "audio_listen_off": "Imezimwa",
-        "audio_barge_in": "Kukatiza majibu",
-        "audio_barge_in_desc": (
-            "Hudhibiti ikiwa kuzungumza hukatiza majibu ya sauti: otomatiki huchuja mwangwi, "
-            "daima hukatiza mara moja, na imezimwa husubiri yaishe."
-        ),
-        "audio_barge_in_auto": "Otomatiki (inapendekezwa)",
-        "audio_barge_in_always": "Daima",
-        "audio_barge_in_off": "Imezimwa",
-        "audio_reply_voice": "Majibu ya sauti",
-        "audio_reply_voice_desc": "Husoma majibu kwa sauti kwa kutumia sauti iliyochaguliwa.",
-        "audio_agc": "Udhibiti wa Kuongeza Sauti Otomatiki (AGC)",
-        "audio_agc_desc": (
-            "Huongeza sauti hafifu kiotomatiki huku ikizuia kelele za ukimya kupanda."
-        ),
-        "audio_input_gain": "Kuongeza ingizo (dB)",
-        "audio_input_gain_desc": (
-            "Kuongeza sauti ya maikrofoni kwa mkono kutoka -12 dB hadi +24 dB "
-            "kabla ya kutambua sauti."
-        ),
-        "audio_vad_threshold": "Unyeti wa sauti (kizingiti cha VAD)",
-        "audio_vad_threshold_desc": (
-            "Thamani ndogo huongeza unyeti; thamani kubwa hupunguza vichocheo vya kelele."
-        ),
-        "audio_aec": "Uondoaji wa mwangwi (AEC)",
-        "audio_aec_desc": (
-            "Huondoa majibu ya sauti ya localdive kutoka kwa ishara ya maikrofoni "
-            "ili yasianzishe kusikiliza tena."
+            "Mipangilio imehifadhiwa. Anzisha upya localdive "
+            "ili kutumia mabadiliko ya modeli."
         ),
         "quit": "Ondoka",
         "unknown_error": "Hitilafu isiyojulikana",
@@ -2069,7 +1355,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "Değişiklikleri uygulamak için localdive'ı yeniden başlatın."
         ),
         "settings_not_installed": (
-            "Bu model seçili çalışma ortamında bulunamadı. Kullanmadan önce yükleyin."
+            "Bu model seçili çalışma ortamında bulunamadı. "
+            "Kullanmadan önce yükleyin."
         ),
         "settings_save": "Kaydet",
         "settings_cancel": "İptal",
@@ -2092,71 +1379,6 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_saved": (
             "Ayarlar kaydedildi. Model değişikliklerini uygulamak için "
             "localdive'ı yeniden başlatın."
-        ),
-        "settings_tab_models": "Modeller",
-        "settings_tab_audio": "Ses ve Mikrofon",
-        "audio_section_devices": "Cihazlar ve Mikrofon Testi",
-        "audio_section_processing": "Dinleme ve Sinyal İşleme",
-        "audio_input_device": "Mikrofon (giriş)",
-        "audio_input_device_desc": (
-            "localdive'ın dinleyeceği mikrofonu seçin. "
-            "Sistem varsayılanı işletim sisteminizi izler."
-        ),
-        "audio_output_device": "Hoparlör (çıkış)",
-        "audio_output_device_desc": (
-            "Sesli yanıtları çalacak hoparlörü seçin. Sistem varsayılanı işletim sisteminizi izler."
-        ),
-        "audio_system_default": "Sistem varsayılanı",
-        "audio_refresh_devices": "Cihazları yenile",
-        "audio_devices_unavailable": (
-            "Ses cihazları listelenemedi; sistem varsayılanı kullanılıyor."
-        ),
-        "audio_mic_test": "Mikrofonu test et",
-        "audio_mic_test_stop": "Testi durdur",
-        "audio_mic_level": "Giriş seviyesi",
-        "audio_mic_test_idle": "Giriş seviyesini görmek için Mikrofonu test et'e tıklayıp konuşun.",
-        "audio_mic_test_running": "Dinleniyor... Mikrofonunuza doğru konuşun.",
-        "audio_mic_test_signal": "Sinyal algılandı",
-        "audio_mic_test_no_signal": "Sinyal yok (mikrofonu veya sesi kontrol edin)",
-        "audio_mic_test_error": "Mikrofon testi başarısız: {reason}",
-        "audio_vad_idle": "Sessiz",
-        "audio_vad_speech": "Konuşma algılandı",
-        "audio_listen_mode": "Dinleme modu",
-        "audio_listen_mode_desc": (
-            "Her zaman sürekli dinler, bas-konuş kısayola basılı tutarken dinler, "
-            "kapalı ise mikrofonu devre dışı bırakır."
-        ),
-        "audio_listen_always": "Her zaman dinle",
-        "audio_listen_ptt": "Bas-konuş",
-        "audio_listen_off": "Kapalı",
-        "audio_barge_in": "Araya girme",
-        "audio_barge_in_desc": (
-            "Konuşmanın sesli yanıtları kesip kesmeyeceğini belirler: otomatik yankıyı süzer, "
-            "her zaman hemen keser, kapalı ise yanıt bitene kadar bekler."
-        ),
-        "audio_barge_in_auto": "Otomatik (önerilen)",
-        "audio_barge_in_always": "Her zaman",
-        "audio_barge_in_off": "Kapalı",
-        "audio_reply_voice": "Sesli yanıtlar",
-        "audio_reply_voice_desc": "Yanıtları yapılandırılan sesle yüksek sesle okur.",
-        "audio_agc": "Otomatik Kazanç Kontrolü (AGC)",
-        "audio_agc_desc": (
-            "Arka plan sessizliğini yükseltmeden kısık sesleri otomatik olarak güçlendirir."
-        ),
-        "audio_input_gain": "Giriş kazancı (dB)",
-        "audio_input_gain_desc": (
-            "Konuşma algılamadan önce uygulanan -12 dB ile +24 dB arası manuel mikrofon "
-            "kazancı."
-        ),
-        "audio_vad_threshold": "Ses duyarlılığı (VAD eşiği)",
-        "audio_vad_threshold_desc": (
-            "Düşük değerler daha hassastır; yüksek değerler arka plan gürültüsüyle "
-            "yanlış tetiklenmeyi azaltır."
-        ),
-        "audio_aec": "Yankı giderme (AEC)",
-        "audio_aec_desc": (
-            "localdive'ın sesli yanıtlarını mikrofon sinyalinden temizleyerek "
-            "dinlemeyi yeniden tetiklemesini önler."
         ),
         "quit": "Çıkış",
         "unknown_error": "Bilinmeyen hata",
@@ -2241,51 +1463,6 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_check_cancelled": "检查已取消",
         "settings_check_stop": "停止",
         "settings_saved": "设置已保存。重启 localdive 后应用模型更改。",
-        "settings_tab_models": "模型",
-        "settings_tab_audio": "音频与麦克风",
-        "audio_section_devices": "设备与麦克风测试",
-        "audio_section_processing": "聆听与信号处理",
-        "audio_input_device": "麦克风 (输入)",
-        "audio_input_device_desc": "选择 localdive 监听的麦克风。系统默认将跟随操作系统设置。",
-        "audio_output_device": "扬声器 (输出)",
-        "audio_output_device_desc": "选择播放语音回复的扬声器。系统默认将跟随操作系统设置。",
-        "audio_system_default": "系统默认",
-        "audio_refresh_devices": "刷新设备",
-        "audio_devices_unavailable": "无法列出音频设备，将使用系统默认设备。",
-        "audio_mic_test": "测试麦克风",
-        "audio_mic_test_stop": "停止测试",
-        "audio_mic_level": "输入音量",
-        "audio_mic_test_idle": "点击测试麦克风并说话，以检查输入音量。",
-        "audio_mic_test_running": "正在监听... 请对着麦克风说话。",
-        "audio_mic_test_signal": "检测到信号",
-        "audio_mic_test_no_signal": "未检测到信号 (请检查麦克风或音量)",
-        "audio_mic_test_error": "麦克风测试失败：{reason}",
-        "audio_vad_idle": "安静",
-        "audio_vad_speech": "检测到语音",
-        "audio_listen_mode": "聆听模式",
-        "audio_listen_mode_desc": (
-            "持续聆听保持麦克风开启，按键说话在按住快捷键时聆听，关闭则禁用麦克风。"
-        ),
-        "audio_listen_always": "持续聆听",
-        "audio_listen_ptt": "按键说话",
-        "audio_listen_off": "关闭",
-        "audio_barge_in": "语音打断",
-        "audio_barge_in_desc": (
-            "控制说话是否打断语音回复：自动会过滤回声，始终立即打断，关闭则等待播放结束。"
-        ),
-        "audio_barge_in_auto": "自动 (推荐)",
-        "audio_barge_in_always": "始终",
-        "audio_barge_in_off": "关闭",
-        "audio_reply_voice": "语音回复",
-        "audio_reply_voice_desc": "使用已配置的语音引擎朗读回复内容。",
-        "audio_agc": "自动增益控制 (AGC)",
-        "audio_agc_desc": "自动提升轻声说话的音量，同时避免放大背景静音噪声。",
-        "audio_input_gain": "输入增益 (dB)",
-        "audio_input_gain_desc": "在语音检测前应用的手动麦克风增益 (-12 dB 到 +24 dB)。",
-        "audio_vad_threshold": "语音灵敏度 (VAD 阈值)",
-        "audio_vad_threshold_desc": "数值越低越灵敏；数值越高越能减少背景噪音导致的误触发。",
-        "audio_aec": "回声消除 (AEC)",
-        "audio_aec_desc": "从麦克风信号中消除 localdive 的语音回复，避免重复触发聆听。",
         "quit": "退出",
         "unknown_error": "未知错误",
     },

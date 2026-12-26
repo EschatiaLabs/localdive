@@ -21,14 +21,12 @@ _PLAYBACK_RATE = 24_000
 def echo_path(config: dict[str, Any]) -> tuple[bool, str]:
     """Choose the route without opening a device, including in doctor."""
     listen = config.get("listen", {})
-    if not listen.get("echo_cancellation", True):
-        return False, "Off"
     if not listen.get("macos_voice_processing", False):
         return False, "Software (EchoFilter)"
     if sys.platform != "darwin":
         return False, "Software (EchoFilter): native voice processing requires macOS"
     output = config.get("reply", {}).get("output_device")
-    if listen.get("input_device") not in (None, "") or output not in (None, ""):
+    if listen.get("input_device") is not None or output is not None:
         return False, "Software (EchoFilter): explicit audio device selected"
     try:
         import AVFoundation as av
