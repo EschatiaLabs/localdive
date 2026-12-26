@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import sys
 from collections import deque
 from dataclasses import dataclass
 from enum import Enum
@@ -46,6 +47,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from localdive.interfaces import Bar
 from localdive.overlay import strings, theme
 from localdive.overlay.confirm import InlineConfirm
 from localdive.overlay.theme import Palette, Status, font, rgba
@@ -834,6 +836,7 @@ class Pill(QWidget):
         self._last_request = ""
         self._is_collapsed = False
         self._opens_up = True
+        self.places: Bar | None = None
         # X11 and macOS give a window every click inside its mask, even where it is see-through.
         # Windows passes those clicks on, and shows the new picture in the old mask for a moment.
         self._needs_mask = parent is None and QGuiApplication.platformName() != "windows"
@@ -1152,9 +1155,38 @@ class Pill(QWidget):
         for part in (self.reply, self._bar, self._orb):
             if part.isVisibleTo(self):
                 self._shape += part.body_rect.translated(part.pos()).adjusted(-1, -1, 1, 1)
+        self._note_places()
         if self._needs_mask:
             # The old parts stay in the mask until the new picture is painted, so nothing is cut.
             self.setMask(self.mask() + self._shape)
+
+    def _note_places(self) -> None:
+        """Keep the places on the screen for the agent, which runs on another thread."""
+        screen = self.screen()
+        origin = screen.geometry().topLeft()
+        # The mouse uses points on macOS and pixels elsewhere.
+        scale = 1.0 if sys.platform == "darwin" else screen.devicePixelRatio()
+
+        def box(rect: QRect) -> tuple[int, int, int, int]:
+            corner = rect.topLeft() - origin
+            return (
+                round(origin.x() + corner.x() * scale),
+                round(origin.y() + corner.y() * scale),
+                round(rect.width() * scale),
+                round(rect.height() * scale),
+            )
+
+        # A part is a little larger than its body: on Windows its shadow takes clicks as well.
+        parts = [
+            part.geometry().translated(self.pos())
+            for part in (self.reply, self._bar, self._orb)
+            if part.isVisibleTo(self)
+        ]
+        self.places = Bar(box(self.geometry()), tuple(box(part) for part in parts))
+
+    def moveEvent(self, event) -> None:  # noqa: N802
+        super().moveEvent(event)
+        self._note_places()
 
     def _drag_target(self, pos: QPoint) -> QWidget | None:
         """The visible part under a press that starts a window drag."""

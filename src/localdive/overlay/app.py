@@ -18,7 +18,7 @@ from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
 from localdive.hotkeys import DOUBLE_TAP_SECONDS, GlobalHotkeys
-from localdive.interfaces import Point
+from localdive.interfaces import Bar, Point
 from localdive.overlay import strings, theme
 from localdive.overlay.pill import Pill
 from localdive.overlay.pointer import PointerOverlay
@@ -249,9 +249,12 @@ class SessionOverlay(QObject):
     the latest after a bound.
     """
 
-    def __init__(self, pointer: PointerOverlay, parent: QObject) -> None:
+    def __init__(
+        self, pointer: PointerOverlay, parent: QObject, pill: Pill | None = None
+    ) -> None:
         super().__init__(parent)
         self._pointer = pointer
+        self._pill = pill
         self._state = _GlideState()
         self._active_layer: Any = None
         # Drain glide requests on the Qt thread via QTimer (matching OverlayApp._poll) so
@@ -281,6 +284,9 @@ class SessionOverlay(QObject):
     def ask_confirm(self, prompt: str) -> bool:
         """Questions travel by confirm.request session events. Never reached."""
         return False
+
+    def bar(self) -> Bar | None:
+        return None if self._pill is None else self._pill.places
 
     def glide_to(self, point: Point) -> None:
         arrived = threading.Event()
@@ -882,7 +888,7 @@ def run_up(config: dict[str, Any]) -> int:
         hotkey_settings=dict(config.get("hotkeys") or {}),
         locale=str(config.get("language") or "").strip() or None,
     )
-    session_overlay = SessionOverlay(overlay.pointer, parent=overlay)
+    session_overlay = SessionOverlay(overlay.pointer, parent=overlay, pill=overlay.pill)
     api.attach_overlay(session_overlay)
     overlay.start()
     quit_requested = threading.Event()

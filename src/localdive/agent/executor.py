@@ -164,6 +164,8 @@ class Executor:
             stop=self.stop,
             bus=self.bus,
             clear_ring=self.clear_ring,
+            # Only the overlay of `localdive up` has a bar.
+            bar=getattr(overlay, "bar", lambda: None),
         )
         self.brain = brain
         self.launch = launch
