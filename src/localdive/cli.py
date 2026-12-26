@@ -784,7 +784,9 @@ def point(
         if runtime.overlay is not None:
             runtime.overlay.show_point(located, located.note)
             runtime.overlay.glide_to(located)
-        typer.echo(f"Pointed at {located.x},{located.y}")
+        typer.echo(
+            f"Pointed at {located.x},{located.y}" + (" (cached)" if result.get("cached") else "")
+        )
         _echo_target_box(located.box)
         if not had_overlay and (temporary is None or temporary.failed):
             typer.echo(HEADLESS_POINTER_HINT)

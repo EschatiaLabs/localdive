@@ -812,7 +812,7 @@ def test_point_supports_safety_flags_and_live_log(monkeypatch: pytest.MonkeyPatc
 
     def locate(what: str) -> dict[str, Any]:
         runtime.bus.emit("point", point=Point(4, 5), target=what, note="")
-        return {"ok": True, "x": 4, "y": 5}
+        return {"ok": True, "x": 4, "y": 5, "cached": True}
 
     monkeypatch.setattr(api, "locate", locate)
     result = CliRunner().invoke(
@@ -826,7 +826,7 @@ def test_point_supports_safety_flags_and_live_log(monkeypatch: pytest.MonkeyPatc
     assert captured["yolo"] is True
     assert "Locating Save" in result.stdout
     assert "Grounded Save at 4,5" in result.stdout
-    assert "Pointed at 4,5" in result.stdout
+    assert "Pointed at 4,5 (cached)" in result.stdout
 
 
 class FakeTemporaryOverlay:
