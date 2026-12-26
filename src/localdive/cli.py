@@ -821,6 +821,8 @@ def logs() -> None:
     with suppress(Exception):
         content = redact_text(content, configured_secrets(load_config()))
     typer.echo(content, nl=False)
+
+
 @app.command("report")
 def latency_report(
     log: Annotated[

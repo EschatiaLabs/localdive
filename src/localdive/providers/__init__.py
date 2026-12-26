@@ -58,33 +58,6 @@ def _wants_api_key(settings: dict[str, Any]) -> bool:
     return bool(str(settings.get("api_key_env") or "").strip())
 
 
-def _resolve_api_key(settings: dict[str, Any], role: str) -> tuple[str | None, list[str]]:
-    secrets: list[str] = []
-    literal = settings.get("api_key")
-    literal_key = literal.strip() if isinstance(literal, str) and literal.strip() else None
-    if literal_key:
-        secrets.append(literal_key)
-
-    env_name = str(settings.get("api_key_env") or "").strip()
-    env_key: str | None = None
-    if env_name:
-        value = os.environ.get(env_name, "").strip()
-        if value:
-            env_key = value
-            secrets.append(value)
-        elif not literal_key:
-            message = (
-                f"The {role} expects an API key in environment variable {env_name}, "
-                "which is not set."
-            )
-            raise ProviderError(
-                message,
-                "missing",
-                f"Set {env_name} in your environment and try again.",
-            )
-    return literal_key or env_key, secrets
-
-
 def make_brain(
     settings: dict[str, Any],
     *,
