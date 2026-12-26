@@ -46,7 +46,6 @@ def own_instance(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def run_log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     path = tmp_path / "last-run.log"
-    monkeypatch.setattr(cli, "log_path", lambda: path)
     monkeypatch.setattr(report, "log_path", lambda: path)
     return path
 

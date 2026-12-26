@@ -92,7 +92,6 @@ def test_env_backed_key_redacted_in_provider_error_log_file_and_logs_cli(
     monkeypatch.setenv("TEST_GATEWAY_ENV_KEY", synthetic_key)
     fake_log = tmp_path / "last-run.log"
     monkeypatch.setattr(report, "log_path", lambda: fake_log)
-    monkeypatch.setattr(cli, "log_path", lambda: fake_log)
 
     config = {
         "profile": "balanced",
@@ -230,7 +229,6 @@ def test_encoded_secret_forms_redacted_in_errors_and_logs(
     pct_lower = "sk-test%2fabc%2bdef%3d%3d"
     fake_log = tmp_path / "last-run.log"
     monkeypatch.setattr(report, "log_path", lambda: fake_log)
-    monkeypatch.setattr(cli, "log_path", lambda: fake_log)
 
     brain_cfg: dict[str, object] = {
         "runtime": "openai",
@@ -280,7 +278,6 @@ def test_short_placeholder_key_redacts_whole_tokens_without_corrupting_words(
     """Short keys like 'x' or 'a' must redact standalone tokens without mangling ordinary words."""
     fake_log = tmp_path / "last-run.log"
     monkeypatch.setattr(report, "log_path", lambda: fake_log)
-    monkeypatch.setattr(cli, "log_path", lambda: fake_log)
 
     config = {
         "profile": "balanced",
