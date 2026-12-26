@@ -73,6 +73,10 @@ Maintainers release from `main`:
 4. Run the MCP registry workflow for the tag: `gh workflow run mcp-registry.yml --ref vX.Y.Z`.
 5. Update the formula in [EschatiaLabs/homebrew-tap](https://github.com/EschatiaLabs/homebrew-tap) and the manifest in [EschatiaLabs/scoop-bucket](https://github.com/EschatiaLabs/scoop-bucket).
 
+## No paid bounties
+
+Eschatia Labs is a non-profit. We don't offer paid bounties or paid work for contributions, and requests for payment are closed automatically.
+
 ## Where to ask
 
 - Questions and setup help: GitHub Discussions, Q&A category.

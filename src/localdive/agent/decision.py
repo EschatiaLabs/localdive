@@ -14,6 +14,7 @@ from typing import Any
 
 from PIL import Image
 
+from localdive import ledger
 from localdive.a11y.types import Element, ElementSource, Snapshot
 from localdive.agent.commands import ACTIONS, Command
 from localdive.agent.executor import Executor, StepResult
@@ -32,6 +33,7 @@ from localdive.agent.targets import normal
 from localdive.decide.types import UNKNOWN, Decider, Decision, FieldResult, Question
 from localdive.events import EventBus
 from localdive.interfaces import TTS, Actuator, Brain, Grounder, Overlay, Point, Screen, Shot
+from localdive.perception.change import moved_on, sign
 from localdive.perception.screen import capture_for, downscale
 from localdive.perception.windows import Window, WindowSource, make_windows
 from localdive.providers.openai_compat import vision_message
@@ -258,12 +260,12 @@ class DecisionLoop:
         windows: WindowSource | None = None,
         executor: Executor | None = None,
     ) -> None:
+        self.screen = ledger.timed_screen(screen)
         self.windows = windows or make_windows()
         # A scoped source keeps every step in the windows of one app.
         self._scope = self.windows if isinstance(self.windows, ScopedWindows) else None
         self.decider = decider
         self.elements = elements
-        self.screen = screen
         self.grounder = grounder
         self.actuator = actuator
         self.brain = brain
@@ -366,14 +368,15 @@ class DecisionLoop:
                     abstain=True,
                 )
                 model_image, _ = downscale(shot.image, self.max_side)
-                decision = self.stop.during(
-                    partial(
-                        self.decider.decide,
-                        state,
-                        {"action": question},
-                        image=model_image,
+                with ledger.span("decide", tag="action"):
+                    decision = self.stop.during(
+                        partial(
+                            self.decider.decide,
+                            state,
+                            {"action": question},
+                            image=model_image,
+                        )
                     )
-                )
                 field = decision.fields["action"]
                 self._emit_decision("action", options, field, decision)
                 option = self._selected_option(options, field)
@@ -392,7 +395,7 @@ class DecisionLoop:
                             return self._finish(False, unsure, step, code="needs_user")
                         prompt = self._confidence_prompt(option)
                         try:
-                            approved = self._ask(prompt, option.value)
+                            approved = self._ask(prompt, option.value, shot, window)
                         except ConfirmationUnavailable as exc:
                             return self._finish(False, unsure, step, str(exc), "needs_user")
                         if not approved:
@@ -443,7 +446,7 @@ class DecisionLoop:
                     if self._complete(goal, summary, step):
                         return self._finish(True, summary, step)
                 else:
-                    if mode == "do" and not self._authorized(option, snapshot, text_to_type):
+                    if mode == "do" and not self._authorized(option, snapshot, text_to_type, shot):
                         return self._end(declined(step))
                     self._emit_action("planned", option, step)
                     summary = self._execute(option, goal, shot, text_to_type, mode)
@@ -471,9 +474,10 @@ class DecisionLoop:
 
     def _snapshot(self, window: Window | None) -> Snapshot:
         """Read window, or the window the user means when there is no scope."""
-        if window is None:
-            return self.elements.snapshot()
-        return self.elements.snapshot(window=window)
+        with ledger.span("a11y_read"):
+            if window is None:
+                return self.elements.snapshot()
+            return self.elements.snapshot(window=window)
 
     def _propose_command(
         self,
@@ -600,14 +604,15 @@ class DecisionLoop:
             shot = capture_for(self.screen, self._scoped_window() or self.windows.target())
             image, _ = downscale(shot.image, self.max_side)
             try:
-                decision = self.stop.during(
-                    partial(
-                        self.decider.decide,
-                        state,
-                        {"goal_complete": Question(type="noul")},
-                        image=image,
+                with ledger.span("decide", tag="goal_check"):
+                    decision = self.stop.during(
+                        partial(
+                            self.decider.decide,
+                            state,
+                            {"goal_complete": Question(type="noul")},
+                            image=image,
+                        )
                     )
-                )
                 break
             except PausedError:
                 # The action was already proved. Recheck completion on the fresh screen after
@@ -748,16 +753,67 @@ class DecisionLoop:
             self.overlay is not None and hasattr(self.overlay, "ask_confirm")
         )
 
-    def _ask(self, prompt: str, action: str) -> bool:
-        self.bus.emit("confirm_request", prompt=prompt, action=action, arguments={})
-        if self.confirm is not None:
-            approved = self.confirm(prompt)
-        elif self.overlay is not None and hasattr(self.overlay, "ask_confirm"):
-            approved = self.overlay.ask_confirm(prompt)
-        else:
-            approved = False
-        self.bus.emit("confirm_reply", approved=approved, action=action)
-        return approved
+    def _ask(
+        self,
+        prompt: str,
+        action: str,
+        shot: Shot | None = None,
+        window: Window | None = None,
+    ) -> bool:
+        """Ask. With a picture, a yes counts only for the screen that was there when asked.
+
+        After a yes the screen is looked at again. When it is another one, the answer is dropped
+        and the question comes once more. Another change after that ends the task.
+        """
+        asked = sign(window or self.windows.target(), shot) if shot is not None else None
+        for attempt in range(2):
+            self.bus.emit("confirm_request", prompt=prompt, action=action, arguments={})
+            # Only the wait on the person is timed here. The re-look below is a capture span.
+            with ledger.span("confirm_wait"):
+                if self.confirm is not None:
+                    approved = self.confirm(prompt)
+                elif self.overlay is not None and hasattr(self.overlay, "ask_confirm"):
+                    approved = self.overlay.ask_confirm(prompt)
+                else:
+                    approved = False
+            self.bus.emit("confirm_reply", approved=approved, action=action)
+            if not approved or asked is None:
+                return approved
+            front = self._scoped_window() or self.windows.target()
+            now = sign(front, capture_for(self.screen, front))
+            if not moved_on(asked, now):
+                return True
+            self._log_dropped_approval(action, attempt)
+            asked = now
+        raise CommandFailed(
+            "The screen kept changing, so nothing was done.",
+            "unverified",
+            "A yes only counts for the screen it was given for.",
+            "Try again when the window stays as it is.",
+        )
+
+    def _log_dropped_approval(self, action: str, attempt: int) -> None:
+        error = (
+            "The screen changed after the yes, so I asked again."
+            if attempt == 0
+            else "The screen changed again after the yes."
+        )
+        self.bus.emit(
+            "action", status="approval_dropped", action=action, arguments={}, step=0, error=error
+        )
+        if self._log_path is None:
+            return
+        record = {
+            "time": datetime.now(timezone.utc).isoformat(),
+            "status": "approval_dropped",
+            "action": action,
+            "arguments": {},
+            "step": 0,
+            "error": error,
+        }
+        self._log_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._log_path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
 
     def _option_action(self, option: ActionOption, text_to_type: str) -> tuple[str, dict[str, Any]]:
         element = option.element
@@ -779,6 +835,7 @@ class DecisionLoop:
         option: ActionOption,
         snapshot: Snapshot,
         text_to_type: str,
+        shot: Shot | None = None,
     ) -> bool:
         if self.policy.dry_run:
             return True
@@ -795,7 +852,9 @@ class DecisionLoop:
             return False
         if not decision.confirmation_required:
             return True
-        return self._ask(f"Allow {action}? {decision.reason}", action)
+        return self._ask(
+            f"Allow {action}? {decision.reason}", action, shot, self._scoped_window()
+        )
 
     def _execute(
         self,

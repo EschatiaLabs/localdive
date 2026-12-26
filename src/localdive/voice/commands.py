@@ -62,24 +62,42 @@ NEW_PHRASES = (
     "重新开始|新对话|新的对话|开始新对话",
     "anza upya|mazungumzo mapya",
 )
+# Explicit approval only. A bare acknowledgement is in ACK_PHRASES and never approves alone.
 YES_PHRASES = (
-    "yes|yeah|yep|sure|ok|okay|allow|allow it|confirm|go ahead|do it|yes do it",
-    "evet|tamam|olur|peki|onayla|onaylıyorum|izin ver|yap|devam et",
-    "ja|jawohl|klar|gerne|okay|erlauben|bestätigen|mach das|mach es|ja bitte",
-    "sí|vale|claro|adelante|hazlo|permitir|de acuerdo",
-    "oui|ouais|d'accord|vas-y|autoriser|bien sûr",
-    "sì|va bene|certo|procedi|consenti|d'accordo",
-    "sim|claro|pode|pode sim|permitir|isso",
-    "نعم|أجل|حسنا|موافق|أيوه|اسمح",
-    "हाँ|हां|जी|जी हाँ|जी हां|ठीक है|कर दो",
-    "হ্যাঁ|হাঁ|জি|ঠিক আছে|করো",
-    "はい|うん|ええ|いいよ|いいです|オーケー|お願いします|許可",
-    "네|예|응|그래|좋아|허용|해줘",
-    "是|是的|对|好|好的|可以|行|允许|确定",
-    "ndiyo|sawa|haya|ruhusu",
+    "yes|yeah|yep|yup|allow|allow it|confirm|approve|go ahead|do it|yes do it",
+    "evet|onayla|onaylıyorum|izin ver|yap|devam et",
+    "ja|jawohl|erlauben|bestätigen|mach das|mach es|ja bitte",
+    "sí|adelante|hazlo|permitir",
+    "oui|ouais|vas-y|autoriser",
+    "sì|procedi|consenti",
+    "sim|pode|pode sim|permitir",
+    "نعم|أجل|أيوه|اسمح",
+    "हाँ|हां|जी हाँ|जी हां|कर दो",
+    "হ্যাঁ|হাঁ|করো",
+    "はい|うん|ええ|お願いします|許可",
+    "네|예|응|그래|허용|해줘",
+    "是|是的|对|允许|确定",
+    "ndiyo|ruhusu",
+)
+# "ok" and its kin acknowledge. They may stand next to a yes phrase but never approve alone.
+ACK_PHRASES = (
+    "sure|ok|okay",
+    "tamam|peki|olur",
+    "okay|klar|gerne",
+    "vale|claro|de acuerdo",
+    "d'accord|bien sûr",
+    "va bene|certo|d'accordo",
+    "claro|isso",
+    "حسنا|موافق",
+    "ठीक है|जी",
+    "ঠিক আছে|জি",
+    "オーケー|いいよ|いいです",
+    "좋아",
+    "好|好的|行|可以",
+    "sawa|haya",
 )
 NO_PHRASES = (
-    "no|nope|no thanks|don't|do not|don't do it|deny|not now",
+    "no|nope|no thanks|don't|dont|do not|don't do it|deny|not now",
     "hayır|yok|olmaz|istemiyorum|yapma|izin verme|reddet|şimdi değil",
     "nein|nee|nein danke|lieber nicht|ablehnen|nicht jetzt",
     "no|mejor no|no gracias|denegar|ahora no",
@@ -116,6 +134,13 @@ POLITE = (
     "per favore|من فضلك|कृपया|দয়া করে|ください|주세요|제발|请|tafadhali"
 )
 BEFORE_STOP = "no|ok|okay|oh|hayır|tamam|nein|non|não|لا|नहीं|না|いや|아니|不"
+ANSWER_THANKS = "thanks|thank you"
+QUESTION_MARKS = "?\uff1f\u061f\u00bf"
+# A spoken question can come without a mark. English only, because other languages end it in
+# a word that is not an answer anyway.
+QUESTION_OPENINGS = ("are you sure", "you sure", "really", "should i", "do you want", "is that")
+MAX_ANSWER_PARTS = 5
+"""A longer utterance is not an answer, even when it holds the word yes."""
 ECHO_SHARE = 0.6
 """Share of matching words that makes the start of a transcript localdive's own voice."""
 
@@ -123,13 +148,20 @@ ECHO_SHARE = 0.6
 def _tokens(text: str) -> Iterator[tuple[str, int, int]]:
     """Words with their place in the text. Characters stand alone where a script has no spaces."""
     word, start = "", 0
-    for index, char in enumerate(text + " "):
+    chars = enumerate(text + " ")
+    for index, char in chars:
         alone = _has_no_spaces(char)
         if word and (alone or unicodedata.category(char)[0] not in "LNM"):
             yield _plain(word), start, index
             word = ""
         if alone:
-            yield _plain(char), index, index + 1
+            # Keep decomposed kana together without shifting offsets used by without_echo.
+            end = index + 1
+            if 0x3040 <= ord(char) <= 0x30FF and text.startswith(("\u3099", "\u309a"), end):
+                _, mark = next(chars)
+                char += mark
+                end += 1
+            yield _plain(char), index, end
         elif unicodedata.category(char)[0] in "LNM":
             start = index if not word else start
             word += char
@@ -160,10 +192,13 @@ _CLEAR = _phrases(*CLEAR_PHRASES)
 _NEW = _phrases(*NEW_PHRASES)
 _YES = _phrases(*YES_PHRASES)
 _NO = _phrases(*NO_PHRASES)
+_ACK = _phrases(*ACK_PHRASES)
 _NEXT = _phrases(*NEXT_PHRASES)
 _POLITE = _phrases(POLITE)
+_ANSWER_FILLERS = _POLITE | _ACK | _phrases(ANSWER_THANKS)
+_QUESTION_OPENINGS = _phrases(*QUESTION_OPENINGS)
 _BEFORE_STOP = _phrases(BEFORE_STOP)
-_LONGEST = max(map(len, _STOP | _CLEAR | _NEW | _YES | _NO | _NEXT | _POLITE))
+_LONGEST = max(map(len, _STOP | _CLEAR | _NEW | _YES | _ACK | _NO | _NEXT | _POLITE))
 
 
 def _only(
@@ -199,12 +234,44 @@ def fixed_request(text: str) -> Literal["stop", "clear", "new"] | None:
     return "new" if _only(words, _NEW) else None
 
 
-def yes_or_no(text: str) -> bool | None:
-    """The answer to a question, or None when the text is something else."""
+def is_question(text: str) -> bool:
+    """True when a person asks something, with a question mark or an opening like "you sure"."""
     words = _words(text)
-    if _only(words, _NO):
+    return any(mark in text for mark in QUESTION_MARKS) or any(
+        words[: len(opening)] == opening for opening in _QUESTION_OPENINGS
+    )
+
+
+def is_plain_no(text: str) -> bool:
+    """True when the whole text is a refusal and nothing else."""
+    return _only(_words(text), _NO)
+
+
+def yes_or_no(text: str) -> bool | None:
+    """The answer to a question, or None when the text is not one. None means ask again.
+
+    A no or stop word anywhere says no. A question never approves. Only a short utterance made
+    of an explicit yes phrase approves, so "ok" and "sure" alone do not.
+    """
+    words = _words(text)
+    refusals = _NO | _STOP
+    spans = (words[i : i + size] for size in range(1, _LONGEST + 1) for i in range(len(words)))
+    if any(span in refusals for span in spans):
         return False
-    return True if _only(words, _YES) else None
+    if is_question(text):
+        return None
+    found, parts = False, 0
+    while words:
+        for size in range(min(_LONGEST, len(words)), 0, -1):
+            if words[:size] in _YES:
+                found, words, parts = True, words[size:], parts + 1
+                break
+            if words[:size] in _ANSWER_FILLERS:
+                words, parts = words[size:], parts + 1
+                break
+        else:
+            return None
+    return True if found and parts <= MAX_ANSWER_PARTS else None
 
 
 def is_follow_up(text: str) -> bool:

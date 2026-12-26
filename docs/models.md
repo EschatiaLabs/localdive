@@ -57,6 +57,8 @@ The tested models ran in Ollama 0.40.24 on Hugging Face Jobs with localdive's ow
 - `plan`: the model sees a small editor window and the goal "Click the Export button". It passes when it answers with one click on that button.
 - `point`: the model looks for five controls in two screenshots. The score counts the answers that land inside the control.
 
+To benchmark an eyes model locally on labeled screenshots, run `localdive benchmark grounding` (see the [grounding benchmark guide](grounding-benchmark.md)).
+
 `plan` uses the tool-call loop (`planner = "llm"`). The default decision planner was not part of these tests. The Vision and Tool calls columns show what Ollama reports for the tag. The role follows the tests: a brain passed `plan`, and eyes hit at least four of the five controls. For a tag that is not tested yet, the role follows what Ollama reports. A tag is in the 8 GB list when its download and the memory Ollama reported for it both stay under 3 GB, and in the 16 GB list when both stay under 10 GB. That leaves room for the system, a browser and localdive's speech models.
 
 ### 8 GB RAM
@@ -145,7 +147,7 @@ A three-repetition pilot compared the shipped `balanced` and `tiny` profiles wit
 
 | Configuration | Core | Median core task | Visual | Median visual task | Combined |
 |---|---:|---:|---:|---:|---:|
-| `balanced`: `qwen3.5:4b` brain/decider, `mertkayacs/deixis-4b:q4_k_m` eyes (8K/4K) | 54/57 | 6.8 s | 9/12 | 13.2 s | 63/69 |
+| `balanced`: `qwen3.5:4b` brain/decider, `mertkayacs/deixis-4b:q4_k_m` eyes (8K/4K) | 53/57 | 6.8 s | 9/12 | 13.2 s | 62/69 |
 | `tiny`: `qwen3.5:2b` brain/decider, `mertkayacs/deixis-0.8b:q4_k_m` eyes (8K/4K) | 57/57 | 6.8 s | 9/12 | 7.7 s | 66/69 |
 | `lfm3-vl:2b` in all roles (4K) | 54/57 | 6.7 s | 12/12 | 7.2 s | 66/69 |
 | `qwen3.5:2b` brain/decider + `lfm3-vl:2b` eyes (4K) | 57/57 | 6.8 s | 9/12 | 7.8 s | 66/69 |
@@ -211,6 +213,9 @@ localdive detects these loopback servers:
 | llama.cpp | `http://127.0.0.1:8080/v1` |
 | mlx-vlm | `http://127.0.0.1:8080/v1` |
 | vLLM | `http://127.0.0.1:8000/v1` |
+| Rapid-MLX | `http://127.0.0.1:8000/v1` |
+
+vLLM and Rapid-MLX share port `8000`; localdive tells them apart by the `owned_by` field of `/v1/models`. Start Rapid-MLX with `rapid-mlx --no-telemetry serve <model> --port 8000`. `--no-telemetry` turns off its anonymous usage metadata for that run.
 
 For another server, open the configuration with `localdive config edit` and set `base_url` explicitly. The model value must match the identifier served by that endpoint.
 

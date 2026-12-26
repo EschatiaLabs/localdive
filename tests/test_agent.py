@@ -158,6 +158,7 @@ def make_loop(
     max_side: int = 1280,
     screen: FakeScreen | None = None,
     windows: Any = None,
+    executor: Any = None,
 ) -> tuple[AgentLoop, RecordingActuator, FakeScreen]:
     actuator = RecordingActuator()
     screen = screen or FakeScreen()
@@ -174,8 +175,21 @@ def make_loop(
         windows=cast(Any, windows or FakeWindows()),
         log_path=log_path,
         max_side=max_side,
+        executor=executor,
     )
     return loop, actuator, screen
+
+
+class FakeExecutor:
+    """Records executor commands without a real desktop."""
+
+    def __init__(self) -> None:
+        self.step = 0
+        self.calls: list[Any] = []
+
+    def run(self, command: Any) -> StepResult:
+        self.calls.append(command)
+        return StepResult(True, f"Did {command.action}.", changed=True)
 
 
 def test_three_step_task_uses_one_capture_per_step(tmp_path: Path) -> None:
@@ -306,6 +320,95 @@ def test_a_no_ends_the_task_without_clicking() -> None:
     assert actuator.events == []
     assert replies == [False]
     assert "Allow click?" in overlay.prompts[0]
+
+
+class ChangingScreen(FakeScreen):
+    """A screen whose color can change while a question is open."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.color = "white"
+
+    def capture(self, monitor: int | None = None) -> Shot:
+        self.captures += 1
+        return Shot(Image.new("RGB", (100, 100), self.color), 1, (0, 0), 1.0)
+
+
+class AskingOverlay(FakeOverlay):
+    """Runs something while the question is open, like a person who waits."""
+
+    def __init__(self, answers: list[bool], meanwhile: Any) -> None:
+        super().__init__(answers)
+        self.meanwhile = meanwhile
+
+    def ask_confirm(self, prompt: str) -> bool:
+        self.meanwhile(len(self.prompts))
+        return super().ask_confirm(prompt)
+
+
+def test_a_changed_screen_after_a_yes_asks_again_and_never_clicks_on_the_old_yes() -> None:
+    screen = ChangingScreen()
+    overlay = AskingOverlay(
+        [True, False], lambda number: setattr(screen, "color", "black") if number == 0 else None
+    )
+    bus = EventBus()
+    logged: list[str] = []
+    bus.on("action", lambda **data: logged.append(data["status"]))
+    brain = FakeBrain([native("click", {"target": "Send"}), native("done", {"summary": "Sent"})])
+    loop, actuator, _ = make_loop(brain, overlay=overlay, bus=bus, screen=screen)
+
+    result = loop.run("Click Send")
+
+    assert (result.ok, result.code) == (False, "declined")
+    assert actuator.events == []
+    assert len(overlay.prompts) == 2
+    assert "approval_dropped" in logged
+
+
+def test_a_new_window_after_a_yes_asks_again_in_the_llm_path() -> None:
+    class Switching(FakeWindows):
+        title = "Editor"
+
+        def target(self) -> Window | None:
+            return Window(7, title=self.title, app="TestApp", box=(0, 0, 400, 300))
+
+    windows = Switching()
+    overlay = AskingOverlay(
+        [True, False], lambda number: setattr(windows, "title", "Bank") if number == 0 else None
+    )
+    brain = FakeBrain([native("click", {"target": "Send"}), native("done", {"summary": "Sent"})])
+    loop, actuator, _ = make_loop(brain, overlay=overlay, windows=windows)
+
+    result = loop.run("Click Send")
+
+    assert (result.ok, result.code) == (False, "declined")
+    assert actuator.events == []
+    assert len(overlay.prompts) == 2
+
+
+def test_a_yes_on_an_unchanged_screen_clicks_once_in_the_llm_path() -> None:
+    screen = ChangingScreen()
+    overlay = AskingOverlay([True], lambda number: None)
+    brain = FakeBrain([native("click", {"target": "Send"}), native("done", {"summary": "Sent"})])
+    loop, actuator, _ = make_loop(brain, overlay=overlay, screen=screen)
+
+    assert loop.run("Click Send").ok
+    assert len(overlay.prompts) == 1
+    assert actuator.events == [("click", 10, 20, "left", False)]
+
+
+def test_a_screen_that_keeps_changing_never_clicks_in_the_llm_path() -> None:
+    screen = ChangingScreen()
+    colors = iter(["black", "red", "blue", "green"])
+    overlay = AskingOverlay([True, True], lambda number: setattr(screen, "color", next(colors)))
+    brain = FakeBrain([native("click", {"target": "Send"}), native("done", {"summary": "Sent"})])
+    loop, actuator, _ = make_loop(brain, overlay=overlay, screen=screen)
+
+    result = loop.run("Click Send")
+
+    assert not result.ok
+    assert actuator.events == []
+    assert len(overlay.prompts) == 2
 
 
 def test_stop_event_mid_task() -> None:
@@ -504,6 +607,27 @@ def test_typing_can_repeat_after_a_fresh_observation() -> None:
 
     assert result.ok
     assert actuator.events == [("type", "ha"), ("type", "ha")]
+    assert screen.captures == 3
+
+
+def test_a_repeated_executor_call_waits_and_looks_again() -> None:
+    brain = FakeBrain(
+        [
+            native("type_text", {"target": "City", "text": "Ada"}),
+            native("type_text", {"target": "City", "text": "Ada"}),
+            native("done", {"summary": "Typed Ada"}),
+        ]
+    )
+    executor = FakeExecutor()
+    loop, _, screen = make_loop(brain, executor=executor)
+    waits: list[float] = []
+    loop._sleep = waits.append
+
+    result = loop.run("Type Ada into City")
+
+    assert result.ok
+    assert len(executor.calls) == 1
+    assert waits == [2.0]
     assert screen.captures == 3
 
 
