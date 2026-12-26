@@ -381,6 +381,7 @@ def _decision_log(runtime: Runtime) -> DecisionLog | None:
 
 def _executor(windows: WindowSource | None = None) -> Executor:
     from localdive.agent.executor import Executor
+    from localdive.perception.clipboard import watch_clipboard
 
     runtime = _get_runtime()
     return Executor(
@@ -399,6 +400,7 @@ def _executor(windows: WindowSource | None = None) -> Executor:
         cache=runtime.radix_cache,
         a11y_actions=str(runtime.config.get("a11y_actions", "auto")),
         budget=_task_budget.get(),
+        clipboard=watch_clipboard,
     )
 
 
