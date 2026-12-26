@@ -61,6 +61,7 @@ def test_hosted_presets_cover_all_model_roles() -> None:
         assert ollama[role]["api_key_env"] == "OLLAMA_API_KEY"
     assert hf["eyes"]["adapter"] == "generic-json"
     assert ollama["eyes"]["adapter"] == "generic-json"
+    assert {ollama[role]["model"] for role in ("brain", "eyes", "decider")} == {"gemma4:31b"}
 
 
 def test_make_brain_resolves_env_key_without_exposing_it(

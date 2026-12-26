@@ -28,29 +28,22 @@ name. The key value stays in the environment.
 Without `--yes`, setup asks before saving either preset. Each run prints the remote host. MCP and
 Hermes runs can record consent with `LOCALDIVE_HOSTED_CONSENT=1`.
 
-## Model probe
+## Live verification
 
-The probe used a generated 1280 x 800 web form. Its blue `Launch audit` button occupied pixels
-850 to 1060 horizontally and 620 to 700 vertically. Each candidate received the image and the
-generic JSON grounding prompt once through its OpenAI-compatible chat endpoint. A pass required a
-returned point inside that button.
+The probe used a generated 1280 x 800 settings window with six labelled buttons. A grounding hit
+required the returned point to be inside the requested button. The same run asked the text model
+to call a synthetic `record_probe` tool and asked the decision model whether to apply or cancel
+pending synthetic settings.
 
-| Provider | Model | Result | Call latency | Measured response |
-| --- | --- | --- | ---: | --- |
-| Hugging Face | `Qwen/Qwen3-VL-8B-Instruct` | Fail | 0.39 s | HTTP 402, prepaid credits required |
-| Hugging Face | `Qwen/Qwen3.5-9B` | Fail | 0.23 s | HTTP 402, prepaid credits required |
-| Hugging Face | `Qwen/Qwen3.6-35B-A3B` | Fail | 0.24 s | HTTP 402, prepaid credits required |
-| Hugging Face | `google/gemma-4-31B-it` | Fail | 0.15 s | HTTP 402, prepaid credits required |
-| Ollama Cloud | `kimi-k3` | Fail | 0.31 s | HTTP 429, weekly usage limit reached |
-| Ollama Cloud | `glm-5.4` | Fail | 0.27 s | HTTP 429, weekly usage limit reached |
-| Ollama Cloud | `gemma4:31b` | Fail | 0.29 s | HTTP 429, weekly usage limit reached |
-| Ollama Cloud | `mistral-large-4` | Fail | 0.27 s | HTTP 429, weekly usage limit reached |
+| Provider | Model | Tool call | Decision | Targets hit | Median grounding latency | Date |
+| --- | --- | --- | --- | ---: | ---: | --- |
+| Hugging Face | `Qwen/Qwen3.5-9B` (text), `Qwen/Qwen3-VL-8B-Instruct` (vision) | Blocked by HTTP 402 | Blocked by HTTP 402 | 0/6 | 0.142 s to rejection | 2026-12-26 |
+| Ollama Cloud | `gemma4:31b` | Pass | `apply` | 6/6 | 0.466 s | 2026-12-26 |
 
-Both `GET /v1/models` calls succeeded before the inference probe. The Hugging Face catalog listed
-image input, tool calls and structured output for the selected Qwen models. Ollama Cloud's model
-metadata listed vision and tool capabilities for `gemma4:31b`. The presets use those advertised
-capabilities, but this run did not validate model output because every inference request was
-rejected before execution.
+Both `GET /v1/models` calls succeeded and advertised the model IDs above. Ollama Cloud returned the
+requested tool call, selected `apply` and placed all six points inside their targets. The Hugging
+Face preset remains unproven: all eight inference attempts were rejected during the client's load
+request with HTTP 402 before the tool, decision or image payload could run.
 
 ## Privacy
 
