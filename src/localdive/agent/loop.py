@@ -322,6 +322,7 @@ class AgentLoop:
                                 return self._end(
                                     AgentResult(False, reason, step, reason, "unverified")
                                 )
+                            pending.clear()
                             self._history.append(
                                 f"Already did {call.name}; waited and looked again "
                                 "instead of repeating."

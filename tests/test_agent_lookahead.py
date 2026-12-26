@@ -169,6 +169,33 @@ def test_a_failed_first_action_discards_the_plan_and_replans() -> None:
     ]
 
 
+def test_a_repeated_first_action_discards_the_plan_and_replans() -> None:
+    brain = FakeBrain(
+        [
+            BrainReply(tool_calls=[native("click", {"target": "Search"})]),
+            BrainReply(
+                tool_calls=[
+                    native("click", {"target": "Search"}),
+                    native("press_keys", {"keys": ["enter"]}),
+                ]
+            ),
+            BrainReply(tool_calls=[native("done", {"summary": "Done"})]),
+        ]
+    )
+    executor = FakeExecutor()
+    loop, screen, _ = make_loop(brain, executor, lookahead=2)
+    waits: list[float] = []
+    loop._sleep = waits.append
+
+    result = loop.run("Open Search")
+
+    assert result.ok
+    assert len(brain.calls) == 3
+    assert executor.events == [("click", "Search", "left", "False")]
+    assert waits == [2.0]
+    assert screen.captures == 3
+
+
 def test_lookahead_is_off_by_default_and_survives_an_invalid_second_call() -> None:
     brain = FakeBrain(
         [
