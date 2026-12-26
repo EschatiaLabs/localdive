@@ -278,8 +278,7 @@ def up(
             raise typer.Exit(1)
         try:
             _qt_application()
-            from localdive.overlay import app as overlay_app
-
+            overlay_app = importlib.import_module("localdive.overlay.app")
             run_up = overlay_app.run_up
             restart_code = getattr(overlay_app, "RESTART_EXIT_CODE", 75)
         except Exception as error:
