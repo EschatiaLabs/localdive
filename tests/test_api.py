@@ -223,11 +223,30 @@ def test_locate_touches_nothing_and_tells_where_it_looked(
         "box": (70, 70, 140, 36),
         "note": "OK",
         "how": "accessibility",
+        "cached": False,
     }
     assert (missing["ok"], missing["found"], missing["code"]) == (False, False, "not_found")
     assert [(data["target"], data["point"].found) for data in points][0] == ("OK", True)
     assert not any(data["point"].found for data in points[1:])
     assert desk.events == []
+
+
+def test_locate_reports_a_radix_cache_hit_on_a_repeated_lookup(tmp_path: Path) -> None:
+    runtime = api.Runtime(
+        {"action_log": str(tmp_path / "actions.jsonl")},
+        screen=FakeScreen(),
+        grounder=FakeGrounder(),
+        elements=FakeElements(),
+        windows=NO_WINDOWS,
+    )
+    api.use_runtime(runtime)
+
+    first = api.locate("the vision-only control")
+    second = api.locate("the vision-only control")
+
+    assert first["ok"] and second["ok"]
+    assert first["cached"] is False
+    assert second["cached"] is True
 
 
 class FakeVoice:
