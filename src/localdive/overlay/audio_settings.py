@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QDoubleSpinBox,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QProgressBar,
@@ -541,36 +542,38 @@ class AudioSettingsPanel(QWidget):
         card, layout = self._build_section_card("audio_section_processing")
 
         # Listen mode & Barge-in side by side
-        modes_row = QHBoxLayout()
-        modes_row.setSpacing(14)
+        modes_grid = QGridLayout()
+        modes_grid.setHorizontalSpacing(14)
+        modes_grid.setVerticalSpacing(4)
 
-        listen_col = QVBoxLayout()
-        listen_col.setSpacing(4)
-        listen_col.addWidget(self._field_label("audio_listen_mode", card))
+        listen_label = self._field_label("audio_listen_mode", card)
         self.listen_mode = ChevronComboBox(self._palette.text_dim, card)
         for value, key in _LISTEN_MODES:
             self.listen_mode.addItem(self._t(key), value)
         self.listen_mode.align_items_to_layout()
         current_mode = str(listen.get("mode", "always"))
         self.listen_mode.setCurrentIndex(max(0, self.listen_mode.findData(current_mode)))
-        listen_col.addWidget(self.listen_mode)
-        listen_col.addWidget(self._helper_label("audio_listen_mode_desc", card))
+        listen_help = self._helper_label("audio_listen_mode_desc", card)
 
-        barge_col = QVBoxLayout()
-        barge_col.setSpacing(4)
-        barge_col.addWidget(self._field_label("audio_barge_in", card))
+        barge_label = self._field_label("audio_barge_in", card)
         self.barge_in = ChevronComboBox(self._palette.text_dim, card)
         for value, key in _BARGE_IN_MODES:
             self.barge_in.addItem(self._t(key), value)
         self.barge_in.align_items_to_layout()
         current_barge = str(listen.get("barge_in", "auto"))
         self.barge_in.setCurrentIndex(max(0, self.barge_in.findData(current_barge)))
-        barge_col.addWidget(self.barge_in)
-        barge_col.addWidget(self._helper_label("audio_barge_in_desc", card))
+        barge_help = self._helper_label("audio_barge_in_desc", card)
 
-        modes_row.addLayout(listen_col, 1)
-        modes_row.addLayout(barge_col, 1)
-        layout.addLayout(modes_row)
+        for column, widgets in enumerate(
+            (
+                (listen_label, self.listen_mode, listen_help),
+                (barge_label, self.barge_in, barge_help),
+            )
+        ):
+            for row, widget in enumerate(widgets):
+                modes_grid.addWidget(widget, row, column)
+            modes_grid.setColumnStretch(column, 1)
+        layout.addLayout(modes_grid)
 
         # Input gain slider + spinbox
         gain_group = QVBoxLayout()

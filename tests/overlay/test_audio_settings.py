@@ -12,6 +12,7 @@ from PySide6.QtGui import QPalette
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
+    QFrame,
     QLabel,
     QMessageBox,
     QScrollArea,
@@ -68,11 +69,15 @@ def _assert_layout_is_whole(root: QWidget) -> None:
     for widget in widgets:
         if not widget.isVisible():
             continue
-        minimum = widget.minimumSizeHint()
-        if minimum.height() >= 0:
-            assert widget.height() >= minimum.height(), (
+        minimum_height = (
+            widget.heightForWidth(widget.width())
+            if widget.hasHeightForWidth()
+            else widget.minimumSizeHint().height()
+        )
+        if minimum_height >= 0:
+            assert widget.height() >= minimum_height, (
                 f"{type(widget).__name__} is {widget.height()}px, below its "
-                f"{minimum.height()}px minimum size hint"
+                f"{minimum_height}px minimum height at {widget.width()}px wide"
             )
 
         layout = widget.layout()
@@ -504,6 +509,59 @@ def test_audio_mode_help_stays_close_to_input_gain(qapp, locale: str) -> None:
     assert all(label.parentWidget() is gain_label.parentWidget() for label in help_labels)
     gap = gain_label.geometry().top() - max(label.geometry().bottom() for label in help_labels) - 1
     assert 0 <= gap <= 24
+    dialog.close()
+
+
+@pytest.mark.parametrize("locale", strings.SUPPORTED_LOCALES)
+def test_audio_cards_follow_content_height_at_viewport_width(qapp, locale: str) -> None:
+    dialog = ModelSettingsDialog(
+        locale,
+        config=config.profile_config("balanced"),
+        runtimes=[],
+    )
+    dialog.show()
+    dialog.tabs.setCurrentWidget(dialog.audio_scroll)
+    qapp.processEvents()
+    default_width = dialog.width()
+
+    for width in (default_width, round(default_width * 1.25)):
+        dialog.resize(width, dialog.height())
+        qapp.processEvents()
+
+        panel = dialog.audio_panel
+        cards = [
+            card
+            for card in panel.findChildren(QFrame)
+            if card.objectName() == "audioSectionCard"
+        ]
+        assert len(cards) == 2
+        for card in cards:
+            expected = card.layout().totalHeightForWidth(card.width())
+            assert abs(card.height() - expected) <= 2
+
+        labels = {label.text(): label for label in panel.findChildren(QLabel)}
+        mode_labels = [
+            labels[strings.text(locale, "audio_listen_mode")],
+            labels[strings.text(locale, "audio_barge_in")],
+        ]
+        mode_helps = [
+            labels[strings.text(locale, "audio_listen_mode_desc")],
+            labels[strings.text(locale, "audio_barge_in_desc")],
+        ]
+        assert mode_labels[0].geometry().top() == mode_labels[1].geometry().top()
+        assert panel.listen_mode.geometry().top() == panel.barge_in.geometry().top()
+        assert mode_helps[0].geometry().top() == mode_helps[1].geometry().top()
+
+        checkbox_helps = [
+            (panel.reply_voice, labels[strings.text(locale, "audio_reply_voice_desc")]),
+            (panel.agc_enabled, labels[strings.text(locale, "audio_agc_desc")]),
+            (panel.echo_cancellation, labels[strings.text(locale, "audio_aec_desc")]),
+        ]
+        for checkbox, helper in checkbox_helps:
+            gap = helper.geometry().top() - checkbox.geometry().bottom() - 1
+            assert gap <= 8
+            assert helper.height() <= helper.heightForWidth(helper.width()) + 2
+
     dialog.close()
 
 

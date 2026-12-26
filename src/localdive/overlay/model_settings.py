@@ -842,6 +842,9 @@ class ModelSettingsDialog(QDialog):
             self.audio_scroll,
             strings.text(self._locale, "settings_tab_audio").replace("&", "&&"),
         )
+        self.tabs.currentChanged.connect(
+            lambda _index: QTimer.singleShot(0, self._update_scroll_minimum_heights)
+        )
         layout.addWidget(self.tabs, 1)
 
         button_row = QHBoxLayout()
@@ -890,9 +893,8 @@ class ModelSettingsDialog(QDialog):
             self.refresh_runtimes()
 
     def _update_scroll_minimum_heights(self) -> None:
-        for content in (self.models_scroll.widget(), self.audio_panel):
-            if content is None or content.layout() is None:
-                continue
+        content = self.models_scroll.widget()
+        if content is not None and content.layout() is not None:
             containers = [
                 widget
                 for widget in (content, *content.findChildren(QWidget))
@@ -903,6 +905,10 @@ class ModelSettingsDialog(QDialog):
                 widget.setMinimumHeight(
                     max(widget.minimumHeight(), widget.minimumSizeHint().height())
                 )
+        self.audio_panel.layout().activate()
+        self.audio_panel.setMinimumHeight(
+            max(self.audio_panel.minimumHeight(), self.audio_panel.minimumSizeHint().height())
+        )
 
     def _profile_description(self, name: str) -> str:
         key = f"settings_profile_{name}_desc"
