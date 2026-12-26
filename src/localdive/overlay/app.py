@@ -499,6 +499,7 @@ class OverlayApp(QObject):
         self._idle_timer.setSingleShot(True)
         self._idle_timer.setInterval(IDLE_COLLAPSE_MS)
         self._idle_timer.timeout.connect(self._fold_when_unused)
+        self.pill.reply.retention_timer.timeout.connect(self._clear_point_reply)
         self.tray = TrayController(
             self.pill._p,
             locale=self.locale,
@@ -668,7 +669,12 @@ class OverlayApp(QObject):
 
     @Slot()
     def hide_bar(self) -> None:
+        self._clear_point_reply()
         self.pill.hide()
+
+    def _clear_point_reply(self) -> None:
+        if self.pill.reply.current_route == "show":
+            self.pointer.hide()
 
     @Slot()
     def toggle_bar(self) -> None:
@@ -866,9 +872,11 @@ class OverlayApp(QObject):
             self._wake()
             self.pill.set_transcript(str(data.get("text", "")), final=False)
         elif event_type in {"transcript.final", "input_text"}:
+            self._clear_point_reply()
             self._wake()
             self.pill.set_transcript(str(data.get("text", "")), final=True)
         elif event_type == "response.created":
+            self._clear_point_reply()
             self._set_takeover(False)
             self._wake()
             self.pill.begin_response(
@@ -906,7 +914,11 @@ class OverlayApp(QObject):
                     str(data.get("label", "")),
                 )
         elif event_type == "pointer.hide":
-            self.pointer.hide()
+            # The session hides the pointer as each command finishes. For a
+            # show request the ring is the answer, so keep it with the reply.
+            reply = self.pill.reply
+            if reply.current_route != "show" or not reply.is_streaming:
+                self.pointer.hide()
         elif event_type == "confirm.request":
             self._wake()
             self.pill.show_confirm(
@@ -920,12 +932,15 @@ class OverlayApp(QObject):
             self.pill.close_confirm(str(data.get("response_id", "")))
         elif event_type == "response.done":
             status = str(data.get("status", "completed"))
+            if status != "completed":
+                self._clear_point_reply()
             self._set_takeover(False)
             self.pill.finish_response(status)
             if status != "failed":
                 self._restore_state()
             self._schedule_idle()
         elif event_type == "error":
+            self._clear_point_reply()
             self._set_takeover(False)
             self._wake()
             self.pill.set_state("error")
