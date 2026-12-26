@@ -58,6 +58,13 @@ jobs:
         run: uv run pytest -q
       - name: Run duplex benchmark with fake components
         run: uv run localdive benchmark duplex --warmup 1 --runs 2 --output duplex-ci.json
+      # GitHub has few arm64 Mac runners, so the macOS desktop tests share this job.
+      - name: Run desktop integration tests
+        if: matrix.os == 'macos-latest'
+        env:
+          LOCALDIVE_DESKTOP: "1"
+          QT_QPA_PLATFORM: cocoa
+        run: uv run pytest -q tests/desktop/test_real.py tests/desktop/test_spoken.py
 
   integration:
     name: integration x11
@@ -113,23 +120,13 @@ jobs:
           uv run pytest -q tests/desktop/test_spoken.py
 
   integration-desktop:
-    name: integration ${{ matrix.platform }}
-    runs-on: ${{ matrix.os }}
+    name: integration windows
+    runs-on: windows-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: windows
-            os: windows-latest
-            qt_platform: windows
-          - platform: macos
-            os: macos-latest
-            qt_platform: cocoa
     env:
       LOCALDIVE_DESKTOP: "1"
       # Override workflow-level offscreen mode so the practice app and overlay use a real desktop.
-      QT_QPA_PLATFORM: ${{ matrix.qt_platform }}
+      QT_QPA_PLATFORM: windows
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
