@@ -347,6 +347,7 @@ def _executor(windows: WindowSource | None = None) -> Executor:
         brain=runtime.get_optional_brain(),
         log_path=_log_path(runtime),
         cache=runtime.radix_cache,
+        a11y_actions=str(runtime.config.get("a11y_actions", "auto")),
     )
 
 
