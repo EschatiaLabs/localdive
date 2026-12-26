@@ -28,8 +28,9 @@ _ACTION_WORDS = re.compile(
     r"\b(?:click|double|press|tap|select|open|type|search|close|drag|scroll|choose)\b",
     re.IGNORECASE,
 )
-# A second step after the read ("and copy it", "then reply") means the request is more than a read.
-_CONTINUES = re.compile(r"\b(?:and|then|after|before|next|also|plus)\b|[;,]", re.IGNORECASE)
+# A second step after the read ("and copy it", "then reply", "Read the text. Copy it") means the
+# request is more than a read. A full stop only counts when more text follows it.
+_CONTINUES = re.compile(r"\b(?:and|then|after|before|next|also|plus)\b|[;,]|[.?!]\s*\S", re.IGNORECASE)
 
 
 def _reads_visible_text(request: str) -> bool:

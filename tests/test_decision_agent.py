@@ -791,6 +791,8 @@ def test_reading_followed_by_another_step_is_left_to_the_model() -> None:
         "Read the title and write it in the empty field.",
         "Read the text in this email and reply to Anna.",
         "Read the word on the sign, then tell me the time.",
+        "Read the text. Copy it to Notepad.",
+        "What does the sign say? Write it in Notepad",
     ):
         decider = FakeDecider(["act"])
         assert route(request, "", decider, EventBus()) == "act", request
