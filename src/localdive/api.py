@@ -15,7 +15,7 @@ from platformdirs import user_data_dir
 from localdive import __version__, ledger
 from localdive.config import load_config, resolve_model
 from localdive.events import EventBus
-from localdive.interfaces import Point
+from localdive.interfaces import STT, TTS, Actuator, Brain, Grounder, Overlay, Point, Screen
 from localdive.safety.killswitch import KillSwitch
 
 if TYPE_CHECKING:
@@ -27,10 +27,17 @@ if TYPE_CHECKING:
     from localdive.agent.loop import AgentLoop
     from localdive.agent.result import AgentResult
     from localdive.decide.types import Decider
-    from localdive.interfaces import STT, TTS, Actuator, Brain, Grounder, Overlay, Screen, Shot
+    from localdive.interfaces import Shot
     from localdive.perception.windows import Window, WindowSource
     from localdive.safety.policy import SafetyPolicy
     from localdive.voice.setup import VoiceSetup
+else:
+    class _NumpyTypes:
+        ndarray = Any
+
+    np = _NumpyTypes
+    Element = ElementSource = DecisionLoop = Executor = StepResult = Any
+    AgentLoop = AgentResult = Decider = Window = WindowSource = SafetyPolicy = VoiceSetup = Any
 
 
 _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
