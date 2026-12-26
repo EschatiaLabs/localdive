@@ -9,7 +9,7 @@
 
 <p align="center">
   <b>A alternativa nº 1 totalmente local, gratuita e de código aberto ao OpenAI Skydive.</b><br>
-  Ele ouve, responde e executa a tarefa com modelos locais na sua própria máquina.
+  O localdive ouve, responde, aponta e clica com modelos que rodam no seu próprio Mac, Windows ou Linux.
 </p>
 
 <!-- mcp-name: io.github.EschatiaLabs/localdive -->
@@ -22,6 +22,8 @@
   <img alt="Python 3.11, 3.12 e 3.13" src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-14231E?style=flat-square">
   <a href="https://github.com/EschatiaLabs/localdive"><img alt="Estrelas" src="https://img.shields.io/github/stars/EschatiaLabs/localdive?style=flat-square&logo=github&color=8A6D3B"></a>
   <a href="https://github.com/EschatiaLabs/localdive/discussions"><img alt="Discussões" src="https://img.shields.io/badge/Discussions-14231E?style=flat-square"></a>
+  <a href="https://github.com/EschatiaLabs/localdive/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22"><img alt="Boas primeiras issues" src="https://img.shields.io/github/issues/EschatiaLabs/localdive/good%20first%20issue?style=flat-square&label=good%20first%20issues&color=176B58"></a>
+  <a href="https://github.com/EschatiaLabs/localdive/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22"><img alt="Issues que precisam de ajuda" src="https://img.shields.io/github/issues/EschatiaLabs/localdive/help%20wanted?style=flat-square&label=help%20wanted&color=14231E"></a>
 </p>
 
 <p align="center">
@@ -31,7 +33,7 @@
 </p>
 
 <p align="center">
-  <a href="#início-rápido"><img alt="Install" src="https://img.shields.io/badge/Install-176B58?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIyIj48cGF0aCBkPSJNMTIgMjJWMTIiLz48cGF0aCBkPSJtMTYgMTcgMiAyIDQtNCIvPjxwYXRoIGQ9Ik0yMSAxMS4xMjdWOGEyIDIgMCAwIDAtMS0xLjczbC03LTRhMiAyIDAgMCAwLTIgMGwtNyA0QTIgMiAwIDAgMCAzIDh2OGEyIDIgMCAwIDAgMSAxLjcyOWw3IDRhMiAyIDAgMCAwIDIgLjAwMWwxLjMyLS43NTMiLz48cGF0aCBkPSJNMy4yOSA3IDEyIDEybDguNzEtNSIvPjxwYXRoIGQ9Im03LjUgNC4yNyA4Ljk5NyA1LjE0OCIvPjwvZz48L3N2Zz4%3D&logoColor=white"></a>
+  <a href="#instalação"><img alt="Install" src="https://img.shields.io/badge/Install-176B58?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIyIj48cGF0aCBkPSJNMTIgMjJWMTIiLz48cGF0aCBkPSJtMTYgMTcgMiAyIDQtNCIvPjxwYXRoIGQ9Ik0yMSAxMS4xMjdWOGEyIDIgMCAwIDAtMS0xLjczbC03LTRhMiAyIDAgMCAwLTIgMGwtNyA0QTIgMiAwIDAgMCAzIDh2OGEyIDIgMCAwIDAgMSAxLjcyOWw3IDRhMiAyIDAgMCAwIDIgLjAwMWwxLjMyLS43NTMiLz48cGF0aCBkPSJNMy4yOSA3IDEyIDEybDguNzEtNSIvPjxwYXRoIGQ9Im03LjUgNC4yNyA4Ljk5NyA1LjE0OCIvPjwvZz48L3N2Zz4%3D&logoColor=white"></a>
   <a href="https://localdive.info/?utm_source=github&utm_medium=readme&utm_campaign=localdive-repo&utm_content=demo-badge-pt-BR#demo-title"><img alt="Demo" src="https://img.shields.io/badge/Demo-176B58?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cGF0aCBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIyIiBkPSJNNSA1YTIgMiAwIDAgMSAzLjAwOC0xLjcyOGwxMS45OTcgNi45OThhMiAyIDAgMCAxIC4wMDMgMy40NThsLTEyIDdBMiAyIDAgMCAxIDUgMTl6Ii8%2BPC9zdmc%2B&logoColor=white"></a>
   <a href="#documentação"><img alt="Docs" src="https://img.shields.io/badge/Docs-14231E?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cGF0aCBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIyIiBkPSJNMTIgNXYxNm04LjAwMS0yQTIgMiAwIDAgMCAyMiAxN1Y1YTIgMiAwIDAgMC0xLjk5OS0yTDE2IDMuMDAyQTUgNSAwIDAgMCAxMiA1YTUgNSAwIDAgMC00LTJINGEyIDIgMCAwIDAtMiAydjEyYTIgMiAwIDAgMCAxLjk5OSAySDhhNSA1IDAgMCAxIDQgMmE1IDUgMCAwIDEgNC0yeiIvPjwvc3ZnPg%3D%3D&logoColor=white"></a>
   <a href="https://localdive.info/?utm_source=github&utm_medium=readme&utm_campaign=localdive-repo&utm_content=website-badge-pt-BR"><img alt="Website" src="https://img.shields.io/badge/Website-14231E?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIyIj48Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSIxMCIvPjxwYXRoIGQ9Ik0xMiAyYTE0LjUgMTQuNSAwIDAgMCAwIDIwYTE0LjUgMTQuNSAwIDAgMCAwLTIwTTIgMTJoMjAiLz48L2c%2BPC9zdmc%2B&logoColor=white"></a>
@@ -50,12 +52,14 @@
 
 <div align="center">
 <details>
-<summary><b>Assista à demonstração narrada (em inglês)</b></summary>
+<summary><b>Assista à demonstração de 30 segundos com som (em inglês)</b></summary>
 
 https://github.com/user-attachments/assets/b92372a7-d7c9-4b97-8861-c4478f78353d
 
 </details>
 </div>
+
+Inicie uma vez e fale. Ele fica pronto em segundo plano e continua ouvindo enquanto pensa, responde e trabalha. Conecte o Claude, o Cursor, o Codex, o Hermes Agent ou outro cliente MCP, e esse agente ganha ferramentas locais de tela, entrada e voz.
 
 <a id="contributors"></a>
 <p align="center">
@@ -93,65 +97,41 @@ https://github.com/user-attachments/assets/b92372a7-d7c9-4b97-8861-c4478f78353d
 
 > Quer nos apoiar? Para patrocínios: **[founders@eschatialabs.com](mailto:founders@eschatialabs.com?subject=Sponsorship%20inquiry%3A%20localdive)**. Também aceitamos patrocínio em GPUs.
 
-## Início rápido
+<a id="quick-start"></a><a id="início-rápido"></a>
 
-Instale e inicie o [Ollama](https://ollama.com) 0.12.11 ou mais recente para usar os perfis padrão. O modelo de decisão lê os logprobs do primeiro token. Depois, instale o localdive.
+## Instalação
 
-O jeito mais fácil de começar em qualquer sistema é o npm. Ele precisa do [Node.js](https://nodejs.org) 18 ou mais recente e do [uv](https://docs.astral.sh/uv/getting-started/installation/) ou pipx no `PATH`:
+Primeiro, instale e inicie o [Ollama](https://ollama.com) 0.12.11 ou mais recente. Os modelos padrão rodam nele, e o modelo de decisão usa os logprobs do primeiro token que ele fornece. Depois, escolha o comando para o seu sistema.
+
+**Qualquer sistema com Node.js 18 ou mais recente.** Execute uma vez, sem instalação global:
 
 ```sh
 npx localdive
 ```
 
-Para manter o comando `localdive`, instale globalmente:
+Ou mantenha o comando `localdive` na sua máquina:
 
 ```sh
 npm install -g localdive
 ```
 
-### macOS
+**macOS e Linux com Homebrew:**
 
 ```sh
 brew install eschatialabs/tap/localdive
 ```
 
-Com o Node.js, você pode usar `npx localdive` ou `npm install -g localdive`.
-
-### Windows
+**Windows com Scoop**, no PowerShell:
 
 ```powershell
 scoop bucket add eschatialabs https://github.com/EschatiaLabs/scoop-bucket
 scoop install localdive
 ```
 
-Com o Node.js, você pode usar `npx localdive` ou `npm install -g localdive`.
+O Homebrew e o Scoop instalam o uv para você. O inicializador do npm precisa do uv ou do pipx no `PATH` e mostra um link para a página de instalação do uv quando os dois estão ausentes.
 
-### Linux
-
-```sh
-brew install eschatialabs/tap/localdive
-```
-
-Com o Node.js, você pode usar `npx localdive` ou `npm install -g localdive`.
-
-No Debian ou Ubuntu, instale as bibliotecas de áudio e Qt se estiverem faltando:
-
-```sh
-sudo apt install libportaudio2 libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0
-```
-
-Use uma sessão X11. No Wayland, a entrada e a captura têm limites nesta versão.
-
-### Qualquer sistema operacional (npm, pnpm, Bun)
-
-É preciso ter Node.js 18 ou mais recente e uv ou pipx no `PATH`. Se os dois estiverem ausentes, o inicializador mostra um link para a página de instalação do uv.
-
-Com npm, execute uma vez ou instale globalmente:
-
-```sh
-npx localdive
-npm install -g localdive
-```
+<details>
+<summary><strong>pnpm, Bun, uv, pipx e bibliotecas do Linux</strong></summary>
 
 Com pnpm, execute uma vez ou instale globalmente:
 
@@ -166,54 +146,62 @@ Com Bun:
 bunx localdive
 ```
 
-### Pelo código-fonte
-
-Com uv:
+Pelo código-fonte, com uv:
 
 ```sh
 uv tool install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
-Com pipx:
+Pelo código-fonte, com pipx:
 
 ```sh
 pipx install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
-Confira o perfil recomendado e aprove os downloads dos modelos:
+No Debian ou Ubuntu, instale as bibliotecas de áudio e Qt se estiverem faltando:
+
+```sh
+sudo apt install libportaudio2 libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0
+```
+
+No Linux, use uma sessão X11. No Wayland, a entrada e a captura têm limites nesta versão.
+
+</details>
+
+### Primeira execução
+
+Deixe o localdive verificar seu hardware, escolher um perfil de modelos e baixá-lo depois da sua aprovação:
 
 ```sh
 localdive setup
 ```
 
-Inicie o assistente uma vez:
+Inicie o assistente. Ele fica na bandeja ou na barra de menus e continua ouvindo, como o Skydive:
 
 ```sh
 localdive up
 ```
 
-Ative a inicialização ao entrar pela bandeja ou pela barra de menus, ou execute:
-
-```sh
-localdive autostart enable
-```
-
-Ele continua em execução em segundo plano e ouvindo, como o Skydive. Fechar a barra apenas a oculta. Pelo ícone da bandeja ou da barra de menus, você pode exibi-la novamente, silenciar o microfone, ativar ou desativar as respostas por voz, habilitar a inicialização ao entrar ou sair do aplicativo.
-
-Em seguida, experimente uma tarefa:
+Em seguida, dê uma tarefa a ele:
 
 ```sh
 localdive do "Open https://github.com/EschatiaLabs/localdive in my browser"
 ```
 
-Leia o [guia de instalação](../install.md) para entender as permissões do sistema, as observações sobre X11 e Wayland e as opções dos instaladores.
+Para tê-lo pronto depois do login, ative Iniciar ao entrar na bandeja ou na barra de menus, ou execute:
+
+```sh
+localdive autostart enable
+```
+
+Fechar a barra apenas a oculta. O ícone da bandeja ou da barra de menus traz ela de volta, silencia o microfone, ativa ou desativa as respostas por voz e encerra o aplicativo. O [guia de instalação](../install.md) explica as permissões do sistema, X11 e Wayland e todas as opções dos instaladores.
 
 ## Fale com seu computador
 
 Execute `localdive up` uma vez e fale. O localdive fica pronto em segundo plano e continua ouvindo enquanto pensa, responde e trabalha. Você pode silenciá-lo a qualquer momento.
 
 - **Fica sempre pronto.** O ícone da bandeja ou da barra de menus mantém o localdive ao alcance. Ative Iniciar ao entrar se quiser encontrá-lo pronto depois de cada login.
-- **Continua ouvindo.** Enquanto o microfone está aberto, uma barra flutuante mostra suas palavras e escreve a resposta na tela.
+- **Continua ouvindo.** Enquanto o microfone está aberto, uma barra flutuante mostra suas palavras enquanto você fala e escreve a resposta na tela.
 - **As respostas aparecem na tela e a voz é opcional.** Leia a resposta na barra ou ative o alto-falante para ouvi-la frase por frase.
 - **Pode ser interrompido.** Fale enquanto o localdive estiver falando ou trabalhando e ele parará. Diga "stop" para cancelar uma tarefa.
 - **Pode ser corrigido.** Dê uma nova instrução durante uma tarefa. Ele abandona a anterior e usa sua correção como contexto.
@@ -240,7 +228,7 @@ Ao usar alto-falantes, o localdive pode ouvir a própria voz. Fones de ouvido fu
 - **O modo Mostre-me** aponta para o controle correto, desenha um círculo ou uma caixa e explica a próxima etapa. Não clica nesse modo.
 - **A voz** continua ouvindo, mostra a transcrição e a resposta na tela e fala quando você quiser.
 - **O MCP** oferece a outros agentes ferramentas locais de tela, entrada e voz.
-- **O plugin do Hermes Agent** expõe as mesmas ferramentas por meio de um plugin nativo.
+- **O plugin do Hermes Agent** inicia o mesmo servidor MCP para o Hermes Agent.
 
 Mostre a interface persistente, a entrada de voz e os atalhos globais com:
 
@@ -267,18 +255,27 @@ Leia [Fazer e Mostre-me](../modes.md), [voz](../voice.md) e [segurança](../safe
 
 O localdive tem quatro componentes locais. Cada um pode ser trocado e você pode usar qualquer subconjunto:
 
-1. **Voz, opcional:** o VoxCPM oferece fala e clonagem de voz. O caminho mais leve com sherpa-onnx usa Kokoro ou Piper para falar e Moonshine para ouvir. Você também pode digitar.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/readme/how-it-works-dark.png">
+    <img src="../assets/readme/how-it-works-light.png" alt="Você fala ou digita, o localdive lê a tela, o modelo de decisão escolhe uma ação ou pergunta a você, e o Deixis ou a caixa do elemento aponta ou clica; depois o ciclo recomeça, tudo no seu computador." width="680">
+  </picture>
+</p>
+
+1. **Voz, opcional:** por padrão, o sherpa-onnx ouve com o Moonshine e fala com o Kokoro ou o Piper. O VoxCPM é um mecanismo opcional que acrescenta clonagem de voz. Você também pode digitar.
 2. **Deixis, o clicador e o ponteiro:** vê a tela e aponta ou clica no alvo.
 3. **Modelo de decisão:** escolhe cada ação. Use Deem-4B para inglês, Karar-4B para turco, Wähler-4B para alemão, um modelo Qwen padrão ou outro modelo com logprobs.
 4. **Modelo de linguagem, opcional:** escreve respostas faladas ou exibidas, o texto a digitar e as respostas do assistente.
 
-Use os quatro componentes para ter um assistente de voz que controla o computador, ou execute apenas o clicador, Deixis com um modelo de decisão, pela CLI, por um cliente MCP ou pelo Hermes.
+Use os quatro componentes para ter um assistente de voz que controla o computador, ou execute apenas o clicador (Deixis com um modelo de decisão) pela CLI, por um cliente MCP ou pelo Hermes.
 
 Em cada ação, o localdive captura a tela e lê a árvore de acessibilidade do sistema operacional. O modelo de decisão pontua uma lista curta de ações rotuladas em uma única passagem, e o localdive lê as probabilidades do primeiro token de resposta. Em `act_min_confidence` ou acima, o localdive age depois de aplicar a política de segurança. Abaixo desse limite, ele pergunta. As caixas dos elementos acessíveis fornecem os alvos, com o Deixis como alternativa visual. Depois de cada ação, o localdive verifica se a tela mudou antes da próxima decisão.
 
 O ciclo anterior de chamadas de ferramentas do modelo de linguagem continua disponível com `--planner llm`. Consulte [modelos](../models.md), [arquitetura](../architecture.md) e [configuração](../configuration.md).
 
-## localdive e Skydive
+<a id="localdive-and-skydive"></a><a id="localdive-e-skydive"></a>
+
+## localdive comparado ao Skydive
 
 Esta comparação usa os dados de lançamento publicados em 14 de dezembro de 2026. O localdive é um projeto independente e não tem vínculo com a OpenAI.
 
@@ -286,7 +283,7 @@ Esta comparação usa os dados de lançamento publicados em 14 de dezembro de 20
 |---|---|---|
 | Plataformas | Windows, macOS, Linux | Aplicativo de desktop do ChatGPT para macOS no lançamento |
 | Preço | Gratuito, Apache-2.0 | Planos Pro de $100 ou $500 por mês; usuários do Business Premium também são elegíveis |
-| Regiões | Sem bloqueio regional | O lançamento Pro exclui o EEE, o Reino Unido e a Suíça |
+| Regiões | Sem bloqueio regional | A liberação do Pro exclui o EEE, o Reino Unido e a Suíça no lançamento |
 | Modelos | Um modelo de decisão local escolhe as ações; modelos de linguagem e grounding tratam palavras e alvos | Família OpenAI GPT-6 na nuvem |
 | Tela e áudio | Permanecem na sua máquina com endpoints locais | Imagens da tela e áudio são transmitidos para a OpenAI |
 | Código aberto | Apache-2.0 | Os dados de lançamento citados não informam uma versão do código-fonte |
@@ -296,35 +293,38 @@ Os produtos fazem escolhas diferentes. Consulte a [comparação com fontes](../c
 
 ## Modelos
 
-Os perfis em `src/localdive/models.toml` escolhem um modelo principal e um modelo de grounding. O modelo principal também é o modelo de decisão padrão, então o ciclo de decisão não exige outro download. Estas tags são os valores enviados no código.
+Os perfis `tiny`, `balanced` e `max` reutilizam o modelo principal para as decisões. O perfil `hermes` precisa baixar o `qwen3.5:4b` separadamente para escolher as ações. Estas são as tags incluídas em `src/localdive/models.toml`.
 
-| Perfil | Orientação de hardware | Modelo principal e modelo de decisão padrão | Olhos |
-|---|---|---|---|
-| `tiny` | CPU, 8 GB RAM | `qwen3.5:2b` | `mertkayacs/deixis-0.8b:q4_k_m` |
-| `balanced` | 16 GB RAM | `qwen3.5:4b` | `mertkayacs/deixis-4b:q4_k_m` |
-| `max` | GPU de 24 GB ou Apple Silicon com 32 GB RAM | `qwen3.5:27b` | `mertkayacs/deixis-4b:q4_k_m` |
-| `hermes` | 16 GB RAM | `hermes3:8b` | `mertkayacs/deixis-4b:q4_k_m` |
+| Perfil | Orientação de hardware | Modelo principal | Modelo de decisão padrão | Olhos |
+|---|---|---|---|---|
+| `tiny` | CPU, 8 GB RAM | `qwen3.5:2b` | `qwen3.5:2b` | `mertkayacs/deixis-0.8b:q4_k_m` |
+| `balanced` | 16 GB RAM | `qwen3.5:4b` | `qwen3.5:4b` | `mertkayacs/deixis-4b:q4_k_m` |
+| `max` | GPU de 24 GB ou Apple Silicon com 32 GB RAM | `qwen3.5:27b` | `qwen3.5:27b` | `mertkayacs/deixis-4b:q4_k_m` |
+| `hermes` | 16 GB RAM | `hermes3:8b` | `qwen3.5:4b` | `mertkayacs/deixis-4b:q4_k_m` |
 
 ```sh
 localdive models list
 localdive models pull balanced
 ```
 
+Outros modelos abertos para máquinas de 8 GB, 16 GB e 24 GB estão no [guia de modelos](../models.md#recommended-models-by-ram), cada um com a tag de download, a licença e o resultado dos testes. A [página de modelos](https://localdive.info/models/) compara os modelos para máquinas de 8 GB e 16 GB.
+
 Você também pode conectar os modelos principal e visual a qualquer servidor compatível com a OpenAI. Um endpoint de decisão personalizado deve retornar os logprobs do primeiro token. Consulte [modelos](../models.md) e [configuração](../configuration.md) para ajustar endpoints, modelos de decisão e adaptadores.
 
-## Use pelo seu agente
+<a id="use-it-from-your-agent"></a><a id="use-pelo-seu-agente"></a>
 
-Inicie o MCP pelo repositório de código-fonte com este comando:
+## Use pelo seu agente de IA
+
+O localdive é um servidor MCP local com ferramentas de tela, entrada e voz. Claude, Cursor, Codex, Hermes Agent e outros clientes MCP podem usá-lo. Se o localdive estiver instalado, o comando do servidor é `localdive mcp`. Sem instalação, o uvx o inicia a partir do repositório:
 
 ```sh
 uvx --from "localdive @ git+https://github.com/EschatiaLabs/localdive" localdive mcp
 ```
 
-Uma instalação existente pode executar `localdive mcp` diretamente.
+<details>
+<summary><strong>Hermes Agent</strong></summary>
 
-### Hermes Agent
-
-Adicione esta entrada a `~/.hermes/config.yaml`:
+Mescle esta entrada em `~/.hermes/config.yaml`:
 
 ```yaml
 mcp_servers:
@@ -333,7 +333,7 @@ mcp_servers:
     args: ["--from", "localdive @ git+https://github.com/EschatiaLabs/localdive", "localdive", "mcp"]
 ```
 
-O plugin nativo está disponível a partir de um clone deste repositório:
+Ou use o plugin a partir de um clone deste repositório:
 
 ```sh
 cp -r integrations/hermes ~/.hermes/plugins/localdive
@@ -342,9 +342,12 @@ hermes plugins enable localdive
 
 Consulte o [guia do Hermes](../hermes.md).
 
-### Claude Desktop
+</details>
 
-Mescle esta entrada em `claude_desktop_config.json` e reinicie o Claude Desktop:
+<details>
+<summary><strong>Claude Desktop</strong></summary>
+
+Mescle em `claude_desktop_config.json` e reinicie o Claude Desktop:
 
 ```json
 {
@@ -357,9 +360,12 @@ Mescle esta entrada em `claude_desktop_config.json` e reinicie o Claude Desktop:
 }
 ```
 
-### Cursor
+</details>
 
-Adicione a `.cursor/mcp.json` para um projeto ou a `~/.cursor/mcp.json` para todos os projetos:
+<details>
+<summary><strong>Cursor</strong></summary>
+
+Mescle em `.cursor/mcp.json` para um projeto ou em `~/.cursor/mcp.json` para todos os projetos:
 
 ```json
 {
@@ -373,9 +379,12 @@ Adicione a `.cursor/mcp.json` para um projeto ou a `~/.cursor/mcp.json` para tod
 }
 ```
 
-### Codex
+</details>
 
-Adicione a `~/.codex/config.toml`:
+<details>
+<summary><strong>Codex</strong></summary>
+
+Mescle em `~/.codex/config.toml`:
 
 ```toml
 [mcp_servers.localdive]
@@ -383,9 +392,12 @@ command = "uvx"
 args = ["--from", "localdive @ git+https://github.com/EschatiaLabs/localdive", "localdive", "mcp"]
 ```
 
-### OpenCode
+</details>
 
-Adicione a `opencode.jsonc`:
+<details>
+<summary><strong>OpenCode</strong></summary>
+
+Mescle em `opencode.jsonc`:
 
 ```json
 {
@@ -399,6 +411,8 @@ Adicione a `opencode.jsonc`:
   }
 }
 ```
+
+</details>
 
 Encontre outros clientes e predefinições de provedores em [docs/integrations](../integrations/README.md), ou leia o [guia do MCP](../mcp.md).
 
@@ -422,6 +436,7 @@ Sem telemetria e sem conta. Com endpoints locais, capturas de tela, áudio e pro
 - [Sessões duplex](../duplex.md)
 - [Fazer e Mostre-me](../modes.md)
 - [Configuração](../configuration.md)
+- [Benchmark no desktop](../benchmark.md)
 - [MCP](../mcp.md) e [Hermes Agent](../hermes.md)
 - [Segurança](../safety.md)
 - [Solução de problemas](../troubleshooting.md)
@@ -436,7 +451,13 @@ Consulte [ROADMAP.md](../../ROADMAP.md) para ver os trabalhos planejados e os li
 
 ## Como contribuir
 
-Leia [CONTRIBUTING.md](../../CONTRIBUTING.md), procure [boas primeiras issues](https://github.com/EschatiaLabs/localdive/labels/good%20first%20issue) ou participe das [GitHub Discussions](https://github.com/EschatiaLabs/localdive/discussions). Perguntas de instalação, resultados de hardware e correções de documentação são bem-vindos.
+O localdive está aberto a novos colaboradores, e pull requests de qualquer tamanho são bem-vindos, de uma correção de uma linha a um novo backend de plataforma. Há trabalho em aberto em Python, automação de desktop e modelos de fala e visão.
+
+- As [boas primeiras issues](https://github.com/EschatiaLabs/localdive/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) cabem em uma única sessão de trabalho e indicam os arquivos a alterar e a verificação a executar.
+- As issues marcadas como [help wanted](https://github.com/EschatiaLabs/localdive/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22) são maiores: funcionalidades, backends de plataforma e integrações.
+- Comente `/claim` em uma issue e o bot a atribui a você.
+
+Leia [CONTRIBUTING.md](../../CONTRIBUTING.md) para preparar o ambiente ou pergunte nas [GitHub Discussions](https://github.com/EschatiaLabs/localdive/discussions). Perguntas de instalação, resultados de hardware e correções de documentação também são bem-vindos.
 
 ## Perguntas frequentes
 
@@ -450,11 +471,11 @@ Sim. Aplicativos Windows comuns são compatíveis. Para controlar um aplicativo 
 
 ### Ele escuta o tempo todo?
 
-O localdive é iniciado uma vez e fica pronto em segundo plano. Enquanto a voz estiver ativa e o microfone não estiver silenciado, ele permanece aberto para você falar sem usar um atalho. Silencie-o pela bandeja ou pelo atalho, mude para pressionar para falar ou desative a escuta. Com endpoints locais, o modelo de fala processa o áudio na sua máquina.
+O localdive é iniciado uma vez e fica pronto em segundo plano. Enquanto a voz estiver ativa e não silenciada, o microfone permanece aberto para você falar sem usar um atalho. Silencie-o pela bandeja ou pelo atalho de silenciar, mude para o modo pressione para falar ou desative a escuta. O modelo de fala local processa o áudio, que nunca sai da sua máquina com endpoints locais.
 
 ### De quais modelos ele precisa?
 
-Os perfis padrão usam Qwen ou Hermes como modelo principal e modelo de decisão, com Deixis pelo Ollama como modelo visual. O modelo de decisão reutiliza o principal, então não há download adicional. A voz usa modelos sherpa-onnx. Você pode configurar outro modelo fornecido por um endpoint compatível com a OpenAI.
+Os perfis incluídos usam Qwen ou Hermes para texto, Qwen para decisões e Deixis para localizar os alvos na tela, todos pelo Ollama. A voz usa modelos sherpa-onnx. Você pode configurar outro modelo fornecido por um endpoint compatível com a OpenAI.
 
 ### Algum dado sai do meu computador?
 
@@ -462,7 +483,7 @@ Com endpoints locais, imagens da tela, áudio e prompts ficam no seu computador.
 
 ### Claude ou Hermes podem usá-lo?
 
-Sim. Claude Desktop, Claude Code e Hermes Agent podem se conectar pelo MCP. O Hermes Agent também tem um plugin com 12 ferramentas. Consulte [MCP](../mcp.md) e [Hermes](../hermes.md).
+Sim. Claude Desktop, Claude Code e Hermes Agent podem se conectar pelo MCP. O Hermes Agent também tem um plugin que inicia o servidor MCP do localdive para você. Consulte [MCP](../mcp.md) e [Hermes](../hermes.md).
 
 ### Qual é a diferença para o Clicky?
 

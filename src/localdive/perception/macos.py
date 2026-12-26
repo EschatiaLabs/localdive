@@ -36,7 +36,12 @@ class MacWindows(DesktopWindows):
         options = (
             Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements
         )
-        listed = Quartz.CGWindowListCopyWindowInfo(options, Quartz.kCGNullWindowID) or []
+        # Apps keep invisible zero-size helpers, and one listed first would pass for the front app.
+        listed = [
+            entry
+            for entry in Quartz.CGWindowListCopyWindowInfo(options, Quartz.kCGNullWindowID) or []
+            if all(round(entry["kCGWindowBounds"][side]) > 0 for side in ("Width", "Height"))
+        ]
         front = next(
             (int(entry["kCGWindowOwnerPID"]) for entry in listed if not entry["kCGWindowLayer"]), 0
         )

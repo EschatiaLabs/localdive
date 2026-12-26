@@ -248,3 +248,11 @@ def microphone_unavailable(reason: str) -> VoiceUnavailable:
     return VoiceUnavailable(
         "microphone", f"localdive cannot use the microphone: {reason}. {fix}", reason=reason
     )
+
+
+def microphone_silent() -> VoiceUnavailable:
+    return VoiceUnavailable(
+        "microphone_silent",
+        "The selected microphone is delivering only silence. Check that it is not muted or "
+        "choose another input device in settings.",
+    )

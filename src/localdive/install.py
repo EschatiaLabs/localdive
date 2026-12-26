@@ -21,6 +21,7 @@ _LOAD = {
     "llama.cpp": "Start llama-server with them",
     "mlx-vlm": "Start mlx_vlm.server with them",
     "vllm": "Start vLLM with them",
+    "rapid-mlx": "Start rapid-mlx serve with them",
 }
 
 

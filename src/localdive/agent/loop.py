@@ -201,6 +201,7 @@ class AgentLoop:
         self._grounding_notes = []
         failures = 0
         proven = 0
+        repeats = 0
         executed: set[tuple[str, str]] = set()
         schemas = tool_schemas(normalized)
         allowed = tool_names(normalized)
@@ -290,13 +291,23 @@ class AgentLoop:
                     if self.executor is not None and call.name in _EXECUTOR_TOOLS:
                         signature = (call.name, json.dumps(call.arguments, sort_keys=True))
                         if signature in executed:
-                            reason = (
-                                f"Stopped before repeating {call.name}; "
-                                "the screen was checked again."
+                            # The screen may still be settling (an app opening, a dialog loading).
+                            # Wait and look again instead of failing on the second identical call.
+                            repeats += 1
+                            if repeats > 3:
+                                reason = (
+                                    f"Stopped before repeating {call.name}; "
+                                    "the screen was checked again."
+                                )
+                                return self._end(
+                                    AgentResult(False, reason, step, reason, "unverified")
+                                )
+                            self._history.append(
+                                f"Already did {call.name}; waited and looked again "
+                                "instead of repeating."
                             )
-                            return self._end(
-                                AgentResult(False, reason, step, reason, "unverified")
-                            )
+                            self._sleep(2.0)
+                            break
                         self.executor.step = step
                         result = self._execute_proven(call)
                         if not result.ok:
@@ -312,6 +323,7 @@ class AgentLoop:
                             )
                         summary = result.summary
                         executed.add(signature)
+                        repeats = 0
                         if result.changed or "already" in result.summary.lower():
                             proven += 1
                     else:

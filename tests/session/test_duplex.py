@@ -1056,3 +1056,40 @@ def test_speaker_stop_error_does_not_swallow_a_stop_word(monkeypatch: pytest.Mon
         assert wait_for(lambda: not log.state()["stopping"])
         assert log.of("response.audio.stopped")[0]["reason"] == "interrupted"
         assert len(backend.calls) == 1
+
+
+def test_silent_microphone_emits_deduplicated_event_and_notice_and_clears_on_audio() -> None:
+    voice = FakeVoice()
+    with live(voice=voice, reply_voice=False) as (session, log, _):
+        assert ready(log)
+        assert voice.listener_made is not None
+        voice.listener_made.on_event("mic.silent", True)
+        voice.listener_made.on_event("mic.silent", True)
+        assert wait_for(lambda: log.of("mic.silent") == [{"silent": True}])
+        assert session.silent_mic is True
+        notices = [data for data in log.of("notice") if data["code"] == "microphone_silent"]
+        assert len(notices) == 1
+        assert "silence" in notices[0]["message"].lower()
+
+        voice.listener_made.on_event("mic.silent", False)
+        voice.listener_made.on_event("mic.silent", False)
+        assert wait_for(lambda: log.of("mic.silent") == [{"silent": True}, {"silent": False}])
+        assert session.silent_mic is False
+
+
+def test_silent_microphone_is_cleared_and_suppressed_while_muted() -> None:
+    voice = FakeVoice()
+    with live(voice=voice, reply_voice=False) as (session, log, _):
+        assert ready(log)
+        assert voice.listener_made is not None
+        voice.listener_made.on_event("mic.silent", True)
+        assert wait_for(lambda: session.silent_mic is True)
+
+        session.set_mic_muted(True)
+        assert wait_for(lambda: log.of("mic.silent") == [{"silent": True}, {"silent": False}])
+        assert session.silent_mic is False
+
+        voice.listener_made.on_event("mic.silent", True)
+        time.sleep(0.05)
+        assert session.silent_mic is False
+        assert log.of("mic.silent") == [{"silent": True}, {"silent": False}]
