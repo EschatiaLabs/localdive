@@ -151,7 +151,7 @@ A risky action needs an overlay confirmation, MCP elicitation or an explicit ris
 
 ## Get more help
 
-Use [GitHub Discussions](https://github.com/EschatiaLabs/localdive/discussions) for setup questions. Open a bug report with reproduction steps and redacted diagnostics. Use private vulnerability reporting for security issues, following [SECURITY.md](../SECURITY.md).
+Use [GitHub Discussions](https://github.com/EschatiaLabs/localdive/discussions) for setup questions. Open a bug report with reproduction steps and redacted diagnostics (`localdive logs --redact`), or submit a [Windows field report](windows-field-reports.md) to record scaling, multi-monitor, audio and privilege checks. Use private vulnerability reporting for security issues, following [SECURITY.md](../SECURITY.md).
 
 ### Check a native Wayland session from a source checkout
 

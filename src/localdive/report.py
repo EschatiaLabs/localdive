@@ -1,5 +1,7 @@
 """Turn what a run emits on the event bus into plain lines for the terminal and the run log."""
 
+import getpass
+import os
 import platform
 import re
 import sys
@@ -218,6 +220,117 @@ def print_events(
 
 def log_path() -> Path:
     return Path(user_data_dir("localdive")) / "last-run.log"
+
+
+_WIN_USER_PATH = re.compile(r"(?i)([a-z]:)(\\\\|\\|/)Users\2([^\\/\s\"',;<>|]+)")
+_POSIX_USER_PATH = re.compile(r"(?<![A-Za-z0-9._-])(/(?:Users|home)/)([^/\s\"',;<>|]+)")
+_UNC_PATH = re.compile(r"(?<![\w:\\>])(\\\\|\\)\1([A-Za-z0-9._-]+)\1([A-Za-z0-9$._-]+)")
+_PATH_END = r"(?=$|[\\/\"'\s,;<>|:)\]}]|\.(?=$|\s))"
+_GENERIC_USERNAMES = frozenset(
+    {
+        "admin",
+        "administrator",
+        "home",
+        "linux",
+        "localdive",
+        "macos",
+        "python",
+        "root",
+        "server",
+        "share",
+        "system",
+        "test",
+        "user",
+        "users",
+        "windows",
+    }
+)
+
+
+def _home_variants(raw_home: str) -> tuple[str, ...]:
+    if "\\" in raw_home or re.match(r"^[A-Za-z]:", raw_home):
+        norm_win = raw_home.replace("/", "\\").rstrip("\\")
+        if not norm_win or re.fullmatch(r"[A-Za-z]:", norm_win):
+            return ()
+        return tuple(
+            dict.fromkeys(
+                (
+                    norm_win.replace("\\", "\\\\"),
+                    norm_win,
+                    norm_win.replace("\\", "/"),
+                )
+            )
+        )
+    return (raw_home,)
+
+
+def redact_paths(
+    text: str,
+    *,
+    home: Path | None = None,
+    user: str | None = None,
+) -> str:
+    """Replace user home paths, UNC shares and OS usernames before sharing a field report log."""
+    cleaned = text
+
+    resolved_home = home
+    if resolved_home is None:
+        try:
+            resolved_home = Path.home()
+        except RuntimeError:
+            resolved_home = None
+    if resolved_home is not None:
+        raw_home = str(resolved_home).rstrip("\\/")
+        if raw_home and len(raw_home) > 1:
+            for variant in _home_variants(raw_home):
+                cleaned = re.sub(
+                    rf"(?<![A-Za-z0-9._-])(?:{re.escape(variant)}){_PATH_END}",
+                    "<HOME>",
+                    cleaned,
+                    flags=re.IGNORECASE,
+                )
+
+    resolved_user = user
+    if resolved_user is None:
+        resolved_user = os.environ.get("USERNAME") or os.environ.get("USER") or ""
+        if not resolved_user:
+            try:
+                resolved_user = getpass.getuser()
+            except Exception:
+                resolved_user = ""
+    candidate = resolved_user.strip()
+    valid_user = len(candidate) >= 3 and candidate.casefold() not in _GENERIC_USERNAMES
+
+    if valid_user:
+        cleaned = re.sub(
+            rf"(?i)([a-z]:)(\\\\|\\|/)Users\2{re.escape(candidate)}{_PATH_END}",
+            lambda m: f"{m.group(1)}{m.group(2)}Users{m.group(2)}<user>",
+            cleaned,
+        )
+        cleaned = re.sub(
+            rf"(?i)(?<![A-Za-z0-9._-])(/(?:Users|home)/){re.escape(candidate)}{_PATH_END}",
+            lambda m: f"{m.group(1)}<user>",
+            cleaned,
+        )
+
+    cleaned = _WIN_USER_PATH.sub(
+        lambda m: f"{m.group(1)}{m.group(2)}Users{m.group(2)}<user>",
+        cleaned,
+    )
+    cleaned = _POSIX_USER_PATH.sub(lambda m: f"{m.group(1)}<user>", cleaned)
+    cleaned = _UNC_PATH.sub(
+        lambda m: f"{m.group(1) * 2}<server>{m.group(1)}<share>",
+        cleaned,
+    )
+
+    if valid_user:
+        cleaned = re.sub(
+            rf"(?<!\w){re.escape(candidate)}(?!\w)",
+            "<user>",
+            cleaned,
+            flags=re.IGNORECASE,
+        )
+    return cleaned
 
 
 class RunLog:
