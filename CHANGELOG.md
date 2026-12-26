@@ -7,6 +7,7 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 ### Fixed
 
 - `localdive do` in a terminal can click a control behind the empty part of the bar of a running `localdive up` (#430).
+- A control outside the visible part of its window is no longer clicked, which could hit the Dock on macOS. localdive says that it is not visible (#445).
 
 ## [0.3.0] - 2026-12-26
 
