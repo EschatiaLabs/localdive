@@ -409,7 +409,7 @@ class AgentLoop:
                         result = self._execute_proven(call)
                         if not result.ok:
                             misses += 1
-                            if _recoverable(result) and misses <= _MAX_MISSES:
+                            if _recoverable(result) and misses < _MAX_MISSES:
                                 arguments = json.dumps(call.arguments, sort_keys=True)
                                 executed.add(fingerprint)
                                 failed_calls.add((call.name, arguments))

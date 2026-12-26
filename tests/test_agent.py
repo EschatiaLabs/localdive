@@ -796,8 +796,8 @@ def test_executor_misses_have_a_fixed_task_cap(code: str, fix: str) -> None:
     result = loop.run("Find a control")
 
     assert (result.ok, result.code) == (False, code)
-    assert len(executor.calls) == 5
-    assert len(brain.calls) == 5
+    assert len(executor.calls) == 4
+    assert len(brain.calls) == 4
 
 
 def test_an_ambiguous_executor_target_returns_its_fix_to_the_model() -> None:
