@@ -512,7 +512,13 @@ def _toggle(on: bool | None = None, case: str = "") -> Callable[[_Language, Part
 
     def make(lang: _Language, part: Part) -> Made:
         raw, pieces, start = part["target"], [], 0
-        for split in re.finditer(rf"\s*,\s*|\s(?:{lang.words['and']})\s", fold(raw)):
+        # Arabic writes its "and" in front of the next word: "البلوتوث والواي فاي".
+        joined = (
+            rf"\s{lang.words['and']}\s?"
+            if lang.code == "ar"
+            else rf"\s(?:{lang.words['and']})\s"
+        )
+        for split in re.finditer(rf"\s*,\s*|{joined}", fold(raw)):
             pieces.append(raw[start : split.start()])
             start = split.end()
         names = [*(lang.name(piece) for piece in pieces), lang.name(raw[start:], case)]
@@ -628,6 +634,9 @@ def _type_free(lang: _Language, part: Part) -> Made:
     elif lang.code == "ja":
         ja_place = re.match(r"[A-Za-z0-9\u30a0-\u30ff\u4e00-\u9fff]+に\S", text)
         place = ja_place or _JA_BAD_NAME.search(text)
+    elif lang.code == "ar":
+        # "اكتب مرحبا في مربع البحث" names a place the rules do not read.
+        place = re.search(r" (?:في|داخل|على|إلى|الى|مع) \S+(?: \S+){0,2}$", text)
     else:
         place = re.search(
             rf" (?:{lang.words['in']}|{lang.words['into']}) ((?:{lang.words['the']})?)"
@@ -995,7 +1004,8 @@ _ARABIC: tuple[tuple[str, Command | Callable[[_Language, Part], Made]], ...] = (
     ("@right @T", _on("right_click")),
     ("@press @T", _press),
     ("@click @T", _on("click")),
-    ("@type:? (?:@Q|@X)", _type),
+    ("@type:? @Q", _type),
+    ("@type:? @X", _type_free),
     ("@turn_on @T", _toggle(True)),
     ("@turn_off @T", _toggle(False)),
     ("@scroll_down", _scroll("down")),
