@@ -122,6 +122,24 @@ def test_grounding_cache_misses_when_the_screen_or_tree_changes() -> None:
     assert len(eyes.calls) == 3
 
 
+def test_grounding_cache_misses_when_screen_colors_change_at_the_same_luminance() -> None:
+    finder, _, eyes = _finder()
+    scene = finder.look()
+    red = replace(
+        scene,
+        shot=replace(scene.shot, image=Image.new("RGB", (100, 100), (255, 0, 0))),
+    )
+    green = replace(
+        scene,
+        shot=replace(scene.shot, image=Image.new("RGB", (100, 100), (0, 130, 0))),
+    )
+
+    assert finder.seen("target", red)[0] is not None
+    assert finder.seen("target", green)[0] is not None
+
+    assert eyes.calls == ["target", "target"]
+
+
 def test_snapshot_cache_reuses_a_window_until_invalidated() -> None:
     finder, elements, _ = _finder()
     window = _Windows().window

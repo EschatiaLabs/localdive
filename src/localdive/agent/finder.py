@@ -10,8 +10,6 @@ from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any, Literal
 
-from PIL import Image
-
 from localdive import ledger
 from localdive.a11y.types import Element, ElementSource, Snapshot
 from localdive.agent.cache import RadixCache
@@ -469,8 +467,9 @@ class Finder:
 
 
 def _view_tag(shot: Shot) -> str:
-    image = shot.image.convert("L").resize((16, 16), Image.Resampling.BILINEAR)
-    return hashlib.sha1(image.tobytes()).hexdigest()
+    image = shot.image.convert("RGB")
+    digest = hashlib.sha1(image.tobytes()).hexdigest()
+    return f"{image.width}x{image.height}:{digest}"
 
 
 def spot_of(element: Element) -> Spot:
