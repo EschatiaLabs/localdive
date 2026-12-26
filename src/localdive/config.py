@@ -8,7 +8,7 @@ from functools import lru_cache
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import tomli_w
 from platformdirs import user_config_dir
@@ -31,6 +31,8 @@ _DEFAULTS: dict[str, Any] = {
     "max_steps": 25,
     # Seconds a task may run before no further step starts. 0: no time limit.
     "max_seconds": 0,
+    # 1: one action per model turn; 2: let the LLM planner also propose the next action.
+    "lookahead_steps": 1,
     "planner": "decision",
     "act_min_confidence": 0.6,
     "cursor_speed": 0.2,
@@ -61,6 +63,23 @@ _DEFAULTS: dict[str, Any] = {
     },
 }
 
+_HOSTED: dict[str, dict[str, Any]] = {
+    "hf": {
+        "base_url": "https://router.huggingface.co/v1",
+        "api_key_env": "HF_TOKEN",
+        "brain": "Qwen/Qwen3.5-9B",
+        "eyes": "Qwen/Qwen3-VL-8B-Instruct",
+        "decider": "Qwen/Qwen3.5-9B",
+    },
+    "ollama": {
+        "base_url": "https://ollama.com/v1",
+        "api_key_env": "OLLAMA_API_KEY",
+        "brain": "gemma4:31b",
+        "eyes": "gemma4:31b",
+        "decider": "gemma4:31b",
+    },
+}
+
 
 def config_path() -> Path:
     return Path(user_config_dir("localdive")) / "config.toml"
@@ -83,6 +102,61 @@ def available_profiles() -> dict[str, Any]:
 
 def available_deciders() -> dict[str, Any]:
     return deepcopy(_profile_data().get("deciders", {}))
+
+
+def hosted_config(name: str) -> dict[str, Any]:
+    """Return the hosted test preset without reading or storing its API key."""
+    try:
+        preset = _HOSTED[name]
+    except KeyError as error:
+        raise ValueError("hosted must be hf or ollama") from error
+    config = profile_config("balanced")
+    shared = {
+        "runtime": "openai",
+        "base_url": preset["base_url"],
+        "api_key_env": preset["api_key_env"],
+    }
+    config.update(hosted=name, hosted_consent=True)
+    config["brain"] = {**shared, "model": preset["brain"], "vision": True}
+    config["eyes"] = {
+        **shared,
+        "model": preset["eyes"],
+        "adapter": "generic-json",
+        "vision": True,
+    }
+    config["decider"] = {**shared, "model": preset["decider"]}
+    return config
+
+
+def hosted_host(config: dict[str, Any]) -> str | None:
+    """Return the remote host when the configuration is a hosted test preset."""
+    if not config.get("hosted"):
+        return None
+    base_url = str(config.get("brain", {}).get("base_url") or "")
+    return urlsplit(base_url).hostname or base_url or "the configured provider"
+
+
+def hosted_banner(config: dict[str, Any]) -> str | None:
+    host = hosted_host(config)
+    if host is None:
+        return None
+    return (
+        f"hosted test mode: screen captures go to {host}; "
+        "the aim of localdive is fully local"
+    )
+
+
+def require_hosted_consent(config: dict[str, Any]) -> None:
+    """Refuse hosted inference unless setup or the caller recorded explicit consent."""
+    if not config.get("hosted"):
+        return
+    saved = config.get("hosted_consent") is True
+    environment = os.environ.get("LOCALDIVE_HOSTED_CONSENT") == "1"
+    if not saved and not environment:
+        raise ValueError(
+            "Hosted test mode needs consent. Fix: set LOCALDIVE_HOSTED_CONSENT=1 or run "
+            "'localdive setup --hosted hf --yes'."
+        )
 
 
 def available_voice_presets() -> dict[str, Any]:

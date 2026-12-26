@@ -22,6 +22,7 @@ from PIL import Image
 from localdive import ledger
 from localdive.a11y.types import ElementSource
 from localdive.actions.apps import open_target
+from localdive.agent.cache import RadixCache
 from localdive.agent.commands import Command
 from localdive.agent.finder import (
     Finder,
@@ -37,6 +38,7 @@ from localdive.agent.phrases import SITES, WEB_SEARCH
 from localdive.agent.result import CommandFailed, failure
 from localdive.agent.scene import (
     ENTRIES,
+    Box,
     Place,
     Scene,
     center,
@@ -76,6 +78,7 @@ from localdive.interfaces import (
 from localdive.perception.change import (
     ScreenSignature,
     difference,
+    motion,
     moved_on,
     sign,
     wait_until_still,
@@ -150,6 +153,8 @@ class Executor:
         brain: Brain | None = None,
         launch: Callable[[str], None] = open_target,
         log_path: Path | None = None,
+        cache: RadixCache | None = None,
+        before_act: Callable[[Place | None], None] | None = None,
         a11y_actions: str = "auto",
     ) -> None:
         self.stop = stop or KillSwitch()
@@ -168,10 +173,12 @@ class Executor:
             clear_ring=self.clear_ring,
             # Only the overlay of `localdive up` has a bar.
             bar=getattr(overlay, "bar", lambda: None),
+            cache=cache,
         )
         self.brain = brain
         self.launch = launch
         self.log_path = log_path
+        self.before_act = before_act
         mode = a11y_actions.strip().lower()
         self._a11y_actions = mode if mode in {"auto", "always", "turbo", "off"} else "auto"
         self.step = 0
@@ -232,6 +239,7 @@ class Executor:
         self, action: str, arguments: dict[str, Any], work: Callable[[], StepResult]
     ) -> StepResult:
         begun = time.monotonic()
+        self.finder.invalidate()
         self._doing, self._approved, self._pressed = (action, arguments), "", 0
         self._asked_on, self._reasked = None, False
         self.report("planned")
@@ -248,6 +256,7 @@ class Executor:
             )
         status = "done" if result.ok else "denied" if result.code == "declined" else "failed"
         seconds = round(time.monotonic() - begun, 2)
+        self.finder.invalidate()
         self.report(status, error=result.error, how=result.how, seconds=seconds)
         return result
 
@@ -316,9 +325,14 @@ class Executor:
         question = f"{what}? {judged.reason}"
         if not judged.confirmation_required or self.policy.dry_run:
             return
-        now = sign(scene.window, scene.shot)
+        moving = motion(self.finder.capture, scene.shot, scene.box)
+        now = _signature(scene.window, scene.shot, spot, moving)
         if question == self._approved:
-            if self._asked_on is not None and not moved_on(self._asked_on, now):
+            # The eyes may have looked since the scene was taken, so look once more right now.
+            latest = _signature(scene.window, self.finder.capture(), spot, moving)
+            if self._asked_on is not None and not any(
+                moved_on(self._asked_on, then) for then in (now, latest)
+            ):
                 return
             # The yes was for another screen. Ask once more, and never act on the old one.
             self._approved = ""
@@ -337,6 +351,7 @@ class Executor:
         self.bus.emit("confirm_request", prompt=question, action=action, arguments=arguments)
         with ledger.span("confirm_wait"):
             approved = self.ask(question)
+        self.finder.invalidate()
         self.bus.emit("confirm_reply", approved=approved, action=action)
         if not approved:
             raise CommandFailed("You said no, so nothing was done.", "declined", judged.reason)
@@ -438,7 +453,10 @@ class Executor:
             self.hands.move(*place)
         self.clear_ring()
         before = scene if fast_proof else self.finder.settle(scene)
+        if self.before_act is not None:
+            self.before_act(place)
         act()
+        self.finder.invalidate()
         if should_wait is not None and not should_wait():
             return None
         end = time.monotonic() + seconds
@@ -879,6 +897,7 @@ class Executor:
             count = min(200, max(1, round(abs(goal - value) / size))) if size else 1
             for _ in range(count):
                 self.hands.press_keys(["right" if goal > value else "left"])
+            self.finder.invalidate()
             self.finder.rest(0.15)
             moved = _number(self._value(spot, self.finder.now()))
             if moved is None or moved == value:
@@ -1159,6 +1178,8 @@ class Executor:
         """Open an app or an address and wait for its window."""
         known = {window.id for window in scene.windows}
         before = self.finder.capture()
+        if self.before_act is not None:
+            self.before_act(None)
         self.launch(what)
         end = time.monotonic() + _OPEN_S
         while time.monotonic() < end:
@@ -1414,6 +1435,16 @@ def _no_window(action: str, what: str) -> CommandFailed:
         "not_found",
         f"{what} would go into the terminal or get lost.",
         "Open the app first, or name the field.",
+    )
+
+
+def _signature(
+    window: Window | None, shot: Shot, spot: Spot | None, moving: Box | None
+) -> ScreenSignature:
+    """The screen a question is asked on, bound to the control it is about."""
+    control = (spot.role, spot.name, spot.element.box) if spot and spot.element else None
+    return sign(
+        window, shot, place=spot.place if spot else None, control=control, moving=moving
     )
 
 
