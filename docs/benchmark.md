@@ -77,6 +77,20 @@ For a pull request, add the `results.jsonl` under a folder named for the hardwar
 
 The summary reports task success, false claims, needless questions, median and slowest task time, and invalid runs. Read per-task results and failure notes with the aggregate; a high average can hide a broken workflow or unsafe false claim. One run is a smoke test, not a stable performance claim.
 
+## Fit decider temperatures
+
+With the decision planner, the runner also writes `decisions.jsonl` next to `results.jsonl`. Each line holds one decision: the question and its kind, the decider's model and language, the probability of each option before calibration, the chosen option, the step, and the run it belongs to. Options appear as IDs such as `e3`. The goal, typed text and option texts are not stored.
+
+`fit_temperatures.py` joins these decisions with the judged results and writes a calibration file with one temperature per question kind and language:
+
+```powershell
+uv run python tests/desktop/fit_temperatures.py benchmarks/my-pc/balanced --out my-decider.json
+```
+
+Set `calibration` in the profile's [decider table](configuration.md#decider-keys) to the path of that file to use it.
+
+The runner judges whole tasks, so every decision of a passed task counts as right and every decision of a failed task as wrong. This makes a decider look less reliable than it is when one wrong step fails a long task. Runs without failures cannot be used alone, because they would push every probability to 100%. A kind and language needs at least 100 decisions, with right and wrong ones among them; `--minimum` changes that number. Invalid runs, abstentions and answers from a server without token probabilities are left out.
+
 ## Visual text track
 
 The `visual` tasks render original, self-authored SVG pictures with text embedded in the artwork. They are marked `SPDX-License-Identifier: Apache-2.0`, bundled locally, and have no external image/font references. They test both reading text in a picture and clicking the corresponding visual target; the target text is not exposed as an accessibility control.
