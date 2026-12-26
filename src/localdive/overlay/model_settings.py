@@ -43,10 +43,12 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QStyle,
     QStyledItemDelegate,
     QStyleOptionViewItem,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -55,6 +57,8 @@ from localdive import config as config_module
 from localdive import gpu as gpu_module
 from localdive import install as install_module
 from localdive.overlay import strings, theme
+from localdive.overlay.audio_settings import AudioSettingsPanel, settings_tab_stylesheet
+from localdive.overlay.settings_controls import ChevronComboBox, ContentHeightFrame
 from localdive.providers.detect import RuntimeInfo, detect_runtimes
 
 _ADAPTERS = ("deixis", "holo", "uitars", "qwen2.5-vl", "os-atlas", "generic-json")
@@ -207,8 +211,6 @@ def _apply_dialog_theme(dialog: QDialog, palette: theme.Palette) -> None:
     qt_palette.setColor(QPalette.ColorRole.ToolTipText, QColor(text))
     qt_palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(dim))
     dialog.setAutoFillBackground(True)
-    dialog.setFont(theme.font(theme.FONT_PX))
-
     dialog.setStyleSheet(
         f"""
         QDialog, QMessageBox {{
@@ -271,7 +273,9 @@ def _apply_dialog_theme(dialog: QDialog, palette: theme.Palette) -> None:
             border: 1px solid {border};
             border-radius: 7px;
             padding: 4px 28px 4px 10px;
-            min-height: 24px;
+        }}
+        QComboBox[rtl="true"] {{
+            padding: 4px 10px 4px 28px;
         }}
         QComboBox:focus {{
             border-color: {accent};
@@ -359,6 +363,28 @@ def _apply_dialog_theme(dialog: QDialog, palette: theme.Palette) -> None:
     dialog.ensurePolished()
 
 
+def _settings_scroll_area(
+    content: QWidget,
+    palette: theme.Palette,
+    parent: QWidget,
+) -> QScrollArea:
+    scroll = QScrollArea(parent)
+    scroll.setObjectName("settingsScrollArea")
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QFrame.Shape.NoFrame)
+    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    scroll.setWidget(content)
+
+    background = palette.panel_opaque
+    for widget in (scroll, scroll.viewport(), content):
+        widget_palette = widget.palette()
+        widget_palette.setColor(QPalette.ColorRole.Window, background)
+        widget_palette.setColor(QPalette.ColorRole.Base, background)
+        widget.setPalette(widget_palette)
+        widget.setAutoFillBackground(True)
+    return scroll
+
+
 def _format_model_size(size_bytes: int | None) -> str:
     if not size_bytes or size_bytes <= 0:
         return ""
@@ -439,33 +465,6 @@ def _detect_hardware(*, allow_subprocess: bool = True) -> tuple[float, float, bo
     if gpu_gb <= 0.0 and allow_subprocess and sys.platform != "win32":
         gpu_gb = cli_module.gpu_memory_gb()
     return ram_gb, gpu_gb, apple_silicon
-
-
-class _ChevronComboBox(QComboBox):
-    """QComboBox with a crisp theme-matched dropdown chevron."""
-
-    def __init__(self, chevron_color: QColor, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self._chevron_color = QColor(chevron_color)
-
-    def paintEvent(self, event) -> None:  # noqa: N802
-        super().paintEvent(event)
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        pen = QPen(
-            self._chevron_color,
-            1.6,
-            Qt.PenStyle.SolidLine,
-            Qt.PenCapStyle.RoundCap,
-            Qt.PenJoinStyle.RoundJoin,
-        )
-        painter.setPen(pen)
-        rtl = self.layoutDirection() == Qt.LayoutDirection.RightToLeft
-        cx = 13.0 if rtl else self.width() - 13.0
-        cy = self.height() / 2.0
-        painter.drawLine(QPointF(cx - 3.5, cy - 1.5), QPointF(cx, cy + 2.0))
-        painter.drawLine(QPointF(cx, cy + 2.0), QPointF(cx + 3.5, cy - 1.5))
-        painter.end()
 
 
 class _ModelItemDelegate(QStyledItemDelegate):
@@ -652,25 +651,36 @@ class ModelSettingsDialog(QDialog):
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(10)
 
-        self.hint = QLabel(strings.text(self._locale, "settings_hint"), self)
+        self.tabs = QTabWidget(self)
+        models_tab = QWidget(self)
+        models_tab.setObjectName("modelsSettingsPanel")
+        models_tab.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        models_tab_layout = QVBoxLayout(models_tab)
+        models_tab_layout.setContentsMargins(8, 0, 8, 0)
+        models_tab_layout.setSpacing(10)
+
+        self.hint = QLabel(strings.text(self._locale, "settings_hint"), models_tab)
         self.hint.setObjectName("description")
         self.hint.setWordWrap(True)
-        layout.addWidget(self.hint)
+        models_tab_layout.addWidget(self.hint)
 
         runtime_bar = QHBoxLayout()
         runtime_bar.setContentsMargins(0, 0, 0, 0)
         runtime_bar.setSpacing(8)
-        self.runtime_status = QLabel("", self)
+        self.runtime_status = QLabel("", models_tab)
         self.runtime_status.setObjectName("description")
         self.runtime_status.setWordWrap(True)
         runtime_bar.addWidget(self.runtime_status, 1)
-        self.refresh_button = QPushButton(strings.text(self._locale, "settings_refresh"), self)
+        self.refresh_button = QPushButton(
+            strings.text(self._locale, "settings_refresh"), models_tab
+        )
         self.refresh_button.clicked.connect(self.refresh_runtimes)
         runtime_bar.addWidget(self.refresh_button)
-        layout.addLayout(runtime_bar)
+        models_tab_layout.addLayout(runtime_bar)
 
-        profile_card = QFrame(self)
+        profile_card = ContentHeightFrame(models_tab)
         profile_card.setObjectName("settingsCard")
+        profile_card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         profile_layout = QVBoxLayout(profile_card)
         profile_layout.setContentsMargins(14, 10, 14, 10)
         profile_layout.setSpacing(6)
@@ -679,7 +689,7 @@ class ModelSettingsDialog(QDialog):
         profile_row.setSpacing(10)
         profile_title = QLabel(strings.text(self._locale, "settings_profile"), profile_card)
         profile_title.setObjectName("sectionTitle")
-        self.profile = _ChevronComboBox(self._palette.text_dim, profile_card)
+        self.profile = ChevronComboBox(self._palette.text_dim, profile_card)
         self._profiles = config_module.available_profiles()
         for name in self._profiles:
             self.profile.addItem(name, name)
@@ -707,10 +717,11 @@ class ModelSettingsDialog(QDialog):
         self.hardware_hint.setWordWrap(True)
         self.hardware_hint.setVisible(False)
         profile_layout.addWidget(self.hardware_hint)
-        layout.addWidget(profile_card)
+        models_tab_layout.addWidget(profile_card)
 
-        models_card = QFrame(self)
+        models_card = ContentHeightFrame(models_tab)
         models_card.setObjectName("settingsCard")
+        models_card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         models_layout = QVBoxLayout(models_card)
         models_layout.setContentsMargins(14, 12, 14, 14)
         models_layout.setSpacing(14)
@@ -724,7 +735,8 @@ class ModelSettingsDialog(QDialog):
         self.adapter_desc: QLabel | None = None
 
         for role in _ROLES:
-            role_widget = QWidget(models_card)
+            role_widget = ContentHeightFrame(models_card)
+            role_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             role_box = QVBoxLayout(role_widget)
             role_box.setContentsMargins(0, 0, 0, 0)
             role_box.setSpacing(5)
@@ -736,6 +748,8 @@ class ModelSettingsDialog(QDialog):
             role_title.setObjectName("sectionTitle")
             runtime_label = QLabel(role_widget)
             runtime_label.setObjectName("runtimeBadge")
+            runtime_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            runtime_label.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
             self.runtime_labels[role] = runtime_label
             header_row.addWidget(role_title)
             header_row.addStretch(1)
@@ -748,11 +762,10 @@ class ModelSettingsDialog(QDialog):
             self.descriptions[role] = desc
             role_box.addWidget(desc)
 
-            model = _ChevronComboBox(self._palette.text_dim, role_widget)
+            model = ChevronComboBox(self._palette.text_dim, role_widget)
             model.setEditable(True)
             model.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
             model.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            model.setMinimumHeight(32)
             model.setItemDelegate(_ModelItemDelegate(self._palette, model))
             model.setToolTip(strings.text(self._locale, f"settings_{role}_desc"))
             self.models[role] = model
@@ -766,9 +779,8 @@ class ModelSettingsDialog(QDialog):
                 adapter_label = QLabel(
                     strings.text(self._locale, "settings_adapter"), adapter_container
                 )
-                adapter = _ChevronComboBox(self._palette.text_dim, adapter_container)
+                adapter = ChevronComboBox(self._palette.text_dim, adapter_container)
                 adapter.addItems(_ADAPTERS)
-                adapter.setMinimumHeight(30)
                 adapter.setMinimumWidth(140)
                 adapter.setToolTip(strings.text(self._locale, "settings_adapter_desc"))
                 self.adapters[role] = adapter
@@ -800,12 +812,32 @@ class ModelSettingsDialog(QDialog):
             if role == "eyes":
                 model.currentTextChanged.connect(self._match_eyes_adapter)
 
-        layout.addWidget(models_card, 1)
+        models_layout.addStretch(1)
 
-        self.check_hint = QLabel(strings.text(self._locale, "settings_check_hint"), self)
+        models_tab_layout.addWidget(models_card)
+
+        self.check_hint = QLabel(strings.text(self._locale, "settings_check_hint"), models_tab)
         self.check_hint.setObjectName("description")
         self.check_hint.setWordWrap(True)
-        layout.addWidget(self.check_hint)
+        models_tab_layout.addWidget(self.check_hint)
+
+        self.audio_panel = AudioSettingsPanel(
+            self._locale,
+            self._config,
+            self,
+            palette=self._palette,
+        )
+        self.models_scroll = _settings_scroll_area(models_tab, self._palette, self)
+        self.audio_scroll = _settings_scroll_area(self.audio_panel, self._palette, self)
+        self.tabs.addTab(
+            self.models_scroll,
+            strings.text(self._locale, "settings_tab_models").replace("&", "&&"),
+        )
+        self.tabs.addTab(
+            self.audio_scroll,
+            strings.text(self._locale, "settings_tab_audio").replace("&", "&&"),
+        )
+        layout.addWidget(self.tabs, 1)
 
         button_row = QHBoxLayout()
         button_row.setContentsMargins(0, 4, 0, 0)
@@ -831,13 +863,18 @@ class ModelSettingsDialog(QDialog):
         layout.addLayout(button_row)
 
         _apply_dialog_theme(self, self._palette)
+        self.setStyleSheet(self.styleSheet() + settings_tab_stylesheet(self._palette))
 
         self.profile.currentIndexChanged.connect(self._load_profile)
         self._populate(self._config)
         self._update_profile_details()
         self._update_runtime_status()
+        self.setMaximumHeight(720)
         self.adjustSize()
-        self.resize(max(680, self.sizeHint().width()), max(640, self.sizeHint().height() + 12))
+        self.resize(
+            max(680, self.sizeHint().width()),
+            min(720, max(640, self.sizeHint().height() + 12)),
+        )
 
         if runtimes is None:
             self.refresh_runtimes()
@@ -1337,6 +1374,7 @@ class ModelSettingsDialog(QDialog):
                 config.pop("decider", None)
             else:
                 config["decider"] = decider
+        self.audio_panel.apply_to_config(config)
         return config
 
     def _validate_models(self) -> bool:
@@ -1388,6 +1426,7 @@ class ModelSettingsDialog(QDialog):
         self.accept()
 
     def _teardown(self) -> None:
+        self.audio_panel.stop_mic_test()
         self._scan_timer.stop()
         self._scan_state.close()
         if self._check_dialog is not None:

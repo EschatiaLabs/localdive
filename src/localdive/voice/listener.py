@@ -55,6 +55,12 @@ class Recognizer(Protocol):
     def begin(self) -> Utterance: ...
 
 
+class GainProcessor(Protocol):
+    def process(self, block: np.ndarray) -> np.ndarray: ...
+
+    def reset(self) -> None: ...
+
+
 class Sentences:
     """Cuts a stream of audio blocks into sentences and reports them with ``on_event``:
 
@@ -234,14 +240,16 @@ class Listener:
         self,
         sentences: Sentences,
         on_event: OnEvent,
-        echo: EchoFilter,
+        echo: EchoFilter | None = None,
         *,
         device: int | str | None = None,
         native: MacVoicePlayer | None = None,
+        agc: GainProcessor | None = None,
     ) -> None:
         self._sentences = sentences
         self._on_event = on_event
         self._echo = echo
+        self._agc = agc
         self._inbox: queue.SimpleQueue[
             Callable[[], None] | tuple[np.ndarray, np.ndarray | None] | None
         ] = queue.SimpleQueue()
@@ -296,7 +304,8 @@ class Listener:
         self._microphone.close()
 
     def _on_block(self, block: np.ndarray) -> None:
-        self._queue_block(block, self._echo.reference(block.size))
+        reference = self._echo.reference(block.size) if self._echo is not None else None
+        self._queue_block(block, reference)
 
     def _on_native_block(self, block: np.ndarray) -> None:
         self._queue_block(block, None)
@@ -331,6 +340,8 @@ class Listener:
         self._muted = muted
         self._reset_silence(notify=True)
         self._sentences.reset()
+        if self._agc is not None:
+            self._agc.reset()
         if muted:
             with self._device_lock:
                 self._close_input()
@@ -357,11 +368,15 @@ class Listener:
                     self._on_event("microphone", "")
                 heard, reference = item
                 self._track_silence(heard)
-                if reference is None:  # The native tap already removed the echo.
-                    self._sentences.feed(heard)
-                else:
-                    for block in self._echo.clean(heard, reference):
-                        self._sentences.feed(block)
+                blocks = (
+                    self._echo.clean(heard, reference)
+                    if self._echo is not None and reference is not None
+                    else [heard]
+                )
+                for block in blocks:
+                    if self._agc is not None:
+                        block = self._agc.process(block)
+                    self._sentences.feed(block)
 
     def _revive(self) -> None:
         """No sound arrives: the device was unplugged or the computer slept. Open it again."""

@@ -483,3 +483,29 @@ def test_a_microphone_that_was_gone_needs_the_wake_word_again(
     while not events.empty():
         kinds.append(events.get()[0])
     assert ("final" in kinds) is (gap == 0.0)
+
+
+def test_listener_without_echo_cancellation_and_with_agc_boost(
+    microphone: type[FakeMicrophone],
+) -> None:
+    from localdive.voice.agc import AutoGainControl
+
+    events: queue.SimpleQueue = queue.SimpleQueue()
+
+    def on_event(kind: str, value: object) -> None:
+        if kind != "level":
+            events.put((kind, value))
+
+    sentences = Sentences(FakeRecognizer(), FakeDetector(), on_event)
+    agc = AutoGainControl(enabled=False, input_gain_db=12.0)  # ~4x gain: 0.025 -> ~0.10
+    listener = Listener(sentences, on_event, None, device=0, agc=agc)
+    try:
+        device = microphone.made[0]
+        assert device.device == 0
+        for value in [0.025] * 6 + [0.0] * 30:
+            device.on_block(np.full(BLOCK, value, dtype=np.float32))
+        assert events.get(timeout=1)[0] == "start"
+        assert events.get(timeout=1) == ("partial", "open")
+        assert events.get(timeout=1) == ("final", "open")
+    finally:
+        listener.close()

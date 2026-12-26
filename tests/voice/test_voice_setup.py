@@ -181,7 +181,7 @@ def ears(installed: set[str], monkeypatch: pytest.MonkeyPatch) -> list[Any]:
             gates.append(wake)
 
     class Detector:
-        def __init__(self, model: Any) -> None:
+        def __init__(self, model: Any, *, threshold: float = 0.5) -> None:
             pass
 
         def reset(self) -> None:
@@ -361,7 +361,9 @@ def test_speaker_and_recognizer_forward_resolved_language(
     fake_modules(monkeypatch, make_tts=make_tts)
     monkeypatch.setitem(sys.modules, "localdive.voice.stt", SimpleNamespace(load_stt=load_stt))
     monkeypatch.setitem(
-        sys.modules, "localdive.voice.vad", SimpleNamespace(SpeechDetector=lambda _path: object())
+        sys.modules,
+        "localdive.voice.vad",
+        SimpleNamespace(SpeechDetector=lambda _path, **_: object()),
     )
     monkeypatch.setattr(models, "ensure_model", lambda key, **_: key)
 
@@ -394,7 +396,7 @@ def test_default_english_path_keeps_single_thread(
     monkeypatch.setitem(
         sys.modules,
         "localdive.voice.vad",
-        SimpleNamespace(SpeechDetector=lambda _path: object()),
+        SimpleNamespace(SpeechDetector=lambda _path, **_: object()),
     )
     monkeypatch.setattr(models, "ensure_model", lambda key, **_: key)
 

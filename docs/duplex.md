@@ -72,9 +72,9 @@ The actuator checks cancellation between actions. A blocking operating-system ca
 
 ## Echo handling
 
-localdive uses [software echo cancellation or optional macOS voice processing](voice.md#interruption-and-echo-handling). In automatic mode, localdive compares partial and final transcripts with the reply and removes a matching prefix. With native macOS playback, a detected speech block must also reach −50 dBFS RMS to start a hands-free interruption. The listener keeps the preceding half-second of audio so the first word is preserved. Push-to-talk bypasses this level check.
+localdive uses [software echo cancellation or optional macOS voice processing](voice.md#interruption-and-echo-handling). The software path subtracts reply audio from the microphone signal with a partitioned frequency-domain filter that covers a 0.4 second tail. In automatic mode, localdive compares partial and final transcripts with the reply and removes a matching prefix. With native macOS playback, a detected speech block must also reach −50 dBFS RMS to start a hands-free interruption. The listener keeps the preceding half-second of audio so the first word is preserved. Push-to-talk bypasses this level check.
 
-Use headphones for reliable hands-free interruption. Speakers, room acoustics and microphone placement can still cause false interruptions or missed speech.
+Use headphones for the most reliable hands-free interruption. Speakers, room acoustics and microphone placement can still cause false interruptions or missed speech; set `listen.echo_cancellation = false` if you already use hardware echo cancellation or headphones.
 
 ## Event contract
 
