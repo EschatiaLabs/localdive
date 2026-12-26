@@ -218,6 +218,42 @@ def test_an_unclear_request_becomes_one_question(runtime: FakeRuntime) -> None:
     assert "Ask the one short question" in runtime.brain.messages[0]["content"]
 
 
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        ("de", "Reply in German unless the user explicitly asks for another language."),
+        ("de-DE", "Reply in German unless the user explicitly asks for another language."),
+        ("fr_FR.UTF-8", "Reply in French unless the user explicitly asks for another language."),
+        ("xx", "Reply in language code 'xx' unless the user explicitly asks for another language."),
+    ],
+)
+def test_answer_prompt_honors_configured_language(
+    runtime: FakeRuntime, language: str, expected: str
+) -> None:
+    runtime.config["language"] = language
+    list(LocalBackend(runtime).answer("Hallo", "answer", (), threading.Event()))
+    system_prompt = runtime.brain.messages[0]["content"]
+    assert expected in system_prompt
+
+
+@pytest.mark.parametrize("language", ["", "auto"])
+def test_answer_prompt_omits_fixed_language_when_empty_or_auto(
+    runtime: FakeRuntime, language: str
+) -> None:
+    runtime.config["language"] = language
+    list(LocalBackend(runtime).answer("Hello", "answer", (), threading.Event()))
+    system_prompt = runtime.brain.messages[0]["content"]
+    assert "unless the user explicitly asks for another language" not in system_prompt
+
+
+def test_answer_prompt_includes_configured_instructions(runtime: FakeRuntime) -> None:
+    runtime.config["instructions"] = "Keep every reply under ten words."
+    list(LocalBackend(runtime).answer("What is open?", "answer", (), threading.Event()))
+    system_prompt = runtime.brain.messages[0]["content"]
+    assert "Standing wishes of the user" in system_prompt
+    assert "Keep every reply under ten words." in system_prompt
+
+
 def test_a_cancelled_answer_does_not_start_the_model(runtime: FakeRuntime) -> None:
     cancelled = threading.Event()
     cancelled.set()
