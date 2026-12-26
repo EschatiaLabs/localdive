@@ -84,7 +84,7 @@ stop = "escape escape"
 | `act_min_confidence` | Float, `0.6` | Act at or above this decision probability; ask below it |
 | `max_side` | Integer, `1280` | Longest screenshot side sent to a model, in pixels |
 | `max_steps` | Integer, `25` | Maximum agent steps for `localdive do`, and for MCP `run_task` when the client omits `max_steps` |
-| `max_seconds` | Number, `0` | Seconds a task may run. No step starts after that, and the task ends with the code `limit` (exit code `8`). `0` sets no time limit. Applies to `localdive do`, and to MCP `run_task` when the client omits `max_seconds` |
+| `max_seconds` | Number, `0` | Seconds a task may run. No step starts after that, and the task ends with the code `limit` (exit code `8`). `0` sets no time limit. Applies to `localdive do` and `localdive run` when `--max-seconds` is not given, and to MCP `run_task` when the client omits `max_seconds` |
 | `cursor_speed` | Float, `0.2` | Seconds the mouse pointer takes to its target. `0` moves it at once |
 | `monitor` | Integer, `0` | Display used for screenshots and grounding. `0` follows the display under the cursor; `1` to `N` pins that display |
 | `takeover` | Boolean, `true` | Pause the task automatically when you move the mouse and resume once still |
@@ -92,6 +92,7 @@ stop = "escape escape"
 | `allow_risky` | Boolean, `false` | Allow actions that would otherwise need confirmation |
 | `yolo` | Boolean, unset | Additional risk override used by the CLI and policy |
 | `action_log` | String, platform data path | Overrides the JSONL action log location |
+| `ledger` | Boolean, `true` | Time every stage of a task and write the spans to the action log. See [latency ledger](latency.md) |
 
 Use `allow_risky` for a persistent configuration choice. The CLI sets `yolo` for the current invocation when you pass `--yolo`. Both are false by default. See [safety](safety.md) before enabling either one.
 
@@ -153,7 +154,7 @@ The `brain` section configures the language client. With the default decision pl
 | `brain.prefer_ipv4` | Boolean, `false` | Bind outbound HTTP sockets to IPv4 (`0.0.0.0`) to avoid IPv6 connect-timeout stalls on dual-stack hosts with unreachable AAAA records |
 | `brain.timeout` | Float, `60.0` | Request timeout in seconds |
 
-Known runtime names are `ollama`, `lmstudio`, `llama.cpp`, `mlx-vlm` and `vllm`. A custom runtime requires `base_url`.
+Known runtime names are `ollama`, `lmstudio`, `llama.cpp`, `mlx-vlm`, `vllm` and `rapid-mlx`. A custom runtime requires `base_url`.
 
 ## Eyes keys
 

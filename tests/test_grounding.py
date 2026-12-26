@@ -258,6 +258,19 @@ def test_absent_control_stays_not_found_after_both_looks() -> None:
     assert len(brain.calls) == 2
 
 
+@pytest.mark.parametrize(
+    "answer",
+    [
+        '{"x": 500, "y": 125.5e309}',
+        '{"x": 500, "y": 123e+309}',
+        '{"x": 500, "y": ' + "9" * 400 + "}",
+    ],
+)
+def test_overflowing_coordinate_is_not_a_position(answer: str) -> None:
+    assert read_answer(answer) is None
+    assert not point_from(answer, shot(), (1000, 500)).found
+
+
 def test_json_grounding_rejects_non_finite_coordinates_and_keeps_valid_boundaries() -> None:
     bad_payloads = (
         '{"x": 500, "y": NaN}',

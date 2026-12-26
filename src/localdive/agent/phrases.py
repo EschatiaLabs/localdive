@@ -53,6 +53,10 @@ ENGLISH = {
     "select_all": r"select (?:all|everything|all (?:the )?text|the (?:whole|entire) text)",
     "new_tab": r"(?:open )?(?:a |another )?new tab|open another tab",
     "close_tab": r"close (?:the |this )?(?:current )?tab",
+    "next_tab": r"(?:(?:go|move|switch|change|jump) to )?(?:the )?next tab",
+    "previous_tab": (
+        r"(?:(?:go|move|switch|change|jump) (?:back )?to )?(?:the )?(?:previous|prior) tab"
+    ),
     "reload": r"(?:refresh|reload)(?: (?:the |this )?(?:page|site|website|tab))?",
     "back": (
         r"(?:go |navigate |move )?back(?: (?:one|a) (?:page|screen|step))?"
@@ -118,8 +122,13 @@ ENGLISH = {
     "find": "find",
     "web": "(?:on |in )?(?:the (?:web|internet)|online)",
     "search_web": "search (?:the web|the internet|online|the net) for|web search for|look up",
-    # "Google aç" and "Google starten" open the app.
-    "google": "google(?: for)?(?! (?:ac|kapat|offnen|starten|schliessen)[ .!]*$)",
+    # "Google aç", "Google Chrome'u aç" and "Google Kalender öffnen" open the app.
+    "google": (
+        "google(?: for)?(?! (?:(?:assistant|calendar|chat|chrome|docs|drive|dokumanlar|earth"
+        "|fotograflar|fotos|gemini|haritalar|kalender|keep|maps|meet|notizen|photos|play|sheets"
+        "|slides|takvim|tasks|translate|ubersetzer)(?:'\\w{1,3})? )?"
+        "(?:ac|kapat|gec|offnen|starten|schliessen)[ .!]*$)"
+    ),
     "here": "(?:on|in) (?:this|the) (?:page|site|website|app|window|document|list)",
     "search_at": "on|in|with|using",
     # Apps, pages and windows.
@@ -249,6 +258,13 @@ GERMAN = {
     "close_tab": (
         r"(?:den |diesen )?tab schliessen|(?:den )?tab schließen|schlie(?:ss|ß)(?:e"
         r"|en sie) (?:den|diesen) tab"
+    ),
+    "next_tab": (
+        r"(?:(?:geh|gehe|gehen sie|wechsle|wechseln sie) )?(?:zum )?nachste[nr]? tab(?: wechseln)?"
+    ),
+    "previous_tab": (
+        r"(?:(?:geh|gehe|gehen sie|wechsle|wechseln sie) )?"
+        r"(?:zum )?vorherige[nr]? tab(?: wechseln)?"
     ),
     "reload": (
         r"(?:die )?seite (?:neu laden|aktualisieren)|lad(?:e|en sie) die seite neu"
@@ -411,6 +427,14 @@ SPANISH = {
     "select_all": r"selecciona(?:r|lo)? todo(?: el texto)?",
     "new_tab": r"(?:abr(?:e|ir) )?(?:una )?nueva pestana|abr(?:e|ir) una pestana nueva",
     "close_tab": r"(?:cierra|cerrar) (?:la|esta) pestana",
+    "next_tab": (
+        r"(?:(?:ve|ir|cambia|cambiar|pasa|pasar) a )?"
+        r"(?:la )?(?:siguiente pestana|pestana siguiente)"
+    ),
+    "previous_tab": (
+        r"(?:(?:ve|ir|cambia|cambiar|vuelve|volver) a )?"
+        r"(?:la )?(?:pestana anterior|anterior pestana)"
+    ),
     "reload": r"(?:recarga|recargar|actualiza|actualizar|refresca) (?:la|esta) pagina",
     "back": (
         r"atras|(?:ve|ir|vuelve|volver|regresa|regresar)(?: hacia)? atras|vuelve|volver|regresa"
@@ -564,6 +588,10 @@ FRENCH = {
     "select_all": r"(?:selectionn(?:e|er|ez) tout|tout selectionner)(?: le texte)?",
     "new_tab": r"(?:ouvr(?:e|ir|ez) )?(?:un )?nouvel onglet",
     "close_tab": r"ferm(?:e|er|ez) (?:l'|cet )onglet",
+    "next_tab": r"(?:(?:va|aller|allez|passe|passer|passez) a )?(?:l')?onglet suivant",
+    "previous_tab": (
+        r"(?:(?:va|aller|allez|passe|passer|passez|reviens|revenir) a )?(?:l')?onglet precedent"
+    ),
     "reload": r"(?:actualis|recharg|rafraichi)(?:e|er|ez|s|r|ssez) la page",
     "back": (
         r"retour(?: en arriere)?|(?:reviens|revenir|revenez|retourne|retourner|retournez|va)"
@@ -728,6 +756,8 @@ ITALIAN = {
     "select_all": r"seleziona(?:re)? tutto(?: il testo)?",
     "new_tab": r"(?:apr(?:i|ire) )?(?:una )?nuova scheda",
     "close_tab": r"chiud(?:i|ere) (?:la|questa) scheda",
+    "next_tab": r"(?:(?:vai|andare|passa|passare) alla )?(?:scheda successiva|prossima scheda)",
+    "previous_tab": r"(?:(?:vai|andare|passa|passare|torna|tornare) alla )?scheda precedente",
     "reload": r"(?:ricarica|ricaricare|aggiorna|aggiornare) la pagina",
     "back": (
         r"indietro|(?:torna|tornare|vai|andare) indietro|(?:torna|tornare) alla pagina precedente"
@@ -888,6 +918,12 @@ PORTUGUESE = {
     "select_all": r"selecion(?:e|ar|a) tudo|selecion(?:e|ar|a) todo o texto",
     "new_tab": r"(?:abr(?:a|ir|e) )?(?:uma )?nova (?:aba|guia)",
     "close_tab": r"fech(?:e|ar|a) (?:a|esta|essa) (?:aba|guia)",
+    "next_tab": (
+        r"(?:(?:va|vai|ir|mude|mudar) para )?(?:a )?(?:proxima (?:aba|guia)|(?:aba|guia) seguinte)"
+    ),
+    "previous_tab": (
+        r"(?:(?:va|vai|ir|mude|mudar|volte|voltar) para )?(?:a )?(?:aba|guia) anterior"
+    ),
     "reload": r"(?:recarregu|atualiz)(?:e|ar|a) a pagina|recarrega(?:r)? a pagina",
     "back": (
         r"volt(?:e|ar|a)(?: (?:para tras|uma pagina))?|(?:volt(?:e|ar|a)|va"
@@ -1059,6 +1095,8 @@ TURKISH = {
     "select_all": r"(?:tumunu|hepsini|her seyi|butun metni|tum metni|metnin tamamini) sec@do",
     "new_tab": r"yeni (?:bir )?sekme(?:yi)? ac@do|yeni sekme",
     "close_tab": r"(?:bu |acik )?sekmeyi kapat@do",
+    "next_tab": r"(?:bir )?sonraki sekme(?:ye (?:gec|gi[td])@do)?",
+    "previous_tab": r"(?:bir )?onceki sekme(?:ye (?:gec|gi[td]|don)@do)?",
     "reload": r"sayfayi yenile@do",
     "back": (
         r"geri(?: (?:gi[td]|don|gel)@do)?|(?:bir )?(?:onceki|bir onceki) (?:sayfaya|ekrana)"
@@ -1086,6 +1124,8 @@ TURKISH = {
     "kapat": r"kapat@do",
     "toggles": (
         r".*(?:\bmod(?:u|unu)?|\btema(?:yi|si|sini)?|bluetooth\S*|wi-?fi\S*|kablosuz(?: ag)?\S*"
+        # The sound, the microphone and the internet. "Ses'i aç" names something called Ses.
+        r"|\bsesi(?:ni)?|\bmikrofon(?:u|unu)|\binternet(?:i|ini)"
         r"|bildirimler\S*|konum\S*|ucak modu\S*|gece isigi\S*|duzen(?:i|ini)?)"
     ),
     "flip": r"tersine cevir@do",
@@ -1218,6 +1258,8 @@ JAPANESE = {
     "select_all": r"(?:すべて|全て|全部|全テキスト)を?選択@suru|全選択@suru",
     "new_tab": r"新しいタブを?@open|新規タブ(?:を?@open)?",
     "close_tab": r"(?:この|現在の)?タブを@close",
+    "next_tab": r"次のタブ(?:[にへ](?:移動@suru|切り替えて@req))?",
+    "previous_tab": r"前のタブ(?:[にへ](?:移動@suru|切り替えて@req))?",
     "reload": r"(?:(?:この)?ページを)?(?:再読み込み|リロード|更新)@suru",
     "go_back": r"戻(?:って@req|る|ります|れ)",
     "back": r"(?:前の(?:ページ|画面)に)?@go_back",

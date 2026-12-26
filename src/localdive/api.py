@@ -1,3 +1,4 @@
+import threading
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
@@ -9,7 +10,7 @@ from urllib.parse import urlsplit
 import numpy as np
 from platformdirs import user_data_dir
 
-from localdive import __version__
+from localdive import __version__, ledger
 from localdive.a11y.types import Element, ElementSource
 from localdive.agent import route as router
 from localdive.agent.commands import Command, parse
@@ -77,6 +78,7 @@ class Runtime:
         self._decider = decider
         self._elements = elements
         self._voice: VoiceSetup | None = None
+        ledger.configure(config, _log_path(self))
 
     def get_actuator(self) -> Actuator:
         if self._actuator is None:
@@ -198,6 +200,34 @@ _task_confirmer: ContextVar[Callable[[str], bool] | None] = ContextVar(
 )
 
 
+# A question waits for a person. Until it is answered, no other call may send input: a click
+# or a key that lands on the question would answer it.
+_questions = 0
+_questions_lock = threading.Lock()
+
+
+@contextmanager
+def _question_open() -> Iterator[None]:
+    global _questions
+    with _questions_lock:
+        _questions += 1
+    try:
+        yield
+    finally:
+        with _questions_lock:
+            _questions -= 1
+
+
+def _refuse_while_asking() -> None:
+    if _questions:
+        raise CommandFailed(
+            "A question is waiting for the person, so nothing was done.",
+            "waiting",
+            "Only the person at this computer can answer it.",
+            "Answer the question, then try again.",
+        )
+
+
 def configure(config: dict[str, Any]) -> None:
     global _config, _runtime
     _config = config
@@ -248,7 +278,8 @@ def _ask(prompt: str) -> bool:
     if confirmer is not None:
         return confirmer(prompt)
     if runtime.overlay is not None:
-        return runtime.overlay.ask_confirm(prompt)
+        with _question_open():
+            return runtime.overlay.ask_confirm(prompt)
     raise ConfirmationUnavailable(
         prompt,
         "Run it while 'localdive up' is open, or set allow_risky = true in the configuration to "
@@ -256,9 +287,13 @@ def _ask(prompt: str) -> bool:
     )
 
 
-def _log_path(runtime: Runtime) -> Path:
+def action_log(config: dict[str, Any]) -> Path:
     default = Path(user_data_dir("localdive")) / "actions.jsonl"
-    return Path(str(runtime.config.get("action_log") or default))
+    return Path(str(config.get("action_log") or default))
+
+
+def _log_path(runtime: Runtime) -> Path:
+    return action_log(runtime.config)
 
 
 def _executor(windows: WindowSource | None = None) -> Executor:
@@ -290,7 +325,11 @@ def _approved_risk() -> Iterator[None]:
 
 @contextmanager
 def _with_task_confirmer(confirmer: Callable[[str], bool]) -> Iterator[None]:
-    token = _task_confirmer.set(confirmer)
+    def asking(prompt: str) -> bool:
+        with _question_open():
+            return confirmer(prompt)
+
+    token = _task_confirmer.set(asking)
     try:
         yield
     finally:
@@ -312,7 +351,9 @@ def _failed(error: Exception, **details: Any) -> dict[str, Any]:
 def _act(work: Callable[[Executor], StepResult], **details: Any) -> dict[str, Any]:
     """Let the executor do one thing and tell the caller what came of it."""
     try:
-        result = work(_executor())
+        _refuse_while_asking()
+        with ledger.task():
+            result = work(_executor())
     except Exception as exc:
         return _failed(exc, **details)
     if result.point is not None and "x" in details:
@@ -501,15 +542,16 @@ def route(request: str, context: str = "") -> str:
     """
     runtime = _get_runtime()
     can_answer = runtime.get_optional_brain() is not None
-    return runtime.stop.during(
-        lambda: router.route(
-            request,
-            context,
-            runtime.get_decider(),
-            runtime.bus,
-            can_answer=can_answer,
+    with ledger.task():
+        return runtime.stop.during(
+            lambda: router.route(
+                request,
+                context,
+                runtime.get_decider(),
+                runtime.bus,
+                can_answer=can_answer,
+            )
         )
-    )
 
 
 def _watch_takeover(runtime: Runtime, mode: str) -> AbstractContextManager[Any]:
@@ -551,8 +593,10 @@ def run_task(
     with (
         logged_run(runtime.bus, goal, runtime.config, scope=app),
         _watch_takeover(runtime, mode),
+        ledger.task(),
     ):
         try:
+            _refuse_while_asking()
             if max_seconds is None:
                 max_seconds = float(runtime.config.get("max_seconds") or 0)
             windows = scoped(runtime.windows, app)

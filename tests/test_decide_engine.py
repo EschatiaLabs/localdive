@@ -353,3 +353,26 @@ def test_make_decider_rejects_settings_that_cannot_work() -> None:
         make_decider({"runtime": "ollama", "model": None})
     with pytest.raises(ValueError, match="language must be"):
         make_decider({"runtime": "ollama", "model": "m", "language": "fr"})
+
+
+def test_real_brain_and_decider_replay_with_no_server() -> None:
+    from model_http_fixture import ReplayFixture
+
+    brain_config = {
+        "runtime": "ollama",
+        "model": "test:1b",
+        "base_url": "http://synthetic.invalid",
+    }
+
+    def exercise(transport: httpx.BaseTransport) -> tuple[str, str]:
+        brain = make_brain(brain_config, transport=transport)
+        decider = make_decider(brain_config, transport=transport)
+        assert isinstance(decider, JevDecider)
+        reply = brain.step([{"role": "user", "content": "Synthetic task"}], [])
+        decision = decider.decide({"window": "Synthetic Editor"}, CHOICE)
+        return reply.content, decision.fields["action"].value
+
+    cassette = (FIXTURES / "synthetic_http_replay.json").read_text(encoding="utf-8")
+    replay = ReplayFixture(cassette)
+    assert exercise(replay) == ("Done.", "left")
+    replay.verify_consumed()

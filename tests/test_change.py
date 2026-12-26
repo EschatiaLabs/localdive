@@ -6,7 +6,15 @@ import pytest
 from PIL import Image, ImageDraw
 
 from localdive.interfaces import Shot
-from localdive.perception.change import changed_box, difference, wait_until_still
+from localdive.perception.change import (
+    APPROVAL_CHANGE_LIMIT,
+    changed_box,
+    difference,
+    moved_on,
+    sign,
+    wait_until_still,
+)
+from localdive.perception.windows import Window
 
 
 def shot(
@@ -272,3 +280,41 @@ def test_macos_retina_keeps_large_fast_path_threshold_at_5000_pixels() -> None:
     )
     assert difference(before, after) == pytest.approx(6000 / (2880 * 1800))
     assert changed_box(before, after) == (500, 5, 75, 20)
+
+
+# A yes belongs to the screen it was given for
+
+
+def _window(title: str = "Editor", app: str = "Notes") -> Window:
+    return Window(1, title, app, box=(0, 0, 400, 300))
+
+
+def _block(share: float) -> Callable[[ImageDraw.ImageDraw], None]:
+    """Paint this share of the 400 x 300 window."""
+    height = round(300 * share * 400 / 200)
+    return lambda canvas: canvas.rectangle((0, 0, 199, height - 1), fill="black")
+
+
+def test_the_same_window_and_picture_still_hold_the_approval() -> None:
+    assert not moved_on(sign(_window(), shot()), sign(_window(), shot()))
+
+
+def test_another_title_or_app_moves_on() -> None:
+    asked = sign(_window(), shot())
+    assert moved_on(asked, sign(_window("Bank"), shot()))
+    assert moved_on(asked, sign(_window(app="Bank"), shot()))
+    assert moved_on(asked, sign(None, shot()))
+
+
+def test_a_change_below_the_limit_holds_and_one_above_it_moves_on() -> None:
+    asked = sign(_window(), shot())
+    below = sign(_window(), shot(_block(APPROVAL_CHANGE_LIMIT / 2)))
+    above = sign(_window(), shot(_block(APPROVAL_CHANGE_LIMIT * 4)))
+    assert not moved_on(asked, below)
+    assert moved_on(asked, above)
+
+
+def test_a_window_without_a_size_compares_the_whole_screen() -> None:
+    nowhere = Window(1, "Editor", "Notes")
+    assert sign(nowhere, shot()).box is None
+    assert moved_on(sign(nowhere, shot()), sign(nowhere, shot(_block(1.0))))
