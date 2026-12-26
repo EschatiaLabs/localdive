@@ -82,7 +82,59 @@ _ADAPTER_TOOLTIPS: dict[str, str] = {
 }
 _ROLES = ("brain", "eyes", "decider")
 _ENV_VAR_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_UPPER_ENV_VAR_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+_SECRET_KEY_PREFIXES = (
+    "hf_",
+    "gsk_",
+    "sk_",
+    "sk-",
+    "pk_",
+    "pk-",
+    "rk_",
+    "ghp_",
+    "gho_",
+    "ghu_",
+    "ghs_",
+    "ghr_",
+    "github_pat_",
+    "AIza",
+    "xai-",
+    "nvapi-",
+    "glpat-",
+    "csk-",
+    "pplx-",
+)
 _LOOPBACK_HOSTS = frozenset({"", "127.0.0.1", "localhost", "::1"})
+
+
+def _is_valid_api_key_env(name: str) -> bool:
+    """Accept only env-var names, refusing pasted tokens like ``hf_...`` or ``gsk_...``."""
+    if not name or not _ENV_VAR_RE.match(name):
+        return False
+    if name.startswith(_SECRET_KEY_PREFIXES):
+        return False
+    return bool(_UPPER_ENV_VAR_RE.match(name)) or name in os.environ
+
+
+def _parse_api_url_host(url: str) -> tuple[str, bool]:
+    """Extract lowercase hostname safely, returning ``(host, is_invalid)``.
+
+    Handles schemeless addresses such as ``api.example.com/v1`` so remote warnings still
+    trigger, and catches ``ValueError`` on malformed input such as ``http://[``.
+    """
+    raw = url.strip()
+    if not raw:
+        return "", False
+    candidate = raw if "://" in raw else f"https://{raw}"
+    try:
+        parsed = urlsplit(candidate)
+        _ = parsed.port
+        host = (parsed.hostname or "").strip().lower()
+    except ValueError:
+        return "", True
+    if not host:
+        return "", True
+    return host, False
 _API_PRESETS: tuple[tuple[str, str, str, str, str], ...] = (
     # (preset_id, label_or_key, runtime, default_base_url, default_api_key_env)
     ("", "settings_api_provider_local", "", "", ""),
@@ -1199,15 +1251,27 @@ class ModelSettingsDialog(QDialog):
         if api_card is not None:
             api_card._fit_height_to_width(invalidate=True)
 
+    def _selected_profile_runtime(self, role: str) -> str:
+        profile = str(self.profile.currentData() or self._config.get("profile") or "balanced")
+        try:
+            defaults = config_module.profile_config(profile)
+        except ValueError:
+            return "ollama"
+        if role == "decider":
+            return str(config_module.resolve_decider(defaults).get("runtime") or "ollama")
+        return str(self._role_config(defaults, role).get("runtime") or "ollama")
+
     def _on_api_preset_changed(self, _index: int) -> None:
         if self._populating:
             return
         preset_id = str(self.provider_preset.currentData() or "")
         self._api_modified = True
+        chosen_runtime = ""
         self._populating = True
         try:
-            for pid, _lbl, _rt, default_url, default_env in _API_PRESETS:
+            for pid, _lbl, rt, default_url, default_env in _API_PRESETS:
                 if pid == preset_id:
+                    chosen_runtime = rt
                     if preset_id != "openai":
                         self.api_base_url.setText(default_url)
                         self.api_key_env.setText(default_env)
@@ -1216,6 +1280,12 @@ class ModelSettingsDialog(QDialog):
                     break
         finally:
             self._populating = False
+        for role in _ROLES:
+            restored = chosen_runtime or self._selected_profile_runtime(role)
+            self.model_runtimes[role] = restored
+            if role in self.runtime_labels:
+                self.runtime_labels[role].setText(restored)
+            self._update_warning(role)
         self._refresh_api_indicators()
 
     def _on_api_field_edited(self, _text: str) -> None:
@@ -1226,15 +1296,26 @@ class ModelSettingsDialog(QDialog):
     def _refresh_api_indicators(self) -> None:
         url = self.api_base_url.text().strip()
         key_env = self.api_key_env.text().strip()
-        brain_runtime = str(self._role_config(self._config, "brain").get("runtime", "ollama"))
-        host = (urlsplit(url).hostname or "").strip().lower() if url else ""
+        preset_id = str(self.provider_preset.currentData() or "")
+        preset_runtime = next(
+            (rt for pid, _lbl, rt, _u, _e in _API_PRESETS if pid == preset_id), ""
+        )
+        fallback_runtime = (
+            preset_runtime
+            or (
+                self._selected_profile_runtime("brain")
+                if self._api_modified and not url
+                else str(self._role_config(self._config, "brain").get("runtime", "ollama"))
+            )
+        )
+        host, url_invalid = _parse_api_url_host(url)
 
-        self.api_summary.setText(host or brain_runtime)
+        self.api_summary.setText(host or fallback_runtime)
 
         if not key_env:
             self.api_key_status.setVisible(False)
             self.api_key_literal_warning.setVisible(False)
-        elif not _ENV_VAR_RE.match(key_env):
+        elif not _is_valid_api_key_env(key_env):
             self.api_key_status.setVisible(False)
             self.api_key_literal_warning.setVisible(True)
         else:
@@ -1251,7 +1332,7 @@ class ModelSettingsDialog(QDialog):
             self.api_key_status.style().polish(self.api_key_status)
             self.api_key_status.setVisible(True)
 
-        if host and host not in _LOOPBACK_HOSTS:
+        if not url_invalid and host and host not in _LOOPBACK_HOSTS:
             self.api_remote_warning.setText(
                 strings.format_text(self._locale, "settings_api_remote_warning", host=host)
             )
@@ -1697,8 +1778,13 @@ class ModelSettingsDialog(QDialog):
     def _load_profile(self, *_: object) -> None:
         profile = self.profile.currentData()
         if isinstance(profile, str):
-            self._populate(self._profile_defaults(profile))
+            preset_id = str(self.provider_preset.currentData() or "")
+            if self._api_modified and not preset_id and not self.api_base_url.text().strip():
+                self._populate(config_module.profile_config(profile))
+            else:
+                self._populate(self._profile_defaults(profile))
             self._update_profile_details()
+            self._refresh_api_indicators()
 
     def _on_model_text_changed(self, role: str) -> None:
         self._update_warning(role)
@@ -1823,17 +1909,23 @@ class ModelSettingsDialog(QDialog):
             config.pop("hosted", None)
             config.pop("hosted_consent", None)
 
-        targets = [config["brain"], config["eyes"]]
+        targets: list[tuple[str, dict[str, Any]]] = [
+            ("brain", config["brain"]),
+            ("eyes", config["eyes"]),
+        ]
         if isinstance(config.get("decider"), dict):
-            targets.append(config["decider"])
-        for section in targets:
+            targets.append(("decider", config["decider"]))
+        for role, section in targets:
             if chosen_runtime:
                 section["runtime"] = chosen_runtime
+            elif not url:
+                # Returning to local default restores the selected profile's runtime.
+                section["runtime"] = self._selected_profile_runtime(role)
             if url:
                 section["base_url"] = url
             else:
                 section.pop("base_url", None)
-            if key_env and _ENV_VAR_RE.match(key_env):
+            if key_env and _is_valid_api_key_env(key_env):
                 section["api_key_env"] = key_env
             else:
                 section.pop("api_key_env", None)
@@ -1845,16 +1937,32 @@ class ModelSettingsDialog(QDialog):
                 self, self.windowTitle(), strings.text(self._locale, "settings_hint")
             )
             return False
-        key_env = self.api_key_env.text().strip()
-        if self._api_modified and key_env and not _ENV_VAR_RE.match(key_env):
-            self.tabs.setCurrentIndex(0)
-            self.api_toggle.setChecked(True)
-            QMessageBox.warning(
-                self,
-                self.windowTitle(),
-                strings.text(self._locale, "settings_api_key_literal_warning"),
+        if self._api_modified:
+            preset_id = str(self.provider_preset.currentData() or "")
+            preset_runtime = next(
+                (rt for pid, _lbl, rt, _u, _e in _API_PRESETS if pid == preset_id), ""
             )
-            return False
+            url = self.api_base_url.text().strip()
+            _, url_invalid = _parse_api_url_host(url)
+            if (url and url_invalid) or (preset_runtime == "openai" and not url):
+                self.tabs.setCurrentIndex(0)
+                self.api_toggle.setChecked(True)
+                QMessageBox.warning(
+                    self,
+                    self.windowTitle(),
+                    f"{strings.text(self._locale, 'settings_api_base_url')}: {url or '(empty)'}",
+                )
+                return False
+            key_env = self.api_key_env.text().strip()
+            if key_env and not _is_valid_api_key_env(key_env):
+                self.tabs.setCurrentIndex(0)
+                self.api_toggle.setChecked(True)
+                QMessageBox.warning(
+                    self,
+                    self.windowTitle(),
+                    strings.text(self._locale, "settings_api_key_literal_warning"),
+                )
+                return False
         if not self.audio_panel.validate():
             self.tabs.setCurrentIndex(1)
             QMessageBox.warning(

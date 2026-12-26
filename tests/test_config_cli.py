@@ -1609,6 +1609,63 @@ def test_up_reloads_config_and_restarts_on_restart_exit_code(
     assert seen_languages == ["en", "de"]
     assert configured == ["en", "de"]
 
+
+@pytest.mark.parametrize(
+    ("cli_args", "expected_mode", "expected_voice"),
+    [
+        (["up", "--no-voice"], "off", False),
+        (["up", "--listen", "push_to_talk", "--voice"], "push_to_talk", True),
+    ],
+)
+def test_up_reapplies_listen_and_voice_cli_overrides_after_restart(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    cli_args: list[str],
+    expected_mode: str,
+    expected_voice: bool,
+) -> None:
+    cfg_path = tmp_path / "config.toml"
+    initial = profile_config("tiny")
+    initial["listen"]["mode"] = "always"
+    initial["reply"]["voice"] = True
+    save_config(initial, cfg_path)
+
+    seen_runs: list[tuple[str, bool]] = []
+    configured_runs: list[tuple[str, bool]] = []
+
+    def fake_run_up(config: dict[str, Any]) -> int:
+        seen_runs.append((str(config["listen"]["mode"]), bool(config["reply"]["voice"])))
+        if len(seen_runs) == 1:
+            updated = profile_config("tiny")
+            updated["listen"]["mode"] = "always"
+            updated["reply"]["voice"] = True
+            save_config(updated, cfg_path)
+            return 75
+        return 0
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setattr(cli, "_instance_control", FakeInstanceControl)
+    monkeypatch.setattr(cli, "_qt_application", lambda: None)
+    monkeypatch.setattr(cli, "load_config", lambda: load_config(cfg_path))
+    monkeypatch.setattr(
+        api,
+        "configure",
+        lambda cfg: configured_runs.append(
+            (str(cfg["listen"]["mode"]), bool(cfg["reply"]["voice"]))
+        ),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "localdive.overlay.app",
+        SimpleNamespace(run_up=fake_run_up, RESTART_EXIT_CODE=75),
+    )
+
+    result = CliRunner().invoke(cli.app, cli_args)
+
+    assert result.exit_code == 0, result.output
+    assert seen_runs == [(expected_mode, expected_voice), (expected_mode, expected_voice)]
+    assert configured_runs == [(expected_mode, expected_voice), (expected_mode, expected_voice)]
+
 def test_config_path_is_absolute_and_does_not_create_files(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:

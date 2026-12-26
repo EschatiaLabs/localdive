@@ -242,18 +242,21 @@ def up(
         typer.echo("localdive is already running; brought its bar forward.")
         return
 
+    def apply_up_overrides(cfg: dict[str, Any]) -> None:
+        if listen is not None:
+            cfg["listen"]["mode"] = listen
+        if voice is not None:
+            cfg["reply"]["voice"] = voice
+            if not voice and listen is None:
+                cfg["listen"]["mode"] = "off"
+
     try:
         config = _load_cli_config()
         # An old login entry must not keep localdive from starting.
         with suppress(OSError):
             _autostart_manager().refresh()
         _start_hosted(config, err=headless)
-        if listen is not None:
-            config["listen"]["mode"] = listen
-        if voice is not None:
-            config["reply"]["voice"] = voice
-            if not voice and listen is None:
-                config["listen"]["mode"] = "off"
+        apply_up_overrides(config)
         _attr("api").configure(config)
 
         if headless:
@@ -289,6 +292,7 @@ def up(
                 break
             config = _load_cli_config()
             _start_hosted(config, err=False)
+            apply_up_overrides(config)
             _attr("api").configure(config)
     except typer.Exit:
         raise

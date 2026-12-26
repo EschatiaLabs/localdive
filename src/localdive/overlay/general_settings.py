@@ -53,6 +53,7 @@ class GeneralSettingsPanel(QWidget):
         self.setObjectName("generalSettingsPanel")
         self._locale = strings.resolve_locale(locale)
         self._palette = palette or theme.Palette.system()
+        self._dirty: set[str] = set()
         self.setLayoutDirection(strings.layout_direction(self._locale))
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.setMinimumWidth(560)
@@ -70,6 +71,24 @@ class GeneralSettingsPanel(QWidget):
         root.addWidget(self._build_language_section(config))
         root.addWidget(self._build_behavior_section(config))
         root.addStretch(1)
+        self._connect_dirty_tracking()
+
+    def _mark_dirty(self, key: str) -> None:
+        self._dirty.add(key)
+
+    def _connect_dirty_tracking(self) -> None:
+        dirty = self._dirty
+        self.language_combo.currentIndexChanged.connect(lambda *_, d=dirty: d.add("language"))
+        self.instructions_edit.textChanged.connect(lambda *_, d=dirty: d.add("instructions"))
+        self.task_history.toggled.connect(lambda *_, d=dirty: d.add("task_history"))
+        self.textbox_hotkey_edit.textChanged.connect(lambda *_, d=dirty: d.add("hotkeys.text_box"))
+        self.confidence_spin.valueChanged.connect(lambda *_, d=dirty: d.add("act_min_confidence"))
+        self.cursor_speed_spin.valueChanged.connect(lambda *_, d=dirty: d.add("cursor_speed"))
+        self.max_steps_spin.valueChanged.connect(lambda *_, d=dirty: d.add("max_steps"))
+        self.max_actions_spin.valueChanged.connect(lambda *_, d=dirty: d.add("max_actions"))
+        self.takeover.toggled.connect(lambda *_, d=dirty: d.add("takeover"))
+        self.dry_run.toggled.connect(lambda *_, d=dirty: d.add("dry_run"))
+        self.allow_risky.toggled.connect(lambda *_, d=dirty: d.add("allow_risky"))
 
     def _t(self, key: str) -> str:
         return strings.text(self._locale, key)
@@ -181,13 +200,18 @@ class GeneralSettingsPanel(QWidget):
         conf_group.addWidget(self._field_label("general_confidence", card))
         conf_row = QHBoxLayout()
         conf_row.setSpacing(10)
-        initial_conf = min(0.99, max(0.1, float(config.get("act_min_confidence", 0.6))))
+        initial_conf = max(0.0, min(1.0, float(config.get("act_min_confidence", 0.6))))
+        conf_min = min(0.10, initial_conf)
+        conf_max = max(0.99, initial_conf)
         self.confidence_slider = QSlider(Qt.Orientation.Horizontal, card)
-        self.confidence_slider.setRange(10, 99)
+        self.confidence_slider.setRange(
+            int(round(conf_min * _CONFIDENCE_SCALE)),
+            int(round(conf_max * _CONFIDENCE_SCALE)),
+        )
         self.confidence_slider.setSingleStep(5)
         self.confidence_slider.setValue(int(round(initial_conf * _CONFIDENCE_SCALE)))
         self.confidence_spin = QDoubleSpinBox(card)
-        self.confidence_spin.setRange(0.10, 0.99)
+        self.confidence_spin.setRange(conf_min, conf_max)
         self.confidence_spin.setDecimals(2)
         self.confidence_spin.setSingleStep(0.05)
         self.confidence_spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
@@ -210,13 +234,14 @@ class GeneralSettingsPanel(QWidget):
         speed_group.addWidget(self._field_label("general_cursor_speed", card))
         speed_row = QHBoxLayout()
         speed_row.setSpacing(10)
-        initial_speed = min(1.5, max(0.0, float(config.get("cursor_speed", 0.2))))
+        initial_speed = max(0.0, float(config.get("cursor_speed", 0.2)))
+        speed_max = max(1.5, initial_speed)
         self.cursor_speed_slider = QSlider(Qt.Orientation.Horizontal, card)
-        self.cursor_speed_slider.setRange(0, 150)
+        self.cursor_speed_slider.setRange(0, int(round(speed_max * _CURSOR_SPEED_SCALE)))
         self.cursor_speed_slider.setSingleStep(5)
         self.cursor_speed_slider.setValue(int(round(initial_speed * _CURSOR_SPEED_SCALE)))
         self.cursor_speed_spin = QDoubleSpinBox(card)
-        self.cursor_speed_spin.setRange(0.0, 1.5)
+        self.cursor_speed_spin.setRange(0.0, speed_max)
         self.cursor_speed_spin.setDecimals(2)
         self.cursor_speed_spin.setSingleStep(0.05)
         self.cursor_speed_spin.setSuffix(" s")
@@ -241,26 +266,28 @@ class GeneralSettingsPanel(QWidget):
         steps_col = QVBoxLayout()
         steps_col.setSpacing(4)
         steps_col.addWidget(self._field_label("general_max_steps", card))
+        initial_steps = max(1, int(config.get("max_steps", 25)))
         self.max_steps_spin = QSpinBox(card)
-        self.max_steps_spin.setRange(1, 200)
+        self.max_steps_spin.setRange(1, max(200, initial_steps))
         self.max_steps_spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
         self.max_steps_spin.setAlignment(
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         )
-        self.max_steps_spin.setValue(max(1, min(200, int(config.get("max_steps", 25)))))
+        self.max_steps_spin.setValue(initial_steps)
         steps_col.addWidget(self.max_steps_spin)
         limits_row.addLayout(steps_col, 1)
 
         actions_col = QVBoxLayout()
         actions_col.setSpacing(4)
         actions_col.addWidget(self._field_label("general_max_actions", card))
+        initial_actions = max(0, int(config.get("max_actions", 0)))
         self.max_actions_spin = QSpinBox(card)
-        self.max_actions_spin.setRange(0, 500)
+        self.max_actions_spin.setRange(0, max(500, initial_actions))
         self.max_actions_spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
         self.max_actions_spin.setAlignment(
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         )
-        self.max_actions_spin.setValue(max(0, min(500, int(config.get("max_actions", 0)))))
+        self.max_actions_spin.setValue(initial_actions)
         actions_col.addWidget(self.max_actions_spin)
         limits_row.addLayout(actions_col, 1)
         layout.addLayout(limits_row)
@@ -283,6 +310,7 @@ class GeneralSettingsPanel(QWidget):
         self.confidence_spin.blockSignals(True)
         self.confidence_spin.setValue(value / _CONFIDENCE_SCALE)
         self.confidence_spin.blockSignals(False)
+        self._mark_dirty("act_min_confidence")
 
     def _sync_conf_from_spin(self, value: float) -> None:
         self.confidence_slider.blockSignals(True)
@@ -293,6 +321,7 @@ class GeneralSettingsPanel(QWidget):
         self.cursor_speed_spin.blockSignals(True)
         self.cursor_speed_spin.setValue(value / _CURSOR_SPEED_SCALE)
         self.cursor_speed_spin.blockSignals(False)
+        self._mark_dirty("cursor_speed")
 
     def _sync_speed_from_spin(self, value: float) -> None:
         self.cursor_speed_slider.blockSignals(True)
@@ -323,18 +352,29 @@ class GeneralSettingsPanel(QWidget):
         super().hideEvent(event)
 
     def apply_to_config(self, config: dict[str, Any]) -> dict[str, Any]:
-        """Merge general, language, safety, and shortcut settings into ``config``."""
-        config["language"] = str(self.language_combo.currentData() or "").strip()
-        config["instructions"] = self.instructions_edit.text().strip()
-        config["task_history"] = bool(self.task_history.isChecked())
-        config["takeover"] = bool(self.takeover.isChecked())
-        config["act_min_confidence"] = round(float(self.confidence_spin.value()), 2)
-        config["cursor_speed"] = round(float(self.cursor_speed_spin.value()), 2)
-        config["max_steps"] = int(self.max_steps_spin.value())
-        config["max_actions"] = int(self.max_actions_spin.value())
-        config["dry_run"] = bool(self.dry_run.isChecked())
-        config["allow_risky"] = bool(self.allow_risky.isChecked())
-        hotkeys = dict(config.get("hotkeys") or {})
-        hotkeys["text_box"] = self.textbox_hotkey_edit.text().strip()
-        config["hotkeys"] = hotkeys
+        """Merge edited general, language, safety, and shortcut settings into ``config``."""
+        if "language" in self._dirty:
+            config["language"] = str(self.language_combo.currentData() or "").strip()
+        if "instructions" in self._dirty:
+            config["instructions"] = self.instructions_edit.text().strip()
+        if "task_history" in self._dirty:
+            config["task_history"] = bool(self.task_history.isChecked())
+        if "takeover" in self._dirty:
+            config["takeover"] = bool(self.takeover.isChecked())
+        if "act_min_confidence" in self._dirty:
+            config["act_min_confidence"] = round(float(self.confidence_spin.value()), 2)
+        if "cursor_speed" in self._dirty:
+            config["cursor_speed"] = round(float(self.cursor_speed_spin.value()), 2)
+        if "max_steps" in self._dirty:
+            config["max_steps"] = int(self.max_steps_spin.value())
+        if "max_actions" in self._dirty:
+            config["max_actions"] = int(self.max_actions_spin.value())
+        if "dry_run" in self._dirty:
+            config["dry_run"] = bool(self.dry_run.isChecked())
+        if "allow_risky" in self._dirty:
+            config["allow_risky"] = bool(self.allow_risky.isChecked())
+        if "hotkeys.text_box" in self._dirty:
+            hotkeys = dict(config.get("hotkeys") or {})
+            hotkeys["text_box"] = self.textbox_hotkey_edit.text().strip()
+            config["hotkeys"] = hotkeys
         return config

@@ -1175,12 +1175,26 @@ def test_api_endpoint_settings_persist_env_name_and_warn_on_literal_secret(
     assert not dialog.api_remote_warning.isHidden()
     assert "ollama.com" in dialog.api_remote_warning.text()
 
-    # Entering a raw secret instead of an env var name is rejected before saving.
-    dialog.api_key_env.setText("sk-live-not-an-env-var")
-    assert not dialog.api_key_literal_warning.isHidden()
-    dialog._save()
-    assert saved == []
-    assert len(warnings) == 1
+    # Entering pasted tokens (including underscore-only keys like hf_... / gsk_...) is rejected.
+    for pasted_secret in (
+        "sk-live-not-an-env-var",
+        "hf_AbCdEfGhIjKlMnOpQrStUv",
+        "gsk_1234567890abcdef",
+        "ghp_1234567890abcdef",
+        "mixedCaseNotInEnv",
+    ):
+        dialog.api_key_env.setText(pasted_secret)
+        assert not dialog.api_key_literal_warning.isHidden(), pasted_secret
+        dialog._save()
+        assert saved == [], pasted_secret
+    assert len(warnings) == 5
+
+    # Valid UPPER_CASE names and existing lowercase env vars are accepted.
+    monkeypatch.setenv("custom_lower_key", "set")
+    dialog.api_key_env.setText("custom_lower_key")
+    assert dialog.api_key_literal_warning.isHidden()
+    dialog.api_key_env.setText("HF_TOKEN")
+    assert dialog.api_key_literal_warning.isHidden()
 
     # Restoring a valid env var name saves cleanly without literal secrets.
     dialog.api_key_env.setText("OLLAMA_API_KEY")
@@ -1192,6 +1206,102 @@ def test_api_endpoint_settings_persist_env_name_and_warn_on_literal_secret(
     assert saved[0]["brain"]["base_url"] == "https://ollama.com/v1"
     assert saved[0]["brain"]["api_key_env"] == "OLLAMA_API_KEY"
     assert "api_key" not in saved[0]["brain"]
+    dialog.close()
+    dialog.deleteLater()
+
+
+def test_api_provider_revert_to_local_and_url_edge_cases(
+    qapp, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: QMessageBox.StandardButton.Ok)
+    warnings: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _p, _t, text: warnings.append(text))
+    saved: list[dict[str, Any]] = []
+
+    hosted_cfg = config.hosted_config("ollama")
+    dialog = ModelSettingsDialog(
+        "en",
+        config=hosted_cfg,
+        runtimes=[
+            RuntimeInfo(
+                "ollama",
+                "http://127.0.0.1:11434/v1",
+                ["qwen3.5:4b", "mertkayacs/deixis-4b:q4_k_m"],
+            )
+        ],
+        saver=lambda value: saved.append(value) or tmp_path / "config.toml",
+    )
+
+    # Typing a malformed URL like http://[ must never raise, and refuses save.
+    dialog.api_base_url.setText("http://[")
+    assert dialog.api_remote_warning.isHidden()
+    dialog._save()
+    assert saved == []
+    assert len(warnings) == 1
+
+    # Schemeless remote host like api.example.com/v1 must still show the remote warning.
+    dialog.api_base_url.setText("api.example.com/v1")
+    assert not dialog.api_remote_warning.isHidden()
+    assert "api.example.com" in dialog.api_remote_warning.text()
+
+    # Localhost without scheme stays silent.
+    dialog.api_base_url.setText("localhost:11434/v1")
+    assert dialog.api_remote_warning.isHidden()
+
+    # Returning from hosted Ollama Cloud to local default restores the profile's runtime.
+    dialog.provider_preset.setCurrentIndex(dialog.provider_preset.findData(""))
+    assert dialog.api_base_url.text() == ""
+    assert dialog.api_key_env.text() == ""
+    assert dialog.runtime_labels["brain"].text() == "ollama"
+    assert dialog.runtime_labels["eyes"].text() == "ollama"
+    dialog._save()
+
+    assert len(saved) == 1
+    assert "hosted" not in saved[0]
+    assert "hosted_consent" not in saved[0]
+    assert saved[0]["brain"]["runtime"] == "ollama"
+    assert saved[0]["eyes"]["runtime"] == "ollama"
+    assert "base_url" not in saved[0]["brain"]
+    assert "api_key_env" not in saved[0]["brain"]
+    if isinstance(saved[0].get("decider"), dict):
+        assert saved[0]["decider"]["runtime"] == "ollama"
+        assert "base_url" not in saved[0]["decider"]
+    dialog.close()
+    dialog.deleteLater()
+
+
+def test_saving_untouched_general_settings_preserves_custom_out_of_range_values(
+    qapp, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: QMessageBox.StandardButton.Ok)
+    initial = config.profile_config("balanced")
+    initial["max_steps"] = 500
+    initial["max_actions"] = 2000
+    initial["cursor_speed"] = 3.0
+
+    saved: list[dict[str, Any]] = []
+    dialog = ModelSettingsDialog(
+        "en",
+        config=initial,
+        runtimes=[
+            RuntimeInfo(
+                "ollama",
+                "http://127.0.0.1:11434/v1",
+                ["qwen3.5:4b", "mertkayacs/deixis-4b:q4_k_m"],
+            )
+        ],
+        saver=lambda value: saved.append(value) or tmp_path / "config.toml",
+    )
+    assert dialog.general_panel.max_steps_spin.value() == 500
+    assert dialog.general_panel.max_actions_spin.value() == 2000
+    assert dialog.general_panel.cursor_speed_spin.value() == pytest.approx(3.0)
+
+    # Saving without touching General fields must preserve custom config values untouched.
+    dialog._save()
+    assert len(saved) == 1
+    assert saved[0]["max_steps"] == 500
+    assert saved[0]["max_actions"] == 2000
+    assert saved[0]["cursor_speed"] == 3.0
     dialog.close()
     dialog.deleteLater()
 
