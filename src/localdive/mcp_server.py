@@ -464,6 +464,14 @@ def create_server(
                 ge=0,
             ),
         ] = None,
+        max_actions: Annotated[
+            int | None,
+            Field(
+                description="Do at most this many actions, such as a click, typing or a key "
+                "press. 0 sets no limit. Defaults to the configured max_actions.",
+                ge=0,
+            ),
+        ] = None,
     ) -> dict[str, Any]:
         """Carry out a whole task on the desktop and check each result.
 
@@ -472,8 +480,9 @@ def create_server(
         if max_steps is None:
             max_steps = int(api._get_runtime().config.get("max_steps", 25))
         scope = {"app": app} if app else {}
-        # Left out when not given, so the configured max_seconds applies.
-        budget = {} if max_seconds is None else {"max_seconds": max_seconds}
+        # Left out when not given, so the configured limits apply.
+        limits = {"max_seconds": max_seconds, "max_actions": max_actions}
+        budget: dict[str, Any] = {k: v for k, v in limits.items() if v is not None}
         return await use_desktop(
             ctx, lambda: api.run_task(goal, mode, max_steps, **scope, **budget), confirmation
         )

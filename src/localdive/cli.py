@@ -693,6 +693,12 @@ _MAX_SECONDS = typer.Option(
     min=0,
     help="Override the configured time limit for this task, in seconds. 0 removes the limit.",
 )
+_MAX_ACTIONS = typer.Option(
+    None,
+    "--max-actions",
+    min=0,
+    help="Override the configured action limit for this task. 0 removes the limit.",
+)
 _APP = typer.Option(
     None,
     "--app",
@@ -716,6 +722,7 @@ def _run_task(
     linger: bool,
     app: str | None = None,
     max_seconds: float | None = None,
+    max_actions: int | None = None,
 ) -> bool:
     """Run one request with live output. Returns whether a pointer could be drawn."""
     api = _attr("api")
@@ -733,8 +740,9 @@ def _run_task(
                 max_steps = int(config.get("max_steps", 25))
             # Only a scoped task names its app, so a plain task keeps the old call.
             scope = {"app": app} if app else {}
-            # Left out when not given, so the configured max_seconds applies.
-            budget = {} if max_seconds is None else {"max_seconds": max_seconds}
+            # Left out when not given, so the configured limits apply.
+            limits = {"max_seconds": max_seconds, "max_actions": max_actions}
+            budget: dict[str, Any] = {k: v for k, v in limits.items() if v is not None}
             result = api.run_task(request, mode=mode, max_steps=max_steps, **scope, **budget)
         _exit_with_error(result)
         summary = str(result.get("summary") or "Done")
@@ -779,6 +787,7 @@ def do(
     decider: str | None = typer.Option(None, "--decider", help="Catalog name or raw Ollama tag."),
     max_steps: int | None = _MAX_STEPS,
     max_seconds: float | None = _MAX_SECONDS,
+    max_actions: int | None = _MAX_ACTIONS,
     app: str | None = _APP,
     verbose: bool = _VERBOSE,
 ) -> None:
@@ -797,6 +806,7 @@ def do(
         linger=show,
         app=_app_name(app),
         max_seconds=max_seconds,
+        max_actions=max_actions,
     )
     if show and not drawn:
         typer.echo(HEADLESS_POINTER_HINT)
@@ -811,6 +821,7 @@ def run(
     decider: str | None = typer.Option(None, "--decider", help="Catalog name or raw Ollama tag."),
     max_steps: int | None = _MAX_STEPS,
     max_seconds: float | None = _MAX_SECONDS,
+    max_actions: int | None = _MAX_ACTIONS,
     app: str | None = _APP,
     verbose: bool = _VERBOSE,
 ) -> None:
@@ -825,6 +836,7 @@ def run(
         linger=True,
         app=_app_name(app),
         max_seconds=max_seconds,
+        max_actions=max_actions,
     )
 
 

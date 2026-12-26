@@ -763,6 +763,111 @@ def test_llm_planner_keeps_the_accessibility_fast_path_model_free(
     assert brain.calls == 0
 
 
+def two_button_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **config: Any) -> Desktop:
+    """The letter with a second button that needs no question."""
+    desk = desktop_runtime(tmp_path, monkeypatch, **config)
+    letter = desk.active
+    assert letter is not None
+    letter.button("Next", lambda: setattr(letter, "typed", "Next pressed"))
+    return desk
+
+
+def test_an_action_limit_stops_plain_commands_that_need_no_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    desk = two_button_runtime(tmp_path, monkeypatch)
+
+    result = api.run_task("Click OK, then click Next", max_steps=1, max_actions=1)
+
+    assert (result["ok"], result["code"]) == (False, "limit")
+    assert result["error"] == "Reached the 1-action limit"
+    assert "Clicked OK" in result["reason"] and "max_actions" in result["fix"]
+    assert (desk.presses("OK"), desk.presses("Next")) == (1, 0)
+    # The refused click is in the action log like every other one.
+    log = (tmp_path / "actions.jsonl").read_text(encoding="utf-8").splitlines()
+    last = [entry for entry in map(json.loads, log) if entry["kind"] == "action"][-1]
+    assert (last["status"], last["error"]) == ("failed", "Reached the 1-action limit")
+
+
+def test_the_configured_action_limit_ends_with_the_task(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    desk = two_button_runtime(tmp_path, monkeypatch, max_actions=1)
+
+    assert api.run_task("Click OK, then click Next")["code"] == "limit"
+    # A direct call is no task, a new task starts at zero, and waiting is free.
+    assert api.click(target="Next")["ok"]
+    assert api.run_task("Wait 1 second, then click OK")["code"] != "limit"
+    assert desk.presses("OK") == 2
+
+
+def test_an_action_limit_of_zero_and_a_negative_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    desk = two_button_runtime(tmp_path, monkeypatch, max_actions=1)
+
+    assert api.run_task("Click OK, then click Next", max_actions=0)["ok"]
+    refused = api.run_task("Click OK", max_actions=-1)
+
+    assert not refused["ok"] and "max_actions" in refused["error"]
+    assert (desk.presses("OK"), desk.presses("Next")) == (1, 1)
+
+
+@pytest.mark.parametrize(("limit", "code", "pressed"), [(2, "limit", 0), (3, "done", 1)])
+def test_fixed_commands_and_the_model_share_one_action_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: int, code: str, pressed: int
+) -> None:
+    class TwoClicks:
+        vision = False
+
+        def __init__(self) -> None:
+            self.calls = [("click", {"target": "OK"}), ("click", {"target": "Next"})]
+
+        def step(self, messages: list[dict], tools: list[dict], **options: Any) -> BrainReply:
+            # After the last allowed action the model can still say that the task is done.
+            done = ("done", {"summary": "On the next page"})
+            name, arguments = self.calls.pop(0) if self.calls else done
+            return BrainReply(tool_calls=[{"function": {"name": name, "arguments": arguments}}])
+
+    desk = two_button_runtime(tmp_path, monkeypatch, planner="llm")
+    api._get_runtime()._brain = TwoClicks()
+
+    # The fixed command misses Export, and that attempt counts too.
+    result = api.run_task("Click Export", max_actions=limit)
+
+    assert result["code"] == code
+    assert (desk.presses("OK"), desk.presses("Next")) == (1, pressed)
+
+
+def test_the_decision_loop_stops_at_the_action_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class OneAfterTheOther:
+        """Chooses OK, then Next, and never says that the task is done."""
+
+        def __init__(self) -> None:
+            self.wanted = ["OK", "Next"]
+
+        def decide(
+            self, state: dict[str, object], questions: dict[str, Any], **options: Any
+        ) -> Decision:
+            field, question = next(iter(questions.items()))
+            if field == "goal_complete":
+                value = "no"
+            else:
+                name = f'button "{self.wanted.pop(0)}"'
+                value = next(key for key, text in question.criteria.items() if name in text)
+            return Decision({field: FieldResult(value, {value: 1.0}, 1.0)}, "fake", 0.0, False)
+
+    desk = two_button_runtime(tmp_path, monkeypatch)
+    api._get_runtime()._decider = OneAfterTheOther()
+
+    result = api.run_task("Finish the current operation", max_actions=1)
+
+    assert (result["code"], result["error"]) == ("limit", "Reached the 1-action limit")
+    assert (desk.presses("OK"), desk.presses("Next")) == (1, 0)
+
+
 def test_a_followup_runs_the_remembered_command_without_a_model(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

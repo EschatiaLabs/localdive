@@ -577,6 +577,33 @@ def test_task_rejects_negative_time_limit(command: str, monkeypatch: pytest.Monk
     assert "removes the" in help_text
 
 
+@pytest.mark.parametrize("command", ["do", "run"])
+def test_task_action_limit(command: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, Any]] = []
+
+    def run_task(goal: str, mode: str, max_steps: int, **options: Any) -> dict[str, Any]:
+        calls.append(options)
+        return {"ok": True, "summary": "Finished"}
+
+    runtime = SimpleNamespace(bus=EventBus(), overlay=None)
+    monkeypatch.setattr(cli, "load_config", lambda: {"max_actions": 9})
+    monkeypatch.setattr(api, "configure", lambda config: None)
+    monkeypatch.setattr(api, "_get_runtime", lambda: runtime)
+    monkeypatch.setattr(cli, "_attach_temporary_overlay", lambda current: None)
+    monkeypatch.setattr(api, "run_task", run_task)
+
+    def invoke(*options: str) -> Any:
+        return CliRunner().invoke(cli.app, [command, "Click Save", *options])
+
+    assert invoke().exit_code == 0
+    assert invoke("--max-actions", "0").exit_code == 0
+    assert invoke("--max-actions", "3", "--max-seconds", "5").exit_code == 0
+    # Without the option, run_task gets no max_actions and uses the configured one.
+    assert calls == [{}, {"max_actions": 0}, {"max_seconds": 5.0, "max_actions": 3}]
+    refused = invoke("--max-actions", "-1")
+    assert refused.exit_code == 2 and "--max-actions" in unstyle(refused.output)
+
+
 def test_no_command_runs_up(monkeypatch: pytest.MonkeyPatch) -> None:
     called: list[bool] = []
     monkeypatch.setattr(cli, "up", lambda: called.append(True))

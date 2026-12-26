@@ -8,7 +8,7 @@ Do mode captures the screen and reads the OS accessibility tree. UI Automation s
 
 At or above `act_min_confidence`, localdive applies the safety policy and performs the chosen action. Below that threshold, it asks you before acting. Accessible element boxes supply target coordinates. Deixis locates a target from the screenshot when the accessibility tree has nothing usable. After an action, localdive checks for a screen change before the next decision.
 
-A language model writes answers, unquoted text to type and spoken status lines. It does not choose actions in the default decision loop. The loop stops on `done`, `fail`, the step limit, the time limit set by `max_seconds`, a stop event or three consecutive failures.
+A language model writes answers, unquoted text to type and spoken status lines. It does not choose actions in the default decision loop. The loop stops on `done`, `fail`, the step limit, the time limit set by `max_seconds`, the action limit set by `max_actions`, a stop event or three consecutive failures.
 
 Clear single-action and multi-step requests in English, Turkish, German, Spanish, French, Italian, Portuguese, Japanese, Simplified Chinese and Arabic (for example `افتح الإعدادات ثم انقر على المظهر`, `設定を開いて、外観をクリックして、ダークモードをオンにして` or `打开设置，然后点击隐私`) are parsed directly into desktop commands without a model call; ambiguous requests still fall through to the model. Traditional Chinese is not supported, though a request written the same way in both scripts, such as `按Enter` or `返回`, still parses. A short follow-up such as `a little more`, `noch mehr`, `再来一点` or `مرة أخرى` repeats the previous command without naming it again, within 30 seconds; any other request ends the memory.
 
@@ -98,6 +98,7 @@ The overlay must be running and able to draw on the target monitor.
 | `--show` | `do` | Use Show me mode |
 | `--max-steps N` | `do`, `run` | Override `max_steps` for this task only (1 to 200) |
 | `--max-seconds N` | `do`, `run` | Override `max_seconds` for this task only; `0` removes the time limit |
+| `--max-actions N` | `do`, `run` | Override `max_actions` for this task only; `0` removes the action limit |
 | `--app NAME` | `do`, `run` | Keep every step in the windows of one app, as in [Keep a task in one app](#keep-a-task-in-one-app) |
 | `--dry-run` | `do`, `point` | Plan and draw actions without sending input |
 | `--yolo` | `do`, `point` | Skip risky-action confirmation for this invocation |

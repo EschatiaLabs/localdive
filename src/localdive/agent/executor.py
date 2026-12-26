@@ -48,6 +48,7 @@ from localdive.agent.scene import (
     dirty_box,
     distance,
 )
+from localdive.agent.scope import ActionBudget
 from localdive.agent.targets import (
     BACK,
     CONTROLS,
@@ -104,6 +105,8 @@ _BROWSER = re.compile(
 _SWITCH = "the checkbox or switch for {}"
 _VALUE = "the value box for {}"
 _FIELD = "the text field for {}"
+#: Commands that change nothing on the computer, so no action budget counts them.
+_PASSIVE = {"point", "wait"}
 #: Shortcuts that work without a window.
 _GLOBAL_KEYS = {"win", "cmd", "alt", "mod", "print_screen"}
 _YES_NO = {
@@ -156,6 +159,7 @@ class Executor:
         cache: RadixCache | None = None,
         before_act: Callable[[Place | None], None] | None = None,
         a11y_actions: str = "auto",
+        budget: ActionBudget | None = None,
     ) -> None:
         self.stop = stop or KillSwitch()
         self.bus = bus or EventBus()
@@ -179,6 +183,7 @@ class Executor:
         self.launch = launch
         self.log_path = log_path
         self.before_act = before_act
+        self.budget = budget
         mode = a11y_actions.strip().lower()
         self._a11y_actions = mode if mode in {"auto", "always", "turbo", "off"} else "auto"
         self.step = 0
@@ -311,6 +316,9 @@ class Executor:
         self._asked_on, self._reasked = None, False
         self.report("planned")
         try:
+            if self.budget is not None and action not in _PASSIVE:
+                # Counted before the work, so an action that fails or restarts counts once.
+                self.budget.spend()
             result = self._uninterrupted(work)
         except StoppedError:
             self.report("failed", error="Task stopped")

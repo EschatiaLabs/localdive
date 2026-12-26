@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from localdive.agent.executor import Executor, StepResult
     from localdive.agent.loop import AgentLoop
     from localdive.agent.result import AgentResult
+    from localdive.agent.scope import ActionBudget
     from localdive.decide.log import DecisionLog
     from localdive.decide.types import Decider
     from localdive.interfaces import Shot
@@ -234,6 +235,8 @@ class Runtime:
 _runtime: Runtime | None = None
 _config: dict[str, Any] | None = None
 _risk_allowed: ContextVar[bool] = ContextVar("risk_allowed", default=False)
+# One task can use two executors, the one of the fixed commands and the one of the loop.
+_task_budget: ContextVar[ActionBudget | None] = ContextVar("task_budget", default=None)
 _task_confirmer: ContextVar[Callable[[str], bool] | None] = ContextVar(
     "task_confirmer",
     default=None,
@@ -395,7 +398,18 @@ def _executor(windows: WindowSource | None = None) -> Executor:
         log_path=_log_path(runtime),
         cache=runtime.radix_cache,
         a11y_actions=str(runtime.config.get("a11y_actions", "auto")),
+        budget=_task_budget.get(),
     )
+
+
+@contextmanager
+def _own_budget() -> Iterator[None]:
+    """Whatever budget the task sets inside the block ends with it."""
+    token = _task_budget.set(None)
+    try:
+        yield
+    finally:
+        _task_budget.reset(token)
 
 
 @contextmanager
@@ -696,11 +710,13 @@ def run_task(
     context: str = "",
     app: str | None = None,
     max_seconds: float | None = None,
+    max_actions: int | None = None,
 ) -> dict[str, Any]:
     """Finish a whole request. context is the conversation so far, kept apart from the request.
 
     app keeps every step inside the windows of that app. max_seconds defaults to the
-    configured max_seconds, where 0 means no time limit.
+    configured max_seconds, where 0 means no time limit. max_actions defaults to the
+    configured max_actions, where 0 means no limit, and also counts commands without a model.
     """
     try:
         runtime = _get_runtime()
@@ -710,7 +726,7 @@ def run_task(
     from localdive.agent.followup import follow_up, remember
     from localdive.agent.instant import carry_out
     from localdive.agent.result import failure
-    from localdive.agent.scope import ScopedWindows, scoped
+    from localdive.agent.scope import ActionBudget, ScopedWindows, scoped
     from localdive.report import logged_run
 
     app = (app or "").strip()
@@ -718,11 +734,15 @@ def run_task(
         logged_run(runtime.bus, goal, runtime.config, scope=app),
         _watch_takeover(runtime, mode),
         ledger.task(),
+        _own_budget(),
     ):
         try:
             _refuse_while_asking()
             if max_seconds is None:
                 max_seconds = float(runtime.config.get("max_seconds") or 0)
+            if max_actions is None:
+                max_actions = int(runtime.config.get("max_actions") or 0)
+            _task_budget.set(ActionBudget(max_actions))
             windows = scoped(runtime.windows, app)
             if isinstance(windows, ScopedWindows):
                 # Before any model starts: an app without a window ends the task at once.

@@ -93,6 +93,7 @@ stop = "escape escape"
 | `max_side` | Integer, `1280` | Longest screenshot side sent to a model, in pixels |
 | `max_steps` | Integer, `25` | Maximum agent steps for `localdive do`, and for MCP `run_task` when the client omits `max_steps` |
 | `max_seconds` | Number, `0` | Seconds a task may run. No step starts after that, and the task ends with the code `limit` (exit code `8`). `0` sets no time limit. Applies to `localdive do` and `localdive run` when `--max-seconds` is not given, and to MCP `run_task` when the client omits `max_seconds` |
+| `max_actions` | Integer, `0` | Actions a task may do: clicks, typing, key presses, scrolling, dragging, and opening, switching or closing a window. The next one is refused, and the task ends with the code `limit` (exit code `8`). An action that fails counts too, typing and then pressing Enter are two, and waiting and pointing are free. Unlike `max_steps`, it also counts commands that run without a model. `0` sets no limit. Applies to `localdive do` and `localdive run` when `--max-actions` is not given, and to MCP `run_task` when the client omits `max_actions` |
 | `cursor_speed` | Float, `0.2` | Seconds the mouse pointer takes to its target. `0` moves it at once |
 | `monitor` | Integer, `0` | Display used for screenshots and grounding. `0` follows the display under the cursor; `1` to `N` pins that display |
 | `takeover` | Boolean, `true` | Pause the task automatically when you move the mouse and resume once still |
