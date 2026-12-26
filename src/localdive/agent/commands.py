@@ -155,17 +155,19 @@ _ZH_SCRIPT = re.compile(r"[\u4e00-\u9fff]")
 _ZH_DOUBT = re.compile(r"[?？]|吗|呢|如果|要是|假如|除非|的话|万一|还是|或|要么|是否")
 # Without spaces a name can swallow the next step: "打开记事本输入你好", "点击确定关闭窗口".
 # A verb first or right before 按钮, 键, 框 or 栏 is part of the name: "退出登录", "保存按钮".
+# A step joined by 然后 goes on, so no name holds such a word: "关闭电脑然后重启".
 _ZH_BAD_NAME = (
     r"[，。！？；、]|(?:了|的|吗|呢|吧)$|^(?:某|一个|随便|任意)"
     r"|(?<=\S)(?:@click|@double|@right|@pick|按(?!钮)|敲|@type|@open|@goto|@switch|@close"
-    r"|@turn_on|@turn_off|@copy|@paste|@cut|@save|@scroll|等待|稍等"
+    r"|@turn_on|@turn_off|@copy|@paste|@cut|@save|@scroll|等待|稍等|然后|接着|之后|随后"
     r"|等(?=\d|[一二两三四五六七八九十]))(?!按钮|键|框|栏)"
 )
 # A clause holds at most this many connectors: one in "点击再来一局", a few in typed text such as
 # "你好，世界". More go to the model, which keeps a long "输入a、b、c…" from taking k² steps.
 _ZH_MOST = 8
-# 打开 and 关闭 also mean "turn on" and "turn off": "关闭蓝牙" is no window to close.
-_ZH_SETTING = re.compile(r"蓝牙|通知|模式|wi-?fi|声音|开关")
+# 打开 and 关闭 also mean "turn on" and "turn off": "关闭蓝牙" is no window to close, and
+# "退出登录" and "退出全屏" are no windows either.
+_ZH_SETTING = re.compile(r"蓝牙|通知|模式|wi-?fi|声音|开关|登录|全屏")
 _JA_BAD_NAME = re.compile(
     r"[、。！？を]|(?:です|ます|した|ている|てる|ない|ません|ですか|ますか|の)$"
     r"|(?:入力|クリック|タップ|スクロール|検索|選択|コピー|ペースト|貼り付け)して"

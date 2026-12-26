@@ -1133,6 +1133,11 @@ CHINESE_NONE = """
 点击确定等一下
 在搜索框中输入你好，世界，点击再来一局
 在搜索框中输入你好，世界，点击不再提醒
+打开设置然后
+打开设置接着
+关闭电脑然后重启
+退出登录
+退出全屏
 """
 
 TABLES = (ENGLISH, TURKISH, GERMAN, SPANISH, FRENCH, ITALIAN, PORTUGUESE, JAPANESE, CHINESE)
