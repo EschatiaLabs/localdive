@@ -71,6 +71,8 @@ app.add_typer(config_app, name="config")
 app.add_typer(autostart_app, name="autostart")
 benchmark_app = typer.Typer(help="Measure localdive latency.")
 app.add_typer(benchmark_app, name="benchmark")
+bench_app = typer.Typer(help="Checksummed benchmark records and tools.")
+app.add_typer(bench_app, name="bench")
 _INSTALL_URL = "https://github.com/EschatiaLabs/localdive#install"
 
 
@@ -1484,3 +1486,108 @@ def version() -> None:
 def main() -> None:
     use_safe_output()
     app(prog_name="localdive")
+
+
+@bench_app.command("verify")
+def bench_verify(
+    record: Annotated[Path, typer.Argument(help="Benchmark record JSON file.")],
+    expect: str | None = typer.Option(
+        None, "--expect", help="sha256 the author published. Fails if the record differs."
+    ),
+    jobset: Annotated[
+        Path | None,
+        typer.Option("--jobset", help="Job set directory or file. Checks the job ids and splits."),
+    ] = None,
+) -> None:
+    """Check a record's structure and checksum. The checksum is not a signature."""
+    from localdive.benchmark.jobs import JobSetError, load_jobset
+    from localdive.benchmark.records import RecordError, verify
+
+    try:
+        loaded_set = None if jobset is None else load_jobset(jobset)
+        data = verify(record, expect=expect, jobset=loaded_set)
+    except (RecordError, JobSetError) as exc:
+        typer.echo(f"FAILED: {exc}", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(f"OK: {record} sha256 {data['sha256']}")
+
+
+@bench_app.command("summarize")
+def bench_summarize(
+    records: Annotated[list[Path], typer.Argument(help="Benchmark record JSON files.")],
+    jobset: Annotated[
+        Path | None,
+        typer.Option("--jobset", help="Job set directory or file. Checks the job ids and splits."),
+    ] = None,
+    allow_mixed: bool = typer.Option(
+        False, "--allow-mixed", help="Add up records from different benchmark versions or sets."
+    ),
+) -> None:
+    """Print pass counts, false done claims and p50 and p90 timings of verified records."""
+    from localdive.benchmark.jobs import JobSetError, load_jobset
+    from localdive.benchmark.records import RecordError, summarize, verify
+
+    try:
+        loaded_set = None if jobset is None else load_jobset(jobset)
+        loaded = [verify(path, jobset=loaded_set) for path in records]
+        table = summarize(loaded, allow_mixed=allow_mixed)
+    except (RecordError, JobSetError) as exc:
+        typer.echo(f"FAILED: {exc}", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(table)
+    if loaded_set is None and any(record["jobs"] for record in loaded):
+        typer.echo("\nSplits are as each record states them. Pass --jobset to check them.")
+
+
+@bench_app.command("reaction")
+def bench_reaction(
+    variant: str = typer.Option("visual", "--variant", help="visual or spoken."),
+    trials: int = typer.Option(200, "--trials", min=1, help="Number of targets or commands."),
+    target_size: int = typer.Option(64, "--target-size", min=1, help="Target side in pixels."),
+    seed: int | None = typer.Option(None, "--seed", help="Seed for target positions."),
+    width: int = typer.Option(1000, "--width", min=100, help="Window width in pixels."),
+    height: int = typer.Option(700, "--height", min=100, help="Window height in pixels."),
+    gpu: str | None = typer.Option(None, "--gpu", help="GPU name, or none without a card."),
+    vram_gb: float | None = typer.Option(None, "--vram-gb", help="GPU memory in GiB."),
+    ram_gb: float | None = typer.Option(None, "--ram-gb", help="System memory in GiB."),
+    refresh_hz: float | None = typer.Option(None, "--refresh-hz", help="Display refresh rate."),
+    output: Annotated[Path, typer.Option("--output", "-o", help="Destination record JSON.")] = (
+        Path("reaction-benchmark.json")
+    ),
+) -> None:
+    """Time clicks on randomly placed targets and write a checksummed record."""
+    import random
+
+    from localdive.benchmark.reaction import ReactionError, run_reaction
+    from localdive.benchmark.records import RecordError, write_record
+
+    hardware: dict[str, Any] = {}
+    if gpu is not None:
+        hardware["gpu"] = None if gpu.lower() == "none" else gpu
+        found = None if gpu.lower() == "none" else adapter_memory_gb() or None
+        hardware["vram_gb"] = vram_gb if vram_gb is not None else found
+    for name, value in (("ram_gb", ram_gb), ("refresh_hz", refresh_hz)):
+        if value is not None:
+            hardware[name] = value
+    chosen = seed if seed is not None else random.SystemRandom().randrange(2**31)
+    try:
+        record = run_reaction(
+            variant=variant,
+            trials=trials,
+            target_size=target_size,
+            seed=chosen,
+            width=width,
+            height=height,
+            hardware=hardware,
+        )
+        write_record(output, record)
+    except (RecordError, ReactionError, ValueError, ImportError, OSError) as exc:
+        typer.echo(f"Could not run the reaction benchmark: {describe_error(exc)}", err=True)
+        if isinstance(exc, RecordError):
+            typer.echo(
+                "Pass the missing hardware fields with --gpu (use none without a graphics "
+                "card), --vram-gb, --ram-gb and --refresh-hz.",
+                err=True,
+            )
+        raise typer.Exit(1) from None
+    typer.echo(f"Seed {chosen}. Record written to {output}")
