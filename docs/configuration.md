@@ -107,6 +107,7 @@ The default action log is `actions.jsonl` below the `localdive` directory in the
 | Key | Type and default | Meaning |
 |---|---|---|
 | `listen.mode` | String, `always` | `always`, `push_to_talk` or `off` |
+| `listen.wake_word` | String, empty | Phrase that starts a sentence in always-listening mode, for example `"hey computer"`. Empty turns it off. See [voice](voice.md#wake-word) |
 | `listen.barge_in` | String, `auto` | `auto`, `always` or `off` interruption behavior during TTS |
 | `listen.partial_transcripts` | Boolean, `true` | Run interim STT while speech is active |
 | `listen.partial_interval` | Float, `0.6` | Minimum seconds between interim STT passes |

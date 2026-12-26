@@ -108,7 +108,7 @@ To see how long each stage of the last tasks took, run `localdive report`. Add `
 | Command | What it does |
 |---|---|
 | `localdive setup` | Names the profile for this computer and the missing models. Changes nothing |
-| `localdive setup --yes` | Downloads the missing models, saves the profile and runs the doctor |
+| `localdive setup --yes` | Downloads the missing models, saves the profile and runs the doctor. With `listen.wake_word` set it also downloads the speech models |
 | `localdive models list` | Lists the profiles and the models on your servers |
 | `localdive models pull balanced` | Downloads, selects and checks one profile |
 | `localdive models pull voice` | Downloads the speech models |

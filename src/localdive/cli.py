@@ -1041,6 +1041,11 @@ def _install(profile: str, *, whole: bool) -> None:
     saved = _attr("save_config")(chosen.config)
     typer.echo(f"Saved {profile} on {chosen.server.runtime} in {saved}")
     if whole:
+        from localdive.voice.setup import VoiceSetup
+
+        settings = _attr("load_config")()
+        if VoiceSetup(settings).wake_word:
+            _pull_voice(settings)
         _report(doctor_checks())
         return
     runtime = _attr("api").Runtime(_attr("load_config")())
