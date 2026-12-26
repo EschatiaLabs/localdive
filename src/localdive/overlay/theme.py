@@ -123,10 +123,15 @@ class Palette:
                 self.listening = QColor("#7CF0B8")
                 self.thinking = QColor("#A9C8FF")
                 self.acting = QColor("#FFD08A")
+                self.paused = QColor("#7CF0E0")
                 self.speaking = QColor("#E0C6FF")
                 self.error = QColor("#FF9E99")
                 self.accent = QColor("#8FB8FF")
                 self.ring = QColor("#FFD400")
+                self.takeover_bg = QColor("#000000")
+                self.takeover_bg_opaque = QColor("#000000")
+                self.takeover_border = QColor("#FFFFFF")
+                self.takeover_text = QColor("#FFFFFF")
             else:
                 self.panel = QColor("#FFFFFF")
                 self.panel_opaque = QColor("#FFFFFF")
@@ -146,10 +151,15 @@ class Palette:
                 self.listening = QColor("#00512E")
                 self.thinking = QColor("#123E7A")
                 self.acting = QColor("#5A3400")
+                self.paused = QColor("#00504A")
                 self.speaking = QColor("#3E1E66")
                 self.error = QColor("#7A0F08")
                 self.accent = QColor("#0B3D91")
                 self.ring = QColor("#5A3400")
+                self.takeover_bg = QColor("#FFFFFF")
+                self.takeover_bg_opaque = QColor("#FFFFFF")
+                self.takeover_border = QColor("#000000")
+                self.takeover_text = QColor("#000000")
 
     @classmethod
     def for_mode(cls, mode: str, high_contrast: bool = False) -> Palette:

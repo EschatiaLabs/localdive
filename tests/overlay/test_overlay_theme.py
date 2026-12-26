@@ -148,6 +148,8 @@ def test_high_contrast_palette_is_opaque_and_reaches_seven_to_one(dark: bool) ->
         palette.panel_opaque,
         palette.callout_bg,
         palette.field,
+        palette.takeover_bg,
+        palette.takeover_bg_opaque,
     )
     for surface in surfaces:
         assert surface.alpha() == 255, "high contrast panels must be opaque"
@@ -156,6 +158,8 @@ def test_high_contrast_palette_is_opaque_and_reaches_seven_to_one(dark: bool) ->
         assert _contrast(palette.text_dim, panel) >= 7
         for status in Status:
             assert _contrast(palette.for_status(status), panel) >= 7
+    assert _contrast(palette.takeover_text, palette.takeover_bg_opaque) >= 7
+    assert _contrast(palette.paused, palette.takeover_bg_opaque) >= 7
 
 
 def test_high_contrast_override_drives_the_system_palette() -> None:
