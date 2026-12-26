@@ -157,6 +157,26 @@ def _gear_icon(color: QColor, size: int = 18) -> QIcon:
     return icon
 
 
+def _stop_icon(color: QColor, size: int = 18) -> QIcon:
+    """Paint a crisp, HiDPI-aware rounded stop square for the stop button."""
+    icon = QIcon()
+    inset = size * 0.24
+    side = size - 2 * inset
+    corner = size * 0.10
+    for scale in (1, 2):
+        pixmap = QPixmap(size * scale, size * scale)
+        pixmap.fill(QColor(0, 0, 0, 0))
+        pixmap.setDevicePixelRatio(float(scale))
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(color))
+        painter.drawRoundedRect(inset, inset, side, side, corner, corner)
+        painter.end()
+        icon.addPixmap(pixmap)
+    return icon
+
+
 class GlassPanel(QWidget):
     """One rounded glass surface with a clear margin."""
 
@@ -926,6 +946,7 @@ class Pill(QWidget):
     text_submitted = Signal(str)
     text_edited = Signal()
     cancel_requested = Signal()
+    stop_requested = Signal()
     mic_muted_changed = Signal(bool)
     reply_voice_changed = Signal(bool)
     settings_requested = Signal()
@@ -1064,6 +1085,16 @@ class Pill(QWidget):
         self._voice.setToolTip(strings.text(self._locale, "reply_voice"))
         self._voice.clicked.connect(self._voice_clicked)
 
+        self._stop = QToolButton(self._bar)
+        self._stop.setObjectName("iconButton")
+        self._stop.setFixedSize(36, 36)
+        self._stop.setAccessibleName(strings.text(self._locale, "stop_task"))
+        self._stop.setToolTip(strings.text(self._locale, "stop_task"))
+        self._stop.setIconSize(QSize(18, 18))
+        self._stop.setIcon(_stop_icon(self._p.text))
+        self._stop.clicked.connect(self._stop_clicked)
+        self._stop.setVisible(False)
+
         self._settings = QToolButton(self._bar)
         self._settings.setObjectName("iconButton")
         self._settings.setFixedSize(36, 36)
@@ -1093,13 +1124,15 @@ class Pill(QWidget):
         bar_layout.addWidget(self._transcript, 1)
         bar_layout.addWidget(self._field, 2)
         bar_layout.addWidget(self._voice)
+        bar_layout.addWidget(self._stop)
         bar_layout.addWidget(self._settings)
         bar_layout.addWidget(self._close)
         self._bar_layout = bar_layout
 
         self.setTabOrder(self._mic, self._field)
         self.setTabOrder(self._field, self._voice)
-        self.setTabOrder(self._voice, self._settings)
+        self.setTabOrder(self._voice, self._stop)
+        self.setTabOrder(self._stop, self._settings)
         self.setTabOrder(self._settings, self._close)
 
     def set_session_state(
@@ -1115,6 +1148,8 @@ class Pill(QWidget):
         self._mic.setChecked(mic_muted)
         self._voice.setChecked(reply_voice)
         self._update_voice_icon()
+        # Keep a visible way to stop localdive while it works on a task.
+        self._stop.setVisible(bool(acting) or bool(speaking))
         if speaking:
             target = "speaking"
         elif acting:
@@ -1169,6 +1204,8 @@ class Pill(QWidget):
         )
         self._voice.setAccessibleName(strings.text(self._locale, "reply_voice"))
         self._voice.setToolTip(strings.text(self._locale, "reply_voice"))
+        self._stop.setAccessibleName(strings.text(self._locale, "stop_task"))
+        self._stop.setToolTip(strings.text(self._locale, "stop_task"))
         self._settings.setAccessibleName(strings.text(self._locale, "settings_models"))
         self._settings.setToolTip(strings.text(self._locale, "settings_title"))
         self._close.setAccessibleName(strings.text(self._locale, "close_localdive"))
@@ -1520,6 +1557,9 @@ class Pill(QWidget):
     def _voice_clicked(self, checked: bool) -> None:
         self._update_voice_icon()
         self.reply_voice_changed.emit(checked)
+
+    def _stop_clicked(self) -> None:
+        self.stop_requested.emit()
 
     def _update_voice_icon(self) -> None:
         icon = (

@@ -45,8 +45,9 @@ class Status(str, Enum):
 class Palette:
     """Semantic colours for one system appearance."""
 
-    def __init__(self, is_dark: bool = True) -> None:
+    def __init__(self, is_dark: bool = True, high_contrast: bool = False) -> None:
         self.is_dark = is_dark
+        self.high_contrast = high_contrast
         if is_dark:
             self.panel = QColor(20, 23, 29, 238)
             self.panel_opaque = QColor("#14171D")
@@ -100,24 +101,85 @@ class Palette:
             self.takeover_border = QColor(15, 118, 110, 155)
             self.takeover_text = QColor("#0D3B38")
 
+        if high_contrast:
+            # Windows contrast themes and macOS Increase contrast ask for opaque panels,
+            # solid borders and text that stays readable at 7:1 against every panel.
+            if is_dark:
+                self.panel = QColor("#000000")
+                self.panel_opaque = QColor("#000000")
+                self.panel_alt = QColor("#0A0A0A")
+                self.border = QColor("#FFFFFF")
+                self.border_strong = QColor("#FFFFFF")
+                self.text = QColor("#FFFFFF")
+                self.text_dim = QColor("#EDEDED")
+                self.control = QColor("#1F1F1F")
+                self.control_hover = QColor("#3A3A3A")
+                self.control_active = QColor("#FFD400")
+                self.control_text = QColor("#000000")
+                self.field = QColor("#000000")
+                self.shadow = QColor(0, 0, 0, 120)
+                self.callout_bg = QColor("#000000")
+                self.idle = QColor("#D6DBE2")
+                self.listening = QColor("#7CF0B8")
+                self.thinking = QColor("#A9C8FF")
+                self.acting = QColor("#FFD08A")
+                self.paused = QColor("#7CF0E0")
+                self.speaking = QColor("#E0C6FF")
+                self.error = QColor("#FF9E99")
+                self.accent = QColor("#8FB8FF")
+                self.ring = QColor("#FFD400")
+                self.takeover_bg = QColor("#000000")
+                self.takeover_bg_opaque = QColor("#000000")
+                self.takeover_border = QColor("#FFFFFF")
+                self.takeover_text = QColor("#FFFFFF")
+            else:
+                self.panel = QColor("#FFFFFF")
+                self.panel_opaque = QColor("#FFFFFF")
+                self.panel_alt = QColor("#FFFFFF")
+                self.border = QColor("#000000")
+                self.border_strong = QColor("#000000")
+                self.text = QColor("#000000")
+                self.text_dim = QColor("#1A1A1A")
+                self.control = QColor("#FFFFFF")
+                self.control_hover = QColor("#E6E6E6")
+                self.control_active = QColor("#000000")
+                self.control_text = QColor("#FFFFFF")
+                self.field = QColor("#FFFFFF")
+                self.shadow = QColor(0, 0, 0, 80)
+                self.callout_bg = QColor("#FFFFFF")
+                self.idle = QColor("#2B2B2B")
+                self.listening = QColor("#00512E")
+                self.thinking = QColor("#123E7A")
+                self.acting = QColor("#5A3400")
+                self.paused = QColor("#00504A")
+                self.speaking = QColor("#3E1E66")
+                self.error = QColor("#7A0F08")
+                self.accent = QColor("#0B3D91")
+                self.ring = QColor("#5A3400")
+                self.takeover_bg = QColor("#FFFFFF")
+                self.takeover_bg_opaque = QColor("#FFFFFF")
+                self.takeover_border = QColor("#000000")
+                self.takeover_text = QColor("#000000")
+
     @classmethod
-    def for_mode(cls, mode: str) -> Palette:
-        return cls(is_dark=mode.lower() == "dark")
+    def for_mode(cls, mode: str, high_contrast: bool = False) -> Palette:
+        return cls(is_dark=mode.lower() == "dark", high_contrast=high_contrast)
 
     @classmethod
     def system(cls) -> Palette:
+        contrast = high_contrast()
         app = QGuiApplication.instance()
         if app is None:
-            return cls(True)
+            return cls(True, contrast)
         try:
             scheme = app.styleHints().colorScheme()
             if scheme == Qt.ColorScheme.Light:
-                return cls(False)
+                return cls(False, contrast)
             if scheme == Qt.ColorScheme.Dark:
-                return cls(True)
+                return cls(True, contrast)
         except (AttributeError, RuntimeError):
             pass
-        return cls(app.palette().color(QPalette.ColorRole.Window).lightness() < 128)
+        return cls(app.palette().color(QPalette.ColorRole.Window).lightness() < 128, contrast)
 
     def for_status(self, status: Status) -> QColor:
         return {
@@ -177,6 +239,59 @@ def reduced_motion() -> bool:
     if _os_reduced is None:
         _os_reduced = _os_prefers_reduced_motion()
     return _os_reduced
+
+
+_high_contrast: bool | None = None
+_os_high_contrast: bool | None = None
+
+
+def set_high_contrast(value: bool | None) -> None:
+    """Override the detected contrast setting; None restores detection."""
+    global _high_contrast
+    _high_contrast = value
+
+
+def high_contrast() -> bool:
+    global _os_high_contrast
+    if _high_contrast is not None:
+        return _high_contrast
+    if _os_high_contrast is None:
+        _os_high_contrast = _os_prefers_high_contrast()
+    return _os_high_contrast
+
+
+def _os_prefers_high_contrast() -> bool:
+    if sys.platform == "darwin":
+        try:
+            from AppKit import NSWorkspace
+
+            return bool(NSWorkspace.sharedWorkspace().accessibilityDisplayShouldIncreaseContrast())
+        except Exception:
+            return False
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            class HIGHCONTRASTW(ctypes.Structure):
+                _fields_ = [
+                    ("cbSize", ctypes.c_uint),
+                    ("dwFlags", ctypes.c_uint),
+                    ("lpszDefaultScheme", ctypes.c_wchar_p),
+                ]
+
+            high_contrast_on = 0x00000001
+            settings = HIGHCONTRASTW()
+            settings.cbSize = ctypes.sizeof(HIGHCONTRASTW)
+            spi_get_high_contrast = 0x0042
+            if not ctypes.windll.user32.SystemParametersInfoW(
+                spi_get_high_contrast, settings.cbSize, ctypes.byref(settings), 0
+            ):
+                return False
+            return bool(settings.dwFlags & high_contrast_on)
+        except Exception:
+            return False
+    # Linux keeps the current palettes in this change.
+    return False
 
 
 def motion_duration() -> int:

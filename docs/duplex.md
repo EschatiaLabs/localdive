@@ -54,7 +54,7 @@ Run `localdive stop` to end the current instance. Instance commands use an authe
 
 ## Interruptions and corrections
 
-Speech can interrupt TTS while the microphone stays open. `barge_in = "auto"` applies a higher audio threshold during playback. `barge_in = "always"` interrupts on any VAD speech start. `barge_in = "off"` ignores speech during playback.
+Speech can interrupt TTS while the microphone stays open. `barge_in = "auto"` checks recognized speech for echo. During native macOS playback it also ignores very quiet speech onsets. `barge_in = "always"` interrupts on any VAD speech start. `barge_in = "off"` ignores speech during playback.
 
 The following complete utterances cancel the active task:
 
@@ -72,7 +72,7 @@ The actuator checks cancellation between actions. A blocking operating-system ca
 
 ## Echo handling
 
-localdive subtracts its own reply speech from the microphone signal with a partitioned frequency-domain echo filter (`src/localdive/voice/echo.py`) that covers a 0.4 second tail. Its quality has not been measured. During TTS playback it also raises the VAD gate in automatic mode and compares the final transcript with the sentence being spoken. A transcript with token overlap of 0.6 or more is treated as speaker echo and dropped.
+localdive uses [software echo cancellation or optional macOS voice processing](voice.md#interruption-and-echo-handling). In automatic mode, localdive compares partial and final transcripts with the reply and removes a matching prefix. With native macOS playback, a detected speech block must also reach −50 dBFS RMS to start a hands-free interruption. The listener keeps the preceding half-second of audio so the first word is preserved. Push-to-talk bypasses this level check.
 
 Use headphones for reliable hands-free interruption. Speakers, room acoustics and microphone placement can still cause false interruptions or missed speech.
 

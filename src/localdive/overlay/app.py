@@ -131,6 +131,7 @@ class TrayController(QObject):
         *,
         locale: str,
         show_bar: Callable[[], None],
+        stop_task: Callable[[], None],
         open_model_settings: Callable[[], None],
         set_mic_muted: Callable[[bool], None],
         set_reply_voice: Callable[[bool], None],
@@ -146,6 +147,8 @@ class TrayController(QObject):
         self.menu = QMenu()
         self.menu.setLayoutDirection(strings.layout_direction(self.locale))
         self.show_action = self.menu.addAction(strings.text(self.locale, "show_bar"))
+        self.stop_action = self.menu.addAction(strings.text(self.locale, "stop_task"))
+        self.stop_action.setEnabled(False)
         self.settings_action = self.menu.addAction(
             strings.text(self.locale, "settings_models")
         )
@@ -166,6 +169,7 @@ class TrayController(QObject):
         self.quit_action = self.menu.addAction(strings.text(self.locale, "quit"))
 
         self.show_action.triggered.connect(show_bar)
+        self.stop_action.triggered.connect(stop_task)
         self.settings_action.triggered.connect(open_model_settings)
         self.mute_action.triggered.connect(set_mic_muted)
         self.voice_action.triggered.connect(set_reply_voice)
@@ -202,9 +206,17 @@ class TrayController(QObject):
         self.menu.close()
         self.menu.deleteLater()
 
-    def sync(self, *, mic_muted: bool, reply_voice: bool) -> None:
+    def sync(
+        self,
+        *,
+        mic_muted: bool,
+        reply_voice: bool,
+        task_running: bool | None = None,
+    ) -> None:
         self.mute_action.setChecked(mic_muted)
         self.voice_action.setChecked(reply_voice)
+        if task_running is not None:
+            self.stop_action.setEnabled(task_running)
 
     def set_show_shortcut(self, shortcut: str) -> str:
         label = strings.text(self.locale, "show_localdive")
@@ -491,6 +503,7 @@ class OverlayApp(QObject):
             self.pill._p,
             locale=self.locale,
             show_bar=self.show_bar,
+            stop_task=self._stop_task,
             open_model_settings=self._open_model_settings,
             set_mic_muted=self._set_mic_muted,
             set_reply_voice=self._set_reply_voice,
@@ -572,6 +585,11 @@ class OverlayApp(QObject):
         self.pill.reply_voice_changed.connect(self._set_reply_voice)
         self.pill.confirm_answered.connect(self.session.answer_confirm)
         self.pill.close_requested.connect(self.hide_bar)
+        self.pill.stop_requested.connect(self.session.cancel)
+
+    def _stop_task(self) -> None:
+        """Stop the running task from the tray or menu bar."""
+        self._actions.post("cancel")
 
     def start(self) -> None:
         if self._started:
@@ -818,6 +836,8 @@ class OverlayApp(QObject):
             self.tray.sync(
                 mic_muted=self._session_state["mic_muted"],
                 reply_voice=self._session_state["reply_voice"],
+                task_running=self._session_state["acting"]
+                or self._session_state["speaking"],
             )
             if "paused" in data:
                 self._set_takeover(bool(data["paused"]))

@@ -30,6 +30,7 @@ _USER_FOLDERS = (
     ("localdive.config", "user_config_dir", "config", str),
     ("localdive.hotkeys", "user_data_dir", "data", str),
     ("localdive.report", "user_data_dir", "data", str),
+    ("localdive.safety.question", "user_runtime_dir", "runtime", str),
     ("localdive.session.instance", "user_state_path", "state", Path),
     ("localdive.voice.models", "user_cache_dir", "cache", str),
 )
