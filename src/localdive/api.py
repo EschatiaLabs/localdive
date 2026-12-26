@@ -613,13 +613,13 @@ def run_task(
             commands = follow_up(goal)
             if commands is None:
                 commands = parse(goal)
-            if commands:
-                remember(commands)
             result = (
                 carry_out(commands, _executor(windows), show=mode == "show")
                 if commands
                 else _loop(runtime, mode, windows).run(goal, mode, max_steps, context, max_seconds)
             )
+            if commands and result.ok:
+                remember(commands)
         except Exception as exc:
             # The loops report how they end. This one could not start.
             result = failure(exc)
