@@ -177,10 +177,14 @@ def test_voice_doctor_marks_default_microphone(monkeypatch: pytest.MonkeyPatch) 
     microphone = next(check for check in checks if check.name == "Microphone")
     assert "USB Mic (Core Audio)" in microphone.detail
     assert "Built-in Mic (Core Audio) [default]" in microphone.detail
+    assert measured == []
+    assert "EchoFilter" in next(c.detail for c in checks if c.name == "Echo cancellation")
+    list(cli._voice_checks({}, latency=True))
     assert measured == [1]
 
     measured.clear()
-    configured_checks = list(cli._voice_checks({"listen": {"input_device": "USB Mic"}}))
+    configured = {"listen": {"input_device": "USB Mic"}}
+    configured_checks = list(cli._voice_checks(configured, latency=True))
     latency_check = next(check for check in configured_checks if check.name == "Audio latency")
     assert measured == ["USB Mic"]
     assert "USB Mic" in latency_check.detail
@@ -263,7 +267,7 @@ def test_voice_doctor_detects_a_silent_capture(
         lambda: SimpleNamespace(rec=lambda *args, **kwargs: samples, wait=lambda: None),
     )
 
-    checks = list(cli._voice_checks({}))
+    checks = list(cli._voice_checks({}, latency=True))
 
     capture = next(check for check in checks if check.name == "Audio latency")
     assert capture.status == ("fix" if sample == 0 else "ok")
@@ -722,7 +726,7 @@ def test_point_supports_safety_flags_and_live_log(monkeypatch: pytest.MonkeyPatc
 
     def locate(what: str) -> dict[str, Any]:
         runtime.bus.emit("point", point=Point(4, 5), target=what, note="")
-        return {"ok": True, "x": 4, "y": 5}
+        return {"ok": True, "x": 4, "y": 5, "cached": True}
 
     monkeypatch.setattr(api, "locate", locate)
     result = CliRunner().invoke(
@@ -736,7 +740,7 @@ def test_point_supports_safety_flags_and_live_log(monkeypatch: pytest.MonkeyPatc
     assert captured["yolo"] is True
     assert "Locating Save" in result.stdout
     assert "Grounded Save at 4,5" in result.stdout
-    assert "Pointed at 4,5" in result.stdout
+    assert "Pointed at 4,5 (cached)" in result.stdout
 
 
 class FakeTemporaryOverlay:

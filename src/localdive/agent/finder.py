@@ -3,14 +3,16 @@
 A control is looked for by its exact name, then by the eyes, then by a close name.
 """
 
+import hashlib
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import partial
-from typing import Literal
+from typing import Any, Literal
 
 from localdive import ledger
-from localdive.a11y.types import Element, ElementSource
+from localdive.a11y.types import Element, ElementSource, Snapshot
+from localdive.agent.cache import RadixCache
 from localdive.agent.result import CommandFailed
 from localdive.agent.scene import (
     Box,
@@ -24,7 +26,6 @@ from localdive.agent.scene import (
     distance,
     holds,
     moving_area,
-    same_view,
 )
 from localdive.agent.targets import (
     CONTROLS,
@@ -88,6 +89,7 @@ class Finder:
         bus: EventBus,
         clear_ring: Callable[[], None],
         bar: Callable[[], Bar | None] = lambda: None,
+        cache: RadixCache | None = None,
     ) -> None:
         self.screen = ledger.timed_screen(screen)
         self.elements = elements
@@ -98,7 +100,8 @@ class Finder:
         self.clear_ring = clear_ring
         self.bar = bar
         self.capture: Callable[[], Shot] = screen.capture
-        self._last_seen: tuple[str, Scene, Spot] | None = None
+        self._seen = cache if cache is not None else RadixCache()
+        self._snapshot: tuple[tuple[Any, ...] | None, Snapshot] | None = None
         self.recent_change: Box | None = None
         self._recent_meta: tuple[int, tuple[int, int], tuple[int, int], int | None] | None = None
 
@@ -174,9 +177,22 @@ class Finder:
         if window is not None:
             # The title may be a new one by now.
             window = next((other for other in listed if other.id == window.id), window)
+        return Scene(window, listed, self.snapshot(window, shot), shot)
+
+    def snapshot(self, window: Window | None, shot: Shot | None = None) -> Snapshot:
+        """The controls of this window, reused only while its view is the same."""
+        view = (shot.monitor, shot.origin, shot.scale, _view_tag(shot)) if shot is not None else ()
+        key = (window.id, window.box, window.title, view) if window is not None else None
+        if self._snapshot is not None and self._snapshot[0] == key:
+            return self._snapshot[1]
         with ledger.span("a11y_read"):
             snapshot = self.elements.snapshot(window=window)
-        return Scene(window, listed, snapshot, shot)
+        self._snapshot = (key, snapshot)
+        return snapshot
+
+    def invalidate(self) -> None:
+        """Forget a snapshot; call before reading the screen after an action."""
+        self._snapshot = None
 
     def settle(self, scene: Scene) -> Scene:
         """The scene right before an action: hover colors are there, what moves alone is known.
@@ -297,15 +313,37 @@ class Finder:
                 return self._chosen(found, reading, target, scene)
         return None
 
+    def _seen_path(self, question: str, scene: Scene) -> tuple[str, ...]:
+        """The shared screen prefix and the branch for this target."""
+        window = scene.window
+        where = f"{window.id}:{window.title}:{window.box}" if window else "no-window"
+        shot = scene.shot
+        where = f"{where}@{shot.monitor}:{shot.origin}:{shot.scale}"
+        stack = ",".join(f"{other.id}:{other.box}" for other in scene.windows if not other.own)
+        tree = tuple(
+            (
+                element.id,
+                element.role,
+                element.name,
+                element.box,
+                element.value,
+                element.enabled,
+                element.checked,
+                element.selected,
+                element.expanded,
+            )
+            for element in scene.elements
+        )
+        tree_tag = hashlib.sha1(repr(tree).encode()).hexdigest()
+        return (where, stack, tree_tag, _view_tag(scene.shot), question)
+
     def seen(self, target: str, scene: Scene, wording: str = "{}") -> tuple[Spot | None, str]:
         """Ask the eyes. The second value is the title of another window where they saw it."""
         kind = split_kind(readings(target)[0].name)[1]
         question = target if kind else wording.format(target)
-        if self._last_seen is not None:
-            asked, before, spot = self._last_seen
-            # The same question about the same picture has the same answer.
-            if asked == question and same_view(before, scene):
-                return spot, ""
+        cached = self._seen.get(self._seen_path(question, scene))
+        if cached is not None:
+            return cached, ""
         focus = self._focus_for(scene)
         with ledger.span("ground"):
             if focus is not None and isinstance(self.eyes, (VLMLocator, EnsembleGrounder)):
@@ -323,7 +361,7 @@ class Finder:
             element = control_at(place, controls)
             name = element.name if element and element.name else short(target)
             spot = Spot(place, name, "eyes", element)
-            self._last_seen = question, scene, spot
+            self._seen.put(self._seen_path(question, scene), spot)
             return spot, ""
         self.bus.emit("point", point=replace(point, found=False), target=target, note=point.note)
         return None, title(top) if top and not top.own else ""
@@ -426,6 +464,12 @@ class Finder:
                 ax, ay = beside[0].center
                 return min(found, key=lambda e: 3 * abs(e.center[1] - ay) + abs(e.center[0] - ax))
         return None
+
+
+def _view_tag(shot: Shot) -> str:
+    image = shot.image.convert("RGB")
+    digest = hashlib.sha1(image.tobytes()).hexdigest()
+    return f"{image.width}x{image.height}:{digest}"
 
 
 def spot_of(element: Element) -> Spot:

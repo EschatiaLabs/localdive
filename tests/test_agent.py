@@ -191,6 +191,10 @@ class FakeExecutor:
         self.calls.append(command)
         return StepResult(True, f"Did {command.action}.", changed=True)
 
+    def click_on(self, target: str, button: str = "left", double: bool = False) -> StepResult:
+        self.calls.append(("click", target, button, double))
+        return StepResult(True, f"Clicked {target}.", changed=True)
+
 
 def test_three_step_task_uses_one_capture_per_step(tmp_path: Path) -> None:
     brain = FakeBrain(
@@ -411,6 +415,46 @@ def test_a_screen_that_keeps_changing_never_clicks_in_the_llm_path() -> None:
     assert len(overlay.prompts) == 2
 
 
+def test_a_screen_that_changes_while_the_eyes_look_after_a_yes_is_never_clicked() -> None:
+    """The grounder is a model call of seconds. The yes must hold after it, right before input."""
+    screen = ChangingScreen()
+
+    class SlowEyes(FakeGrounder):
+        def locate(self, shot: Shot, target: str, window: Window | None = None) -> Point:
+            screen.color = "black"
+            return super().locate(shot, target, window)
+
+    overlay = AskingOverlay([True], lambda number: None)
+    brain = FakeBrain([native("click", {"target": "Send"}), native("done", {"summary": "Sent"})])
+    loop, actuator, _ = make_loop(brain, overlay=overlay, screen=screen, grounder=SlowEyes())
+
+    result = loop.run("Click Send")
+
+    assert (result.ok, result.code) == (False, "unverified")
+    assert actuator.events == []
+
+
+class PlayingScreen(FakeScreen):
+    """A video in a corner of the window, 5 percent of it, with another frame each time."""
+
+    def capture(self, monitor: int | None = None) -> Shot:
+        self.captures += 1
+        image = Image.new("RGB", (100, 100), "white")
+        color = (40 + self.captures * 37 % 200, 0, 0)
+        image.paste(color, (70, 70, 90, 95))
+        return Shot(image, 1, (0, 0), 1.0)
+
+
+def test_a_video_in_the_window_does_not_take_the_yes_away_in_the_llm_path() -> None:
+    overlay = AskingOverlay([True], lambda number: None)
+    brain = FakeBrain([native("click", {"target": "Send"}), native("done", {"summary": "Sent"})])
+    loop, actuator, _ = make_loop(brain, overlay=overlay, screen=PlayingScreen())
+
+    assert loop.run("Click Send").ok
+    assert len(overlay.prompts) == 1
+    assert actuator.events == [("click", 10, 20, "left", False)]
+
+
 def test_stop_event_mid_task() -> None:
     brain = FakeBrain(
         [native("click", {"target": "OK"}), native("done", {"summary": "Late"})]
@@ -552,6 +596,38 @@ def test_show_me_registry_and_json_fallback() -> None:
     assert calls[0].arguments == {"target": "Save", "note": "Here"}
 
 
+def test_the_same_action_shares_a_fingerprint_across_shapes() -> None:
+    from localdive.agent.loop import _fingerprint
+
+    assert _fingerprint("click", {"target": "OK"}) == _fingerprint(
+        "click", {"target": " ok ", "button": "left", "double": False}
+    )
+    assert _fingerprint("type_text", {"text": "ha", "target": "Answer"}) == _fingerprint(
+        "type_text", {"text": "ha", "target": " answer ", "enter": False}
+    )
+    assert _fingerprint("type_text", {"text": "a  b"}) != _fingerprint(
+        "type_text", {"text": "a b"}
+    )
+    assert _fingerprint("type_text", {"text": "ha"}) != _fingerprint(
+        "type_text", {"text": "ha", "enter": True}
+    )
+    assert _fingerprint("point", {"target": "Save", "note": "one"}) == _fingerprint(
+        "point", {"target": "save", "note": "the same one"}
+    )
+    assert _fingerprint("click", {"target": "OK"}) != _fingerprint(
+        "click", {"target": "OK", "double": True}
+    )
+    assert _fingerprint("scroll", {"direction": "down"}) != _fingerprint(
+        "scroll", {"direction": "up"}
+    )
+    assert _fingerprint("type_text", {"text": "ha"}) != _fingerprint(
+        "type_text", {"text": "ho"}
+    )
+    assert _fingerprint("open", {"what": "/tmp/Report"}) != _fingerprint(
+        "open", {"what": "/tmp/report"}
+    )
+
+
 @pytest.mark.parametrize("native_tools", [False, True])
 def test_repeated_type_plan_requires_a_fresh_observation(native_tools: bool) -> None:
     actions = [
@@ -624,6 +700,27 @@ def test_a_repeated_executor_call_waits_and_looks_again() -> None:
     loop._sleep = waits.append
 
     result = loop.run("Type Ada into City")
+
+    assert result.ok
+    assert len(executor.calls) == 1
+    assert waits == [2.0]
+    assert screen.captures == 3
+
+
+def test_a_repeated_action_in_a_new_shape_waits_and_looks_again() -> None:
+    brain = FakeBrain(
+        [
+            native("click", {"target": "OK"}),
+            native("click", {"target": "  ok ", "button": "left", "double": False}),
+            native("done", {"summary": "Clicked OK"}),
+        ]
+    )
+    executor = FakeExecutor()
+    loop, _, screen = make_loop(brain, executor=executor)
+    waits: list[float] = []
+    loop._sleep = waits.append
+
+    result = loop.run("Click OK")
 
     assert result.ok
     assert len(executor.calls) == 1
@@ -785,3 +882,17 @@ def test_time_budget_stops_the_language_model_loop(monkeypatch: pytest.MonkeyPat
     assert (result.ok, result.code, result.steps) == (False, "limit", 3)
     assert result.summary == "Reached the 10-second limit"
     assert "max_seconds" in result.fix
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments"),
+    [
+        ("scroll", {"direction": "down", "amount": [5]}),
+        ("wait", {"seconds": {"value": 1}}),
+        ("press_keys", {"keys": 5}),
+    ],
+)
+def test_malformed_arguments_still_get_a_fingerprint(name: str, arguments: dict) -> None:
+    from localdive.agent.loop import _fingerprint
+
+    assert _fingerprint(name, arguments) in {_fingerprint(name, dict(arguments))}

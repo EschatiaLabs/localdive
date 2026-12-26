@@ -6,7 +6,7 @@ import json
 import re
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
@@ -30,10 +30,12 @@ from localdive.agent.result import (
 from localdive.agent.route import route
 from localdive.agent.scope import ScopedWindows
 from localdive.agent.targets import normal
+from localdive.decide.engine import MAX_OPTIONS
+from localdive.decide.log import DecisionLog
 from localdive.decide.types import UNKNOWN, Decider, Decision, FieldResult, Question
 from localdive.events import EventBus
 from localdive.interfaces import TTS, Actuator, Brain, Grounder, Overlay, Point, Screen, Shot
-from localdive.perception.change import moved_on, sign
+from localdive.perception.change import ScreenSignature, motion, moved_on, sign, target_box
 from localdive.perception.screen import capture_for, downscale
 from localdive.perception.windows import Window, WindowSource, make_windows
 from localdive.providers.openai_compat import vision_message
@@ -162,13 +164,14 @@ def build_options(
     text_to_type: str,
     *,
     eyes_available: bool = True,
+    allow_done: bool = True,
 ) -> list[ActionOption]:
     ranked = rank_elements(snapshot.elements, goal, text_to_type)
-    options = [_element_option(element, text_to_type) for element in ranked[:9]]
+    actions: list[ActionOption] = []
     relevant = sum(_relevance(element, goal, text_to_type) >= 0.45 for element in ranked)
     named = any(_named_in(element, goal, text_to_type) for element in ranked)
     if eyes_available and (relevant < 3 or not named or snapshot.source == "none"):
-        options.append(
+        actions.append(
             ActionOption(
                 "eyes",
                 "click what the vision model points to for the goal",
@@ -184,18 +187,21 @@ def build_options(
         and focused.role in _FIELD_ROLES
         and not _contains_text(focused, text_to_type)
     ):
-        options.append(ActionOption("type", f'type "{text_to_type}"', "type"))
-    options.extend(
+        actions.append(ActionOption("type", f'type "{text_to_type}"', "type"))
+    actions.extend(
         [
             ActionOption("enter", "press enter", "enter"),
             ActionOption("scroll_down", "scroll down", "scroll_down"),
             ActionOption("scroll_up", "scroll up", "scroll_up"),
             ActionOption("wait", "wait for the screen to update", "wait"),
-            ActionOption("done", "the goal is complete", "done"),
-            ActionOption("ask", "ask the user a question first", "ask"),
         ]
     )
-    return options
+    if allow_done:
+        actions.append(ActionOption("done", "the goal is complete", "done"))
+    actions.append(ActionOption("ask", "ask the user a question first", "ask"))
+
+    slots = MAX_OPTIONS - len(actions)
+    return [_element_option(element, text_to_type) for element in ranked[:slots]] + actions
 
 
 def _focused_state(snapshot: Snapshot) -> dict[str, object] | None:
@@ -256,6 +262,7 @@ class DecisionLoop:
         max_side: int = 1280,
         sleep: Callable[[float], None] = time.sleep,
         log_path: Path | None = None,
+        decision_log: DecisionLog | None = None,
         instructions: str = "",
         windows: WindowSource | None = None,
         executor: Executor | None = None,
@@ -267,7 +274,7 @@ class DecisionLoop:
         self.decider = decider
         self.elements = elements
         self.grounder = grounder
-        self.actuator = actuator
+        self.actuator = ledger.timed_actuator(actuator)
         self.brain = brain
         self.overlay = overlay
         self.confirm = confirm
@@ -280,11 +287,16 @@ class DecisionLoop:
         self.max_side = max_side
         self._sleep = sleep
         self._log_path = log_path
+        self._decision_log = decision_log
         self.instructions = instructions
         self.executor = executor
         self._context = ""
         self._history: list[str] = []
         self._eyes_available = True
+        # The screen a yes was given for, until the action it allowed is sent.
+        self._approval: ScreenSignature | None = None
+        if self.executor is not None:
+            self.executor.before_act = self._still_approved
         self._unchanged = 0
         self._max_seconds = 0.0
         self._deadline: float | None = None
@@ -331,6 +343,8 @@ class DecisionLoop:
     def _run_actions(self, goal: str, mode: str, max_steps: int) -> AgentResult:
         text_to_type = self._text_to_type(goal)
         for step in range(1, max_steps + 1):
+            # A yes holds for the step it was given in, never for a later one.
+            self._approval = None
             try:
                 proposed: Command | None = None
                 self.stop.wait()
@@ -348,9 +362,8 @@ class DecisionLoop:
                     goal,
                     text_to_type,
                     eyes_available=self._eyes_available,
+                    allow_done=self.executor is None or bool(self._history),
                 )
-                if self.executor is not None and not self._history:
-                    options = [option for option in options if option.kind != "done"]
                 state: dict[str, object] = {
                     "goal": goal,
                     "text_to_type": text_to_type,
@@ -377,6 +390,8 @@ class DecisionLoop:
                             image=model_image,
                         )
                     )
+                if self._decision_log is not None:
+                    self._decision_log.write("action", "choice", decision, step)
                 field = decision.fields["action"]
                 self._emit_decision("action", options, field, decision)
                 option = self._selected_option(options, field)
@@ -449,7 +464,10 @@ class DecisionLoop:
                     if mode == "do" and not self._authorized(option, snapshot, text_to_type, shot):
                         return self._end(declined(step))
                     self._emit_action("planned", option, step)
-                    summary = self._execute(option, goal, shot, text_to_type, mode)
+                    try:
+                        summary = self._execute(option, goal, shot, text_to_type, mode)
+                    finally:
+                        self._approval = None
                     self._emit_action("done", option, step)
                 self._history.append(summary)
                 after_shot = capture_for(
@@ -618,6 +636,8 @@ class DecisionLoop:
                 # The action was already proved. Recheck completion on the fresh screen after
                 # the person is done, without running the action a second time.
                 continue
+        if self._decision_log is not None:
+            self._decision_log.write("goal_complete", "noul", decision, step)
         field = decision.fields["goal_complete"]
         self.bus.emit(
             "decision",
@@ -650,6 +670,7 @@ class DecisionLoop:
                     self.decider,
                     self.bus,
                     can_answer=self.brain is not None,
+                    decision_log=self._decision_log,
                 )
             )
             # Routing can use up the time. Then no branch may start more model work.
@@ -765,7 +786,7 @@ class DecisionLoop:
         After a yes the screen is looked at again. When it is another one, the answer is dropped
         and the question comes once more. Another change after that ends the task.
         """
-        asked = sign(window or self.windows.target(), shot) if shot is not None else None
+        asked = self._signed(window or self.windows.target(), shot) if shot is not None else None
         for attempt in range(2):
             self.bus.emit("confirm_request", prompt=prompt, action=action, arguments={})
             # Only the wait on the person is timed here. The re-look below is a capture span.
@@ -780,8 +801,9 @@ class DecisionLoop:
             if not approved or asked is None:
                 return approved
             front = self._scoped_window() or self.windows.target()
-            now = sign(front, capture_for(self.screen, front))
+            now = self._signed(front, capture_for(self.screen, front))
             if not moved_on(asked, now):
+                self._approval = asked
                 return True
             self._log_dropped_approval(action, attempt)
             asked = now
@@ -804,6 +826,8 @@ class DecisionLoop:
         if self._log_path is None:
             return
         record = {
+            "v": ledger.SCHEMA_VERSION,
+            "kind": "action",
             "time": datetime.now(timezone.utc).isoformat(),
             "status": "approval_dropped",
             "action": action,
@@ -874,6 +898,7 @@ class DecisionLoop:
                 return "vision target not found"
             self._show(point, "Would click" if dry_run else "Click")
             if not dry_run:
+                self._still_approved((point.x, point.y))
                 self.actuator.click(point.x, point.y)
             return f"clicked vision target: {'previewed' if dry_run else 'screen checked'}"
         element = option.element
@@ -881,10 +906,13 @@ class DecisionLoop:
             point = Point(*element.center, box=element.box)
             self._show(point, "Would click" if dry_run else "Click")
             if not dry_run:
+                self._still_approved(element.center)
                 self.actuator.click(*element.center)
             if option.kind == "type_element" and not dry_run:
                 self.actuator.type_text(text_to_type)
             return f"{option.text}: {'previewed' if dry_run else 'screen checked'}"
+        if not dry_run:
+            self._still_approved()
         if option.kind == "type" and not dry_run:
             self.actuator.type_text(text_to_type)
         elif option.kind == "enter" and not dry_run:
@@ -894,6 +922,26 @@ class DecisionLoop:
         elif option.kind == "wait" and not dry_run:
             self._sleep(0.5)
         return f"{option.text}: {'previewed' if dry_run else 'screen checked'}"
+
+    def _signed(self, window: Window | None, shot: Shot) -> ScreenSignature:
+        """The screen at a question, with the part of the window that moves on its own."""
+        box = window.box if window is not None else None
+        moving = motion(lambda: capture_for(self.screen, window), shot, box)
+        return sign(window, shot, moving=moving)
+
+    def _still_approved(self, place: tuple[int, int] | None = None) -> None:
+        """Look again after the last model call and right before the input a yes allowed."""
+        if self._approval is None:
+            return
+        asked = replace(self._approval, target=target_box(place, None))
+        front = self._scoped_window() or self.windows.target()
+        if moved_on(asked, sign(front, capture_for(self.screen, front), place=place)):
+            raise CommandFailed(
+                "The screen changed after the yes, so nothing was done.",
+                "unverified",
+                "A yes only counts for the screen it was given for.",
+                "Try again when the window stays as it is.",
+            )
 
     def _execute_show(self, option: ActionOption, goal: str, shot: Shot) -> str:
         if option.kind == "eyes":
@@ -959,6 +1007,8 @@ class DecisionLoop:
         if "text" in logged:
             logged["text"] = "[text omitted]"
         record = {
+            "v": ledger.SCHEMA_VERSION,
+            "kind": "action",
             "time": datetime.now(timezone.utc).isoformat(),
             "status": status,
             "action": action,
