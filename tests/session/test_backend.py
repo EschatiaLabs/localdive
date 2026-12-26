@@ -320,6 +320,7 @@ def test_pointer_combines_note_and_target_and_attaches_decision_and_thought_deta
         emit("point", point=Point(10, 10), target="Done", note="")
         return {"ok": True, "summary": "Finished"}
 
+    # Default (show_thoughts=False): plan and decision details appear, raw thoughts do not.
     monkeypatch.setattr(api, "run_task", run_task)
     _, events = run(LocalBackend(runtime))
     pointers = [data for kind, data in events if kind == "pointer"]
@@ -330,11 +331,17 @@ def test_pointer_combines_note_and_target_and_attaches_decision_and_thought_deta
             "label": "Click: Performance",
             "detail": 'click tab "Performance" (84%)',
         },
-        {
-            "x": 300,
-            "y": 20,
-            "label": 'Click "Close"',
-            "detail": "Looking for the Close button in the corner.",
-        },
+        {"x": 300, "y": 20, "label": 'Click "Close"'},
         {"x": 10, "y": 10, "label": "Done"},
     ]
+
+    # Opt-in show_thoughts=True surfaces model thoughts alongside decisions.
+    runtime.config["show_thoughts"] = True
+    _, opt_in_events = run(LocalBackend(runtime))
+    opt_in_pointers = [data for kind, data in opt_in_events if kind == "pointer"]
+    assert opt_in_pointers[1] == {
+        "x": 300,
+        "y": 20,
+        "label": 'Click "Close"',
+        "detail": "Looking for the Close button in the corner.",
+    }

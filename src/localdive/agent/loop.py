@@ -68,9 +68,22 @@ _EXECUTOR_TOOLS = {
 
 _THOUGHT_CLIP = 120
 _THINK_TAG = re.compile(r"<think>(.*?)</think>", re.DOTALL | re.IGNORECASE)
+_STRAY_THINK_TAG = re.compile(r"</?think>", re.IGNORECASE)
+_CARD_NUMBER = re.compile(r"(?<!\d)(?:\d[ -]?){13,19}(?!\d)")
+_SENSITIVE_THOUGHT = re.compile(
+    r"\b(?:password|passcode|passphrase|credit\s*card|card\s*number|"
+    r"cvv|cvc|ssn|pin\s*code|secret|api[ _-]?key)\b",
+    re.IGNORECASE,
+)
+_QUOTED_TEXT = re.compile(r"""["']([^"']{2,})["']""")
 
 
-def _extract_thought(content: str | None, calls: Sequence[Any]) -> str:
+def _extract_thought(
+    content: str | None,
+    calls: Sequence[Any],
+    *,
+    sensitive: Sequence[str] = (),
+) -> str:
     """Pull one concise, safe reasoning line from a model reply accompanying tool calls."""
     if not content:
         return ""
@@ -78,7 +91,8 @@ def _extract_thought(content: str | None, calls: Sequence[Any]) -> str:
     if not raw:
         return ""
     matches = _THINK_TAG.findall(raw)
-    candidate = matches[-1].strip() if matches else _THINK_TAG.sub("", raw).strip()
+    # Also handle unclosed <think> tags without ever surfacing raw tag markers.
+    candidate = matches[-1].strip() if matches else _STRAY_THINK_TAG.sub("", raw).strip()
     if not candidate or candidate[0] in "{[":
         return ""
     # Prefer the final non-empty line/sentence of a multi-line thought.
@@ -86,11 +100,18 @@ def _extract_thought(content: str | None, calls: Sequence[Any]) -> str:
     text = " ".join(lines[-1].split()) if lines else ""
     if not text or text[0] in "{[":
         return ""
-    # Never surface typed user text (passwords, secrets) in callouts or logs.
+    if _CARD_NUMBER.search(text) or _SENSITIVE_THOUGHT.search(text):
+        return ""
+    lowered = text.casefold()
+    # Never surface typed user text or known sensitive strings (case-insensitive).
     for call in calls:
         args = getattr(call, "arguments", None) or {}
         typed = str(args.get("text") or "").strip()
-        if typed and typed in text:
+        if typed and typed.casefold() in lowered:
+            return ""
+    for item in sensitive:
+        cleaned = str(item).strip()
+        if cleaned and cleaned.casefold() in lowered:
             return ""
     if len(text) <= _THOUGHT_CLIP:
         return text
@@ -348,6 +369,10 @@ class AgentLoop:
                 # Nothing was done yet, so the task ends before its first action.
                 return self._end(failure(exc))
 
+        sensitive_values: list[str] = [m.strip() for m in _QUOTED_TEXT.findall(goal) if m.strip()]
+        for attempt in prior_attempts or ():
+            if attempt.text:
+                sensitive_values.append(attempt.text)
         for step in range(1, max_steps + 1):
             try:
                 self.stop.wait()
@@ -409,7 +434,14 @@ class AgentLoop:
                             )
                         )
                     calls = reply_calls(reply)
-                    thought = _extract_thought(getattr(reply, "content", None), calls)
+                    for call in calls:
+                        args = getattr(call, "arguments", None) or {}
+                        typed = str(args.get("text") or "").strip()
+                        if typed:
+                            sensitive_values.append(typed)
+                    thought = _extract_thought(
+                        getattr(reply, "content", None), calls, sensitive=sensitive_values
+                    )
                     if thought:
                         self.bus.emit("thought", text=thought, step=step)
                     if self.lookahead > 1 and self.executor is not None and len(calls) > 1:

@@ -1169,14 +1169,40 @@ def test_extract_thought_parses_reasoning_skips_json_and_protects_typed_text() -
         )
         == "Click the Close button now."
     )
+    # Unclosed <think> tags must never surface raw tag markers.
+    assert _extract_thought("<think>Click the Save button now.", click_call) == (
+        "Click the Save button now."
+    )
     assert (
         _extract_thought("Searching for the Performance tab.", click_call)
         == "Searching for the Performance tab."
     )
     assert _extract_thought('{"action": "click", "target": "Close"}', click_call) == ""
 
+    # Private text cases must be filtered out even on click calls or with different casing.
+    assert (
+        _extract_thought(
+            "I will click the Password field first, then type hunter2.", click_call
+        )
+        == ""
+    )
+    assert (
+        _extract_thought(
+            "The user's card is 4111 1111 1111 1111, I click Card number", click_call
+        )
+        == ""
+    )
     secret_call = [ToolCall("type_text", {"target": "Password", "text": "hunter2"})]
     assert _extract_thought("<think>Now typing hunter2 into Password</think>", secret_call) == ""
+    assert _extract_thought("I will type HUNTER2 now", secret_call) == ""
+    assert (
+        _extract_thought(
+            "Next I will enter MyPrivateCode into the box.",
+            click_call,
+            sensitive=["myprivatecode"],
+        )
+        == ""
+    )
 
     thoughts: list[str] = []
     bus = EventBus()

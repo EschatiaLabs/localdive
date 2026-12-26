@@ -50,6 +50,8 @@ _DEFAULTS: dict[str, Any] = {
     # Time every stage of a task and write the spans to the action log.
     "ledger": True,
     "allow_risky": False,
+    # Show model thoughts next to the pointer. Off by default: thoughts may repeat private text.
+    "show_thoughts": False,
     # Keep a line per finished task and remind a local language model of the last ones.
     "task_history": False,
     # Empty: the language of the system.

@@ -135,11 +135,11 @@ class LocalBackend:
                 failed = {} if ok else {"error": error or status}
                 emit("result", {"id": running.pop(key), "ok": ok, **failed})
 
+        show_thoughts = bool(self.runtime.config.get("show_thoughts", False))
         unsubscribers = [
             bus.on("step", on_step),
             bus.on("plan", on_plan),
             bus.on("decision", on_decision),
-            bus.on("thought", on_thought),
             bus.on("point", on_point),
             bus.on("action", on_action),
             bus.on("say", lambda text, **_: emit("say", {"text": text})),
@@ -148,6 +148,8 @@ class LocalBackend:
                 lambda active=False, **_: emit("takeover", {"active": bool(active)}),
             ),
         ]
+        if show_thoughts:
+            unsubscribers.append(bus.on("thought", on_thought))
 
         def task() -> dict[str, Any]:
             return api.run_task(

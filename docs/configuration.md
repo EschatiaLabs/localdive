@@ -100,6 +100,7 @@ stop = "escape escape"
 | `a11y_actions` | String, `"auto"` | Direct accessibility control execution (`AT-SPI2` `DoAction`, `EditableText`, `Value` on Linux, always gated by pre-send visual occlusion checks, `SafetyPolicy` and post-action verification): `"auto"` (prefer on Wayland and fall back when pointer/keyboard input fails), `"always"` (try direct accessibility actions first everywhere with standard settle/proof waits and pointer/keyboard fallback), `"turbo"` (hybrid fast path: skip pointer glide and hover-settle on direct accessibility actions with immediate verification and automatic pointer/keyboard fallback for unsupported controls), or `"off"` |
 | `dry_run` | Boolean, `false` | Plan actions without sending mouse or keyboard input |
 | `allow_risky` | Boolean, `false` | Allow actions that would otherwise need confirmation |
+| `show_thoughts` | Boolean, `false` | Also show the language model's own reasoning line next to the pointer ring (by default only the plan step or decision is shown, which omits typed text). Off by default because model thoughts can repeat private text from requests or the screen |
 | `yolo` | Boolean, unset | Additional risk override used by the CLI and policy |
 | `action_log` | String, platform data path | Overrides the JSONL action log location |
 | `task_history` | Boolean, `false` | Keep a line per finished task and send the last three to a language model on this machine. See [task history](safety.md#task-history) |
