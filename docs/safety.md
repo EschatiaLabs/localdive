@@ -70,6 +70,8 @@ localdive mcp --allow-risky
 
 The persistent `allow_risky = true` config key and the `yolo` override reach the same policy boundary. Use these settings only when you accept the consequences of every action in the task.
 
+One boundary stays even with the override: actions that move money or touch credentials — paying buttons, password or payment fields, and card numbers — always ask for a yes first.
+
 MCP without an overlay asks through client elicitation. A client without elicitation support receives a refusal for risky actions unless the server was started with `--allow-risky`.
 
 ## Stop controls

@@ -148,13 +148,20 @@ ECHO_SHARE = 0.6
 def _tokens(text: str) -> Iterator[tuple[str, int, int]]:
     """Words with their place in the text. Characters stand alone where a script has no spaces."""
     word, start = "", 0
-    for index, char in enumerate(text + " "):
+    chars = enumerate(text + " ")
+    for index, char in chars:
         alone = _has_no_spaces(char)
         if word and (alone or unicodedata.category(char)[0] not in "LNM"):
             yield _plain(word), start, index
             word = ""
         if alone:
-            yield _plain(char), index, index + 1
+            # Keep decomposed kana together without shifting offsets used by without_echo.
+            end = index + 1
+            if 0x3040 <= ord(char) <= 0x30FF and text.startswith(("\u3099", "\u309a"), end):
+                _, mark = next(chars)
+                char += mark
+                end += 1
+            yield _plain(char), index, end
         elif unicodedata.category(char)[0] in "LNM":
             start = index if not word else start
             word += char

@@ -31,7 +31,7 @@ from localdive.voice.commands import (
     yes_or_no,
 )
 from localdive.voice.models import format_size
-from localdive.voice.setup import Part, VoiceSetup, microphone_unavailable
+from localdive.voice.setup import Part, VoiceSetup, microphone_silent, microphone_unavailable
 
 LISTEN_MODES = {"always", "push_to_talk", "off"}
 BARGE_IN_MODES = {"auto", "always", "off"}
@@ -194,6 +194,7 @@ class DuplexSession:
         self._speaker: Any = None
         self._muted = False
         self._microphone_lost = False
+        self._silent_mic = False
         self._key_down = False
         self._level_at = 0.0
         self._speech: _Speech | None = None
@@ -210,6 +211,11 @@ class DuplexSession:
         self._silent_since = 0.0
 
     # Called from any thread.
+
+    @property
+    def silent_mic(self) -> bool:
+        """Whether the active microphone is currently flagged as delivering digital silence."""
+        return self._silent_mic
 
     def start(self) -> None:
         if self._thread is not None:
@@ -420,6 +426,7 @@ class DuplexSession:
     def _mute(self, muted: bool) -> None:
         self._muted = muted
         self._speech = None
+        self._set_silent_mic(False)
         if self._listener is not None:
             self._listener.mute(muted)
         self._start_voice()
@@ -447,14 +454,25 @@ class DuplexSession:
 
     # What the microphone hears.
 
+    def _set_silent_mic(self, silent: bool) -> None:
+        if silent == self._silent_mic:
+            return
+        self._silent_mic = silent
+        self._publish("mic.silent", silent=silent)
+        if silent:
+            self._notice(microphone_silent(), "microphone_silent")
+
     def _heard(self, kind: str, value: Any) -> None:
         if kind == "microphone":
             self._microphone_lost = bool(value)
             if value:
                 self._speech = None
+                self._set_silent_mic(False)
                 self._notice(microphone_unavailable(value), "microphone")
             self._publish_state()
             self._speak_next()
+        elif kind == "mic.silent":
+            self._set_silent_mic(bool(value) and not self._muted)
         elif self._muted:
             return
         elif kind == "level":

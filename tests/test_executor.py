@@ -10,13 +10,13 @@ from typing import Any
 
 import pytest
 
-from fake_desktop import Clock, Control, Desktop, Pane
+from fake_desktop import Clock, Control, Desktop, Monitor, Pane
 from localdive.a11y.types import Element, Snapshot
 from localdive.agent.commands import Command, parse
 from localdive.agent.executor import _FIELD, _SWITCH, _VALUE, Executor, StepResult
 from localdive.agent.instant import carry_out
 from localdive.agent.result import AgentResult, ConfirmationUnavailable
-from localdive.interfaces import BrainReply, ModelError, Point
+from localdive.interfaces import Bar, BrainReply, ModelError, Point
 from localdive.safety.killswitch import KillSwitch, StoppedError
 from localdive.safety.policy import SafetyPolicy
 
@@ -103,8 +103,8 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
 
 @pytest.fixture
 def bench(clock: Clock, tmp_path: Path) -> Callable[..., Bench]:
-    def make(*panes: Pane, tree: bool = True) -> Bench:
-        return Bench(Desktop(*panes, tree=tree), clock, tmp_path)
+    def make(*panes: Pane, tree: bool = True, **options: Any) -> Bench:
+        return Bench(Desktop(*panes, tree=tree, **options), clock, tmp_path)
 
     return make
 
@@ -189,6 +189,45 @@ def test_back_goes_back_once(bench: Any, tree: bool) -> None:
 
     assert desk.say("Click the Back button").ok
     assert pane.done == ["page settings"]
+
+
+# Monitors, scaling and macOS keys
+
+
+def test_a_click_on_a_monitor_left_of_the_primary(bench: Any) -> None:
+    pane = Pane(1, "Practice App", (-700, 40, 500, 400), app="Practice")
+    pane.button("Launch", lambda: setattr(pane, "typed", "launched"))
+    desk = bench(pane, monitors=[Monitor(), Monitor(origin=(-800, 0))])
+    result = desk.say("Click the Launch button")
+    assert (result.ok, result.code, result.summary) == (True, "done", "Clicked Launch.")
+    assert pane.typed == "launched"
+    assert desk.desktop.input() == [("left", "Launch")]
+    assert desk.desktop.pointer == (-610, 88)
+
+
+def test_a_click_at_double_scale_is_seen_in_the_changed_picture(bench: Any) -> None:
+    pane = practice("appearance")
+    desk = bench(pane, tree=False, monitors=[Monitor(scale=2.0)])
+    desk.brain = Seer("no", "yes")
+    result = desk.say("Turn on dark mode")
+    assert (result.ok, result.summary) == (True, "dark mode is on now.")
+    assert pane.controls[1].checked is True
+    assert desk.desktop.presses("Dark mode") == 1
+    assert len(desk.brain.questions) == 2
+    shot = desk.desktop.capture()
+    assert (shot.image.size, shot.origin, shot.scale) == ((1600, 1200), (0, 0), 2.0)
+    assert shot.image.getpixel((300, 310)) == (128, 192, 128)
+
+
+def test_going_back_on_macos_presses_command_bracket(bench: Any) -> None:
+    pane = Pane(1, "Practice App", app="Practice")
+    pane.button("Settings")
+    pane.on_key = lambda keys: setattr(pane, "typed", "home") if keys == ("cmd", "[") else None
+    desk = bench(pane, platform="darwin")
+    result = desk.executor().run(Command("goto", "back"))
+    assert (result.ok, result.summary) == (True, "Went back.")
+    assert desk.desktop.input() == [("keys", "cmd", "[")]
+    assert pane.typed == "home"
 
 
 @pytest.mark.parametrize("tree", [True, False])
@@ -1217,6 +1256,39 @@ def test_text_that_does_not_arrive_is_no_success(bench: Any) -> None:
     assert (result.ok, result.code) == (False, "unverified")
 
 
+def test_text_cut_off_before_the_caret_is_no_success(bench: Any) -> None:
+    pane = form()
+    pane.focused = pane.controls[0]
+    desk = bench(pane)
+    desk.desktop.type_text = lambda text: setattr(pane.focused, "value", text[:10])
+
+    result = desk.say('Type "Ada Lovelace"')
+
+    assert (result.ok, result.code) == (False, "unverified")
+
+
+def test_whole_text_at_the_caret_is_a_success(bench: Any) -> None:
+    pane = form()
+    pane.focused = pane.controls[1]
+    desk = bench(pane)
+
+    result = desk.say('Type "Ada Lovelace"')
+
+    assert result.ok
+    assert pane.controls[1].value == "Ada Lovelace"
+
+
+def test_text_stays_trusted_when_the_focused_control_has_nothing_to_read(bench: Any) -> None:
+    pane = Pane(1, "Terminal")
+    pane.controls.append(Control("text", "buffer", (0, 0, 200, 300)))
+    pane.focused = pane.controls[0]
+    desk = bench(pane)
+
+    result = desk.say('Type "ls"')
+
+    assert result.ok
+
+
 def test_silent_field_update_is_accepted_from_a_fresh_read(bench: Any) -> None:
     pane = form()
     desk = bench(pane)
@@ -1852,3 +1924,31 @@ def test_clicking_at_a_bare_coordinate_asks_first(bench: Any) -> None:
     assert desk.questions == [
         'Click "200,150" in Downloads? This clicks a place localdive could not identify.'
     ]
+
+
+@pytest.mark.parametrize(
+    ("window", "part", "clicked"),
+    [
+        ((0, 0, 800, 640), (0, 560, 800, 80), True),
+        ((0, 0, 800, 640), (0, 0, 800, 640), False),
+        # Another window of localdive, such as its settings, takes the click.
+        ((500, 500, 300, 100), (500, 500, 300, 100), False),
+    ],
+    ids=["see-through part", "visible part", "other window"],
+)
+def test_the_bar_blocks_only_the_clicks_it_takes(
+    bench: Any, window: Any, part: Any, clicked: bool
+) -> None:
+    pane = practice("settings")
+    desk = bench(pane)
+    executor = desk.executor()
+    executor.finder.bar = lambda: Bar(window, (part,))
+    scene = executor.finder.look()
+    spot = executor.finder.named("Back", scene)
+    desk.desktop.panes.insert(0, Pane(9, "localdive", (0, 0, 800, 640), own=True))
+    desk.desktop.raise_ = lambda pane: None
+
+    if clicked:
+        assert executor.finder.window_at(spot.place).title == pane.title
+    else:
+        assert executor.finder.window_at(spot.place).title == "localdive"

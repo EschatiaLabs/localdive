@@ -1193,3 +1193,33 @@ def test_input_that_was_already_on_its_way_stops_at_the_next_press_once_a_questi
     assert keys.events == [("key_down", "ctrl"), ("key_up", "ctrl")]
     actuator.press_keys(["enter"])
     assert keys.events[-2:] == [("key_down", "enter"), ("key_up", "enter")]
+def test_task_replays_provider_replies_on_mock_desktop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from localdive.decide import make_decider
+    from localdive.providers import make_brain
+    from model_http_fixture import ReplayFixture
+
+    settings = {"runtime": "ollama", "model": "test:1b", "base_url": "http://synthetic.invalid"}
+    cassette = Path(__file__).parent / "fixtures" / "decide" / "mock_desktop_http_replay.json"
+    transport = ReplayFixture(cassette.read_text(encoding="utf-8"), compare_png_pixels=True)
+    desk = desktop_runtime(tmp_path, monkeypatch)
+    runtime = api._get_runtime()
+    runtime._brain = make_brain(settings, transport=transport)
+    runtime._decider = make_decider(settings, transport=transport)
+
+    result = api.run_task("Finish the current operation")
+
+    # Only the visual reply needs a stable screenshot. Keep the desktop click above intact.
+    def fixed_capture(monitor=None):
+        return Shot(Image.new("RGB", (800, 600), "#204060"), 1, (0, 0), 1.0)
+
+    monkeypatch.setattr(desk, "capture", fixed_capture)
+    answered = api.run_task("What is open?", mode="auto")
+
+    assert result["ok"], result
+    assert result["summary"] == "Clicked OK."
+    assert desk.presses("OK") == 1
+    assert answered["summary"] == "A short reply"
+    assert desk.presses("Send") == 0
+    transport.verify_consumed()
