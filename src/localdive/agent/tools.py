@@ -70,6 +70,18 @@ TOOLS = [
         ["from_target", "to_target"],
     ),
     _schema(
+        "drag_between",
+        "Drag between two points on the screenshot. Coordinates run from 0 to 1000 from "
+        "the screenshot's left and top edges. Both points must be inside the active window.",
+        {
+            "from_x": {"type": "integer", "minimum": 0, "maximum": 1000},
+            "from_y": {"type": "integer", "minimum": 0, "maximum": 1000},
+            "to_x": {"type": "integer", "minimum": 0, "maximum": 1000},
+            "to_y": {"type": "integer", "minimum": 0, "maximum": 1000},
+        },
+        ["from_x", "from_y", "to_x", "to_y"],
+    ),
+    _schema(
         "open",
         "Open an app, URL or local path.",
         {"what": {"type": "string"}},

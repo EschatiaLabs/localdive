@@ -1,4 +1,4 @@
-"""The words of the instant commands in eight languages.
+"""The words of the instant commands in ten languages.
 
 Every value is a regular expression for text without accents in lower case, because commands.fold
 prepares the request like that. commands.py puts the words into its sentence patterns.
@@ -1319,7 +1319,125 @@ JAPANESE_TE = (
     "|待って|探して|見せて|教えて|指して|消して|入れて|貼り付けて|切り取って"
 )
 
+# Simplified Chinese puts the verb first like English, but writes no spaces between words.
+CHINESE = {
+    "the": "(?!)",
+    "please": r"请|麻烦你?|帮我|先|首先|现在|localdive",
+    "thanks": r"谢谢|多谢",
+    # A bare 后 does not split: "打开设置后点击隐私" stays with the model.
+    "then": r"然后|接着|之后|随后|再(?!次)|最后",
+    "and": "和|跟|与|加|&",
+    "at": "(?!)",
+    # Only at the start: 类别 and 请勿打扰 are names.
+    "never": (
+        r"^[\s，,]*(?:(?:请|麻烦你?|先|首先|现在)[\s，,]*)*(?:别|不要|不用|不必|勿)"
+        r"|按住|按着|长按"
+    ),
+    "pronoun": (
+        r"它们?|这个|那个|这些|那些|这里|那里|这儿|那儿|某个|东西|我|你|他|她|大家|一切|全部"
+    ),
+    "in_it": r"在?(?:那里|这里|里面|其中)",
+    "by_it": r"(?:它|这个|那个)?(?:旁边|下面|上面|左边|右边|里面|后面|前面)的",
+    "over_there": r"这里|那里",
+    "unsure": (
+        r"如果|要是|假如|除非|只要|一旦|的话|万一|直到|等到|还是|或者|或是|哪个|哪些|哪里"
+        r"|什么|怎么|为什么|所有|每个|任何|其他|别的|另一个|昨天|最近|最新|我的|自己的|但是"
+        r"|可是|否则|除了"
+    ),
+    "no_name": (
+        r"按钮|链接|标签页?|菜单|复选框|开关|输入框|文本框|图标|文件夹?|窗口|应用|页面|列表"
+        r"|选项|对话框"
+    ),
+    "no_text": (
+        r"它|这个|那个|什么|我的.+|你的.+|密码|用户名|名字|地址|日期|时间|验证码|代码|答案"
+        r"|结果|消息|邮件|标题"
+    ),
+    "copy": r"复制",
+    "paste": r"粘贴",
+    "cut": r"剪切",
+    "undo": r"撤销|撤消|撤回",
+    "redo": r"重做",
+    "save": r"保存(?:文件|一下)?",
+    "select_all": r"全选|选择全部|全部选中",
+    "new_tab": r"(?:打开|新建)?新标签页",
+    "close_tab": r"关闭(?:当前|这个)?标签页",
+    "next_tab": r"(?:切换到|转到)?下一个(?:标签页|选项卡)",
+    "previous_tab": r"(?:切换到|转到|返回)?上一个(?:标签页|选项卡)",
+    "reload": r"刷新(?:页面|一下)?|重新加载(?:页面)?",
+    "back": r"返回(?:上一页)?|后退",
+    "go_back": r"返回|后退",
+    "forward": r"前进",
+    "click": r"(?:左键)?(?:单击|点击|点一下|轻点)",
+    "double": r"双击",
+    "right": r"右键(?:单击|点击)?|右击",
+    "pick": r"选择|选中",
+    # "按下箭头" is the down arrow and "按下一步" the Next button, not "press down" and a name.
+    "press": r"按(?:下(?![箭方一]))?|敲",
+    "key": r"按?键",
+    "turn_on": r"开启|启用|激活",
+    "turn_off": r"禁用|停用",
+    "type": r"输入|键入",
+    "note": r"写下?",
+    "field": r"输入框|搜索框|文本框|搜索栏|地址栏|消息框|聊天框|编辑器|终端|记事本|框|栏",
+    "open": r"打开|启动|运行|点开",
+    "goto": r"转到|跳转到|前往|访问|进入",
+    "switch": r"切换到|切换至|切到",
+    "close": r"关闭|关掉|关上|退出",
+    "popup": r"菜单|弹窗|对话框",
+    "window": r"(?:这个|当前)?窗口",
+    "scroll": r"滚动|滚",
+    "scroll_move": r"滚动|滚|跳",
+    "scroll_area": r"(?:这个)?(?:页面|列表|窗口)",
+    "bottom": r"底部|最底部|最底下|最下面|末尾",
+    "top": r"顶部|最上面|开头",
+    "some": r"稍微|一点儿?|一些|一下",
+    "many": r"很多|大幅|一大段",
+    "wait": r"等待?|稍等",
+    "moment": r"稍等|等一下|等一会儿?",
+    "not": "(?!)",
+}
+
+# Keep the definite article attached to Arabic labels, including app names.
+ARABIC = {
+    "the": "(?!)",
+    "please": "من فضلك|لو سمحت|رجاءً?",
+    "thanks": "شكرًا|شكرا",
+    "pronoun": "هذا|هذه|ذلك|تلك|هنا|هناك|عليه|عليها",
+    "vague": (
+        r"(?:شيء|شيئا|شيئًا|أي شيء|أي زر|واحد منها|هذا|هذه|ذلك|تلك"
+        r"|الزر المناسب|الزر الآخر|هناك)(?: |$)"
+    ),
+    "unsure": "إذا|اذا|إن|لو|عندما|ربما|أو|او|ثم|هل|كيف|متى|لماذا",
+    "not": "لا|ليس|بدون",
+    "no_name": "على|إلى|الى|(?:زر|الزر|الرابط|القائمة|الملف|ملف|التطبيق|برنامج)$",
+    # Words that describe a text ("the password", "my name") instead of being the text.
+    "no_text": (
+        r"(?:هذا|هذه|ذلك|تلك|شيئا|شيئًا|شيء|لي|هنا|النص|اسم(?:ي|ك|ه|ا)?|كلمة|عنوان|تاريخ|وقت"
+        r"|رمز|كود|رقم|بريد|رسالة|قصة|قصيدة|مقال|مقالا|تقرير)(?: .*)?"
+    ),
+    "never": (
+        r"[؟?،؛]|(?<!\w)(?:لا|ولا|ليس|بدون|إذا|اذا|هل|ثم|بعد ذلك|أو|او|و"
+        r"|و(?:افتح|إفتح|انقر|اضغط|امسح|احذف|اكتب|أدخل|أغلق|أشر|انتظر|اشرح|مرّ?ر"
+        r"|شغّ?ل|فعّ?ل|عطّ?ل|أوقف))(?!\w)"
+    ),
+    "and": "و",
+    "then": "ثم|بعد ذلك",
+    "key": "مفتاح",
+    "open": "افتح|إفتح",
+    "click": "(?:انقر|اضغط) (?:على|فوق)|انقر",
+    "double": "(?:انقر|اضغط) مرتين على",
+    "right": "انقر (?:بزر الفأرة الأيمن|بالزر الأيمن) على",
+    "press": "اضغط(?: على)?",
+    "type": "اكتب|أدخل",
+    "turn_on": "فعّ?ل|شغّ?ل",
+    "turn_off": "عطّ?ل|أوقف",
+    "scroll_down": "مرّ?ر (?:إلى الأسفل|للأسفل|لأسفل|أسفل)",
+    "scroll_up": "مرّ?ر (?:إلى الأعلى|للأعلى|لأعلى|أعلى)",
+    "where": "أشر إلى|اشر الى|حدّ?د موقع",
+}
+
 LANGUAGES = {
+    "ar": ARABIC,
     "en": ENGLISH,
     "tr": TURKISH,
     "de": GERMAN,
@@ -1328,13 +1446,14 @@ LANGUAGES = {
     "it": ITALIAN,
     "pt": PORTUGUESE,
     "ja": JAPANESE,
+    "zh": CHINESE,
 }
 
 NUMBERS = {
     word: value
     for value, words in {
         1: "one a an bir ein eine einen uno una un une um uma 一",
-        2: "two iki zwei dos deux due dois duas 二",
+        2: "two iki zwei dos deux due dois duas 二 两",
         3: "three uc drei tres trois tre 三",
         4: "four dort vier cuatro quatre quattro quatro 四",
         5: "five bes funf cinco cinq cinque 五",
@@ -1350,26 +1469,26 @@ NUMBERS = {
     for word in words.split()
 }
 
-# Names of keys in the eight languages. The values are the names that the input layer knows.
+# Names of keys across languages. The values are the names that the input layer knows.
 KEYS = {
     word: key
     for key, words in {
-        "ctrl": "ctrl control strg steuerung kontrol コントロール",
-        "shift": "shift umschalt umschalttaste mayus maiusc シフト",
+        "ctrl": "ctrl control كنترول كونترول strg steuerung kontrol コントロール",
+        "shift": "shift شيفت umschalt umschalttaste mayus maiusc シフト",
         "alt": "alt option opt オルト",
         "cmd": "cmd command kommando comando commande コマンド",
         "win": "win windows super meta ウィンドウズ",
         "mod": "mod",
         "enter": (
             "enter return eingabe eingabetaste entertaste intro entree invio giris"
-            " エンター リターン 改行"
+            " エンター リターン 改行 回车"
         ),
         "esc": "esc escape echap kacis エスケープ",
         "tab": "tab tabulator tabulatortaste tabulador tabulation タブ",
         "space": (
-            "space spacebar leertaste leerzeichen espacio espace spazio espaco bosluk スペース"
+            "space spacebar leertaste leerzeichen espacio espace spazio espaco bosluk スペース 空格"
         ),
-        "backspace": "backspace rucktaste retroceso バックスペース",
+        "backspace": "backspace rucktaste retroceso バックスペース 退格",
         "delete": "delete del entf entfernen suprimir supr suppr canc デリート",
         "insert": "insert ins einfg",
         "home": "home pos1 ホーム",
@@ -1402,14 +1521,16 @@ LONG_KEYS = {
     r"retour arriere|バック ?スペース": "backspace",
     r"(?:arrow up|up arrow|pfeil (?:nach )?oben|pfeiltaste (?:nach )?oben|flecha (?:hacia )?arriba"
     r"|fleche (?:du |vers le )?haut|freccia (?:in )?su|seta para cima|yukari ok"
-    r"|上(?:矢印|カーソル)(?:キー)?)": "up",
+    r"|上(?:矢印|カーソル)(?:キー)?|向?上箭头|上方向)": "up",
     r"(?:arrow down|down arrow|pfeil (?:nach )?unten|pfeiltaste (?:nach )?unten"
     r"|flecha (?:hacia )?abajo|fleche (?:du |vers le )?bas|freccia (?:in )?giu|seta para baixo"
-    r"|asagi ok|下(?:矢印|カーソル)(?:キー)?)": "down",
+    r"|asagi ok|下(?:矢印|カーソル)(?:キー)?|向?下箭头|下方向)": "down",
     r"(?:arrow left|left arrow|pfeil (?:nach )?links|flecha izquierda|fleche gauche"
-    r"|freccia (?:a )?sinistra|seta para a esquerda|sol ok|左(?:矢印|カーソル)(?:キー)?)": "left",
+    r"|freccia (?:a )?sinistra|seta para a esquerda|sol ok|左(?:矢印|カーソル)(?:キー)?"
+    r"|向?左箭头|左方向)": "left",
     r"(?:arrow right|right arrow|pfeil (?:nach )?rechts|flecha derecha|fleche droite"
-    r"|freccia (?:a )?destra|seta para a direita|sag ok|右(?:矢印|カーソル)(?:キー)?)": "right",
+    r"|freccia (?:a )?destra|seta para a direita|sag ok|右(?:矢印|カーソル)(?:キー)?"
+    r"|向?右箭头|右方向)": "right",
 }
 
 MODIFIERS = {"ctrl", "shift", "alt", "cmd", "win", "mod"}

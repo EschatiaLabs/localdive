@@ -24,6 +24,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import (
     QColor,
     QCursor,
+    QFont,
     QGuiApplication,
     QIcon,
     QLinearGradient,
@@ -77,6 +78,18 @@ MIC_BARS_WIDTH = 16
 MIC_TRAILING_PAD = 12
 # Leading pad, gap, level bars and trailing pad around the label.
 MIC_CHIP_FRAME_WIDTH = MIC_LABEL_X + MIC_BARS_GAP + MIC_BARS_WIDTH + MIC_TRAILING_PAD
+TAKEOVER_PILL_HEIGHT = 36
+TAKEOVER_ICON_BOX = 22
+TAKEOVER_LEADING_PAD = 10
+TAKEOVER_ICON_GAP = 8
+TAKEOVER_TRAILING_PAD = 16
+TAKEOVER_FRAME_WIDTH = (
+    theme.PANEL_MARGIN * 2
+    + TAKEOVER_LEADING_PAD
+    + TAKEOVER_ICON_BOX
+    + TAKEOVER_ICON_GAP
+    + TAKEOVER_TRAILING_PAD
+)
 
 
 def css(color: QColor) -> str:
@@ -139,6 +152,26 @@ def _gear_icon(color: QColor, size: int = 18) -> QIcon:
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(color))
         painter.drawPath(path)
+        painter.end()
+        icon.addPixmap(pixmap)
+    return icon
+
+
+def _stop_icon(color: QColor, size: int = 18) -> QIcon:
+    """Paint a crisp, HiDPI-aware rounded stop square for the stop button."""
+    icon = QIcon()
+    inset = size * 0.24
+    side = size - 2 * inset
+    corner = size * 0.10
+    for scale in (1, 2):
+        pixmap = QPixmap(size * scale, size * scale)
+        pixmap.fill(QColor(0, 0, 0, 0))
+        pixmap.setDevicePixelRatio(float(scale))
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(color))
+        painter.drawRoundedRect(inset, inset, side, side, corner, corner)
         painter.end()
         icon.addPixmap(pixmap)
     return icon
@@ -540,6 +573,104 @@ class ActionChip(QWidget):
         )
 
 
+class TakeoverPill(GlassPanel):
+    """Dedicated status pill shown while human mouse movement pauses an active task."""
+
+    def __init__(self, palette: Palette, parent: QWidget | None = None) -> None:
+        super().__init__(palette, TAKEOVER_PILL_HEIGHT // 2, parent)
+        self._locale = strings.DEFAULT_LOCALE
+        self._text = strings.text(self._locale, "takeover_paused")
+        self.setObjectName("takeoverPill")
+        self.setFont(font(theme.FONT_PX, QFont.Weight.DemiBold))
+        body_height = max(TAKEOVER_PILL_HEIGHT, self.fontMetrics().height() + 14)
+        self.radius = body_height // 2
+        self.setFixedHeight(body_height + theme.PANEL_MARGIN * 2 - 2)
+        self.setAccessibleName(self._text)
+        self.setToolTip(self._text)
+        self.hide()
+
+    @property
+    def text(self) -> str:
+        return self._text
+
+    def set_locale(self, locale: str) -> None:
+        self._locale = strings.resolve_locale(locale)
+        self.setLayoutDirection(strings.layout_direction(self._locale))
+        self._text = strings.text(self._locale, "takeover_paused")
+        self.setAccessibleName(self._text)
+        self.setToolTip(self._text)
+        self.updateGeometry()
+        self.update()
+
+    def preferred_width(self) -> int:
+        metrics = self.fontMetrics()
+        text_width = max(
+            metrics.horizontalAdvance(self._text),
+            metrics.boundingRect(self._text).width(),
+        )
+        return math.ceil(text_width) + 4 + TAKEOVER_FRAME_WIDTH
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(self.preferred_width(), self.height())
+
+    def icon_rect(self) -> QRect:
+        """The visual box occupied by the pause indicator badge."""
+        body = self.body_rect
+        logical = QRect(
+            body.left() + TAKEOVER_LEADING_PAD,
+            body.top() + (body.height() - TAKEOVER_ICON_BOX) // 2,
+            TAKEOVER_ICON_BOX,
+            TAKEOVER_ICON_BOX,
+        )
+        return QStyle.visualRect(self.layoutDirection(), body, logical)
+
+    def text_rect(self) -> QRect:
+        """The visual box occupied by the localized takeover label."""
+        body = self.body_rect
+        left = body.left() + TAKEOVER_LEADING_PAD + TAKEOVER_ICON_BOX + TAKEOVER_ICON_GAP
+        width = max(1, body.right() - TAKEOVER_TRAILING_PAD - left + 1)
+        logical = QRect(left, body.top(), width, body.height())
+        return QStyle.visualRect(self.layoutDirection(), body, logical)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setLayoutDirection(self.layoutDirection())
+        theme.draw_glass(
+            painter,
+            self.body_rect,
+            self.radius,
+            self.palette.takeover_bg,
+            self.palette.takeover_border,
+        )
+
+        icon_box = self.icon_rect()
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(rgba(self.palette.paused, 44))
+        painter.drawEllipse(QRectF(icon_box))
+
+        cx = icon_box.left() + icon_box.width() / 2.0
+        cy = icon_box.top() + icon_box.height() / 2.0
+        bar_w, bar_h, gap = 2.6, 10.0, 3.2
+        painter.setBrush(self.palette.paused)
+        painter.drawRoundedRect(
+            QRectF(cx - gap / 2.0 - bar_w, cy - bar_h / 2.0, bar_w, bar_h), 1.2, 1.2
+        )
+        painter.drawRoundedRect(QRectF(cx + gap / 2.0, cy - bar_h / 2.0, bar_w, bar_h), 1.2, 1.2)
+
+        label_box = self.text_rect()
+        rtl = self.layoutDirection() is Qt.LayoutDirection.RightToLeft
+        elide = Qt.TextElideMode.ElideLeft if rtl else Qt.TextElideMode.ElideRight
+        display = self.fontMetrics().elidedText(self._text, elide, max(1, label_box.width()))
+        painter.setFont(self.font())
+        painter.setPen(self.palette.takeover_text)
+        painter.drawText(
+            label_box,
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeading,
+            display,
+        )
+
+
 @dataclass
 class Exchange:
     request: str
@@ -815,6 +946,7 @@ class Pill(QWidget):
     text_submitted = Signal(str)
     text_edited = Signal()
     cancel_requested = Signal()
+    stop_requested = Signal()
     mic_muted_changed = Signal(bool)
     reply_voice_changed = Signal(bool)
     settings_requested = Signal()
@@ -833,6 +965,8 @@ class Pill(QWidget):
         self._p = palette or Palette.system()
         self._locale = strings.DEFAULT_LOCALE
         self._state = "idle"
+        self._resume_state = "idle"
+        self._takeover_active = False
         self._last_request = ""
         self._is_collapsed = False
         self._opens_up = True
@@ -875,10 +1009,15 @@ class Pill(QWidget):
         return self._is_collapsed
 
     @property
+    def takeover_active(self) -> bool:
+        return self._takeover_active
+
+    @property
     def in_use(self) -> bool:
         """Whether the user is typing, reading a reply, answering a question or pointing here."""
         return (
             self._dialog_depth > 0
+            or self._takeover_active
             or self._field.hasFocus()
             or bool(self._field.text())
             or self.reply.isVisible()
@@ -900,6 +1039,7 @@ class Pill(QWidget):
     def _build(self) -> None:
         self.reply = ReplyCard(self._p, self)
         self.reply.confirm_answered.connect(self.confirm_answered)
+        self.takeover_pill = TakeoverPill(self._p, self)
         self._bar = GlassPanel(self._p, theme.PILL_RADIUS, self)
         self._bar.setFixedHeight(theme.PILL_HEIGHT + theme.PANEL_MARGIN * 2)
         self._orb = IdleOrb(self._p, self)
@@ -945,6 +1085,16 @@ class Pill(QWidget):
         self._voice.setToolTip(strings.text(self._locale, "reply_voice"))
         self._voice.clicked.connect(self._voice_clicked)
 
+        self._stop = QToolButton(self._bar)
+        self._stop.setObjectName("iconButton")
+        self._stop.setFixedSize(36, 36)
+        self._stop.setAccessibleName(strings.text(self._locale, "stop_task"))
+        self._stop.setToolTip(strings.text(self._locale, "stop_task"))
+        self._stop.setIconSize(QSize(18, 18))
+        self._stop.setIcon(_stop_icon(self._p.text))
+        self._stop.clicked.connect(self._stop_clicked)
+        self._stop.setVisible(False)
+
         self._settings = QToolButton(self._bar)
         self._settings.setObjectName("iconButton")
         self._settings.setFixedSize(36, 36)
@@ -974,13 +1124,15 @@ class Pill(QWidget):
         bar_layout.addWidget(self._transcript, 1)
         bar_layout.addWidget(self._field, 2)
         bar_layout.addWidget(self._voice)
+        bar_layout.addWidget(self._stop)
         bar_layout.addWidget(self._settings)
         bar_layout.addWidget(self._close)
         self._bar_layout = bar_layout
 
         self.setTabOrder(self._mic, self._field)
         self.setTabOrder(self._field, self._voice)
-        self.setTabOrder(self._voice, self._settings)
+        self.setTabOrder(self._voice, self._stop)
+        self.setTabOrder(self._stop, self._settings)
         self.setTabOrder(self._settings, self._close)
 
     def set_session_state(
@@ -991,18 +1143,28 @@ class Pill(QWidget):
         acting: bool,
         mic_muted: bool,
         reply_voice: bool,
+        paused: bool | None = None,
     ) -> None:
         self._mic.setChecked(mic_muted)
         self._voice.setChecked(reply_voice)
         self._update_voice_icon()
+        # Keep a visible way to stop localdive while it works on a task.
+        self._stop.setVisible(bool(acting) or bool(speaking))
         if speaking:
-            self.set_state("speaking")
+            target = "speaking"
         elif acting:
-            self.set_state("acting")
+            target = "acting"
         elif listening and not mic_muted:
-            self.set_state("listening")
+            target = "listening"
         else:
-            self.set_state("idle")
+            target = "idle"
+        if paused is not None:
+            self._resume_state = target
+            self.set_takeover(paused)
+            if not paused:
+                self.set_state(target)
+        else:
+            self.set_state(target)
 
     def set_locale(self, locale: str) -> None:
         """Show the localized UI strings for one supported system locale."""
@@ -1042,6 +1204,8 @@ class Pill(QWidget):
         )
         self._voice.setAccessibleName(strings.text(self._locale, "reply_voice"))
         self._voice.setToolTip(strings.text(self._locale, "reply_voice"))
+        self._stop.setAccessibleName(strings.text(self._locale, "stop_task"))
+        self._stop.setToolTip(strings.text(self._locale, "stop_task"))
         self._settings.setAccessibleName(strings.text(self._locale, "settings_models"))
         self._settings.setToolTip(strings.text(self._locale, "settings_title"))
         self._close.setAccessibleName(strings.text(self._locale, "close_localdive"))
@@ -1049,19 +1213,47 @@ class Pill(QWidget):
         self._orb.setAccessibleName(strings.text(self._locale, "show_localdive"))
         self._orb.setToolTip(strings.text(self._locale, "show_localdive"))
         self.reply.set_locale(self._locale)
+        self.takeover_pill.set_locale(self._locale)
         self._sync_mic_copy()
-        self.set_state(self._state)
+        self._apply_state(self._state)
         self._update_responsive_controls(self.width())
+        self._arrange()
 
-    def set_state(self, state: str) -> None:
-        if state not in {status.value for status in Status}:
-            state = "thinking"
+    def _apply_state(self, state: str) -> None:
         self._state = state
         status = Status(state)
         self._status_label.setText(strings.text(self._locale, f"status_{status.value}"))
         color = self._p.for_status(status)
         self._dot.set_color(color)
         self._orb.set_state_color(color)
+
+    def set_state(self, state: str) -> None:
+        if state not in {status.value for status in Status}:
+            state = "thinking"
+        if state == "paused":
+            self._apply_state("paused")
+            return
+        self._resume_state = state
+        if not self._takeover_active:
+            self._apply_state(state)
+
+    def set_takeover(self, active: bool) -> None:
+        """Show or hide the human-takeover status pill while preserving the underlying state."""
+        active = bool(active)
+        if active == self._takeover_active:
+            return
+        self._takeover_active = active
+        if active:
+            if self._state != "paused":
+                self._resume_state = self._state
+            self.expand_from_orb()
+            self._apply_state("paused")
+            self.takeover_pill.raise_()
+            self.takeover_pill.fade(True)
+        else:
+            self.takeover_pill.fade(False)
+            self._apply_state(self._resume_state)
+        self._arrange()
 
     def set_audio_level(self, rms: float) -> None:
         self._mic.set_level(rms)
@@ -1137,22 +1329,40 @@ class Pill(QWidget):
     def _arrange(self) -> None:
         """Put the card, the bar and the orb at their places in the window."""
         width, bar = self.width(), self._bar.height()
+        pill_h = self.takeover_pill.height()
+        pill_w = min(width, self.takeover_pill.preferred_width())
+        pill_x = (width - pill_w) // 2
+        reserve_takeover = self._takeover_active or self.takeover_pill.isVisibleTo(self)
         self.reply.layout().activate()
         card = self.reply.heightForWidth(width)
         if card < 0:  # nothing wraps while the card has no text
             card = self.reply.sizeHint().height()
         if self._opens_up:
             card_bottom = self._bar_top - CARD_GAP
-            card_top = max(card_bottom - card, 0)
+            min_top = min(pill_h + CARD_GAP, card_bottom) if reserve_takeover else 0
+            card_top = max(card_bottom - card, min_top)
         else:
             card_top = self._bar_top + bar + CARD_GAP
-            card_bottom = min(card_top + card, self.height())
+            max_bottom = (
+                max(self.height() - pill_h - CARD_GAP, card_top)
+                if reserve_takeover
+                else self.height()
+            )
+            card_bottom = min(card_top + card, max_bottom)
         self.reply.setGeometry(0, card_top, width, card_bottom - card_top)
+        reply_shown = self.reply.isVisibleTo(self)
+        if self._opens_up:
+            anchor_top = card_top if reply_shown else self._bar_top
+            pill_top = max(anchor_top - CARD_GAP - pill_h, 0)
+        else:
+            anchor_bottom = card_bottom if reply_shown else self._bar_top + bar
+            pill_top = min(anchor_bottom + CARD_GAP, max(0, self.height() - pill_h))
+        self.takeover_pill.setGeometry(pill_x, pill_top, pill_w, pill_h)
         self._bar.setGeometry(0, self._bar_top, width, bar)
         orb_top = self._bar_top + (bar - ORB_SIZE if self._opens_up else 0)
         self._orb.move((width - ORB_SIZE) // 2, orb_top)
         self._shape = QRegion()
-        for part in (self.reply, self._bar, self._orb):
+        for part in (self.reply, self.takeover_pill, self._bar, self._orb):
             if part.isVisibleTo(self):
                 self._shape += part.body_rect.translated(part.pos()).adjusted(-1, -1, 1, 1)
         self._note_places()
@@ -1179,7 +1389,7 @@ class Pill(QWidget):
         # A part is a little larger than its body: on Windows its shadow takes clicks as well.
         parts = [
             part.geometry().translated(self.pos())
-            for part in (self.reply, self._bar, self._orb)
+            for part in (self.reply, self.takeover_pill, self._bar, self._orb)
             if part.isVisibleTo(self)
         ]
         self.places = Bar(box(self.geometry()), tuple(box(part) for part in parts))
@@ -1190,7 +1400,7 @@ class Pill(QWidget):
 
     def _drag_target(self, pos: QPoint) -> QWidget | None:
         """The visible part under a press that starts a window drag."""
-        for part in (self._bar, self._orb, self.reply):
+        for part in (self._bar, self._orb, self.takeover_pill, self.reply):
             if part.isVisibleTo(self) and part.rect().contains(part.mapFrom(self, pos)):
                 return part
         return None
@@ -1283,6 +1493,7 @@ class Pill(QWidget):
             return
         self._is_collapsed = True
         self.reply.fade(False)
+        self.takeover_pill.fade(False)
         self._bar.fade(False)
         self._orb.fade(True)
 
@@ -1291,6 +1502,9 @@ class Pill(QWidget):
             self._is_collapsed = False
             self._orb.fade(False)
             self._bar.fade(True)
+            if self._takeover_active:
+                self.takeover_pill.raise_()
+                self.takeover_pill.fade(True)
         if focus:
             self.show()
             self.raise_()
@@ -1343,6 +1557,9 @@ class Pill(QWidget):
     def _voice_clicked(self, checked: bool) -> None:
         self._update_voice_icon()
         self.reply_voice_changed.emit(checked)
+
+    def _stop_clicked(self) -> None:
+        self.stop_requested.emit()
 
     def _update_voice_icon(self) -> None:
         icon = (

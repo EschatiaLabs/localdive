@@ -1,6 +1,6 @@
 # Voice
 
-localdive uses [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) for speech recognition, voice activity detection and speech synthesis. [sounddevice](https://python-sounddevice.readthedocs.io/) handles microphone input and playback through PortAudio. Processing runs on your machine.
+localdive uses [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) for speech recognition, voice activity detection and speech synthesis. By default, [sounddevice](https://python-sounddevice.readthedocs.io/) handles microphone input and playback through PortAudio. Processing runs on your machine.
 
 The `localdive[all]` installation includes the voice extra. The manual extra is `localdive[voice]` when you build a smaller installation.
 
@@ -102,9 +102,20 @@ The first use downloads the model weights. VoxCPM generates a complete waveform 
 
 Speech can interrupt reply audio while the microphone stays open. A stop word cancels the current task. Any other utterance cancels it and starts a correction with the previous request as context.
 
-While a confirmation is open, only a short, explicit yes such as "yes" or "go ahead" allows. "ok" or "sure" alone does not, a question such as "you sure?" leaves it open, and any "no" denies.
+While a confirmation is open, only a short, explicit yes such as "yes" or "go ahead" allows. "ok" or "sure" alone does not, a question such as "you sure?" leaves it open, and any "no" denies. Words that often only agree, such as 그래, 对 or ええ, do not allow alone either, and "si" allows only with its accent, as in "sí" or "sì". A yes said as a question comes through speech recognition without a question mark, so a spoken "yes" meaning "what?" still allows: answer "no" or "stop" when in doubt.
 
-localdive subtracts its own reply speech from the microphone signal with a partitioned frequency-domain echo filter (`src/localdive/voice/echo.py`) that covers a 0.4 second tail. Its quality has not been measured. Automatic barge-in also uses a higher VAD threshold during TTS and drops transcripts that closely match the sentence being played. Use headphones for reliable hands-free interruption. See [duplex sessions](duplex.md) for settings, event order and current limits.
+By default, `EchoFilter` uses the audio sent to the speaker to estimate and subtract the reply picked up by the microphone. The partitioned frequency-domain filter covers a 0.4 second tail. Its quality has not been measured.
+
+On macOS 10.15 or later, you can let the system cancel echo. Add this setting to the existing `[listen]` section of your configuration and restart localdive.
+
+```toml
+[listen]
+macos_voice_processing = true
+```
+
+While listening, localdive captures the microphone and plays replies through the same `AVAudioEngine`. Use the system default microphone and speaker. Selecting `listen.input_device` or `reply.output_device`, disabling the setting, or failing to start the native engine puts localdive back on PortAudio and `EchoFilter`. If a device change stops the microphone, localdive reopens the audio devices.
+
+You can still speak over a reply. During native playback, automatic interruption ignores very quiet speech onsets to reduce false triggers. If quiet speech goes unnoticed, move closer to the microphone or use push-to-talk. Headphones help with loud speakers, rooms with a long echo, or repeated false interruptions. See [duplex sessions](duplex.md) for interruption settings and events.
 
 ## Model downloads and cache
 
@@ -124,6 +135,8 @@ The registry includes the English lexicon and text normalization data required b
 localdive doctor --voice
 ```
 
-The voice checks report missing voice extras, missing speech models, the microphones and a measured audio round trip. On macOS, grant **System Settings > Privacy & Security > Microphone** to the host app. On other systems, check the selected microphone and PortAudio installation when the doctor reports an audio-device error.
+The voice checks list models, audio devices and the selected echo path without recording. The native check verifies software support. The device is tested when listening starts. To measure latency and check for silence, run `localdive doctor --audio-latency`, which records 50 ms of microphone input.
+
+On macOS, grant **System Settings > Privacy & Security > Microphone** to the host app. On other systems, check the selected microphone and PortAudio installation when the doctor reports an audio-device error.
 
 No microphone permission is needed for typed tasks. The MCP tools `say` and `listen` need the voice extra and the speech models on the same machine.
