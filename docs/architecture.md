@@ -61,7 +61,7 @@ flowchart LR
 
 1. The CLI, overlay or MCP server calls the Python API with a goal. The runtime creates the screen, accessibility source, decider, language client, grounder, actuator and policy from the effective configuration.
 2. The agent captures a monitor and takes an accessibility snapshot of the active window. The snapshot contains element names, roles, values and boxes from UI Automation, AX or AT-SPI. Screenshots are downscaled to `max_side`, whose default longest side is 1280 pixels.
-3. The goal, short history, active window and current elements become a short list of labeled options.
+3. The agent offers up to 20 actions for the current step. It reserves space for actions such as scrolling and waiting, then fills the remaining slots with the highest-ranked enabled controls. The decision model also receives the goal, recent history and active window.
 4. The decision model scores the options in one forward pass. localdive reads the probabilities from the first answer token's logprobs and selects an option. A fitted temperature is applied when calibration is configured.
 5. The confidence gate compares the chosen option's probability with `act_min_confidence`. At or above the threshold, the action continues to the safety policy. Below it, localdive asks the user and waits.
 6. For a described target, localdive uses the center of its accessible element box. Deixis supplies coordinates from the screenshot when the accessibility tree has nothing usable. The grounding adapter maps those coordinates through downscaling, monitor origin and display scale.
