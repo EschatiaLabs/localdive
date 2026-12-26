@@ -1,0 +1,223 @@
+[
+  {
+    "reply": {
+      "models": [
+        {
+          "context_length": 8192,
+          "name": "test:1b"
+        }
+      ]
+    },
+    "request": [
+      "GET",
+      "/api/ps",
+      "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    ],
+    "status": 200
+  },
+  {
+    "reply": {
+      "message": {
+        "content": "NONE"
+      }
+    },
+    "request": [
+      "POST",
+      "/api/chat",
+      "bcffc4f0eeee11755ea1ec93c49b72a7a5ee794527178c274bee07de206d2ce4"
+    ],
+    "status": 200
+  },
+  {
+    "reply": {
+      "models": [
+        {
+          "context_length": 8192,
+          "name": "test:1b"
+        }
+      ]
+    },
+    "request": [
+      "GET",
+      "/api/ps",
+      "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    ],
+    "status": 200
+  },
+  {
+    "reply": {
+      "logprobs": [
+        {
+          "token": "B",
+          "top_logprobs": [
+            {
+              "logprob": -8.0,
+              "token": "A"
+            },
+            {
+              "logprob": -0.01,
+              "token": "B"
+            },
+            {
+              "logprob": -8.0,
+              "token": "C"
+            },
+            {
+              "logprob": -8.0,
+              "token": "D"
+            },
+            {
+              "logprob": -8.0,
+              "token": "E"
+            },
+            {
+              "logprob": -8.0,
+              "token": "F"
+            },
+            {
+              "logprob": -8.0,
+              "token": "G"
+            },
+            {
+              "logprob": -8.0,
+              "token": "H"
+            },
+            {
+              "logprob": -8.0,
+              "token": "I"
+            },
+            {
+              "logprob": -8.0,
+              "token": "J"
+            }
+          ]
+        }
+      ]
+    },
+    "request": [
+      "POST",
+      "/api/chat",
+      "71af76a4e9b07051416bda9517316f70051b7a4fe77c8c3d3512eed29f716f5c"
+    ],
+    "status": 200
+  },
+  {
+    "reply": {
+      "models": [
+        {
+          "context_length": 8192,
+          "name": "test:1b"
+        }
+      ]
+    },
+    "request": [
+      "GET",
+      "/api/ps",
+      "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    ],
+    "status": 200
+  },
+  {
+    "reply": {
+      "logprobs": [
+        {
+          "token": "B",
+          "top_logprobs": [
+            {
+              "logprob": -8.0,
+              "token": "A"
+            },
+            {
+              "logprob": -0.01,
+              "token": "B"
+            }
+          ]
+        }
+      ]
+    },
+    "request": [
+      "POST",
+      "/api/chat",
+      "2b291cac99ce1591d91825860cbeac04e73e330674bbaf778663dda6fbaefdfb"
+    ],
+    "status": 200
+  },
+  {
+    "reply": {
+      "models": [
+        {
+          "context_length": 8192,
+          "name": "test:1b"
+        }
+      ]
+    },
+    "request": [
+      "GET",
+      "/api/ps",
+      "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    ],
+    "status": 200
+  },
+  {
+    "reply": {
+      "logprobs": [
+        {
+          "token": "C",
+          "top_logprobs": [
+            {
+              "logprob": -8.0,
+              "token": "A"
+            },
+            {
+              "logprob": -8.0,
+              "token": "B"
+            },
+            {
+              "logprob": -0.01,
+              "token": "C"
+            },
+            {
+              "logprob": -8.0,
+              "token": "D"
+            }
+          ]
+        }
+      ]
+    },
+    "request": [
+      "POST",
+      "/api/chat",
+      "404fcb354fa0e204692b15254cd1298bea023c9ad18fbaf38799255b32dc27c2"
+    ],
+    "status": 200
+  },
+  {
+    "reply": {
+      "models": [
+        {
+          "context_length": 8192,
+          "name": "test:1b"
+        }
+      ]
+    },
+    "request": [
+      "GET",
+      "/api/ps",
+      "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    ],
+    "status": 200
+  },
+  {
+    "reply": {
+      "message": {
+        "content": "A short reply"
+      }
+    },
+    "request": [
+      "POST",
+      "/api/chat",
+      "fe3fd4e8c5ed25e4202b41a9043f07d33abc2e501d6acafd9fa6d99d5e29fbf1"
+    ],
+    "status": 200
+  }
+]

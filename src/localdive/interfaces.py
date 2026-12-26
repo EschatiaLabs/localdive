@@ -123,6 +123,14 @@ class TTS(Protocol):
     def stop(self) -> None: ...
 
 
+@dataclass(frozen=True)
+class Bar:
+    """Where the bar is, in the units of the mouse. Its window is larger than what it shows."""
+
+    window: tuple[int, int, int, int]
+    parts: tuple[tuple[int, int, int, int], ...]
+
+
 class Overlay(Protocol):
     def show_point(self, point: Point, label: str = "") -> None: ...
 

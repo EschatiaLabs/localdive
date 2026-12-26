@@ -24,7 +24,7 @@ uv run python tests/desktop/run.py `
   --out benchmarks/windows10-x5670-24gb-gtx1080-8gb/balanced
 ```
 
-The runner warms up by default. Keep that behavior, the task selection, `--via`, `--planner`, run count and timeout the same across comparisons. Use a distinct hardware label and preset folder for each result set. It records the OS build, CPU, RAM, GPU name and memory, localdive version, exact model tags and model digests beside each judged result. Check the `results.jsonl` before sharing it; rows include model output and action summaries, but not screenshots or audio.
+The runner warms up by default. Keep that behavior, the task selection, `--via`, `--planner`, run count and timeout the same across comparisons. Use a distinct hardware label and preset folder for each result set. It records the OS build, CPU, RAM, GPU name and memory, localdive version, exact model tags and model digests beside each judged result. On Apple Silicon, the GPU name is the chip model and `ram_gb` is the unified memory pool shared by the CPU and GPU (`gpu_memory_type` is `"shared"` and `gpu_memory_gb` is `null`). Check the `results.jsonl` before sharing it; rows include model output and action summaries, but not screenshots or audio.
 
 On a shared desktop, avoid changing unrelated apps by skipping the Calculator, editor and browser tasks. The comparison below uses the `core` task set with those three excluded; these are environment-specific omissions, not passes:
 

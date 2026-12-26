@@ -96,6 +96,7 @@ The overlay must be running and able to draw on the target monitor.
 |---|---|---|
 | `--show` | `do` | Use Show me mode |
 | `--max-steps N` | `do`, `run` | Override `max_steps` for this task only (1 to 200) |
+| `--max-seconds N` | `do`, `run` | Override `max_seconds` for this task only; `0` removes the time limit |
 | `--app NAME` | `do`, `run` | Keep every step in the windows of one app, as in [Keep a task in one app](#keep-a-task-in-one-app) |
 | `--dry-run` | `do`, `point` | Plan and draw actions without sending input |
 | `--yolo` | `do`, `point` | Skip risky-action confirmation for this invocation |
@@ -121,7 +122,7 @@ localdive do "Open the report" --profile tiny
 localdive do "Submit the form" --yolo
 ```
 
-`--yolo` removes a safety boundary. Use it only when you accept every action the agent may take. The MCP server has a separate `--allow-risky` flag described in [safety](safety.md).
+`--yolo` removes a safety boundary, except that money and credential actions still ask for a yes. Use it only when you accept every action the agent may take. The MCP server has a separate `--allow-risky` flag described in [safety](safety.md).
 
 ## Start the desktop interface
 

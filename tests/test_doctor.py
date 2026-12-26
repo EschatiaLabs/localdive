@@ -1,3 +1,5 @@
+import json
+import re
 import sys
 from types import SimpleNamespace
 from typing import Any
@@ -50,6 +52,18 @@ class Brain:
 
     def step(self, messages: list[dict], tools: list[dict], **_: Any) -> BrainReply:
         assert "click" in {tool["function"]["name"] for tool in tools}
+        if isinstance(self.reply, Exception):
+            raise self.reply
+        return self.reply
+
+
+class PingBrain:
+    """A brain for ping_models: it answers anything, or fails like a provider does."""
+
+    def __init__(self, reply: BrainReply | Exception) -> None:
+        self.reply = reply
+
+    def step(self, messages: list[dict], tools: list[dict], **_: Any) -> BrainReply:
         if isinstance(self.reply, Exception):
             raise self.reply
         return self.reply
@@ -364,6 +378,106 @@ def test_doctor_names_the_reply_voice(
     assert fix in check.fix
     if config.get("language") == "zh" and status == "note":
         assert "tts-kokoro-en" in check.detail
+
+
+def test_ping_asks_each_distinct_model_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[tuple[str, str]] = []
+
+    def fake(settings: dict[str, Any], *, role: str = "brain", **_: Any) -> PingBrain:
+        asked.append((str(settings["model"]), role))
+        return PingBrain(BrainReply(content="pong"))
+
+    monkeypatch.setattr(doctor, "make_brain", fake)
+
+    checks = list(doctor.ping_models(runtime()))
+
+    # The decider is the brain here, so its model is asked once.
+    assert [check.name for check in checks] == [
+        "Ping qwen3.5:4b",
+        "Ping mertkayacs/deixis-4b:q4_k_m",
+    ]
+    assert all(check.status == "ok" and "answered in" in check.detail for check in checks)
+    assert asked == [("qwen3.5:4b", "brain"), ("mertkayacs/deixis-4b:q4_k_m", "eyes")]
+
+
+def test_ping_reports_the_exact_error_of_a_failing_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    problem = ModelError("Invalid API key", "auth", "Check the key at the provider.")
+    monkeypatch.setattr(doctor, "make_brain", lambda settings, **_: PingBrain(problem))
+
+    checks = [check for check in doctor.ping_models(runtime()) if check.status == "fix"]
+
+    assert [check.name for check in checks] == [
+        "Ping qwen3.5:4b",
+        "Ping mertkayacs/deixis-4b:q4_k_m",
+    ]
+    assert "Invalid API key" in checks[0].detail and "Check the key" in checks[0].fix
+
+
+def test_doctor_ping_warns_first_then_asks_each_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        doctor, "make_brain", lambda settings, **_: PingBrain(BrainReply(content="pong"))
+    )
+
+    result = run_doctor(monkeypatch, "--ping")
+
+    lines = result.output.splitlines()
+    assert result.exit_code == 0
+    warned = next(index for index, line in enumerate(lines) if line.startswith("NOTE Ping:"))
+    first = next(index for index, line in enumerate(lines) if line.startswith("OK Ping qwen"))
+    assert warned < first
+    assert "can incur charges" in lines[warned]
+
+
+def test_doctor_json_is_machine_readable(monkeypatch: pytest.MonkeyPatch) -> None:
+    result = run_doctor(monkeypatch, "--json")
+    payload = json.loads(result.output)
+    by_name = {check["name"]: check for check in payload["checks"]}
+
+    assert result.exit_code == 0
+    assert payload["ready"] is True and payload["to_fix"] == []
+    assert {"name", "status", "detail", "fix"} <= set(by_name["Key of qwen3.5:4b"])
+    assert by_name["Mouse"]["status"] == "ok"
+
+
+def test_doctor_json_says_what_is_broken(monkeypatch: pytest.MonkeyPatch) -> None:
+    result = run_doctor(monkeypatch, "--json", actuator=Mouse(stuck=True))
+    payload = json.loads(result.output)
+
+    assert result.exit_code == 1
+    assert payload["ready"] is False and payload["to_fix"] == ["Mouse"]
+
+
+def test_doctor_ping_and_quick_do_not_fit(monkeypatch: pytest.MonkeyPatch) -> None:
+    result = run_doctor(monkeypatch, "--ping", "--quick")
+
+    assert result.exit_code == 2
+    # The error panel wraps at narrow terminal widths, so compare the message
+    # with styling and box borders removed.
+    text = re.sub(r"\x1b\[[0-9;]*m", "", result.output)
+    text = re.sub(r"[┌┐└┘─│╭╮╰╯]", "", text)
+    assert "does not fit with --quick" in " ".join(text.split())
+
+
+def test_key_checks_name_the_environment_variable_but_never_the_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LOCALDIVE_DOCTOR_TEST_KEY", "a-secret-value")
+    config = profile_config("balanced")
+    config["brain"] = {**config["brain"], "api_key_env": "LOCALDIVE_DOCTOR_TEST_KEY"}
+
+    found = list(cli._key_checks(config))
+
+    assert found[0].name == "Key of qwen3.5:4b"
+    assert found[0].status == "ok" and "LOCALDIVE_DOCTOR_TEST_KEY" in found[0].detail
+    assert "a-secret-value" not in str(found)
+
+    config["brain"]["api_key_env"] = "LOCALDIVE_DOCTOR_TEST_UNSET"
+    monkeypatch.delenv("LOCALDIVE_DOCTOR_TEST_UNSET", raising=False)
+    missing = [check for check in cli._key_checks(config) if check.status == "fix"]
+
+    assert missing and "LOCALDIVE_DOCTOR_TEST_UNSET" in missing[0].detail
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="needs macOS")
