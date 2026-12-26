@@ -22,6 +22,7 @@ from localdive.agent.loop import AgentLoop
 from localdive.agent.result import AgentResult, CommandFailed, ConfirmationUnavailable, failure
 from localdive.agent.scope import ScopedWindows, scoped
 from localdive.config import load_config, require_hosted_consent, resolve_model
+from localdive.decide.log import DecisionLog
 from localdive.decide.types import Decider
 from localdive.events import EventBus
 from localdive.grounding.ensemble import DEFAULT_AGREE_PX, EnsembleGrounder
@@ -302,6 +303,12 @@ def _log_path(runtime: Runtime) -> Path | None:
     return action_log(runtime.config)
 
 
+def _decision_log(runtime: Runtime) -> DecisionLog | None:
+    """The log of every decision, only when the configuration names a file for it."""
+    path = runtime.config.get("decision_log")
+    return DecisionLog(Path(str(path))) if path else None
+
+
 def _executor(windows: WindowSource | None = None) -> Executor:
     runtime = _get_runtime()
     return Executor(
@@ -560,6 +567,7 @@ def route(request: str, context: str = "") -> str:
                 runtime.get_decider(),
                 runtime.bus,
                 can_answer=can_answer,
+                decision_log=_decision_log(runtime),
             )
         )
 
@@ -673,6 +681,7 @@ def _loop(
         *hands,
         brain=runtime.get_optional_brain(),
         act_min_confidence=float(runtime.config.get("act_min_confidence", 0.6)),
+        decision_log=_decision_log(runtime),
         executor=executor,
         **common,
     )

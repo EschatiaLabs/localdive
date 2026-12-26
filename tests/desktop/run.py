@@ -12,6 +12,8 @@ Finished runs are kept in OUT/results.jsonl and are not repeated. With --budget 
 stops early with exit code 3; start it again to continue. Exit code 4: the model server is stuck,
 or a human takes over the desktop during a task. Invalid runs are not counted and stop the run.
 Exit code 5: the server does not have the models of the preset.
+
+OUT/decisions.jsonl holds the decisions of the decision planner, for fit_temperatures.py.
 """
 
 import argparse
@@ -28,6 +30,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+import uuid
 from collections import Counter, defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -508,8 +511,10 @@ def config_fingerprint(config: dict[str, Any]) -> str:
     if decider:
         effective["decider"] = _strip_sensitive(decider)
     # Include any extra task-relevant top-level keys (adapters, model options, etc.)
+    # The decision log is a path in the results folder and changes nothing about the task.
+    unrelated = {"host", "port", "ui", "telemetry", "logging", "decision_log"}
     for key, val in config.items():
-        if key not in effective and key not in {"host", "port", "ui", "telemetry", "logging"}:
+        if key not in effective and key not in unrelated:
             effective[key] = _strip_sensitive(val)
     encoded = json.dumps(effective, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:12]
@@ -1046,6 +1051,19 @@ def report(folders: list[Path]) -> str:
     return "\n".join(text) + "\n"
 
 
+def keep_decisions(new: Path, out: Path, row: dict[str, Any]) -> None:
+    """Move the decisions of one task run into OUT/decisions.jsonl, marked with that run."""
+    if not new.exists():
+        return
+    mark = {key: row[key] for key in ("attempt", "task", "run")}
+    with (out / "decisions.jsonl").open("a", encoding="utf-8") as stream:
+        for line in new.read_text(encoding="utf-8").splitlines():
+            # A run that hit the time limit can leave half a line.
+            with contextlib.suppress(ValueError):
+                stream.write(json.dumps({**mark, **json.loads(line)}, ensure_ascii=False) + "\n")
+    new.unlink()
+
+
 def chosen(names: list[str]) -> list[Task]:
     if not names:
         picked = list(TASKS)
@@ -1117,6 +1135,7 @@ def main() -> int:
     out: Path = options.out
     out.mkdir(parents=True, exist_ok=True)
     file = out / "results.jsonl"
+    decisions = out.resolve() / "decisions.new.jsonl"
     finished = {
         result_key(row)
         for row in load(out)
@@ -1135,7 +1154,11 @@ def main() -> int:
 
     for preset in options.preset:
         for planner in options.planner:
-            changes = {"planner": planner, **json.loads(options.config)}
+            changes = {
+                "planner": planner,
+                **json.loads(options.config),
+                "decision_log": str(decisions),
+            }
             with configured(env, preset, changes) as config:
                 fp = config_fingerprint(config)
                 plan = [
@@ -1161,6 +1184,7 @@ def main() -> int:
                 metadata = run_metadata(env, config, tags)
                 if not options.no_warm_up:
                     warm_up(env, mouse)
+                decisions.unlink(missing_ok=True)
                 for run, via, task in plan:
                     if options.budget and time.monotonic() - started > options.budget:
                         print("time budget used, start again to continue")
@@ -1174,7 +1198,10 @@ def main() -> int:
                         encoded = json.dumps(arguments, ensure_ascii=False, sort_keys=True)
                         request = f"{action} {encoded}"
                     row["request"] = request
+                    # A repeated run has the same key, so its decisions need a mark of their own.
+                    row["attempt"] = uuid.uuid4().hex
                     row |= perform(task, via, env, options.timeout, mouse, picture)
+                    keep_decisions(decisions, out, row)
                     row["expected_rows"] = expected_rows
                     row["benchmark_elapsed_seconds"] = round(
                         time.monotonic() - benchmark_started, 1

@@ -7,6 +7,7 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 ### Added
 
 - `localdive setup --hosted hf|ollama --yes` adds an explicitly labelled API-key test route while keeping credentials in environment variables.
+- Set `decision_log` in `config.toml` to a file path, and localdive records the probabilities of every decision there, without the goal, typed text or option texts. The desktop benchmark turns it on, and `tests/desktop/fit_temperatures.py` fits decider temperatures on the judged runs (#218, thanks @nexxucc).
 
 ## [0.2.5] - 2026-12-19
 

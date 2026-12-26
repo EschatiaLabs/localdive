@@ -95,6 +95,7 @@ stop = "escape escape"
 | `yolo` | Boolean, unset | Additional risk override used by the CLI and policy |
 | `action_log` | String, platform data path | Overrides the JSONL action log location |
 | `ledger` | Boolean, `true` | Time every stage of a task and write the spans to the action log. See [latency ledger](latency.md) |
+| `decision_log` | String, unset | Appends every decision of the decision model to this JSONL file: option IDs with their probabilities before calibration, without the goal, typed text or option texts |
 
 Use `allow_risky` for a persistent configuration choice. The CLI sets `yolo` for the current invocation when you pass `--yolo`. Both are false by default. See [safety](safety.md) before enabling either one.
 
