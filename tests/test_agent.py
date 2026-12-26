@@ -1157,3 +1157,36 @@ def test_malformed_arguments_still_get_a_fingerprint(name: str, arguments: dict)
     from localdive.agent.loop import _fingerprint
 
     assert _fingerprint(name, arguments) in {_fingerprint(name, dict(arguments))}
+
+
+def test_extract_thought_parses_reasoning_skips_json_and_protects_typed_text() -> None:
+    from localdive.agent.loop import ToolCall, _extract_thought
+
+    click_call = [ToolCall("click", {"target": "Close"})]
+    assert (
+        _extract_thought(
+            "<think>Task Manager is open.\nClick the Close button now.</think>", click_call
+        )
+        == "Click the Close button now."
+    )
+    assert (
+        _extract_thought("Searching for the Performance tab.", click_call)
+        == "Searching for the Performance tab."
+    )
+    assert _extract_thought('{"action": "click", "target": "Close"}', click_call) == ""
+
+    secret_call = [ToolCall("type_text", {"target": "Password", "text": "hunter2"})]
+    assert _extract_thought("<think>Now typing hunter2 into Password</think>", secret_call) == ""
+
+    thoughts: list[str] = []
+    bus = EventBus()
+    bus.on("thought", lambda text="", **_: thoughts.append(text))
+    reply = BrainReply(
+        content="<think>Clicking Save to store the file.</think>",
+        tool_calls=native("click", {"target": "Save"}).tool_calls,
+    )
+    brain = FakeBrain([reply, native("done", {"summary": "Saved"})])
+    loop, _, _ = make_loop(brain, bus=bus, policy=SafetyPolicy(yolo=True))
+    result = loop.run("Save the file")
+    assert result.ok
+    assert thoughts == ["Clicking Save to store the file."]

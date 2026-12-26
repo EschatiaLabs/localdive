@@ -1172,3 +1172,22 @@ def test_takeover_publishes_state_and_clears_when_cancelled_mid_pause() -> None:
             {"active": False},
         ]
         backend.block.set()
+
+
+def test_cancelled_request_raising_stopped_error_does_not_log_warning_traceback(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from localdive.safety.killswitch import StoppedError
+
+    class StoppingBackend(FakeBackend):
+        def route(self, text: str, turns: tuple[dict[str, str], ...]) -> str:
+            raise StoppedError("stopped")
+
+    with (
+        caplog.at_level("WARNING", logger="localdive.session.duplex"),
+        live(StoppingBackend()) as (session, log, _),
+    ):
+        session.submit_text("Open something")
+        assert wait_for(lambda: log.statuses() == ["failed"])
+
+    assert not [r for r in caplog.records if "the request failed" in r.getMessage()]

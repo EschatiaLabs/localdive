@@ -891,11 +891,20 @@ class OverlayApp(QObject):
         elif event_type == "computer.command.results":
             self.pill.set_action_results(list(data.get("results") or []))
         elif event_type == "pointer.show":
-            self.pointer.show_point(
-                int(data.get("x", 0)),
-                int(data.get("y", 0)),
-                str(data.get("label", "")),
-            )
+            detail = str(data.get("detail", ""))
+            if detail:
+                self.pointer.show_point(
+                    int(data.get("x", 0)),
+                    int(data.get("y", 0)),
+                    str(data.get("label", "")),
+                    detail,
+                )
+            else:
+                self.pointer.show_point(
+                    int(data.get("x", 0)),
+                    int(data.get("y", 0)),
+                    str(data.get("label", "")),
+                )
         elif event_type == "pointer.hide":
             self.pointer.hide()
         elif event_type == "confirm.request":

@@ -280,3 +280,61 @@ def test_takeover_events_forward_only_while_a_task_runs(
     ]
     runtime.bus.emit("takeover", active=True)
     assert len(events) == 2
+
+
+def test_pointer_combines_note_and_target_and_attaches_decision_and_thought_detail(
+    runtime: FakeRuntime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def run_task(goal: str, **_: Any) -> dict[str, Any]:
+        emit = runtime.bus.emit
+        # Route decisions must not leak onto pointer callouts.
+        emit(
+            "decision",
+            question="route",
+            options=[{"value": "act", "text": "act on screen", "probability": 0.95}],
+            chosen="act",
+            confidence=0.95,
+        )
+        emit("step", step=1, max_steps=5)
+        emit(
+            "decision",
+            question="action",
+            options=[{"value": "e1", "text": 'click tab "Performance"', "probability": 0.84}],
+            chosen="e1",
+            confidence=0.84,
+        )
+        emit("point", point=Point(120, 80), target="Performance", note="Click")
+        # Step rollover clears the previous step's decision before a new thought arrives.
+        emit("step", step=2, max_steps=5)
+        emit("thought", text="Looking for the Close button in the corner.")
+        emit("point", point=Point(300, 20), target='Click "Close"', note="Click")
+        # Goal-complete decisions do not overwrite the detail.
+        emit("step", step=3, max_steps=5)
+        emit(
+            "decision",
+            question="goal_complete",
+            options=[{"value": "yes", "text": "the goal is complete", "probability": 0.9}],
+            chosen="yes",
+            confidence=0.9,
+        )
+        emit("point", point=Point(10, 10), target="Done", note="")
+        return {"ok": True, "summary": "Finished"}
+
+    monkeypatch.setattr(api, "run_task", run_task)
+    _, events = run(LocalBackend(runtime))
+    pointers = [data for kind, data in events if kind == "pointer"]
+    assert pointers == [
+        {
+            "x": 120,
+            "y": 80,
+            "label": "Click: Performance",
+            "detail": 'click tab "Performance" (84%)',
+        },
+        {
+            "x": 300,
+            "y": 20,
+            "label": 'Click "Close"',
+            "detail": "Looking for the Close button in the corner.",
+        },
+        {"x": 10, "y": 10, "label": "Done"},
+    ]

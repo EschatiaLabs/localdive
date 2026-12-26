@@ -1,6 +1,7 @@
 import json
+import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -63,6 +64,37 @@ _EXECUTOR_TOOLS = {
     "point",
     "wait",
 }
+
+
+_THOUGHT_CLIP = 120
+_THINK_TAG = re.compile(r"<think>(.*?)</think>", re.DOTALL | re.IGNORECASE)
+
+
+def _extract_thought(content: str | None, calls: Sequence[Any]) -> str:
+    """Pull one concise, safe reasoning line from a model reply accompanying tool calls."""
+    if not content:
+        return ""
+    raw = str(content).strip()
+    if not raw:
+        return ""
+    matches = _THINK_TAG.findall(raw)
+    candidate = matches[-1].strip() if matches else _THINK_TAG.sub("", raw).strip()
+    if not candidate or candidate[0] in "{[":
+        return ""
+    # Prefer the final non-empty line/sentence of a multi-line thought.
+    lines = [line.strip() for line in candidate.splitlines() if line.strip()]
+    text = " ".join(lines[-1].split()) if lines else ""
+    if not text or text[0] in "{[":
+        return ""
+    # Never surface typed user text (passwords, secrets) in callouts or logs.
+    for call in calls:
+        args = getattr(call, "arguments", None) or {}
+        typed = str(args.get("text") or "").strip()
+        if typed and typed in text:
+            return ""
+    if len(text) <= _THOUGHT_CLIP:
+        return text
+    return text[: _THOUGHT_CLIP - 3].rstrip() + "..."
 
 
 def _words(arguments: dict[str, Any], key: str) -> str:
@@ -377,6 +409,9 @@ class AgentLoop:
                             )
                         )
                     calls = reply_calls(reply)
+                    thought = _extract_thought(getattr(reply, "content", None), calls)
+                    if thought:
+                        self.bus.emit("thought", text=thought, step=step)
                     if self.lookahead > 1 and self.executor is not None and len(calls) > 1:
                         pending = [
                             call

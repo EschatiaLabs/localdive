@@ -1440,3 +1440,38 @@ def test_response_done_beats_stale_application_bus_takeover_in_same_poll_batch(
     finally:
         app.close()
         theme.set_reduced_motion(None)
+
+
+def test_pointer_show_forwards_detail_and_hide_clears_it(qapp, backdrop, pump) -> None:
+    theme.set_reduced_motion(True)
+    session = FakeSession()
+    app = OverlayApp(
+        session,
+        pill=Pill(palette=theme.Palette.for_mode("dark")),
+        pointer=PointerOverlay(screens=[FakeScreen()], parent=backdrop),
+        hotkeys_factory=FakeHotkeys,
+    )
+    app.start()
+    try:
+        session.emit(
+            "pointer.show",
+            x=120,
+            y=80,
+            label="Click: Performance",
+            detail='click tab "Performance" (84%)',
+        )
+        wait_for(
+            lambda: app.pointer.layers[0]._label == "Click: Performance"
+            and app.pointer.layers[0]._detail == 'click tab "Performance" (84%)',
+            pump,
+            "pointer detail was not forwarded",
+        )
+        session.emit("pointer.hide")
+        wait_for(
+            lambda: app.pointer.layers[0]._ring is None and app.pointer.layers[0]._detail == "",
+            pump,
+            "pointer hide did not clear detail",
+        )
+    finally:
+        app.close()
+        theme.set_reduced_motion(None)
