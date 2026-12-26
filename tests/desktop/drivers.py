@@ -215,7 +215,7 @@ def through_talk_key(wish: dict[str, Any]) -> None:
         def reset(self) -> None: ...
 
     class Voice(VoiceSetup):
-        def missing(self, parts: Any = ()) -> list[Any]:
+        def missing(self, parts: Any = (), *, wake: bool = True) -> list[Any]:
             return []
 
         def _load_recognizer(self) -> Any:

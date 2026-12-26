@@ -1,4 +1,5 @@
 import base64
+import ipaddress
 import json
 import math
 import time
@@ -22,6 +23,45 @@ IDLE_SECONDS = 300.0
 
 class ProviderError(ModelError):
     pass
+
+
+def on_loopback(base_url: str, model: str) -> bool:
+    """Whether the address is this machine and the model is not named as one that runs elsewhere.
+
+    Ollama serves its cloud models on the local address, so the address alone says too little.
+    """
+    try:
+        host = httpx.URL(base_url).host.lower()
+    except httpx.InvalidURL:
+        return False
+    if host != "localhost":
+        try:
+            if not ipaddress.ip_address(host).is_loopback:
+                return False
+        except ValueError:
+            return False
+    return not model.lower().endswith(("-cloud", ":cloud"))
+
+
+def ollama_entry(listing: Any, model: str) -> dict[str, Any] | None:
+    """What Ollama's /api/tags says about model, None when that answer does not list it.
+
+    The list marks a model that another host answers for. /api/show does not always do so.
+    """
+    name = model if ":" in model.rpartition("/")[2] else f"{model}:latest"
+    entries = listing.get("models") if isinstance(listing, dict) else None
+    return next(
+        (
+            entry
+            for entry in entries or []
+            if isinstance(entry, dict) and str(entry.get("name")).casefold() == name.casefold()
+        ),
+        None,
+    )
+
+
+def forwards_elsewhere(entry: dict[str, Any]) -> bool:
+    return bool(entry.get("remote_host") or entry.get("remote_model"))
 
 
 def strip_reasoning(text: str) -> str:
@@ -204,6 +244,21 @@ class OpenAICompatBrain:
             headers=headers,
             transport=effective_transport,
         )
+
+    def runs_here(self) -> bool:
+        """Whether what this model is sent stays on this machine."""
+        if not on_loopback(self.base_url, self.model):
+            return False
+        # The server may be Ollama behind its /v1 address. Other servers have no such list.
+        root = self.base_url.removesuffix("/v1")
+        try:
+            response = self._client.get(f"{root}/api/tags")
+            if response.is_error:
+                return True
+            entry = ollama_entry(response.json(), self.model)
+        except (httpx.HTTPError, ValueError, TypeError):
+            return False
+        return entry is None or not forwards_elsewhere(entry)
 
     def load(self) -> float:
         """Make the server load the model. Returns the seconds it took, 0 when it was ready."""

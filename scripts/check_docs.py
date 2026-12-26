@@ -12,6 +12,7 @@ TOP_LEVEL = {
     "up",
     "stop",
     "autostart",
+    "bench",
     "benchmark",
     "do",
     "run",
@@ -20,6 +21,7 @@ TOP_LEVEL = {
     "setup",
     "doctor",
     "logs",
+    "history",
     "report",
     "models",
     "config",
@@ -27,9 +29,11 @@ TOP_LEVEL = {
 }
 SUBCOMMANDS = {
     "autostart": {"enable", "disable", "status"},
+    "bench": {"verify", "summarize", "reaction"},
     "benchmark": {"duplex", "grounding"},
     "models": {"list", "pull"},
     "config": {"path", "show", "edit"},
+    "history": {"clear"},
 }
 INLINE_CODE = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
 MARKDOWN_LINK = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")

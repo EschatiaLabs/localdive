@@ -37,5 +37,20 @@ LM Studio serves local models over an OpenAI-compatible endpoint on `127.0.0.1:1
    localdive up
    ```
 
+## Profiles for LM Studio
+
+`lmstudio-tiny`, `lmstudio-balanced` and `lmstudio-max` use the memory tiers of the Ollama profiles
+with models that LM Studio serves. `lmstudio-balanced` uses `qwen/qwen3.5-4b` as the brain and
+`mertkayaai/deixis-4b` as the eyes. The [model guide](../../docs/models.md#hardware-profiles) lists
+all three.
+
+`localdive models pull` cannot download into LM Studio. In LM Studio, download
+`qwen/qwen3.5-4b` and `mertkayaai/deixis-4b` and load both, then select the profile:
+
+   ```sh
+   localdive models pull lmstudio-balanced
+   localdive do "open the report and scroll to the summary" --profile lmstudio-balanced
+   ```
+
 A model without native tool calls still works; localdive falls back to its strict JSON action
 format.

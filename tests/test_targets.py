@@ -12,6 +12,7 @@ from localdive.agent.targets import (
     nearest_names,
     place_of,
     readings,
+    same_name,
     sides,
     split_kind,
     window_named,
@@ -142,3 +143,10 @@ def test_the_place_is_kept_for_choosing_between_two() -> None:
     reading = next(r for r in readings("Save button next to Cancel") if r.place)
     assert (reading.name, reading.kind) == ("Save", "button")
     assert place_of(reading) == "Cancel"
+
+
+def test_arabic_control_names() -> None:
+    assert split_kind("زر حفظ") == ("حفظ", "button")
+    assert same_name("حفظ", "Save")
+    assert same_name("الإعدادات", "Settings")
+    assert not same_name("حفظ", "إلغاء")

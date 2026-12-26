@@ -236,8 +236,9 @@ class Calculator(World):
             texts = [text.strip("\u200e\u202d\u202c ") for text in _ax_texts(self._running()[0])]
             numbers = [text for text in texts if text[:1].isdigit() or text[:1] in "-."]
             return numbers[-1] if numbers else ""
+        python = shutil.which("python3") or sys.executable
         done = subprocess.run(
-            ["/usr/bin/python3", "-c", LINUX_DISPLAY], capture_output=True, text=True, timeout=20
+            [python, "-c", LINUX_DISPLAY], capture_output=True, text=True, timeout=20
         )
         lines = [line for line in done.stdout.splitlines() if line]
         return lines[0] if lines else ""

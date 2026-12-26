@@ -4,6 +4,72 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-26
+
+### Added
+
+- Set `task_history = true` and localdive keeps a line per finished task in `history.jsonl`, so that a request such as "continue where I left off" can build on earlier ones. It is off by default, leaves out quoted and typed text and API keys, and sends the last three tasks only to a language model on this machine. `localdive history` prints them and `localdive history clear` deletes them (#78) (#266, thanks @RishiGoswami-code).
+- LM Studio and MLX have ready-to-use presets, rapid-mlx is detected on port 8000, and Gemma 4 E4B and Qwen 3.5 9B are available as uncalibrated deciders (#156, thanks @GabryXn; #290, thanks @ap0calypse9; #313, thanks @raullenchai).
+- `localdive setup --hosted hf|ollama --yes` adds an explicitly labelled API-key test route while keeping credentials in environment variables (#159).
+- `localdive do` and `localdive run` accept `--max-steps` for one task, and `--max-seconds` sets or clears a one-run time limit. MCP tasks can use the same time limit (#230, thanks @loaff123; #246, thanks @onurtaskinn; #378, thanks @Abdullah-5603).
+- Set `max_actions` in `config.toml`, or pass `--max-actions` to `localdive do` and `localdive run`, and localdive stops a task before the action after the limit. MCP `run_task` accepts `max_actions` too (#412, thanks @NAMAN-VERMA-02).
+- `localdive do`, `localdive run` and MCP `run_task` accept `--app` or `app` to keep every step inside one application's windows (#276, thanks @dyagdi).
+- Set `lookahead_steps = 2` to let the LLM planner prepare a second action that is checked against a fresh screen before it runs (#299, thanks @harvestingmoon).
+- Grounded targets and accessibility snapshots are cached for an unchanged observation, and `localdive point` reports cache hits (#298, thanks @harvestingmoon).
+- Model settings are available from the overlay and tray, with a Save and check action and a reproducible desktop benchmark (#264, thanks @Tretboot).
+- The overlay can be dragged, shows when human takeover pauses a task, follows the system high-contrast setting, and has a Stop button and menu item (#265, thanks @harvestingmoon; #308, thanks @Tretboot; #345, thanks @Tretboot; #347, thanks @tejavision).
+- Set `listen.wake_word = "hey computer"` and always-listening mode waits for the phrase before it starts a sentence. A local keyword spotter finds it, `localdive setup --yes` and `localdive models pull voice` download the model only when the key is set, and a wake word that nothing follows is logged without saving any audio (#310, thanks @arbsaad).
+- The Audio & Microphone settings tab configures devices, software gain control, voice activity detection and echo cancellation. macOS also has an opt-in native echo cancellation path (#322, thanks @Tretboot; #355, thanks @DJL1n).
+- Japanese, Simplified Chinese and Arabic desktop commands can take the instant path, and follow-ups such as `a little more` repeat the last instant command (#309, thanks @Pybsama; #351, thanks @SeraphimHuang; #365, thanks @Tretboot; #379, thanks @WhiteSailLabs).
+- The MCP server has a read-only `controls` tool for the front window and a `last_run` tool for the latest redacted run report (#242, thanks @onurtaskinn; #369, thanks @Amaann190).
+- `localdive doctor --voice` reports the reply model and validates the configured speaker. `localdive doctor --ping` tests provider credentials, and `--json` emits a machine-readable report (#233, thanks @kanalia7355; #260, thanks @askadityapandey; #363, thanks @Tretboot).
+- Desktop benchmark rows record the localdive version, system details and model digests, and `localdive benchmark grounding` measures grounding against bundled cases (#234, thanks @pranaykhodade1922-dot; #331, thanks @anjalisrgi).
+- Set `decision_log` in `config.toml` to a file path, and localdive records the probabilities of every decision there, without the goal, typed text or option texts. The desktop benchmark turns it on, and `tests/desktop/fit_temperatures.py` fits decider temperatures on the judged runs (#343, thanks @nexxucc).
+- The latency ledger records task-stage timings in the action log, and `localdive report` summarizes them. Benchmark records now support checksums, fixed job sets and a reaction test (#391; #392).
+- The Windows field-report form records system details, and `localdive logs --redact` removes usernames and home paths from logs prepared for a report (#394, thanks @Arxiel).
+- On Linux, AT-SPI2 can execute accessible actions directly. Set `a11y_actions` to `auto`, `always`, `turbo` or `off` to choose when it is used (#398, thanks @Tretboot).
+
+### Changed
+
+- Screen capture, change clustering and decision option ranking use faster paths, and the CLI defers heavy imports until their commands need them (#311, thanks @Tretboot; #312, thanks @Tretboot).
+- The install guide covers updates and removal for npm, Homebrew, Scoop, uv and pipx. German and Spanish install guides, an Italian README, and refreshed Turkish, Brazilian Portuguese and Arabic READMEs keep translated setup instructions current (#235, thanks @ununto; #243, thanks @princsh; #275, thanks @dyagdi; #307, thanks @Tretboot; #328, thanks @Torch4084; #338, thanks @tirasgo; #371).
+- The MCP guides explain the pinned `npx` launcher and include configurations for Gemini CLI and Cline (#236, thanks @princsh; #318, thanks @priyaraut222).
+- The model guides use the active top-level decider and voice settings, list the separate Hermes decider, and explain `decider.language` (#277, thanks @alarape64; #286, thanks @chenxiaokeng666-prog; #288, thanks @alarape64; #291, thanks @ajayraho).
+- The roadmap, FAQ, overlay terminology, default voice description, troubleshooting checks, duplex event table and project comparison now match the implemented behavior (#240; #241; #319, thanks @thakurvarsha0109-tech; #344, thanks @SeraphimHuang; #390; #401, thanks @NAMAN-VERMA-02).
+- Model-free tests now cover replayed model replies, multiple monitors and scaling, Windows and macOS desktops, Linux X11, push-to-talk, and real-input isolation. MCP port checks and overlay waits no longer depend on machine timing or a free real port (#245, thanks @onurtaskinn; #248, thanks @suirindo; #297, thanks @dantebo3010; #306, thanks @Tretboot; #323, thanks @ArtyomITA; #356, thanks @Tretboot; #372, thanks @Torch4084; #381, thanks @demirciberk; #405).
+
+### Fixed
+
+- GPU detection keeps valid NVIDIA memory when another card reports `N/A`, and reads AMD and Intel memory from Windows drivers or Linux amdgpu when `nvidia-smi` is unavailable (#188, thanks @ADAMAMZAR; #244, thanks @onurtaskinn).
+- Linux app opening recognizes desktop-entry display names, translations and Unicode. macOS reports a missing app instead of waiting for a window that cannot open (#229, thanks @khushiYadav-01; #254, thanks @MarioZhang420; #263, thanks @jay23606; #278, thanks @gaffywakeel).
+- X11 and macOS typing respects the active keyboard layout. Windows hotkeys include punctuation modifiers, shortcut parsing preserves punctuation keys, and Windows pointer moves and typed text arrive as complete native input (#237, thanks @jay23606; #257, thanks @aayushalayla; #334, thanks @SujailXD; #346, thanks @paulosouza9; #357, thanks @Tretboot).
+- X11 loading falls back to the `libX11.so.6` soname on NixOS and other non-FHS systems (#397, thanks @Tretboot).
+- A failed click on an elevated Windows target explains that localdive also needs administrator rights (#247, thanks @onurtaskinn).
+- Selected tabs and rows are reported on Windows and macOS, screen-change thresholds account for display scaling, tasks capture the monitor with the active window, and zero-size macOS helper windows are ignored (#300, thanks @harvestingmoon; #304, thanks @Tretboot; #305, thanks @Tretboot; #380, thanks @JayChauhan2).
+- The agent waits and checks again before stopping on a repeated call, gives vision checks enough answer tokens, and accepts typed text found in an accessible field after the image check misses it (#280, thanks @harvestingmoon; #281, thanks @harvestingmoon; #282, thanks @harvestingmoon).
+- Named-control selection skips hidden and disabled duplicates, browser page search fields can be found by sight, repeated actions are detected across screen-shape changes, and the decider fills its remaining choices with ranked controls (#301, thanks @harvestingmoon; #302, thanks @harvestingmoon; #364, thanks @Tretboot; #404, thanks @acarva203).
+- Missed or unclear targets are retried within a bound, partial instant commands do not repeat completed work, and `drag_between` uses the normal safety and verification path (#407).
+- Starting a request clears a stop left by the preceding task (#279, thanks @harvestingmoon).
+- Japanese voice commands accept decomposed kana, open commands preserve explicit URL schemes, and instant commands handle Google app names, Turkish in-app phrasing, curly apostrophes, tab switching, Turkish toggles and German negative requests (#324, thanks @y9772047-del; #329, thanks @y9772047-del; #384, thanks @demirciberk; #385, thanks @demirciberk; #386, thanks @demirciberk; #387, thanks @demirciberk; #388, thanks @demirciberk; #389, thanks @demirciberk).
+- Bare `pt` and `zh` select the shipped Portuguese and Chinese overlays, voice answers close their confirmation cards, and session notices no longer replace the active task (#255, thanks @newgame812007-bit; #256, thanks @newgame812007-bit; #261, thanks @askadityapandey).
+- Model settings no longer crash or hang during checks, Linux animation follows the GNOME setting, the pointer and highlight align on Retina displays and around controls, and empty overlay areas pass clicks through (#321, thanks @Tretboot; #330, thanks @demirciberk; #336, thanks @kellygold; #337, thanks @kellygold; #382, thanks @demirciberk).
+- Voice diagnostics detect silent captures, Windows audio falls back from incompatible WASAPI rates and deduplicates WDM-KS devices, and macOS replies avoid crackling (#231, thanks @askadityapandey; #320, thanks @Tretboot; #339, thanks @kellygold).
+- The MCP `point` error explains how to open the overlay (#192, thanks @A3GlS).
+- Grounding rejects overflowing coordinates as a whole value instead of accepting a readable prefix (#370, thanks @sep-zxy).
+- Desktop benchmark metadata reports Apple Silicon and unified memory, keeps configurations separate by fingerprint, and records voice and model timing from the correct clock (#303, thanks @ZedingZhang; #377, thanks @yuga-hashimoto; #396).
+
+### Security
+
+- Risk checks cover key aliases, carriage returns, Enter, open actions and forbidden dialogs across the decision, LLM and MCP paths (#184, thanks @Tretboot).
+- System dialogs with localized Windows Security, UAC, polkit and installer titles stay under human control (#238, thanks @shivasync0).
+- Risky file opens, right-clicks and launcher shortcuts require confirmation, API keys are scrubbed from errors, and provider authentication and authorization failures remain distinct (#289, thanks @Tretboot).
+- Money transfers and credential entry always require confirmation, including under `--yolo` (#362, thanks @Tretboot).
+- Spoken questions cannot approve an action, denials win over approvals, and approval is bound to the unchanged target and screen. An open confirmation also blocks input from other localdive processes and ignores stray initial input (#393; #395).
+
+### Fixed
+
+- `localdive logs` leaves typed text out of the request line again when the text was not in quotes.
+
 ## [0.2.5] - 2026-12-19
 
 ### Added
@@ -218,7 +284,8 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 - `point` and Show me tasks open a temporary pointer when `localdive up` is absent. Headless runs print the coordinates, target box and a hint about starting the overlay.
 - Qt import and startup failures print one warning with an install hint. `do` and `point` continue without the overlay, `up` exits cleanly, and `doctor` reports the failure.
 
-[Unreleased]: https://github.com/EschatiaLabs/localdive/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/EschatiaLabs/localdive/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/EschatiaLabs/localdive/compare/v0.2.5...v0.3.0
 [0.2.5]: https://github.com/EschatiaLabs/localdive/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/EschatiaLabs/localdive/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/EschatiaLabs/localdive/compare/v0.2.2...v0.2.3

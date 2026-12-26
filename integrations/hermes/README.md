@@ -49,6 +49,7 @@ Hermes lists every tool as `mcp__localdive__NAME`:
 | `point` | Needs the overlay. The standalone MCP server draws nothing. Run `localdive point "<target>"` in a terminal. |
 | `say`, `listen` | Speak, or record and transcribe. They need `localdive models pull voice` |
 | `run_task` | Hand over a whole goal |
+| `last_run` | Log of the last run, without typed text and API keys |
 
 ## Questions before risky actions
 

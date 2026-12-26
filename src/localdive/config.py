@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import re
 import sys
@@ -8,7 +9,7 @@ from functools import lru_cache
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import tomli_w
 from platformdirs import user_config_dir
@@ -22,6 +23,8 @@ ROLES = ("brain", "eyes", "decider", "stt", "tts")
 # Enough for a screenshot, or for a plan with a long list of controls. Larger sizes cost memory:
 # qwen3.5:4b needs 3.7 GB with 8,192 tokens and 5.6 GB with 32,768.
 CONTEXTS = {"brain": 8192, "decider": 8192, "eyes": 4096}
+INPUT_GAIN_DB_RANGE = (-12.0, 24.0)
+VAD_THRESHOLD_RANGE = (0.05, 0.95)
 
 _DEFAULTS: dict[str, Any] = {
     "profile": "balanced",
@@ -31,30 +34,68 @@ _DEFAULTS: dict[str, Any] = {
     "max_steps": 25,
     # Seconds a task may run before no further step starts. 0: no time limit.
     "max_seconds": 0,
+    # Actions a task may do on the computer, also those that need no model. 0: no limit.
+    "max_actions": 0,
+    # 1: one action per model turn; 2: let the LLM planner also propose the next action.
+    "lookahead_steps": 1,
     "planner": "decision",
     "act_min_confidence": 0.6,
     "cursor_speed": 0.2,
     # Pause when the user moves the mouse during a task, then resume once still.
     "takeover": True,
+    # Direct accessibility actions (AT-SPI2 DoAction/EditableText/Value):
+    # "auto", "always", "turbo", or "off".
+    "a11y_actions": "auto",
     "dry_run": False,
     # Time every stage of a task and write the spans to the action log.
     "ledger": True,
     "allow_risky": False,
+    # Show model thoughts next to the pointer. Off by default: thoughts may repeat private text.
+    "show_thoughts": False,
+    # Keep a line per finished task and remind a local language model of the last ones.
+    "task_history": False,
     # Empty: the language of the system.
     "language": "",
     # Free text of the user that every plan and answer follows.
     "instructions": "",
     "listen": {
         "mode": "always",
+        # A phrase such as "hey computer": always-on listening then waits for it. Empty: off.
+        "wake_word": "",
         "barge_in": "auto",
         "partial_transcripts": True,
         "partial_interval": 0.6,
+        "input_device": "",
+        "agc": False,
+        "input_gain_db": 0.0,
+        "vad_threshold": 0.5,
+        "echo_cancellation": True,
     },
-    "reply": {"voice": True},
+    "reply": {
+        "voice": True,
+        "output_device": "",
+    },
     "hotkeys": {
         "push_to_talk": "ctrl+alt+space",
         "text_box": "ctrl+alt+l",
         "stop": "escape escape",
+    },
+}
+
+_HOSTED: dict[str, dict[str, Any]] = {
+    "hf": {
+        "base_url": "https://router.huggingface.co/v1",
+        "api_key_env": "HF_TOKEN",
+        "brain": "Qwen/Qwen3.5-9B",
+        "eyes": "Qwen/Qwen3-VL-8B-Instruct",
+        "decider": "Qwen/Qwen3.5-9B",
+    },
+    "ollama": {
+        "base_url": "https://ollama.com/v1",
+        "api_key_env": "OLLAMA_API_KEY",
+        "brain": "gemma4:31b",
+        "eyes": "gemma4:31b",
+        "decider": "gemma4:31b",
     },
 }
 
@@ -80,6 +121,61 @@ def available_profiles() -> dict[str, Any]:
 
 def available_deciders() -> dict[str, Any]:
     return deepcopy(_profile_data().get("deciders", {}))
+
+
+def hosted_config(name: str) -> dict[str, Any]:
+    """Return the hosted test preset without reading or storing its API key."""
+    try:
+        preset = _HOSTED[name]
+    except KeyError as error:
+        raise ValueError("hosted must be hf or ollama") from error
+    config = profile_config("balanced")
+    shared = {
+        "runtime": "openai",
+        "base_url": preset["base_url"],
+        "api_key_env": preset["api_key_env"],
+    }
+    config.update(hosted=name, hosted_consent=True)
+    config["brain"] = {**shared, "model": preset["brain"], "vision": True}
+    config["eyes"] = {
+        **shared,
+        "model": preset["eyes"],
+        "adapter": "generic-json",
+        "vision": True,
+    }
+    config["decider"] = {**shared, "model": preset["decider"]}
+    return config
+
+
+def hosted_host(config: dict[str, Any]) -> str | None:
+    """Return the remote host when the configuration is a hosted test preset."""
+    if not config.get("hosted"):
+        return None
+    base_url = str(config.get("brain", {}).get("base_url") or "")
+    return urlsplit(base_url).hostname or base_url or "the configured provider"
+
+
+def hosted_banner(config: dict[str, Any]) -> str | None:
+    host = hosted_host(config)
+    if host is None:
+        return None
+    return (
+        f"hosted test mode: screen captures go to {host}; "
+        "the aim of localdive is fully local"
+    )
+
+
+def require_hosted_consent(config: dict[str, Any]) -> None:
+    """Refuse hosted inference unless setup or the caller recorded explicit consent."""
+    if not config.get("hosted"):
+        return
+    saved = config.get("hosted_consent") is True
+    environment = os.environ.get("LOCALDIVE_HOSTED_CONSENT") == "1"
+    if not saved and not environment:
+        raise ValueError(
+            "Hosted test mode needs consent. Fix: set LOCALDIVE_HOSTED_CONSENT=1 or run "
+            "'localdive setup --hosted hf --yes'."
+        )
 
 
 def available_voice_presets() -> dict[str, Any]:
@@ -379,6 +475,58 @@ def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     return merged
 
 
+def clamp_input_gain_db(value: object, default: float = 0.0) -> float:
+    """Clamp ``listen.input_gain_db`` to the supported decibel range."""
+    if isinstance(value, bool):
+        return default
+    try:
+        numeric = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(numeric):
+        return default
+    low, high = INPUT_GAIN_DB_RANGE
+    return max(low, min(high, numeric))
+
+
+def clamp_vad_threshold(value: object, default: float = 0.5) -> float:
+    """Clamp ``listen.vad_threshold`` to the supported Silero VAD range."""
+    if isinstance(value, bool):
+        return default
+    try:
+        numeric = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(numeric):
+        return default
+    low, high = VAD_THRESHOLD_RANGE
+    return max(low, min(high, numeric))
+
+
+def _normalize_device_setting(value: object) -> int | str:
+    """Normalize a configured PortAudio device identifier for TOML storage."""
+    if value is None or isinstance(value, bool):
+        return ""
+    if isinstance(value, int):
+        return value
+    return str(value).strip()
+
+
+def _normalize_audio_settings(config: dict[str, Any]) -> dict[str, Any]:
+    """Validate and clamp ``[listen]`` and ``[reply]`` audio fields in place."""
+    listen = config.get("listen")
+    if isinstance(listen, dict):
+        listen["input_device"] = _normalize_device_setting(listen.get("input_device", ""))
+        listen["agc"] = bool(listen.get("agc", False))
+        listen["input_gain_db"] = clamp_input_gain_db(listen.get("input_gain_db", 0.0))
+        listen["vad_threshold"] = clamp_vad_threshold(listen.get("vad_threshold", 0.5))
+        listen["echo_cancellation"] = bool(listen.get("echo_cancellation", True))
+    reply = config.get("reply")
+    if isinstance(reply, dict):
+        reply["output_device"] = _normalize_device_setting(reply.get("output_device", ""))
+    return config
+
+
 def load_config(path: Path | None = None) -> dict[str, Any]:
     selected = path or config_path()
     stored: dict[str, Any] = {}
@@ -387,7 +535,31 @@ def load_config(path: Path | None = None) -> dict[str, Any]:
             stored = tomllib.load(handle)
     profile = str(stored.get("profile", _DEFAULTS["profile"]))
     defaults = profile_config(profile)
-    return _merge(defaults, _drop_old_defaults(stored, profile))
+    return _normalize_audio_settings(_merge(defaults, _drop_old_defaults(stored, profile)))
+
+
+_LOOPBACK_HOSTS = frozenset({"", "127.0.0.1", "localhost", "::1"})
+
+
+def _is_remote_url(url: object) -> bool:
+    raw = str(url or "").strip()
+    if not raw:
+        return False
+    candidate = raw if "://" in raw else f"https://{raw}"
+    try:
+        host = (urlsplit(candidate).hostname or "").strip().lower()
+    except ValueError:
+        return False
+    return bool(host) and host not in _LOOPBACK_HOSTS
+
+
+def _brain_is_hosted(stored: dict[str, Any]) -> bool:
+    if stored.get("hosted"):
+        return True
+    brain = stored.get("brain")
+    if not isinstance(brain, dict):
+        return False
+    return _is_remote_url(brain.get("base_url"))
 
 
 def _drop_old_defaults(stored: dict[str, Any], profile: str) -> dict[str, Any]:
@@ -397,16 +569,20 @@ def _drop_old_defaults(stored: dict[str, Any], profile: str) -> dict[str, Any]:
     """
     kept = deepcopy(stored)
     catalog = available_profiles()[profile]
+    hosted_brain = _brain_is_hosted(kept)
     for role in ROLES:
         section = kept.get(role)
         if not isinstance(section, dict):
             continue
         source = catalog.get(role, catalog["brain"])
         old = [*source.get("replaces", [])]
+        runtime = section.get("runtime", "ollama")
         if role == "decider":
+            if hosted_brain and not _is_remote_url(section.get("base_url")):
+                # Keep an explicit local decider when the brain uses a hosted provider.
+                continue
             # The decider was saved as a copy of the brain.
             old += [source["model"], catalog["brain"]["model"]]
-        runtime = section.get("runtime", "ollama")
         if section.get("model") in old and runtime == source.get("runtime", "ollama"):
             for key in ("runtime", "model", "engine", "adapter", "voice", "vision", "verified"):
                 section.pop(key, None)
@@ -444,7 +620,8 @@ def save_config(config: dict[str, Any], path: Path | None = None) -> Path:
     """Save the profile and what differs from it, so new defaults reach the user later."""
     selected = path or config_path()
     profile = str(config.get("profile", _DEFAULTS["profile"]))
-    stored = {"profile": profile, **_changes(config, profile_config(profile))}
+    normalized = _normalize_audio_settings(deepcopy(config))
+    stored = {"profile": profile, **_changes(normalized, profile_config(profile))}
     removed: list[str] = []
     stored = _scrub_api_keys(stored, "", removed)
     for section in removed:

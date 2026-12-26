@@ -30,6 +30,8 @@ class FieldResult:
     value: str
     probs: dict[str, float]
     confidence: float
+    # Before calibration. None when the server gave no token probabilities.
+    raw_probs: dict[str, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -38,6 +40,7 @@ class Decision:
     model: str
     latency_s: float
     calibrated: bool
+    language: str = "en"
 
 
 class Decider(Protocol):
