@@ -1083,6 +1083,94 @@ def test_run_up_forwards_configured_language_to_overlay(monkeypatch) -> None:
     assert captured["locale"] is None
 
 
+def test_open_model_settings_requests_restart_and_quits_when_confirmed(
+    qapp, backdrop, monkeypatch
+) -> None:
+    app, _session = idle_app(backdrop)
+    quit_calls: list[bool] = []
+    restart_enabled: list[bool] = []
+    monkeypatch.setattr(app, "quit", lambda: quit_calls.append(True))
+
+    class RestartingDialog:
+        quick_check_requested = False
+        restart_requested = True
+
+        def __init__(self, _locale: str, _parent: QWidget) -> None:
+            pass
+
+        def set_restart_available(self, available: bool) -> None:
+            restart_enabled.append(available)
+
+        def exec(self) -> int:
+            return 1
+
+        def deleteLater(self) -> None:  # noqa: N802
+            pass
+
+    monkeypatch.setattr(model_settings, "ModelSettingsDialog", RestartingDialog)
+
+    app._open_model_settings()
+
+    assert restart_enabled == [True]
+    assert app.restart_requested is True
+    assert quit_calls == [True]
+    app.close()
+
+
+def test_run_up_returns_restart_exit_code_when_restart_requested(monkeypatch) -> None:
+    from localdive import api
+    from localdive.overlay import app as overlay_app
+    from localdive.session import duplex
+
+    deleted: list[str] = []
+
+    class StubApp:
+        def setQuitOnLastWindowClosed(self, value: bool) -> None:
+            pass
+
+        def setApplicationName(self, name: str) -> None:
+            pass
+
+        def exec(self) -> int:
+            return 0
+
+        def sendPostedEvents(self, *args: object) -> None:  # noqa: N802
+            deleted.append("flushed")
+
+    class StubLayer:
+        def deleteLater(self) -> None:  # noqa: N802
+            deleted.append("layer")
+
+    class StubPill:
+        def deleteLater(self) -> None:  # noqa: N802
+            deleted.append("pill")
+
+    class StubOverlay:
+        restart_requested = True
+
+        def __init__(self, session, **kwargs) -> None:
+            self.pointer = type("P", (), {"layers": [StubLayer()]})()
+            self.pill = StubPill()
+
+        def start(self) -> None:
+            pass
+
+        def close(self) -> None:
+            pass
+
+        def deleteLater(self) -> None:  # noqa: N802
+            deleted.append("overlay")
+
+    monkeypatch.setattr(overlay_app.QApplication, "instance", staticmethod(lambda: StubApp()))
+    monkeypatch.setattr(duplex, "create_local_session", lambda config: FakeSession())
+    monkeypatch.setattr(overlay_app, "OverlayApp", StubOverlay)
+    monkeypatch.setattr(overlay_app, "SessionOverlay", lambda *args, **kwargs: object())
+    monkeypatch.setattr(api, "attach_overlay", lambda overlay: None)
+
+    assert overlay_app.run_up({}) == overlay_app.RESTART_EXIT_CODE
+    assert deleted == ["layer", "pill", "overlay", "flushed"]
+
+
 def test_takeover_event_shows_localized_pill_and_clears_on_resume_and_completion(
     qapp, backdrop, pump
 ) -> None:

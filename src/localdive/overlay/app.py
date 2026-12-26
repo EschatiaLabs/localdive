@@ -13,7 +13,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
 
-from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
@@ -26,6 +26,7 @@ from localdive.overlay.pointer import PointerOverlay
 EVENT_POLL_MS = 16
 GLIDE_POLL_MS = 8
 IDLE_COLLAPSE_MS = 2500
+RESTART_EXIT_CODE = 75
 
 log = logging.getLogger("localdive.overlay")
 
@@ -482,6 +483,7 @@ class OverlayApp(QObject):
         self._closing = False
         self._settings_open = False
         self._active_dialog: Any | None = None
+        self.restart_requested = False
         self._actions = _ActionQueue()
         actions = self._actions
         self.destroyed.connect(lambda *_args: actions.close())
@@ -547,17 +549,26 @@ class OverlayApp(QObject):
                     str(error),
                 )
                 return
+            enable_restart = getattr(dialog, "set_restart_available", None)
+            if callable(enable_restart):
+                enable_restart(True)
             quick_check = False
+            restart_requested = False
             self._active_dialog = dialog
             try:
                 dialog.exec()
                 quick_check = bool(getattr(dialog, "quick_check_requested", False))
+                restart_requested = bool(getattr(dialog, "restart_requested", False))
             finally:
                 if self._active_dialog is dialog:
                     self._active_dialog = None
                 delete_later = getattr(dialog, "deleteLater", None)
                 if callable(delete_later):
                     delete_later()
+            if restart_requested and not self._closing:
+                self.restart_requested = True
+                self.quit()
+                return
             if quick_check and not self._closing:
                 check_dialog = ModelCheckDialog(self.locale, self.pill)
                 self._active_dialog = check_dialog
@@ -989,10 +1000,24 @@ def run_up(config: dict[str, Any]) -> int:
     keepalive.timeout.connect(lambda: app.quit() if quit_requested.is_set() else None)
     keepalive.start()
     try:
-        return int(app.exec())
+        exit_code = int(app.exec())
+        return RESTART_EXIT_CODE if getattr(overlay, "restart_requested", False) else exit_code
     finally:
         keepalive.stop()
         close_session_overlay = getattr(session_overlay, "close", None)
         if callable(close_session_overlay):
             close_session_overlay()
         overlay.close()
+        for layer in getattr(overlay.pointer, "layers", ()) or ():
+            layer_delete = getattr(layer, "deleteLater", None)
+            if callable(layer_delete):
+                layer_delete()
+        pill_delete = getattr(overlay.pill, "deleteLater", None)
+        if callable(pill_delete):
+            pill_delete()
+        delete_later = getattr(overlay, "deleteLater", None)
+        if callable(delete_later):
+            delete_later()
+        send_posted = getattr(app, "sendPostedEvents", None)
+        if callable(send_posted):
+            send_posted(None, QEvent.Type.DeferredDelete)

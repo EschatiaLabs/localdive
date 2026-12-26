@@ -33,7 +33,11 @@ from localdive.overlay.audio_settings import (
     vad_rms_gate,
 )
 from localdive.overlay.model_settings import ModelSettingsDialog
-from localdive.overlay.settings_controls import ContentHeightFrame
+from localdive.overlay.settings_controls import (
+    ContentHeightFrame,
+    InfoBadge,
+    qt_key_event_to_hotkey,
+)
 from localdive.providers.detect import RuntimeInfo
 
 
@@ -482,11 +486,16 @@ def test_settings_tabs_keep_every_layout_item_whole(qapp, locale: str) -> None:
     for index, content in (
         (0, dialog.models_scroll.widget()),
         (1, dialog.audio_panel),
+        (2, dialog.general_panel),
     ):
         dialog.tabs.setCurrentIndex(index)
         qapp.processEvents()
         assert content is not None
         _assert_layout_is_whole(content)
+    dialog.tabs.setCurrentIndex(0)
+    dialog.api_toggle.setChecked(True)
+    qapp.processEvents()
+    _assert_layout_is_whole(dialog.models_scroll.widget())
     dialog.close()
 
 
@@ -518,6 +527,7 @@ def test_settings_tabs_fit_wrapped_content_with_application_fonts(qapp) -> None:
                 for index, content in (
                     (0, dialog.models_scroll.widget()),
                     (1, dialog.audio_panel),
+                    (2, dialog.general_panel),
                 ):
                     dialog.tabs.setCurrentIndex(index)
                     qapp.processEvents()
@@ -732,6 +742,7 @@ def test_audio_panel_tab_order_follows_the_visual_controls(qapp) -> None:
         panel.input_device,
         panel.refresh_button,
         panel.output_device,
+        panel.speaker_test_button,
         panel.test_button,
         panel.listen_mode,
         panel.barge_in,
@@ -742,6 +753,9 @@ def test_audio_panel_tab_order_follows_the_visual_controls(qapp) -> None:
         panel.reply_voice,
         panel.agc_enabled,
         panel.echo_cancellation,
+        panel.wake_word_edit,
+        panel.ptt_hotkey_edit,
+        panel.ptt_record_button,
     ]
     panel.show()
     expected[0].setFocus(Qt.FocusReason.TabFocusReason)
@@ -781,9 +795,10 @@ def test_tabbed_model_settings_dialog_persists_both_model_and_audio_settings(
         saver=lambda value: saved.append(value) or tmp_path / "config.toml",
     )
 
-    assert dialog.tabs.count() == 2
+    assert dialog.tabs.count() == 3
     assert dialog.tabs.tabText(0).replace("&&", "&") == strings.text("en", "settings_tab_models")
     assert dialog.tabs.tabText(1).replace("&&", "&") == strings.text("en", "settings_tab_audio")
+    assert dialog.tabs.tabText(2).replace("&&", "&") == strings.text("en", "settings_tab_general")
 
     dialog.tabs.setCurrentIndex(1)
     audio_panel = dialog.audio_panel
@@ -796,13 +811,40 @@ def test_tabbed_model_settings_dialog_persists_both_model_and_audio_settings(
     audio_panel.listen_mode.setCurrentIndex(audio_panel.listen_mode.findData("push_to_talk"))
     audio_panel.barge_in.setCurrentIndex(audio_panel.barge_in.findData("always"))
     audio_panel.reply_voice.setChecked(False)
+    audio_panel.wake_word_edit.setText("hey computer")
+    audio_panel.ptt_hotkey_edit.setText("f13")
+
+    dialog.tabs.setCurrentIndex(2)
+    general = dialog.general_panel
+    general.language_combo.setCurrentIndex(general.language_combo.findData("de"))
+    general.instructions_edit.setText("Reply briefly in German.")
+    general.task_history.setChecked(True)
+    general.takeover.setChecked(False)
+    general.confidence_spin.setValue(0.75)
+    general.cursor_speed_spin.setValue(0.10)
+    general.max_steps_spin.setValue(18)
+    general.max_actions_spin.setValue(12)
+    general.dry_run.setChecked(True)
+    general.allow_risky.setChecked(True)
+    general.textbox_hotkey_edit.setText("f14")
 
     dialog._save()
 
     assert dialog.result() == dialog.DialogCode.Accepted
     assert len(saved) == 1
     assert saved[0]["brain"]["model"] == "qwen3.5:4b"
+    assert saved[0]["language"] == "de"
+    assert saved[0]["instructions"] == "Reply briefly in German."
+    assert saved[0]["task_history"] is True
+    assert saved[0]["takeover"] is False
+    assert saved[0]["act_min_confidence"] == pytest.approx(0.75)
+    assert saved[0]["cursor_speed"] == pytest.approx(0.10)
+    assert saved[0]["max_steps"] == 18
+    assert saved[0]["max_actions"] == 12
+    assert saved[0]["dry_run"] is True
+    assert saved[0]["allow_risky"] is True
     assert saved[0]["listen"]["input_device"] == "Studio Mic"
+    assert saved[0]["listen"]["wake_word"] == "hey computer"
     assert saved[0]["listen"]["agc"] is True
     assert saved[0]["listen"]["input_gain_db"] == pytest.approx(6.0)
     assert saved[0]["listen"]["vad_threshold"] == pytest.approx(0.35)
@@ -811,6 +853,8 @@ def test_tabbed_model_settings_dialog_persists_both_model_and_audio_settings(
     assert saved[0]["listen"]["barge_in"] == "always"
     assert saved[0]["reply"]["voice"] is False
     assert saved[0]["reply"]["output_device"] == "Studio Monitor"
+    assert saved[0]["hotkeys"]["push_to_talk"] == "f13"
+    assert saved[0]["hotkeys"]["text_box"] == "f14"
 
 
 def test_audio_panel_localizes_rtl_and_helper_math(qapp) -> None:
@@ -840,7 +884,7 @@ def test_content_height_frames_settle_without_idle_layout_requests(qapp) -> None
         ],
     )
     dialog.show()
-    for index in (0, 1, 0):
+    for index in (0, 1, 2, 0):
         dialog.tabs.setCurrentIndex(index)
         qapp.processEvents()
     QTest.qWait(20)
@@ -922,3 +966,354 @@ def test_model_settings_dialog_is_garbage_collected_after_close(qapp) -> None:
     qapp.processEvents()
     assert ref() is None
     assert not any(isinstance(widget, ModelSettingsDialog) for widget in qapp.topLevelWidgets())
+
+
+def test_deduplicate_devices_drops_windows_wdm_ks_aliases_and_trailing_space_mme() -> None:
+    devices = [
+        FakeDevice(
+            1,
+            "KG271U (NVIDIA High Definition ",  # 31 chars raw, 30 chars stripped!
+            0,
+            2,
+            host_api="MME",
+        ),
+        FakeDevice(2, "KG271U (NVIDIA High Definition Audio)", 0, 2, host_api="Windows WASAPI"),
+        FakeDevice(3, "Microsoft Sound Mapper - Input", 1, 0, host_api="MME"),
+        FakeDevice(4, "Primary Sound Capture Driver", 1, 0, host_api="Windows DirectSound"),
+        FakeDevice(5, "Microsoft Sound Mapper - Output", 0, 2, host_api="MME"),
+        FakeDevice(6, "Primary Sound Driver", 0, 2, host_api="Windows DirectSound"),
+        FakeDevice(
+            7,
+            "Kopfhörer (QCY MeloBuds N20 Hands-Free AG Audio)",
+            1,
+            1,
+            host_api="Windows WASAPI",
+        ),
+        FakeDevice(
+            8,
+            "Kopfhörer (@System32\\drivers\\bthhfenum.sys,#2;"
+            "%1 Hands-Free AG Audio%0\r\n;(QCY MeloBuds N20))",
+            1,
+            1,
+            host_api="Windows WDM-KS",
+        ),
+        FakeDevice(9, "Kopfhörer ()", 0, 2, host_api="Windows WDM-KS"),
+        FakeDevice(
+            10, "Mikrofon (Steam Streaming Microphone Wave)", 1, 0, host_api="Windows WDM-KS"
+        ),
+        FakeDevice(11, "Mikrofon (Steam Streaming Microphone)", 1, 0, host_api="Windows WASAPI"),
+    ]
+
+    assert deduplicate_devices(devices, "input") == [
+        "Kopfhörer (QCY MeloBuds N20 Hands-Free AG Audio)",
+        "Mikrofon (Steam Streaming Microphone)",
+    ]
+    assert deduplicate_devices(devices, "output") == [
+        "Kopfhörer (QCY MeloBuds N20 Hands-Free AG Audio)",
+        "KG271U (NVIDIA High Definition Audio)",
+    ]
+
+
+def test_audio_panel_speaker_test_success_error_and_teardown(qapp) -> None:
+    played: list[object] = []
+
+    def ok_speaker(device, stop_event):
+        played.append(device)
+
+    panel = AudioSettingsPanel(
+        "en",
+        config.profile_config("balanced"),
+        device_lister=lambda: [FakeDevice(0, "Headset HFP", 0, 2)],
+        speaker_tester=ok_speaker,
+    )
+    panel.output_device.setCurrentIndex(panel.output_device.findData("Headset HFP"))
+    panel.start_speaker_test()
+    assert _wait_until(lambda: not panel._speaker_active)
+    assert played == ["Headset HFP"]
+    assert panel.test_status.text() == strings.text("en", "audio_speaker_test_done")
+    assert panel.speaker_test_button.isEnabled()
+    panel.close()
+    panel.deleteLater()
+
+    def failing_speaker(device, stop_event):
+        raise RuntimeError("Output busy")
+
+    err_panel = AudioSettingsPanel(
+        "en",
+        config.profile_config("balanced"),
+        device_lister=lambda: [],
+        speaker_tester=failing_speaker,
+    )
+    err_panel.start_speaker_test()
+    assert _wait_until(lambda: not err_panel._speaker_active)
+    assert "Output busy" in err_panel.test_status.text()
+    assert err_panel.speaker_test_button.isEnabled()
+    err_panel.close()
+    err_panel.deleteLater()
+
+
+def test_hotkey_recorder_captures_foot_pedal_f13_and_rejects_invalid_hotkey(
+    qapp, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    assert qt_key_event_to_hotkey(int(Qt.Key.Key_F13), Qt.KeyboardModifier.NoModifier) == "f13"
+    assert (
+        qt_key_event_to_hotkey(
+            int(Qt.Key.Key_Space),
+            Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier,
+        )
+        == "ctrl+alt+space"
+    )
+    assert (
+        qt_key_event_to_hotkey(int(Qt.Key.Key_Control), Qt.KeyboardModifier.ControlModifier) is None
+    )
+
+    panel = AudioSettingsPanel(
+        "en",
+        config.profile_config("balanced"),
+        device_lister=lambda: [],
+    )
+    panel.show()
+    qapp.processEvents()
+    panel.ptt_record_button.click()
+    assert panel.ptt_hotkey_row.is_recording
+    QTest.keyClick(panel.ptt_record_button, Qt.Key.Key_F13)
+    qapp.processEvents()
+    assert not panel.ptt_hotkey_row.is_recording
+    assert panel.ptt_hotkey_edit.text() == "f13"
+    assert panel.validate()
+
+    panel.ptt_hotkey_edit.setText("not_a_valid_key!!!")
+    assert not panel.validate()
+    assert not panel.ptt_hotkey_error.isHidden()
+    panel.close()
+    panel.deleteLater()
+
+    warnings: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _p, _t, text: warnings.append(text))
+    saved: list[dict[str, Any]] = []
+    dialog = ModelSettingsDialog(
+        "en",
+        config=config.profile_config("balanced"),
+        runtimes=[
+            RuntimeInfo(
+                "ollama", "http://127.0.0.1:11434/v1", ["qwen3.5:4b", "mertkayacs/deixis-4b:q4_k_m"]
+            )
+        ],
+        saver=lambda value: saved.append(value) or tmp_path / "config.toml",
+    )
+    dialog.audio_panel.ptt_hotkey_edit.setText("bad+++key")
+    dialog._save()
+    assert saved == []
+    assert len(warnings) == 1
+    assert dialog.tabs.currentIndex() == 1
+    dialog.close()
+    dialog.deleteLater()
+
+
+def test_models_tab_uses_dark_viewport_stays_above_pill_and_has_explainer_tooltips(qapp) -> None:
+    palette = theme.Palette(is_dark=True)
+    parent = QWidget()
+    parent.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
+    dialog = ModelSettingsDialog(
+        "de",
+        parent,
+        config=config.profile_config("balanced"),
+        runtimes=[
+            RuntimeInfo(
+                "ollama",
+                "http://127.0.0.1:11434/v1",
+                ["qwen3.5:4b", "mertkayacs/deixis-4b:q4_k_m"],
+            )
+        ],
+        palette=palette,
+    )
+    dialog.show()
+    qapp.processEvents()
+
+    assert bool(dialog.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
+    viewport = dialog.models_scroll.viewport()
+    img = viewport.grab().toImage()
+    # Top-left margin pixel of the models viewport must be dark, never bright white.
+    corner = img.pixelColor(2, 2)
+    assert corner.red() < 60 and corner.green() < 60 and corner.blue() < 60
+
+    badges = dialog.findChildren(InfoBadge)
+    assert len(badges) >= 5
+    assert all(badge.toolTip().strip() for badge in badges)
+    assert dialog.adapters["eyes"].itemData(0, Qt.ItemDataRole.ToolTipRole)
+    dialog.close()
+    dialog.deleteLater()
+    parent.close()
+    parent.deleteLater()
+
+
+def test_api_endpoint_settings_persist_env_name_and_warn_on_literal_secret(
+    qapp, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("OLLAMA_API_KEY", "test-token-value")
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: QMessageBox.StandardButton.Ok)
+    warnings: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _p, _t, text: warnings.append(text))
+    saved: list[dict[str, Any]] = []
+
+    dialog = ModelSettingsDialog(
+        "en",
+        config=config.profile_config("balanced"),
+        runtimes=[
+            RuntimeInfo(
+                "ollama", "http://127.0.0.1:11434/v1", ["qwen3.5:4b", "mertkayacs/deixis-4b:q4_k_m"]
+            )
+        ],
+        saver=lambda value: saved.append(value) or tmp_path / "config.toml",
+    )
+    dialog.api_toggle.setChecked(True)
+    dialog.provider_preset.setCurrentIndex(dialog.provider_preset.findData("hosted:ollama"))
+    assert dialog.api_base_url.text() == "https://ollama.com/v1"
+    assert dialog.api_key_env.text() == "OLLAMA_API_KEY"
+    assert not dialog.api_key_status.isHidden()
+    assert dialog.api_key_status.text() == strings.text("en", "settings_api_key_set")
+    assert not dialog.api_remote_warning.isHidden()
+    assert "ollama.com" in dialog.api_remote_warning.text()
+
+    # Entering a raw secret instead of an env var name is rejected before saving.
+    dialog.api_key_env.setText("sk-live-not-an-env-var")
+    assert not dialog.api_key_literal_warning.isHidden()
+    dialog._save()
+    assert saved == []
+    assert len(warnings) == 1
+
+    # Restoring a valid env var name saves cleanly without literal secrets.
+    dialog.api_key_env.setText("OLLAMA_API_KEY")
+    dialog._save()
+    assert len(saved) == 1
+    assert saved[0]["hosted"] == "ollama"
+    assert saved[0]["hosted_consent"] is True
+    assert saved[0]["brain"]["runtime"] == "openai"
+    assert saved[0]["brain"]["base_url"] == "https://ollama.com/v1"
+    assert saved[0]["brain"]["api_key_env"] == "OLLAMA_API_KEY"
+    assert "api_key" not in saved[0]["brain"]
+    dialog.close()
+    dialog.deleteLater()
+
+
+def test_save_with_restart_available_sets_restart_requested_and_app_propagates(
+    qapp, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    saved: list[dict[str, Any]] = []
+    dialog = ModelSettingsDialog(
+        "en",
+        config=config.profile_config("balanced"),
+        runtimes=[
+            RuntimeInfo(
+                "ollama", "http://127.0.0.1:11434/v1", ["qwen3.5:4b", "mertkayacs/deixis-4b:q4_k_m"]
+            )
+        ],
+        saver=lambda value: saved.append(value) or tmp_path / "config.toml",
+    )
+    dialog.set_restart_available(True)
+
+    def auto_click_restart(self: QMessageBox) -> int:
+        btn = self.defaultButton()
+        if btn is not None:
+            btn.click()
+        return 0
+
+    monkeypatch.setattr(QMessageBox, "exec", auto_click_restart)
+    dialog._save()
+    assert len(saved) == 1
+    assert dialog.result() == dialog.DialogCode.Accepted
+    assert dialog.restart_requested is True
+    dialog.close()
+    dialog.deleteLater()
+
+
+def test_general_tab_round_trips_settings_and_all_tabs_stay_idle_without_leaks(
+    qapp, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: QMessageBox.StandardButton.Ok)
+    initial = config.profile_config("balanced")
+    initial["language"] = "de"
+    initial["instructions"] = "Antworte kurz auf Deutsch."
+    initial["task_history"] = True
+    initial["hotkeys"]["text_box"] = "ctrl+shift+k"
+    initial["act_min_confidence"] = 0.75
+    initial["cursor_speed"] = 0.35
+    initial["max_steps"] = 40
+    initial["max_actions"] = 12
+    initial["takeover"] = False
+    initial["dry_run"] = True
+    initial["allow_risky"] = True
+
+    saved: list[dict[str, Any]] = []
+    dialog = ModelSettingsDialog(
+        "de",
+        config=initial,
+        runtimes=[
+            RuntimeInfo(
+                "ollama",
+                "http://127.0.0.1:11434/v1",
+                ["qwen3.5:4b", "mertkayacs/deixis-4b:q4_k_m"],
+            )
+        ],
+        saver=lambda value: saved.append(value) or tmp_path / "config.toml",
+    )
+    dialog.show()
+    qapp.processEvents()
+
+    panel = dialog.general_panel
+    assert panel.language_combo.currentData() == "de"
+    assert panel.instructions_edit.text() == "Antworte kurz auf Deutsch."
+    assert panel.task_history.isChecked() is True
+    assert panel.textbox_hotkey_edit.text() == "ctrl+shift+k"
+    assert panel.confidence_spin.value() == pytest.approx(0.75)
+    assert panel.cursor_speed_spin.value() == pytest.approx(0.35)
+    assert panel.max_steps_spin.value() == 40
+    assert panel.max_actions_spin.value() == 12
+    assert panel.takeover.isChecked() is False
+    assert panel.dry_run.isChecked() is True
+    assert panel.allow_risky.isChecked() is True
+
+    # Verify all 3 tabs settle with zero idle LayoutRequest loop.
+    class _LayoutCounter(QObject):
+        def __init__(self) -> None:
+            super().__init__()
+            self.count = 0
+
+        def eventFilter(self, _obj: QObject, event: QEvent) -> bool:  # noqa: N802
+            if event.type() == QEvent.Type.LayoutRequest:
+                self.count += 1
+            return False
+
+    counter = _LayoutCounter()
+    for tab_idx in (0, 1, 2):
+        dialog.tabs.setCurrentIndex(tab_idx)
+        for _ in range(5):
+            qapp.processEvents()
+        counter.count = 0
+        dialog.installEventFilter(counter)
+        for _ in range(10):
+            qapp.processEvents()
+        dialog.removeEventFilter(counter)
+        assert counter.count == 0, f"tab {tab_idx} kept firing LayoutRequest while idle"
+
+    panel.language_combo.setCurrentIndex(panel.language_combo.findData("fr"))
+    panel.instructions_edit.setText("Parle brièvement.")
+    panel.task_history.setChecked(False)
+    panel.max_steps_spin.setValue(30)
+    dialog._save()
+
+    assert len(saved) == 1
+    assert saved[0]["language"] == "fr"
+    assert saved[0]["instructions"] == "Parle brièvement."
+    assert saved[0]["task_history"] is False
+    assert saved[0]["max_steps"] == 30
+
+    dialog_ref = weakref.ref(dialog)
+    dialog.close()
+    dialog.deleteLater()
+    del panel
+    del dialog
+    qapp.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    qapp.processEvents()
+    gc.collect()
+    assert dialog_ref() is None

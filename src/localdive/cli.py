@@ -275,12 +275,21 @@ def up(
             raise typer.Exit(1)
         try:
             _qt_application()
-            from localdive.overlay.app import run_up
+            from localdive.overlay import app as overlay_app
+
+            run_up = overlay_app.run_up
+            restart_code = getattr(overlay_app, "RESTART_EXIT_CODE", 75)
         except Exception as error:
             _warn_qt(error)
             raise typer.Exit(1) from None
 
-        run_up(config)
+        while True:
+            code = run_up(config)
+            if code != restart_code or stop_requested.is_set():
+                break
+            config = _load_cli_config()
+            _start_hosted(config, err=False)
+            _attr("api").configure(config)
     except typer.Exit:
         raise
     except Exception as error:

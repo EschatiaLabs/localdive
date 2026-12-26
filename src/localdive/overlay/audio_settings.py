@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import queue
+import re
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -19,6 +20,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QProgressBar,
     QPushButton,
     QSizePolicy,
@@ -28,11 +30,13 @@ from PySide6.QtWidgets import (
 )
 
 from localdive import config as config_module
+from localdive.hotkeys import HotkeyError, parse_hotkey
 from localdive.overlay import strings, theme
 from localdive.overlay.settings_controls import (
     ChevronComboBox,
     ContentHeightFrame,
     ContentHeightLabel,
+    HotkeyRecorderRow,
     PaletteCheckBox,
 )
 from localdive.voice.agc import AutoGainControl
@@ -45,6 +49,17 @@ _HOST_API_PRIORITY: tuple[str, ...] = (
     "alsa",
     "windows directsound",
     "mme",
+)
+_WINDOWS_USER_HOST_APIS: frozenset[str] = frozenset(
+    {"windows wasapi", "windows directsound", "mme"}
+)
+_SYSTEM_ALIAS_NAMES: frozenset[str] = frozenset(
+    {
+        "microsoft sound mapper - input",
+        "microsoft sound mapper - output",
+        "primary sound capture driver",
+        "primary sound driver",
+    }
 )
 _LISTEN_MODES: tuple[tuple[str, str], ...] = (
     ("always", "audio_listen_always"),
@@ -69,6 +84,7 @@ MicTester = Callable[
     [int | str | None, AutoGainControl, float, threading.Event, LevelCallback],
     tuple[float, bool],
 ]
+SpeakerTester = Callable[[int | str | None, threading.Event], None]
 
 
 def _host_api_rank(host_api: str) -> int:
@@ -79,10 +95,28 @@ def _host_api_rank(host_api: str) -> int:
         return len(_HOST_API_PRIORITY)
 
 
+def sanitize_device_display_name(name: str) -> str:
+    """Collapse control whitespace/newlines so malformed driver names stay single-line in UI."""
+    return re.sub(r"\s+", " ", str(name)).strip()
+
+
+def _is_unusable_wdm_ks_name(raw_unstripped: str) -> bool:
+    lowered = raw_unstripped.lower()
+    return (
+        "@system32\\" in lowered
+        or "\r" in raw_unstripped
+        or "\n" in raw_unstripped
+        or "()" in raw_unstripped
+        or lowered.strip().startswith("midi (")
+    )
+
+
 def _canonical_device_key(name: str, host_api: str) -> str:
-    cleaned = name.strip()
-    if "wdm-ks" in host_api.strip().lower() and cleaned.lower().endswith(" wave"):
-        cleaned = cleaned[:-5].strip()
+    cleaned = sanitize_device_display_name(name)
+    if "wdm-ks" in host_api.strip().lower():
+        if cleaned.lower().endswith(" wave"):
+            cleaned = cleaned[:-5].strip()
+        cleaned = re.sub(r"\s+wave\)$", ")", cleaned, flags=re.IGNORECASE)
     return cleaned.casefold()
 
 
@@ -96,6 +130,11 @@ def deduplicate_devices(devices: Sequence[Any], kind: str) -> list[str]:
     if not filtered:
         return []
 
+    has_windows_user_api = any(
+        str(getattr(item, "host_api", "")).strip().lower() in _WINDOWS_USER_HOST_APIS
+        for item in filtered
+    )
+
     ordered = sorted(
         filtered,
         key=lambda item: (
@@ -107,35 +146,45 @@ def deduplicate_devices(devices: Sequence[Any], kind: str) -> list[str]:
     )
 
     chosen_names: list[str] = []
+    chosen_mme_truncated: list[bool] = []
     seen_keys: list[str] = []
     for item in ordered:
-        raw_name = str(getattr(item, "name", "")).strip()
+        raw_unstripped = str(getattr(item, "name", ""))
+        raw_name = raw_unstripped.strip()
         host_api = str(getattr(item, "host_api", ""))
+        host_lower = host_api.strip().lower()
         if not raw_name:
+            continue
+        if raw_name.casefold() in _SYSTEM_ALIAS_NAMES:
+            continue
+        if "wdm-ks" in host_lower and (
+            has_windows_user_api or _is_unusable_wdm_ks_name(raw_unstripped)
+        ):
             continue
         key = _canonical_device_key(raw_name, host_api)
         if not key or key in seen_keys:
             continue
-        # Fold 31-character MME truncated names when the full device name is already present.
-        if len(raw_name) == 31 and any(
+        # Fold 31-character MME truncated names (measured before stripping trailing spaces).
+        is_mme_truncated = len(raw_unstripped) == 31 or (
+            host_lower == "mme" and len(raw_name) >= 28
+        )
+        if is_mme_truncated and any(
             existing.startswith(key) and len(existing) > len(key) for existing in seen_keys
         ):
             continue
-        # If a longer name arrives after a 31-char prefix, replace the truncated entry.
+        # If a longer name arrives after a truncated prefix, replace the truncated entry.
         replaced = False
         for idx, existing in enumerate(seen_keys):
-            if (
-                len(chosen_names[idx]) == 31
-                and key.startswith(existing)
-                and len(key) > len(existing)
-            ):
+            if chosen_mme_truncated[idx] and key.startswith(existing) and len(key) > len(existing):
                 seen_keys[idx] = key
                 chosen_names[idx] = raw_name
+                chosen_mme_truncated[idx] = is_mme_truncated
                 replaced = True
                 break
         if not replaced:
             seen_keys.append(key)
             chosen_names.append(raw_name)
+            chosen_mme_truncated.append(is_mme_truncated)
     return chosen_names
 
 
@@ -201,6 +250,65 @@ def _default_mic_tester(
         mic.close()
     peak = state["peak"]
     return peak, peak > SIGNAL_THRESHOLD_RMS
+
+
+def _speaker_test_waveform(sample_rate: int) -> np.ndarray:
+    """Synthesize a gentle 0.32 s two-tone chime (A4 -> D5) with smooth fade envelopes."""
+    tone_samples = max(1, int(round(sample_rate * 0.16)))
+    fade = max(1, int(round(sample_rate * 0.015)))
+    segments: list[np.ndarray] = []
+    for freq in (440.0, 587.33):
+        t = np.arange(tone_samples, dtype=np.float32) / float(sample_rate)
+        wave = (0.22 * np.sin(2.0 * np.pi * freq * t)).astype(np.float32)
+        envelope = np.ones(tone_samples, dtype=np.float32)
+        ramp = 0.5 * (1.0 - np.cos(np.linspace(0.0, np.pi, fade, dtype=np.float32)))
+        envelope[:fade] = ramp
+        envelope[-fade:] = ramp[::-1]
+        segments.append(wave * envelope)
+    return np.concatenate(segments)
+
+
+def _default_speaker_tester(
+    device: int | str | None,
+    stop_event: threading.Event,
+) -> None:
+    """Play a brief test chime on the selected output device at its native sample rate."""
+    from localdive.voice import audio
+
+    pa = audio._portaudio()
+    resolved = audio.resolve_device(device, "output") if device is not None else None
+    rates: list[int] = []
+    with suppress(Exception):
+        info = pa.query_devices(resolved, "output")
+        default_rate = int(round(float(info["default_samplerate"])))
+        if default_rate > 0:
+            rates.append(default_rate)
+    for fallback in (48_000, 44_100, 24_000, 16_000):
+        if fallback not in rates:
+            rates.append(fallback)
+
+    last_error: Exception | None = None
+    for rate in rates:
+        if stop_event.is_set():
+            return
+        try:
+            samples = _speaker_test_waveform(rate).reshape(-1, 1)
+            with pa.OutputStream(
+                device=resolved,
+                samplerate=rate,
+                channels=1,
+                dtype="float32",
+            ) as stream:
+                chunk = max(256, rate // 20)
+                for offset in range(0, len(samples), chunk):
+                    if stop_event.is_set():
+                        return
+                    stream.write(samples[offset : offset + chunk])
+            return
+        except Exception as exc:
+            last_error = exc
+    if last_error is not None:
+        raise last_error
 
 
 def settings_tab_stylesheet(palette: theme.Palette) -> str:
@@ -299,11 +407,17 @@ def settings_dialog_stylesheet(palette: theme.Palette) -> str:
         color: {text_dim};
         font-size: 11px;
     }}
-    QComboBox, QDoubleSpinBox {{
+    QComboBox, QDoubleSpinBox, QSpinBox, QLineEdit {{
         background-color: {field};
         color: {text};
         border: 1px solid {border};
         border-radius: 6px;
+    }}
+    QLineEdit {{
+        padding: 4px 8px;
+    }}
+    QLineEdit:focus {{
+        border-color: {accent};
     }}
     QComboBox {{
         padding: 4px 28px 4px 10px;
@@ -311,8 +425,13 @@ def settings_dialog_stylesheet(palette: theme.Palette) -> str:
     QComboBox[rtl="true"] {{
         padding: 4px 10px 4px 28px;
     }}
-    QDoubleSpinBox {{
+    QDoubleSpinBox, QSpinBox {{
         padding: 4px 8px;
+    }}
+    QAbstractSpinBox QLineEdit, QComboBox QLineEdit {{
+        background-color: transparent;
+        border: none;
+        padding: 0px;
     }}
     QComboBox::drop-down {{
         subcontrol-origin: padding;
@@ -349,6 +468,26 @@ def settings_dialog_stylesheet(palette: theme.Palette) -> str:
     }}
     QPushButton:hover {{
         background-color: {button_hover};
+    }}
+    QPushButton:checked {{
+        border-color: {accent};
+    }}
+    QScrollBar:vertical {{
+        background: {bg};
+        width: 10px;
+        margin: 0px;
+        border: none;
+    }}
+    QScrollBar::handle:vertical {{
+        background: {border};
+        min-height: 24px;
+        border-radius: 5px;
+    }}
+    QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+        height: 0px;
+    }}
+    QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
+        background: {bg};
     }}
     QProgressBar#audioLevelMeter {{
         background-color: {meter_bg};
@@ -405,6 +544,7 @@ class AudioSettingsPanel(QWidget):
         device_lister: DeviceLister | None = None,
         device_refresher: DeviceRefresher | None = None,
         mic_tester: MicTester | None = None,
+        speaker_tester: SpeakerTester | None = None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("audioSettingsPanel")
@@ -413,6 +553,7 @@ class AudioSettingsPanel(QWidget):
         self._device_lister = device_lister or _default_list_devices
         self._device_refresher = device_refresher or _default_refresh_devices
         self._mic_tester = mic_tester or _default_mic_tester
+        self._speaker_tester = speaker_tester or _default_speaker_tester
         self.setLayoutDirection(strings.layout_direction(self._locale))
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.setMinimumWidth(560)
@@ -421,6 +562,7 @@ class AudioSettingsPanel(QWidget):
 
         listen = config.get("listen") or {}
         reply = config.get("reply") or {}
+        hotkeys = config.get("hotkeys") or {}
         self._initial_input_device = listen.get("input_device", "")
         self._initial_output_device = reply.get("output_device", "")
 
@@ -429,6 +571,11 @@ class AudioSettingsPanel(QWidget):
         self._test_stop_holder: list[threading.Event | None] = [None]
         self._test_thread: threading.Thread | None = None
         self._test_active = False
+        self._speaker_queue: queue.SimpleQueue[tuple[str, Any]] = queue.SimpleQueue()
+        self._speaker_stop: threading.Event | None = None
+        self._speaker_stop_holder: list[threading.Event | None] = [None]
+        self._speaker_thread: threading.Thread | None = None
+        self._speaker_active = False
         self._test_timer = QTimer(self)
         self._test_timer.setInterval(_POLL_INTERVAL_MS)
         self._test_timer.timeout.connect(self._drain_test_events)
@@ -438,7 +585,7 @@ class AudioSettingsPanel(QWidget):
         root.setSpacing(8)
 
         root.addWidget(self._build_devices_section())
-        root.addWidget(self._build_processing_section(listen, reply))
+        root.addWidget(self._build_processing_section(listen, reply, hotkeys))
         root.addStretch(1)
 
         self._populate_devices(
@@ -449,8 +596,12 @@ class AudioSettingsPanel(QWidget):
         self._set_vad_indicator(False)
         self._set_status_message(self._t("audio_mic_test_idle"), "neutral")
         stop_holder = self._test_stop_holder
+        speaker_stop_holder = self._speaker_stop_holder
         self.destroyed.connect(
-            lambda *_args: stop_holder[0].set() if stop_holder[0] is not None else None
+            lambda *_args: (
+                stop_holder[0].set() if stop_holder[0] is not None else None,
+                speaker_stop_holder[0].set() if speaker_stop_holder[0] is not None else None,
+            )
         )
 
     def _t(self, key: str) -> str:
@@ -504,9 +655,15 @@ class AudioSettingsPanel(QWidget):
         spk_group = QVBoxLayout()
         spk_group.setSpacing(4)
         spk_group.addWidget(self._field_label("audio_output_device", card))
+        output_row = QHBoxLayout()
+        output_row.setSpacing(8)
         self.output_device = ChevronComboBox(self._palette.text_dim, card)
         self.output_device.setMinimumWidth(260)
-        spk_group.addWidget(self.output_device)
+        self.speaker_test_button = QPushButton(self._t("audio_speaker_test"), card)
+        self.speaker_test_button.clicked.connect(self.start_speaker_test)
+        output_row.addWidget(self.output_device, 1)
+        output_row.addWidget(self.speaker_test_button)
+        spk_group.addLayout(output_row)
         spk_group.addWidget(self._helper_label("audio_output_device_desc", card))
         layout.addLayout(spk_group)
 
@@ -542,7 +699,12 @@ class AudioSettingsPanel(QWidget):
         layout.addLayout(meter_group)
         return card
 
-    def _build_processing_section(self, listen: dict[str, Any], reply: dict[str, Any]) -> QFrame:
+    def _build_processing_section(
+        self,
+        listen: dict[str, Any],
+        reply: dict[str, Any],
+        hotkeys: dict[str, Any],
+    ) -> QFrame:
         card, layout = self._build_section_card("audio_section_processing")
 
         # Listen mode & Barge-in side by side
@@ -660,6 +822,42 @@ class AudioSettingsPanel(QWidget):
         self.echo_cancellation = PaletteCheckBox(self._t("audio_aec"), self._palette, card)
         self.echo_cancellation.setChecked(bool(listen.get("echo_cancellation", True)))
         layout.addLayout(self._checkbox_row(self.echo_cancellation, "audio_aec_desc", card))
+
+        # Wake word row
+        wake_group = QVBoxLayout()
+        wake_group.setSpacing(4)
+        wake_group.addWidget(self._field_label("audio_wake_word", card))
+        self.wake_word_edit = QLineEdit(str(listen.get("wake_word") or "").strip(), card)
+        self.wake_word_edit.setPlaceholderText(self._t("audio_wake_word_placeholder"))
+        wake_group.addWidget(self.wake_word_edit)
+        wake_group.addWidget(self._helper_label("audio_wake_word_desc", card))
+        layout.addLayout(wake_group)
+
+        # Push-to-talk hotkey row
+        ptt_group = QVBoxLayout()
+        ptt_group.setSpacing(4)
+        ptt_group.addWidget(self._field_label("audio_ptt_hotkey", card))
+        initial_ptt = str(hotkeys.get("push_to_talk", "ctrl+alt+space") or "").strip()
+        self.ptt_hotkey_row = HotkeyRecorderRow(
+            initial_ptt,
+            record_label=self._t("audio_ptt_record"),
+            recording_label=self._t("audio_ptt_recording"),
+            parent=card,
+        )
+        self.ptt_hotkey_edit = self.ptt_hotkey_row.edit
+        self.ptt_record_button = self.ptt_hotkey_row.record_button
+        self.ptt_hotkey_edit.textChanged.connect(self._validate_ptt_hotkey)
+        ptt_group.addWidget(self.ptt_hotkey_row)
+        ptt_group.addWidget(self._helper_label("audio_ptt_hotkey_desc", card))
+        self.ptt_hotkey_error = ContentHeightLabel(self._t("audio_ptt_invalid"), card)
+        self.ptt_hotkey_error.setWordWrap(True)
+        self.ptt_hotkey_error.setStyleSheet(
+            f"color: {self._palette.error.name()}; font-size: 11px; font-weight: 600;"
+        )
+        self.ptt_hotkey_error.setVisible(False)
+        ptt_group.addWidget(self.ptt_hotkey_error)
+        layout.addLayout(ptt_group)
+        self._validate_ptt_hotkey()
         return card
 
     def _checkbox_row(self, checkbox: QCheckBox, desc_key: str, parent: QWidget) -> QVBoxLayout:
@@ -742,7 +940,7 @@ class AudioSettingsPanel(QWidget):
                     index = idx
                     break
         if index < 0:
-            combo.addItem(str(normalized), normalized)
+            combo.addItem(sanitize_device_display_name(str(normalized)), normalized)
             index = combo.count() - 1
             combo.align_items_to_layout()
         combo.setCurrentIndex(index)
@@ -752,6 +950,7 @@ class AudioSettingsPanel(QWidget):
             self.input_device,
             self.refresh_button,
             self.output_device,
+            self.speaker_test_button,
             self.test_button,
             self.listen_mode,
             self.barge_in,
@@ -762,9 +961,29 @@ class AudioSettingsPanel(QWidget):
             self.reply_voice,
             self.agc_enabled,
             self.echo_cancellation,
+            self.wake_word_edit,
+            self.ptt_hotkey_edit,
+            self.ptt_record_button,
         ]
         for current, following in zip(controls, controls[1:], strict=False):
             QWidget.setTabOrder(current, following)
+
+    def _validate_ptt_hotkey(self, *_args: object) -> bool:
+        value = self.ptt_hotkey_edit.text().strip()
+        if not value:
+            self.ptt_hotkey_error.setVisible(False)
+            return True
+        try:
+            parse_hotkey(value)
+        except HotkeyError:
+            self.ptt_hotkey_error.setVisible(True)
+            return False
+        self.ptt_hotkey_error.setVisible(False)
+        return True
+
+    def validate(self) -> bool:
+        """Return True when all user-entered audio/hotkey fields are valid."""
+        return self._validate_ptt_hotkey()
 
     @staticmethod
     def _normalize_device_data(value: object) -> int | str:
@@ -838,12 +1057,64 @@ class AudioSettingsPanel(QWidget):
         self._test_thread.start()
         self._test_timer.start()
 
+    def start_speaker_test(self) -> None:
+        """Play a short test tone on the selected output device in a daemon thread."""
+        if self._speaker_active:
+            return
+        self._drain_speaker_queue_nowait()
+        event_queue: queue.SimpleQueue[tuple[str, Any]] = queue.SimpleQueue()
+        self._speaker_queue = event_queue
+        stop_event = threading.Event()
+        self._speaker_stop = stop_event
+        self._speaker_stop_holder[0] = stop_event
+        self._speaker_active = True
+        self.speaker_test_button.setEnabled(False)
+        self._set_status_message(self._t("audio_speaker_test_running"), "neutral")
+
+        selected = self.selected_output_device()
+        device: int | str | None = None if selected == "" else selected
+        tester = self._speaker_tester
+
+        def worker() -> None:
+            try:
+                tester(device, stop_event)
+            except Exception as error:
+                event_queue.put(("speaker_error", str(error)))
+            else:
+                event_queue.put(("speaker_done", None))
+
+        self._speaker_thread = threading.Thread(
+            target=worker,
+            name="localdive-speaker-test",
+            daemon=True,
+        )
+        self._speaker_thread.start()
+        if not self._test_timer.isActive():
+            self._test_timer.start()
+
+    def stop_speaker_test(self) -> None:
+        """Cancel any active speaker test cleanly."""
+        stop_event = self._speaker_stop
+        if stop_event is not None:
+            stop_event.set()
+        thread = self._speaker_thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=0.5)
+        self._speaker_thread = None
+        self._speaker_stop = None
+        self._speaker_stop_holder[0] = None
+        self._speaker_active = False
+        self._drain_speaker_queue_nowait()
+        self.speaker_test_button.setEnabled(True)
+        if not self._test_active:
+            self._test_timer.stop()
+
     def stop_mic_test(self) -> None:
         """Cancel any active microphone test cleanly and wait briefly for worker teardown."""
+        self.ptt_hotkey_row.stop_recording()
         stop_event = self._test_stop
         if stop_event is not None:
             stop_event.set()
-        self._test_timer.stop()
         thread = self._test_thread
         if thread is not None and thread.is_alive():
             thread.join(timeout=0.5)
@@ -851,6 +1122,8 @@ class AudioSettingsPanel(QWidget):
         self._test_stop = None
         self._test_stop_holder[0] = None
         self._test_active = False
+        self.stop_speaker_test()
+        self._test_timer.stop()
         self._drain_test_events()
         self.test_button.setText(self._t("audio_mic_test"))
         self._set_vad_indicator(False)
@@ -860,7 +1133,8 @@ class AudioSettingsPanel(QWidget):
         super().closeEvent(event)
 
     def hideEvent(self, event) -> None:  # noqa: N802
-        if self._test_active:
+        self.ptt_hotkey_row.stop_recording()
+        if self._test_active or self._speaker_active:
             self.stop_mic_test()
         super().hideEvent(event)
 
@@ -871,12 +1145,19 @@ class AudioSettingsPanel(QWidget):
             except queue.Empty:
                 return
 
+    def _drain_speaker_queue_nowait(self) -> None:
+        while True:
+            try:
+                self._speaker_queue.get_nowait()
+            except queue.Empty:
+                return
+
     def _drain_test_events(self) -> None:
         while True:
             try:
                 kind, payload = self._test_queue.get_nowait()
             except queue.Empty:
-                return
+                break
             if kind == "level":
                 rms, speech = payload
                 self.level_bar.setValue(rms_to_percent(float(rms)))
@@ -886,7 +1167,6 @@ class AudioSettingsPanel(QWidget):
             elif kind == "done":
                 peak, detected = payload
                 self._test_active = False
-                self._test_timer.stop()
                 self._test_stop = None
                 self._test_stop_holder[0] = None
                 self._test_thread = None
@@ -899,7 +1179,6 @@ class AudioSettingsPanel(QWidget):
                     self._set_status_message(self._t("audio_mic_test_no_signal"), "warn")
             elif kind == "error":
                 self._test_active = False
-                self._test_timer.stop()
                 self._test_stop = None
                 self._test_stop_holder[0] = None
                 self._test_thread = None
@@ -910,6 +1189,32 @@ class AudioSettingsPanel(QWidget):
                     self._locale, "audio_mic_test_error", reason=str(payload)
                 )
                 self._set_status_message(message, "error")
+
+        while True:
+            try:
+                kind, payload = self._speaker_queue.get_nowait()
+            except queue.Empty:
+                break
+            if kind == "speaker_done":
+                self._speaker_active = False
+                self._speaker_stop = None
+                self._speaker_stop_holder[0] = None
+                self._speaker_thread = None
+                self.speaker_test_button.setEnabled(True)
+                self._set_status_message(self._t("audio_speaker_test_done"), "ok")
+            elif kind == "speaker_error":
+                self._speaker_active = False
+                self._speaker_stop = None
+                self._speaker_stop_holder[0] = None
+                self._speaker_thread = None
+                self.speaker_test_button.setEnabled(True)
+                message = strings.format_text(
+                    self._locale, "audio_speaker_test_error", reason=str(payload)
+                )
+                self._set_status_message(message, "error")
+
+        if not self._test_active and not self._speaker_active:
+            self._test_timer.stop()
 
     def _set_vad_indicator(self, active: bool) -> None:
         self.vad_indicator.setText(
@@ -940,12 +1245,13 @@ class AudioSettingsPanel(QWidget):
         self.test_status.setStyleSheet(f"color: {color}; font-size: 12px; font-weight: 600;")
 
     def values(self) -> dict[str, dict[str, Any]]:
-        """Return normalized listen and reply settings currently selected in the panel."""
+        """Return normalized listen, reply, and hotkey settings currently selected in the panel."""
         return {
             "listen": {
                 "mode": str(self.listen_mode.currentData() or "always"),
                 "barge_in": str(self.barge_in.currentData() or "auto"),
                 "input_device": self.selected_input_device(),
+                "wake_word": self.wake_word_edit.text().strip(),
                 "agc": bool(self.agc_enabled.isChecked()),
                 "input_gain_db": round(
                     config_module.clamp_input_gain_db(self.input_gain_spin.value()), 1
@@ -959,6 +1265,9 @@ class AudioSettingsPanel(QWidget):
                 "voice": bool(self.reply_voice.isChecked()),
                 "output_device": self.selected_output_device(),
             },
+            "hotkeys": {
+                "push_to_talk": self.ptt_hotkey_edit.text().strip(),
+            },
         }
 
     def apply_to_config(self, config: dict[str, Any]) -> dict[str, Any]:
@@ -970,4 +1279,7 @@ class AudioSettingsPanel(QWidget):
         reply = dict(config.get("reply") or {})
         reply.update(selected["reply"])
         config["reply"] = reply
+        hotkeys = dict(config.get("hotkeys") or {})
+        hotkeys.update(selected["hotkeys"])
+        config["hotkeys"] = hotkeys
         return config
