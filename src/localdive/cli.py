@@ -1053,13 +1053,16 @@ def _reply_voice_check(config: dict[str, Any]) -> Check:
     return Check("Reply voice", "ok", f"language {language} uses {model}")
 
 
-def _voice_checks(config: dict[str, Any]) -> Iterator[Check]:
+def _voice_checks(config: dict[str, Any], *, latency: bool = False) -> Iterator[Check]:
     from localdive.voice.setup import VoiceSetup, VoiceUnavailable, microphone_unavailable
 
+    setup = VoiceSetup(config)
+    echo = Check("Echo cancellation", "ok", setup.echo_path)
     try:
-        missing = VoiceSetup(config).missing()
+        missing = setup.missing()
     except VoiceUnavailable as error:
         yield Check("Voice", "fix", describe_error(error))
+        yield echo
         return
     names = ", ".join(model.name for model in missing)
     yield Check(
@@ -1069,6 +1072,7 @@ def _voice_checks(config: dict[str, Any]) -> Iterator[Check]:
         "Run 'localdive models pull voice'." if missing else "",
     )
     yield _reply_voice_check(config)
+    yield echo
     from localdive.voice import audio
 
     try:
@@ -1105,15 +1109,15 @@ def _voice_checks(config: dict[str, Any]) -> Iterator[Check]:
             "or remove the setting to use the system default. Connect an output device "
             "if none is listed.",
         )
-        if inputs:
+        if inputs and latency:
             configured = config.get("listen", {}).get("input_device")
             default = next((device for device in inputs if device.default_input), inputs[0])
             target = configured if configured is not None else default.index
-            latency = audio.measure_latency(device=target)
+            elapsed = audio.measure_latency(device=target)
             detail = (
-                f"{latency:.1f} ms round trip ({configured})"
+                f"{elapsed:.1f} ms round trip ({configured})"
                 if configured is not None
-                else f"{latency:.1f} ms round trip"
+                else f"{elapsed:.1f} ms round trip"
             )
             yield Check("Audio latency", "ok", detail)
     except audio.SilentMicrophone as error:
@@ -1271,6 +1275,7 @@ def doctor_checks(
     models_only: bool = False,
     ping: bool = False,
     as_json: bool = False,
+    latency: bool = False,
 ) -> Iterator[Check]:
     if not models_only and not ping:
         yield from _system_checks()
@@ -1299,8 +1304,8 @@ def doctor_checks(
         yield from prove_models(runtime)
         return
     yield from prove(runtime, models=not quick)
-    if voice:
-        yield from _voice_checks(config)
+    if voice or latency:
+        yield from _voice_checks(config, latency=latency)
     else:
         yield Check("Voice", "not checked", "Run 'localdive doctor --voice'")
 
@@ -1308,7 +1313,10 @@ def doctor_checks(
 @app.command()
 def doctor(
     voice: bool = typer.Option(
-        False, "--voice", help="Also check the speech models and the microphone."
+        False, "--voice", help="Check speech models and audio devices without recording."
+    ),
+    latency: bool = typer.Option(
+        False, "--audio-latency", help="Include voice checks and record 50 ms to measure latency."
     ),
     quick: bool = typer.Option(False, "--quick", help="Do not ask the models."),
     models_only: bool = typer.Option(
@@ -1330,7 +1338,15 @@ def doctor(
     """Use every part of localdive once and say what works and how to fix the rest."""
     if ping and quick:
         raise typer.BadParameter("--ping asks the models, so it does not fit with --quick.")
-    _report(doctor_checks(voice, quick, models_only, ping, as_json), as_json)
+    checks = doctor_checks(
+        voice=voice,
+        quick=quick,
+        models_only=models_only,
+        ping=ping,
+        as_json=as_json,
+        latency=latency,
+    )
+    _report(checks, as_json)
 
 
 def _report(checks: Iterator[Check], as_json: bool = False) -> None:

@@ -390,7 +390,7 @@ def resolve_device(
 
 
 def measure_latency(device: int | str | None = None) -> float:
-    """Round-trip milliseconds of a short capture, for ``localdive doctor --voice``."""
+    """Round-trip milliseconds of a short capture, for ``localdive doctor --audio-latency``."""
     pa = _portaudio()
     resolved = resolve_device(device, kind="input", samplerate=SAMPLE_RATE, channels=1)
     started = time.monotonic()
@@ -517,11 +517,14 @@ class AudioPlayer:
     def drain(self) -> None:
         """Block until the user has heard everything or stop() was called."""
         while not self._played.wait(_POLL):
-            if self._chunks and time.monotonic() - self._beat > _DEAD_SECONDS:
+            if self._stalled(_DEAD_SECONDS):
                 self.close()
                 raise AudioError("the speaker does not take any sound")
         # The device still holds what was handed over last.
         self._stopped.wait(getattr(self._stream, "latency", 0.0))
+
+    def _stalled(self, timeout: float) -> bool:
+        return bool(self._chunks) and time.monotonic() - self._beat > timeout
 
     def close(self) -> None:
         self.stop()

@@ -67,5 +67,10 @@ def test_dependency_markers_and_extras() -> None:
     assert f"cryptography<49; {intel}" in dependencies
     for extra in ("voice", "ui", "macos", "windows"):
         assert set(extras[extra]) <= set(extras["all"])
-    assert set(extras["voice"]) == {"sherpa-onnx>=2.0.4", "sounddevice>=0.5"}
+    assert set(extras["voice"]) == {
+        "sherpa-onnx>=2.0.4",
+        "sounddevice>=0.5",
+        "pyobjc-framework-AVFoundation>=10.0; sys_platform == 'darwin'",
+        "soxr>=0.5; sys_platform == 'darwin'",
+    }
     assert set(extras["ui"]) == {"PySide6>=6.7"}
