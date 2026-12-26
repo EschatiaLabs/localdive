@@ -219,6 +219,18 @@ def test_a_stray_enter_or_y_right_after_the_card_appears_never_allows(qapp, card
     assert card.result is True
 
 
+def test_an_immediate_allow_button_invocation_waits_for_the_card_to_arm(qapp, card_clock) -> None:
+    card = ConfirmCard("Send?", timeout=5.0)
+    card.show_card()
+
+    card._allow.click()
+    assert card.result is None and not card.resolved
+
+    card_clock[0] += 1.0
+    card._allow.click()
+    assert card.result is True
+
+
 def test_a_no_counts_at_once_on_the_standalone_card(qapp, card_clock) -> None:
     card = ConfirmCard("Send?", timeout=5.0)
     card.show_card()

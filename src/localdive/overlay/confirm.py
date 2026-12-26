@@ -270,7 +270,11 @@ class ConfirmCard(QWidget):
         return True
 
     def _answered(self, response_id: str, choice: str) -> None:
-        self._finish(choice == self._inline.options[0])
+        allowed = choice == self._inline.options[0]
+        if allowed and not self._armed(keys=False):
+            self._inline.resolved = False
+            return
+        self._finish(allowed)
 
     def _finish(self, result: bool) -> None:
         if self.resolved:
