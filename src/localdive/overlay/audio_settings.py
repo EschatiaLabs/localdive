@@ -200,15 +200,14 @@ def _default_mic_tester(
 
 def settings_tab_stylesheet(palette: theme.Palette) -> str:
     """Tab-bar rules for the tabbed Settings dialog, appended to the dialog stylesheet."""
+    bg = palette.panel_opaque.name()
     if palette.is_dark:
-        bg = "#14171D"
         text = "#F4F6F9"
         text_dim = "#B3BAC5"
         border = "#323947"
         tab_idle = "#101319"
         accent = "#4D8DFF"
     else:
-        bg = "#FAFBFD"
         text = "#171A1F"
         text_dim = "#4A5360"
         border = "#C9D2DF"
@@ -242,8 +241,8 @@ def settings_tab_stylesheet(palette: theme.Palette) -> str:
 
 def settings_dialog_stylesheet(palette: theme.Palette) -> str:
     """High-contrast dark/light stylesheet for the tabbed Settings dialog and audio panel."""
+    bg = palette.panel_opaque.name()
     if palette.is_dark:
-        bg = "#14171D"
         card = "#1C2029"
         field = "#101319"
         text = "#F4F6F9"
@@ -255,7 +254,6 @@ def settings_dialog_stylesheet(palette: theme.Palette) -> str:
         meter_bg = "#0E1117"
         meter_chunk = "#42C68A"
     else:
-        bg = "#FAFBFD"
         card = "#F1F4F9"
         field = "#FFFFFF"
         text = "#171A1F"
@@ -352,8 +350,8 @@ def settings_dialog_stylesheet(palette: theme.Palette) -> str:
         background-color: {meter_bg};
         border: 1px solid {border};
         border-radius: 6px;
-        min-height: 14px;
-        max-height: 14px;
+        min-height: 17px;
+        max-height: 17px;
     }}
     QProgressBar#audioLevelMeter::chunk {{
         background-color: {meter_chunk};

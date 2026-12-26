@@ -78,9 +78,15 @@ class PaletteCheckBox(QCheckBox):
         option = QStyleOptionButton()
         self.initStyleOption(option)
         painter = QPainter(self)
+        label_option = QStyleOptionButton(option)
+        label_option.rect = self.style().subElementRect(
+            QStyle.SubElement.SE_CheckBoxContents,
+            option,
+            self,
+        )
         self.style().drawControl(
             QStyle.ControlElement.CE_CheckBoxLabel,
-            option,
+            label_option,
             painter,
             self,
         )

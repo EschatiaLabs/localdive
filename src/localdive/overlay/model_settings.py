@@ -366,6 +366,28 @@ def _apply_dialog_theme(dialog: QDialog, palette: theme.Palette) -> None:
     dialog.ensurePolished()
 
 
+def _settings_scroll_area(
+    content: QWidget,
+    palette: theme.Palette,
+    parent: QWidget,
+) -> QScrollArea:
+    scroll = QScrollArea(parent)
+    scroll.setObjectName("settingsScrollArea")
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QFrame.Shape.NoFrame)
+    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    scroll.setWidget(content)
+
+    background = palette.panel_opaque
+    for widget in (scroll, scroll.viewport(), content):
+        widget_palette = widget.palette()
+        widget_palette.setColor(QPalette.ColorRole.Window, background)
+        widget_palette.setColor(QPalette.ColorRole.Base, background)
+        widget.setPalette(widget_palette)
+        widget.setAutoFillBackground(True)
+    return scroll
+
+
 def _format_model_size(size_bytes: int | None) -> str:
     if not size_bytes or size_bytes <= 0:
         return ""
@@ -634,6 +656,8 @@ class ModelSettingsDialog(QDialog):
 
         self.tabs = QTabWidget(self)
         models_tab = QWidget(self)
+        models_tab.setObjectName("modelsSettingsPanel")
+        models_tab.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         models_tab_layout = QVBoxLayout(models_tab)
         models_tab_layout.setContentsMargins(0, 0, 0, 0)
         models_tab_layout.setSpacing(10)
@@ -659,6 +683,7 @@ class ModelSettingsDialog(QDialog):
 
         profile_card = QFrame(models_tab)
         profile_card.setObjectName("settingsCard")
+        profile_card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         profile_layout = QVBoxLayout(profile_card)
         profile_layout.setContentsMargins(14, 10, 14, 10)
         profile_layout.setSpacing(6)
@@ -699,6 +724,7 @@ class ModelSettingsDialog(QDialog):
 
         models_card = QFrame(models_tab)
         models_card.setObjectName("settingsCard")
+        models_card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         models_layout = QVBoxLayout(models_card)
         models_layout.setContentsMargins(14, 12, 14, 14)
         models_layout.setSpacing(14)
@@ -793,7 +819,7 @@ class ModelSettingsDialog(QDialog):
 
         models_layout.addStretch(1)
 
-        models_tab_layout.addWidget(models_card, 1)
+        models_tab_layout.addWidget(models_card)
 
         self.check_hint = QLabel(strings.text(self._locale, "settings_check_hint"), models_tab)
         self.check_hint.setObjectName("description")
@@ -806,17 +832,14 @@ class ModelSettingsDialog(QDialog):
             self,
             palette=self._palette,
         )
-        audio_scroll = QScrollArea(self)
-        audio_scroll.setWidgetResizable(True)
-        audio_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        audio_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        audio_scroll.setWidget(self.audio_panel)
+        self.models_scroll = _settings_scroll_area(models_tab, self._palette, self)
+        self.audio_scroll = _settings_scroll_area(self.audio_panel, self._palette, self)
         self.tabs.addTab(
-            models_tab,
+            self.models_scroll,
             strings.text(self._locale, "settings_tab_models").replace("&", "&&"),
         )
         self.tabs.addTab(
-            audio_scroll,
+            self.audio_scroll,
             strings.text(self._locale, "settings_tab_audio").replace("&", "&&"),
         )
         layout.addWidget(self.tabs, 1)
@@ -857,9 +880,29 @@ class ModelSettingsDialog(QDialog):
             max(680, self.sizeHint().width()),
             min(720, max(640, self.sizeHint().height() + 12)),
         )
+        models_tab.layout().activate()
+        self.audio_panel.layout().activate()
+        models_tab.setMinimumHeight(models_tab.minimumSizeHint().height())
+        self.audio_panel.setMinimumHeight(self.audio_panel.minimumSizeHint().height())
+        QTimer.singleShot(0, self._update_scroll_minimum_heights)
 
         if runtimes is None:
             self.refresh_runtimes()
+
+    def _update_scroll_minimum_heights(self) -> None:
+        for content in (self.models_scroll.widget(), self.audio_panel):
+            if content is None or content.layout() is None:
+                continue
+            containers = [
+                widget
+                for widget in (content, *content.findChildren(QWidget))
+                if widget.layout() is not None
+            ]
+            for widget in reversed(containers):
+                widget.layout().activate()
+                widget.setMinimumHeight(
+                    max(widget.minimumHeight(), widget.minimumSizeHint().height())
+                )
 
     def _profile_description(self, name: str) -> str:
         key = f"settings_profile_{name}_desc"

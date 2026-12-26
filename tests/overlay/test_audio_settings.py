@@ -7,13 +7,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QRect, Qt
+from PySide6.QtGui import QPalette
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QMessageBox,
     QScrollArea,
     QSizePolicy,
+    QStyle,
+    QStyleOptionButton,
+    QWidget,
 )
 
 from localdive import config
@@ -46,6 +50,44 @@ def _wait_until(predicate, timeout_ms: int = 1500) -> bool:
             return True
         QTest.qWait(20)
     return bool(predicate())
+
+
+def _layout_item_rect(item) -> QRect | None:
+    widget = item.widget()
+    if widget is not None:
+        return widget.geometry() if widget.isVisible() else None
+    layout = item.layout()
+    if layout is not None:
+        return layout.geometry()
+    return None
+
+
+def _assert_layout_is_whole(root: QWidget) -> None:
+    widgets = [root, *root.findChildren(QWidget)]
+    for widget in widgets:
+        if not widget.isVisible():
+            continue
+        minimum = widget.minimumSizeHint()
+        if minimum.height() >= 0:
+            assert widget.height() >= minimum.height(), (
+                f"{type(widget).__name__} is {widget.height()}px, below its "
+                f"{minimum.height()}px minimum size hint"
+            )
+
+        layout = widget.layout()
+        if layout is None:
+            continue
+        rects: list[tuple[int, QRect]] = []
+        for index in range(layout.count()):
+            rect = _layout_item_rect(layout.itemAt(index))
+            if rect is not None and not rect.isEmpty():
+                rects.append((index, rect))
+        for offset, (left_index, left) in enumerate(rects):
+            for right_index, right in rects[offset + 1 :]:
+                assert not left.intersects(right), (
+                    f"{type(widget).__name__} layout items {left_index} and {right_index} "
+                    f"overlap at {left.intersected(right)}"
+                )
 
 
 def test_deduplicate_devices_merges_host_apis_wdm_ks_and_mme_truncation() -> None:
@@ -382,10 +424,91 @@ def test_settings_dialog_keeps_models_compact_and_scrolls_audio(qapp) -> None:
     models_layout = first_badge.parentWidget().parentWidget().layout()
     assert models_layout.itemAt(models_layout.count() - 1).spacerItem() is not None
     assert dialog.maximumHeight() <= 720
+    models_scroll = dialog.tabs.widget(0)
     audio_scroll = dialog.tabs.widget(1)
+    assert isinstance(models_scroll, QScrollArea)
     assert isinstance(audio_scroll, QScrollArea)
+    assert models_scroll is dialog.models_scroll
+    assert audio_scroll is dialog.audio_scroll
     assert audio_scroll.widget() is dialog.audio_panel
     dialog.close()
+
+
+@pytest.mark.parametrize("high_contrast", [False, True])
+def test_audio_scroll_uses_dark_dialog_background(qapp, high_contrast: bool) -> None:
+    palette = theme.Palette(is_dark=True, high_contrast=high_contrast)
+    dialog = ModelSettingsDialog(
+        "en",
+        config=config.profile_config("balanced"),
+        runtimes=[],
+        palette=palette,
+    )
+    dialog.show()
+    dialog.tabs.setCurrentWidget(dialog.audio_scroll)
+    qapp.processEvents()
+
+    expected = palette.panel_opaque
+    assert dialog.audio_scroll.palette().color(QPalette.ColorRole.Window) == expected
+    assert dialog.audio_scroll.viewport().palette().color(QPalette.ColorRole.Window) == expected
+    assert dialog.audio_panel.palette().color(QPalette.ColorRole.Window) == expected
+    dialog.close()
+
+
+@pytest.mark.parametrize("locale", strings.SUPPORTED_LOCALES)
+def test_settings_tabs_keep_every_layout_item_whole(qapp, locale: str) -> None:
+    dialog = ModelSettingsDialog(
+        locale,
+        config=config.profile_config("balanced"),
+        runtimes=[
+            RuntimeInfo(
+                "ollama",
+                "http://127.0.0.1:11434/v1",
+                ["qwen3.5:4b", "mertkayacs/deixis-4b:q4_k_m"],
+            )
+        ],
+    )
+    dialog.resize(dialog.minimumWidth(), 640)
+    dialog.show()
+
+    for index, content in (
+        (0, dialog.models_scroll.widget()),
+        (1, dialog.audio_panel),
+    ):
+        dialog.tabs.setCurrentIndex(index)
+        qapp.processEvents()
+        assert content is not None
+        _assert_layout_is_whole(content)
+    dialog.close()
+
+
+@pytest.mark.parametrize("locale", strings.SUPPORTED_LOCALES)
+def test_audio_checkbox_text_starts_after_indicator(qapp, locale: str) -> None:
+    panel = AudioSettingsPanel(
+        locale,
+        config.profile_config("balanced"),
+        device_lister=lambda: [],
+    )
+    panel.show()
+    qapp.processEvents()
+
+    for checkbox in (panel.reply_voice, panel.agc_enabled, panel.echo_cancellation):
+        option = QStyleOptionButton()
+        checkbox.initStyleOption(option)
+        indicator = checkbox.style().subElementRect(
+            QStyle.SubElement.SE_CheckBoxIndicator,
+            option,
+            checkbox,
+        )
+        contents = checkbox.style().subElementRect(
+            QStyle.SubElement.SE_CheckBoxContents,
+            option,
+            checkbox,
+        )
+        if checkbox.layoutDirection() is Qt.LayoutDirection.RightToLeft:
+            assert contents.right() < indicator.left()
+        else:
+            assert contents.left() > indicator.right()
+    panel.close()
 
 
 def test_audio_panel_tab_order_follows_the_visual_controls(qapp) -> None:
