@@ -85,7 +85,7 @@ The first use downloads the model weights. VoxCPM generates a complete waveform 
 
 Speech can interrupt reply audio while the microphone stays open. A stop word cancels the current task. Any other utterance cancels it and starts a correction with the previous request as context.
 
-While a confirmation is open, only a short, explicit yes such as "yes" or "go ahead" allows. "ok" or "sure" alone does not, a question such as "you sure?" leaves it open, and any "no" denies.
+While a confirmation is open, only a short, explicit yes such as "yes" or "go ahead" allows. "ok" or "sure" alone does not, a question such as "you sure?" leaves it open, and any "no" denies. Words that often only agree, such as 그래, 对 or ええ, do not allow alone either, and "si" allows only with its accent, as in "sí" or "sì". A yes said as a question comes through speech recognition without a question mark, so a spoken "yes" meaning "what?" still allows: answer "no" or "stop" when in doubt.
 
 By default, `EchoFilter` uses the audio sent to the speaker to estimate and subtract the reply picked up by the microphone. The partitioned frequency-domain filter covers a 0.4 second tail. Its quality has not been measured.
 

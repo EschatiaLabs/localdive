@@ -189,6 +189,7 @@ def make_loop(
     log_path: Path | None = None,
     screen: FakeScreen | None = None,
     windows: Any = None,
+    executor: Executor | None = None,
 ) -> tuple[DecisionLoop, RecordingActuator, FakeDecider]:
     decider = FakeDecider(choices, confidence)
     actuator = RecordingActuator()
@@ -207,6 +208,7 @@ def make_loop(
         sleep=lambda seconds: None,
         log_path=log_path,
         windows=cast(Any, windows or FakeWindows()),
+        executor=executor,
     )
     return loop, actuator, decider
 
@@ -341,6 +343,72 @@ def test_a_screen_that_keeps_changing_ends_the_low_confidence_question() -> None
 
     assert (result.ok, result.code) == (False, "unverified")
     assert actuator.events == []
+
+
+def test_executor_grounding_cannot_outlive_a_low_confidence_yes() -> None:
+    source = FakeElements(snapshot_with(Element(0, "button", "Save", None, (0, 0, 10, 10))))
+    screen = ChangingScreen()
+
+    class GroundingExecutor:
+        def __init__(self) -> None:
+            self.before_act: Callable[[tuple[int, int] | None], None] | None = None
+            self.events: list[Command] = []
+            self.step = 0
+
+        def run(self, command: Command) -> StepResult:
+            screen.color = "black"
+            if self.before_act is not None:
+                self.before_act((5, 5))
+            self.events.append(command)
+            return StepResult(True, "acted", changed=False)
+
+    executor = GroundingExecutor()
+    loop, _, _ = make_loop(
+        source,
+        ["e0"],
+        confidence=0.48,
+        confirm=lambda _: True,
+        screen=screen,
+        executor=cast(Any, executor),
+    )
+
+    result = loop.run("Save the document")
+
+    assert (result.ok, result.code) == (False, "unverified")
+    assert executor.events == []
+
+
+class PlayingScreen(FakeScreen):
+    """A video in a corner of the window, 5 percent of it, with another frame each time."""
+
+    def __init__(self) -> None:
+        self.frames = 0
+
+    def capture(self, monitor: int | None = None) -> Shot:
+        self.frames += 1
+        image = Image.new("RGB", (100, 100), "white")
+        image.paste((40 + self.frames * 37 % 200, 0, 0), (0, 0, 20, 25))
+        return Shot(image, 1, (0, 0), 1.0)
+
+
+def test_a_video_in_the_window_does_not_take_the_yes_away() -> None:
+    button = Element(0, "button", "Save", None, (50, 50, 10, 10))
+    source = FakeElements(snapshot_with(button))
+    prompts: list[str] = []
+    loop, actuator, _ = make_loop(
+        source,
+        ["e0", "done"],
+        confidence=0.48,
+        confirm=lambda prompt: prompts.append(prompt) or True,
+        screen=PlayingScreen(),
+    )
+    saved = snapshot_with(Element(0, "button", "Save", None, button.box, checked=True))
+    actuator.on_click = lambda: setattr(source, "current", saved)
+
+    loop.run("Save the document")
+
+    assert prompts[:1] == ['Should I click button "Save"?']
+    assert actuator.events[:1] == [("click", 55, 55, "left", False)]
 
 
 def test_a_yes_on_an_unchanged_screen_still_acts_once() -> None:
@@ -593,6 +661,29 @@ def test_deixis_click_uses_goal_in_safety_policy() -> None:
     assert actuator.events == []
     assert len(prompts) == 1
     assert "Allow click?" in prompts[0]
+
+
+def test_a_screen_that_changes_while_the_eyes_look_after_a_yes_is_never_clicked() -> None:
+    """The eyes are a model call of seconds. The yes must hold after them, right before input."""
+    source = FakeElements(Snapshot("TestApp", "Canvas", (), "none"))
+    screen = ChangingScreen()
+
+    class SlowEyes(FakeGrounder):
+        def locate(self, shot: Shot, target: str, window: Window | None = None) -> Point:
+            screen.color = "black"
+            return super().locate(shot, target, window)
+
+    loop, actuator, _ = make_loop(
+        source,
+        ["eyes", "done"],
+        confirm=lambda prompt: True,
+        grounder=SlowEyes(Point(40, 50)),
+        screen=screen,
+    )
+    result = loop.run("Click Send")
+
+    assert (result.ok, result.code) == (False, "unverified")
+    assert actuator.events == []
 
 
 def test_missing_deixis_point_drops_eyes_on_the_next_step() -> None:
