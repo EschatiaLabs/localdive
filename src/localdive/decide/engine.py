@@ -77,20 +77,27 @@ class JevDecider:
         seen = image if self.client.vision and self.prompt == "chat" else None
         results: dict[str, FieldResult] = {}
         for field in compiled.fields:
-            probs = self._from_tokens(compiled, field, results, seen)
-            if probs is None:
+            raw = self._from_tokens(compiled, field, results, seen)
+            if raw is None:
                 probs = self._from_answers(field, seen)
+            elif self._calibration is not None:
+                temperature = temperature_for(self._calibration, field.kind, self.language)
+                probs = rescale(raw, temperature)
+            else:
+                probs = raw
             selected = max(range(len(probs)), key=probs.__getitem__)
             results[field.name] = FieldResult(
                 value=field.values[selected],
                 probs=dict(zip(field.values, probs, strict=True)),
                 confidence=probs[selected],
+                raw_probs=None if raw is None else dict(zip(field.values, raw, strict=True)),
             )
         return Decision(
             fields=results,
             model=self.model,
             latency_s=time.perf_counter() - started,
             calibrated=self._calibration is not None and self._probabilities,
+            language=self.language,
         )
 
     def _from_tokens(
@@ -100,6 +107,7 @@ class JevDecider:
         results: dict[str, FieldResult],
         image: Image.Image | None,
     ) -> list[float] | None:
+        """Return the probabilities before calibration, None without token probabilities."""
         if not self._probabilities:
             return None
         if self.prompt == "jev":
@@ -116,10 +124,7 @@ class JevDecider:
         logits = answer_logits(field.symbols, table)
         if logits is None:
             return None
-        probs = softmax(logits)
-        if self._calibration is not None:
-            probs = rescale(probs, temperature_for(self._calibration, field.kind, self.language))
-        return probs
+        return softmax(logits)
 
     def _from_answers(self, field: CompiledField, image: Image.Image | None) -> list[float]:
         """Ask for a schema answer, again with the options reversed, and a third time on a tie.

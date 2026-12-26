@@ -6,6 +6,7 @@ import time
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -275,6 +276,78 @@ def test_the_eyes_look_again_when_the_window_changed_during_the_question(bench: 
     desk.while_asking = move
     assert desk.say("Click Delete everything").ok
     assert desk.desktop.looks == ["Delete everything"] * 2
+    assert pane.done == ["deleted"]
+
+
+def test_a_small_change_on_the_button_after_the_yes_asks_again(bench: Any) -> None:
+    """Far below the share of the window: a new word on the button itself."""
+    pane = practice()
+    desk = bench(pane)
+    button = pane.controls[3]
+    changes = iter(["now"])
+    desk.while_asking = lambda: setattr(button, "value", next(changes, button.value))
+
+    assert desk.say("Click Delete everything").ok
+
+    assert len(desk.questions) == 2
+    assert pane.done == ["deleted"]
+    assert "approval_dropped" in desk.log.read_text()
+
+
+def test_a_button_that_keeps_changing_after_the_yes_is_never_pressed(bench: Any) -> None:
+    pane = practice()
+    desk = bench(pane)
+    button = pane.controls[3]
+    count = iter(range(100))
+    desk.while_asking = lambda: setattr(button, "value", str(next(count)))
+
+    result = desk.say("Click Delete everything")
+
+    assert (result.ok, result.code) == (False, "unverified")
+    assert pane.done == []
+
+
+def test_the_screen_is_looked_at_again_after_the_eyes_and_before_the_click(bench: Any) -> None:
+    """The eyes take seconds. What changes while they look must not get the old yes."""
+    pane = practice()
+    desk = bench(pane, tree=False)
+    button = pane.controls[3]
+    eyes = desk.desktop.locate
+    looks: list[str] = []
+
+    def slow_eyes(shot: Any, target: str, window: Any = None) -> Any:
+        looks.append(target)
+        if len(looks) == 2:
+            button.value = "now"
+        return eyes(shot, target, window)
+
+    desk.desktop.locate = slow_eyes
+    desk.while_asking = lambda: setattr(pane, "typed", "a note below")
+
+    result = desk.say("Click Delete everything")
+
+    assert len(looks) >= 2
+    assert len(desk.questions) == 2 or (result.ok, result.code) == (False, "unverified")
+    assert "approval_dropped" in desk.log.read_text()
+
+
+def test_a_video_in_the_window_does_not_take_the_yes_away(bench: Any) -> None:
+    """3 percent of the window shows another frame on every look."""
+    pane = practice()
+    desk = bench(pane)
+    capture = desk.desktop.capture
+    frames = iter(range(10_000))
+
+    def playing(monitor: int | None = None) -> Any:
+        shot = capture(monitor)
+        shot.image.paste((40 + next(frames) * 37 % 200, 0, 0), (400, 300, 500, 360))
+        return shot
+
+    desk.desktop.capture = playing
+
+    assert desk.say("Click Delete everything").ok
+
+    assert len(desk.questions) == 1
     assert pane.done == ["deleted"]
 
 
@@ -1880,3 +1953,330 @@ def test_the_bar_blocks_only_the_clicks_it_takes(
         assert executor.finder.window_at(spot.place).title == pane.title
     else:
         assert executor.finder.window_at(spot.place).title == "localdive"
+
+
+class _DirectA11yAdapter:
+    """Wraps a FakeDesktop element source with direct accessibility actions (like AT-SPI2)."""
+
+    def __init__(self, desk: Any, *, allow_invoke: bool = True, allow_text: bool = True) -> None:
+        self._desk = desk
+        self.allow_invoke = allow_invoke
+        self.allow_text = allow_text
+        self.invoked: list[str] = []
+        self.texts: list[tuple[str, str, bool]] = []
+        self.values: list[tuple[str, float]] = []
+
+    def snapshot(self, *args: Any, **kwargs: Any) -> Any:
+        snap = self._desk.desktop.snapshot(*args, **kwargs)
+        tagged = tuple(
+            replace(el, ref=f"atspi:{el.id}") if el.role != "text" else el for el in snap.elements
+        )
+        return replace(snap, elements=tagged)
+
+    def _control(self, element: Any) -> Control | None:
+        pane = self._desk.desktop.panes[0]
+        for ctrl in pane.controls:
+            if ctrl.role == element.role and ctrl.name == element.name:
+                return ctrl
+        return None
+
+    def invoke(self, element: Any, *, timeout_s: float = 1.0) -> bool:
+        if not self.allow_invoke:
+            return False
+        ctrl = self._control(element)
+        if ctrl is None or not ctrl.enabled:
+            return False
+        self.invoked.append(ctrl.name)
+        if ctrl.act is not None:
+            ctrl.act()
+        elif ctrl.role in {"checkbox", "switch", "radio"}:
+            ctrl.checked = not bool(ctrl.checked)
+        return True
+
+    def set_text(
+        self, element: Any, text: str, *, replace: bool = True, timeout_s: float = 1.0
+    ) -> bool:
+        if not self.allow_text:
+            return False
+        ctrl = self._control(element)
+        if ctrl is None or ctrl.role != "textbox":
+            return False
+        self.texts.append((ctrl.name, text, replace))
+        ctrl.value = text if replace else f"{ctrl.value or ''}{text}"
+        return True
+
+    def set_value(self, element: Any, value: float, *, timeout_s: float = 1.0) -> bool:
+        ctrl = self._control(element)
+        if ctrl is None or ctrl.role != "slider":
+            return False
+        self.values.append((ctrl.name, value))
+        ctrl.value = f"{value:g}"
+        return True
+
+
+def test_a11y_actions_always_drives_controls_without_mouse_or_keyboard(bench: Any) -> None:
+    pane = Pane(1, "Calculator", app="Calculator")
+    clicks: list[str] = []
+    pane.button(
+        "Seven", lambda: (clicks.append("7"), setattr(pane, "typed", "".join(clicks)))
+    )
+    pane.controls.append(Control("checkbox", "Scientific", (20, 120, 140, 26), checked=False))
+    pane.controls.append(Control("textbox", "Notes", (20, 160, 220, 28), value=""))
+    pane.controls.append(Control("slider", "Precision", (20, 200, 180, 24), value="2"))
+    desk = bench(pane)
+    direct = _DirectA11yAdapter(desk)
+    executor = Executor(
+        desk.desktop,
+        direct,
+        desk.desktop,
+        desk.desktop,
+        lambda: desk.desktop,
+        ask=lambda q: True,
+        a11y_actions="always",
+    )
+
+    assert executor.run(parse("Click Seven")[0]).ok
+    assert executor.run(parse("Turn on Scientific")[0]).ok
+    assert executor.run(parse('Type "2+2" into Notes')[0]).ok
+    assert executor.run(parse("Set Notes to 42")[0]).ok
+    assert executor.run(parse("Set Precision to 8")[0]).ok
+
+    assert clicks == ["7"]
+    assert direct.invoked == ["Seven", "Scientific"]
+    assert direct.texts == [("Notes", "2+2", False), ("Notes", "42", True)]
+    assert direct.values == [("Precision", 8.0)]
+    # Zero physical mouse moves, clicks, or keystrokes were sent!
+    assert desk.desktop.input() == []
+
+
+def test_a11y_actions_auto_activates_on_wayland_and_falls_back_when_unsupported(
+    bench: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pane = Pane(1, "Calculator", app="Calculator")
+    clicks: list[str] = []
+    pane.button(
+        "Seven", lambda: (clicks.append("7"), setattr(pane, "typed", "".join(clicks)))
+    )
+    desk = bench(pane)
+    direct = _DirectA11yAdapter(desk, allow_invoke=True)
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    executor = Executor(
+        desk.desktop,
+        direct,
+        desk.desktop,
+        desk.desktop,
+        lambda: desk.desktop,
+        ask=lambda q: True,
+        a11y_actions="auto",
+    )
+
+    assert executor.run(parse("Click Seven")[0]).ok
+    assert direct.invoked == ["Seven"]
+    assert desk.desktop.input() == []
+
+    # When the widget does not expose an AT-SPI2 Action, Executor falls back to pointer click.
+    direct.allow_invoke = False
+    assert executor.run(parse("Click Seven")[0]).ok
+    assert len(clicks) == 2
+    assert desk.desktop.input() != []
+
+
+def test_a11y_actions_auto_falls_back_when_pointer_click_fails(
+    bench: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.delenv("XDG_SESSION_TYPE", raising=False)
+    pane = Pane(1, "Calculator", app="Calculator")
+    clicks: list[str] = []
+    pane.button(
+        "Seven", lambda: (clicks.append("7"), setattr(pane, "typed", "".join(clicks)))
+    )
+    desk = bench(pane)
+    direct = _DirectA11yAdapter(desk, allow_invoke=True)
+
+    def broken_click(*args: Any, **kwargs: Any) -> None:
+        raise OSError("X11 display unavailable")
+
+    monkeypatch.setattr(desk.desktop, "click", broken_click)
+    executor = Executor(
+        desk.desktop,
+        direct,
+        desk.desktop,
+        desk.desktop,
+        lambda: desk.desktop,
+        ask=lambda q: True,
+        a11y_actions="auto",
+    )
+
+    assert executor.run(parse("Click Seven")[0]).ok
+    assert clicks == ["7"]
+    assert direct.invoked == ["Seven"]
+
+
+def test_a11y_actions_turbo_uses_fast_path_skips_glide_and_falls_back(bench: Any) -> None:
+    pane = Pane(1, "Calculator", app="Calculator")
+    clicks: list[str] = []
+    pane.button(
+        "Seven", lambda: (clicks.append("7"), setattr(pane, "typed", "".join(clicks)))
+    )
+    pane.controls.append(Control("textbox", "Notes", (20, 160, 220, 28), value=""))
+    pane.controls.append(Control("slider", "Precision", (20, 200, 180, 24), value="2"))
+    desk = bench(pane)
+    direct = _DirectA11yAdapter(desk, allow_invoke=True)
+    shown: list[str] = []
+    glides: list[str] = []
+    overlay = SimpleNamespace(
+        show_point=lambda point, label="": shown.append(label),
+        glide_to=lambda point: glides.append(point.note),
+        clear=lambda: None,
+    )
+    executor = Executor(
+        desk.desktop,
+        direct,
+        desk.desktop,
+        desk.desktop,
+        lambda: desk.desktop,
+        ask=lambda q: True,
+        overlay=overlay,
+        a11y_actions="turbo",
+    )
+
+    assert executor.run(parse("Click Seven")[0]).ok
+    assert executor.run(parse("Set Notes to 42")[0]).ok
+    assert executor.run(parse("Set Precision to 8")[0]).ok
+    assert direct.invoked == ["Seven"]
+    assert direct.texts == [("Notes", "42", True)]
+    assert direct.values == [("Precision", 8.0)]
+    assert desk.desktop.input() == []
+    # Visual highlight ring stays active, while slow ghost-cursor glide is skipped in turbo mode.
+    assert shown == ["Click", "Set", "Set"]
+    assert glides == []
+
+    # Hybrid fallback: when a control has no AT-SPI2 action, real pointer click runs instead.
+    direct.allow_invoke = False
+    assert executor.run(parse("Click Seven")[0]).ok
+    assert len(clicks) == 2
+    assert desk.desktop.input() != []
+
+
+def test_a11y_actions_precheck_refuses_occluded_target_before_dispatch(bench: Any) -> None:
+    pane = Pane(1, "Calculator", app="Calculator", box=(0, 0, 500, 400))
+    cover = Pane(2, "Cover", app="OtherApp", box=(0, 0, 500, 400))
+    clicks: list[str] = []
+    pane.button(
+        "Seven", lambda: (clicks.append("7"), setattr(pane, "typed", "".join(clicks)))
+    )
+    desk = bench(pane, cover)
+    # Keep pane as target while Cover remains visually stacked on top at the button's coordinates.
+    desk.desktop.panes = [cover, pane]
+    desk.desktop.target = lambda: pane
+    desk.desktop.activate = lambda window: False
+    direct = _DirectA11yAdapter(desk, allow_invoke=True)
+    executor = Executor(
+        desk.desktop,
+        direct,
+        desk.desktop,
+        desk.desktop,
+        lambda: desk.desktop,
+        ask=lambda q: True,
+        a11y_actions="turbo",
+    )
+
+    result = executor.run(parse("Click Seven")[0])
+    assert not result.ok
+    assert result.code == "needs_user"
+    assert "covers Seven" in result.summary
+    assert direct.invoked == []
+    assert clicks == []
+
+
+def test_a11y_actions_never_double_fires_risky_control_on_no_visual_change(bench: Any) -> None:
+    pane = Pane(1, "Files", app="Files")
+    mouse_clicks: list[str] = []
+    # Button with no side effect in FakeDesktop so changed() stays False.
+    pane.button("Delete", lambda: None)
+    desk = bench(pane)
+    direct = _DirectA11yAdapter(desk, allow_invoke=True)
+    orig_click = desk.desktop.click
+
+    def spy_click(*args: Any, **kwargs: Any) -> None:
+        mouse_clicks.append("click")
+        orig_click(*args, **kwargs)
+
+    desk.desktop.click = spy_click
+    executor = Executor(
+        desk.desktop,
+        direct,
+        desk.desktop,
+        desk.desktop,
+        lambda: desk.desktop,
+        ask=lambda q: True,
+        a11y_actions="turbo",
+    )
+
+    result = executor.run(parse("Click Delete")[0])
+    assert not result.ok
+    assert result.code == "unverified"
+    assert direct.invoked == ["Delete"]
+    # Because Delete is risky and DoAction already dispatched, pointer fallback must NOT run.
+    assert mouse_clicks == []
+
+
+def test_a11y_actions_never_double_fires_any_dispatched_control(bench: Any) -> None:
+    pane = Pane(1, "Calculator", app="Calculator")
+    mouse_clicks: list[str] = []
+    pane.button("No-op", lambda: None)
+    desk = bench(pane)
+    direct = _DirectA11yAdapter(desk, allow_invoke=True)
+    orig_click = desk.desktop.click
+
+    def spy_click(*args: Any, **kwargs: Any) -> None:
+        mouse_clicks.append("click")
+        orig_click(*args, **kwargs)
+
+    desk.desktop.click = spy_click
+    executor = Executor(
+        desk.desktop,
+        direct,
+        desk.desktop,
+        desk.desktop,
+        lambda: desk.desktop,
+        ask=lambda q: True,
+        a11y_actions="turbo",
+    )
+
+    result = executor.run(parse("Click No-op")[0])
+    assert not result.ok
+    assert result.code == "unverified"
+    assert direct.invoked == ["No-op"]
+    assert mouse_clicks == []
+
+
+def test_a11y_actions_never_types_again_after_unverified_direct_write(bench: Any) -> None:
+    pane = Pane(1, "Editor", app="Editor")
+    pane.controls.append(Control("textbox", "Notes", (20, 160, 220, 28), value=""))
+    desk = bench(pane)
+    direct = _DirectA11yAdapter(desk)
+
+    def unverified_write(
+        element: Any, text: str, *, replace: bool = True, timeout_s: float = 1.0
+    ) -> bool:
+        direct.texts.append((element.name, text, replace))
+        return True
+
+    direct.set_text = unverified_write  # type: ignore[method-assign]
+    executor = Executor(
+        desk.desktop,
+        direct,
+        desk.desktop,
+        desk.desktop,
+        lambda: desk.desktop,
+        ask=lambda q: True,
+        a11y_actions="always",
+    )
+
+    result = executor.run(parse('Type "hello" into Notes')[0])
+    assert not result.ok
+    assert result.code == "unverified"
+    assert direct.texts == [("Notes", "hello", False)]
+    assert desk.desktop.input() == []

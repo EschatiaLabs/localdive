@@ -1,10 +1,9 @@
+from __future__ import annotations
+
+import importlib
 import importlib.util
-import json
 import math
 import os
-import platform
-import queue
-import shlex
 import shutil
 import subprocess
 import sys
@@ -14,49 +13,98 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import asdict
 from pathlib import Path
-from typing import Annotated, Any, TextIO
+from typing import TYPE_CHECKING, Annotated, Any, TextIO
 
 import typer
 
-from localdive import __version__, api, ledger
-from localdive.agent.result import ConfirmationUnavailable
-from localdive.config import (
-    available_profiles,
-    config_path,
-    configured_secrets,
-    load_config,
-    profile_config,
-    redact_secrets,
-    redact_text,
-    resolve_decider,
-    resolve_voice,
-    save_config,
-)
-from localdive.doctor import Check, ping_models, prove, prove_models
-from localdive.gpu import adapter_memory_gb
-from localdive.install import (
-    NoRuntime,
-    keep_settings,
-    models_of,
-    plan,
-    recommend_profile,
-    too_large,
-)
-from localdive.interfaces import Point
-from localdive.linux_session import NO_DESKTOP
-from localdive.overlay.compositor import x11_compositor_running
-from localdive.providers import OllamaClient, ProviderError
-from localdive.providers.detect import detect_runtimes
-from localdive.report import (
-    describe_error,
-    failure,
-    log_path,
-    logged_run,
-    print_events,
-    use_safe_output,
-)
-from localdive.session.autostart import AutostartManager
-from localdive.session.instance import InstanceControl, notify_instance
+from localdive import __version__
+
+if TYPE_CHECKING:
+    from localdive import api as api_module
+    from localdive.doctor import Check
+    from localdive.install import NoRuntime
+    from localdive.interfaces import Point
+    from localdive.session.autostart import AutostartManager
+    from localdive.session.instance import InstanceControl
+
+_MISSING = object()
+_LAZY_IMPORTS: dict[str, tuple[str, str | None]] = {
+    "api": ("localdive.api", None),
+    "ledger": ("localdive", "ledger"),
+    "ConfirmationUnavailable": ("localdive.agent.result", "ConfirmationUnavailable"),
+    "available_profiles": ("localdive.config", "available_profiles"),
+    "config_path": ("localdive.config", "config_path"),
+    "configured_secrets": ("localdive.config", "configured_secrets"),
+    "hosted_banner": ("localdive.config", "hosted_banner"),
+    "hosted_config": ("localdive.config", "hosted_config"),
+    "hosted_host": ("localdive.config", "hosted_host"),
+    "load_config": ("localdive.config", "load_config"),
+    "profile_config": ("localdive.config", "profile_config"),
+    "redact_secrets": ("localdive.config", "redact_secrets"),
+    "redact_text": ("localdive.config", "redact_text"),
+    "require_hosted_consent": ("localdive.config", "require_hosted_consent"),
+    "resolve_decider": ("localdive.config", "resolve_decider"),
+    "resolve_voice": ("localdive.config", "resolve_voice"),
+    "save_config": ("localdive.config", "save_config"),
+    "Check": ("localdive.doctor", "Check"),
+    "ping_models": ("localdive.doctor", "ping_models"),
+    "prove": ("localdive.doctor", "prove"),
+    "prove_models": ("localdive.doctor", "prove_models"),
+    "adapter_memory_gb": ("localdive.gpu", "adapter_memory_gb"),
+    "NoRuntime": ("localdive.install", "NoRuntime"),
+    "keep_settings": ("localdive.install", "keep_settings"),
+    "models_of": ("localdive.install", "models_of"),
+    "plan": ("localdive.install", "plan"),
+    "recommend_profile": ("localdive.install", "recommend_profile"),
+    "too_large": ("localdive.install", "too_large"),
+    "Point": ("localdive.interfaces", "Point"),
+    "NO_DESKTOP": ("localdive.linux_session", "NO_DESKTOP"),
+    "x11_compositor_running": ("localdive.overlay.compositor", "x11_compositor_running"),
+    "OllamaClient": ("localdive.providers", "OllamaClient"),
+    "ProviderError": ("localdive.providers", "ProviderError"),
+    "detect_runtimes": ("localdive.providers.detect", "detect_runtimes"),
+    "describe_error": ("localdive.report", "describe_error"),
+    "failure": ("localdive.report", "failure"),
+    "last_run": ("localdive.report", "last_run"),
+    "log_path": ("localdive.report", "log_path"),
+    "logged_run": ("localdive.report", "logged_run"),
+    "print_events": ("localdive.report", "print_events"),
+    "redact_paths": ("localdive.report", "redact_paths"),
+    "use_safe_output": ("localdive.report", "use_safe_output"),
+    "AutostartManager": ("localdive.session.autostart", "AutostartManager"),
+    "InstanceControl": ("localdive.session.instance", "InstanceControl"),
+    "notify_instance": ("localdive.session.instance", "notify_instance"),
+}
+
+
+def __getattr__(name: str) -> Any:
+    target = _LAZY_IMPORTS.get(name)
+    if target is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module_name, attr_name = target
+    module = importlib.import_module(module_name)
+    return module if attr_name is None else getattr(module, attr_name)
+
+
+def __dir__() -> list[str]:
+    return sorted({*globals(), *_LAZY_IMPORTS})
+
+
+def _attr(name: str) -> Any:
+    value = globals().get(name, _MISSING)
+    if value is not _MISSING:
+        return value
+    return __getattr__(name)
+
+
+def _check_type() -> type[Check]:
+    check_cls: type[Check] = _attr("Check")
+    return check_cls
+
+
+def _describe_error(error: BaseException) -> str:
+    describe_fn: Callable[[BaseException], str] = _attr("describe_error")
+    return describe_fn(error)
 
 app = typer.Typer(
     help="The #1 fully local, free and open source alternative to OpenAI Skydive.",
@@ -70,21 +118,24 @@ app.add_typer(config_app, name="config")
 app.add_typer(autostart_app, name="autostart")
 benchmark_app = typer.Typer(help="Measure localdive latency.")
 app.add_typer(benchmark_app, name="benchmark")
+bench_app = typer.Typer(help="Checksummed benchmark records and tools.")
+app.add_typer(bench_app, name="bench")
 _INSTALL_URL = "https://github.com/EschatiaLabs/localdive#install"
 
 
 def _config_error(error: OSError | ValueError) -> Check:
-    return Check(
+    return _check_type()(
         "Configuration",
         "fix",
-        f"{config_path()} cannot be read: {describe_error(error)}",
+        f"{_attr('config_path')()} cannot be read: {_describe_error(error)}",
         "Correct the file, or run 'localdive setup --yes' to write a new one.",
     )
 
 
 def _load_cli_config() -> dict[str, Any]:
     try:
-        return load_config()
+        load_fn: Callable[[], dict[str, Any]] = _attr("load_config")
+        return load_fn()
     except (OSError, ValueError) as error:
         check = _config_error(error)
         typer.echo(f"{check.detail}\n  Fix: {check.fix}", err=True)
@@ -92,11 +143,23 @@ def _load_cli_config() -> dict[str, Any]:
 
 
 def _instance_control() -> InstanceControl:
-    return InstanceControl()
+    control_cls: type[InstanceControl] = _attr("InstanceControl")
+    return control_cls()
 
 
 def _autostart_manager() -> AutostartManager:
-    return AutostartManager()
+    manager_cls: type[AutostartManager] = _attr("AutostartManager")
+    return manager_cls()
+
+
+def _start_hosted(config: dict[str, Any], *, err: bool = False) -> None:
+    try:
+        _attr("require_hosted_consent")(config)
+    except ValueError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from None
+    if banner := _attr("hosted_banner")(config):
+        typer.echo(banner, err=err)
 
 
 def run_headless(
@@ -107,6 +170,9 @@ def run_headless(
     stop_requested: threading.Event | None = None,
 ) -> None:
     """Print the duplex event stream as one JSON object per line."""
+    import json
+    import queue
+
     output = stream or sys.stdout
     subscriber = session.bus.subscribe()
     try:
@@ -162,7 +228,7 @@ def up(
             on_stop=stop_existing,
         )
     except OSError as error:
-        typer.echo(describe_error(error), err=True)
+        typer.echo(_describe_error(error), err=True)
         raise typer.Exit(1) from None
     if not owned:
         typer.echo("localdive is already running; brought its bar forward.")
@@ -173,13 +239,14 @@ def up(
         # An old login entry must not keep localdive from starting.
         with suppress(OSError):
             _autostart_manager().refresh()
+        _start_hosted(config, err=headless)
         if listen is not None:
             config["listen"]["mode"] = listen
         if voice is not None:
             config["reply"]["voice"] = voice
             if not voice and listen is None:
                 config["listen"]["mode"] = "off"
-        api.configure(config)
+        _attr("api").configure(config)
 
         if headless:
             from localdive.session.duplex import create_local_session
@@ -209,7 +276,7 @@ def up(
     except typer.Exit:
         raise
     except Exception as error:
-        typer.echo(describe_error(error), err=True)
+        typer.echo(_describe_error(error), err=True)
         raise typer.Exit(1) from None
     finally:
         control.close()
@@ -243,6 +310,8 @@ def benchmark_duplex(
     ),
 ) -> None:
     """Benchmark a duplex session with fake components or guided live input."""
+    import json
+
     from localdive.benchmark.duplex import METRICS, fake_run
 
     if real:
@@ -308,6 +377,8 @@ def benchmark_grounding(
     ] = Path("grounding-benchmark.json"),
 ) -> None:
     """Score the configured eyes model against a folder of labeled screenshots."""
+    import json
+
     from localdive.benchmark.grounding import default_dataset_dir, run_grounding_benchmark
 
     config = _load_cli_config()
@@ -317,11 +388,11 @@ def benchmark_grounding(
     except (FileNotFoundError, ValueError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(2) from None
-    except ProviderError as exc:
-        typer.echo(describe_error(exc), err=True)
+    except _attr("ProviderError") as exc:
+        typer.echo(_attr("describe_error")(exc), err=True)
         raise typer.Exit(7) from None
     except OSError as exc:
-        typer.echo(describe_error(exc), err=True)
+        typer.echo(_attr("describe_error")(exc), err=True)
         raise typer.Exit(1) from None
 
     try:
@@ -364,7 +435,7 @@ def up_command(
 @app.command("stop")
 def stop_command() -> None:
     """Stop the running localdive instance."""
-    if not notify_instance("stop"):
+    if not _attr("notify_instance")("stop"):
         typer.echo("No running localdive instance was found.")
         raise typer.Exit(1)
     typer.echo("localdive is stopping.")
@@ -376,7 +447,7 @@ def autostart_enable() -> None:
     try:
         path = _autostart_manager().enable()
     except (OSError, RuntimeError) as error:
-        typer.echo(describe_error(error), err=True)
+        typer.echo(_describe_error(error), err=True)
         raise typer.Exit(1) from None
     location = f" at {path}" if path is not None else ""
     typer.echo(f"Autostart enabled{location}.")
@@ -388,7 +459,7 @@ def autostart_disable() -> None:
     try:
         _autostart_manager().disable()
     except (OSError, RuntimeError) as error:
-        typer.echo(describe_error(error), err=True)
+        typer.echo(_describe_error(error), err=True)
         raise typer.Exit(1) from None
     typer.echo("Autostart disabled.")
 
@@ -399,7 +470,7 @@ def autostart_status() -> None:
     try:
         enabled = _autostart_manager().status()
     except (OSError, RuntimeError) as error:
-        typer.echo(describe_error(error), err=True)
+        typer.echo(_describe_error(error), err=True)
         raise typer.Exit(1) from None
     typer.echo("enabled" if enabled else "disabled")
 
@@ -419,7 +490,7 @@ EXIT_CODES = {
 def _exit_with_error(result: dict[str, Any]) -> None:
     if result.get("ok"):
         return
-    for line in failure(result):
+    for line in _attr("failure")(result):
         typer.echo(line, err=True)
     raise typer.Exit(EXIT_CODES.get(str(result.get("code")), 1))
 
@@ -461,7 +532,7 @@ def _qt_fix(detail: str) -> str:
 
 
 def _warn_qt(error: Exception) -> None:
-    detail = describe_error(error)
+    detail = _describe_error(error)
     typer.echo(f"Warning: Qt is unavailable: {detail} Fix: {_qt_fix(detail)}")
 
 
@@ -562,7 +633,7 @@ class _TemporaryOverlay:
             self._fail(error)
 
 
-def _attach_temporary_overlay(runtime: api.Runtime) -> _TemporaryOverlay | None:
+def _attach_temporary_overlay(runtime: api_module.Runtime) -> _TemporaryOverlay | None:
     if runtime.overlay is not None or not _display_available():
         return None
     try:
@@ -580,7 +651,7 @@ def _attach_temporary_overlay(runtime: api.Runtime) -> _TemporaryOverlay | None:
 
 
 def _detach_temporary_overlay(
-    runtime: api.Runtime,
+    runtime: api_module.Runtime,
     overlay: _TemporaryOverlay,
     *,
     linger: bool,
@@ -600,15 +671,16 @@ def _ask_terminal(prompt: str) -> bool:
         return input(f"{prompt} [y/N]: ").strip().lower() in {"y", "yes"}
     except (EOFError, RuntimeError, OSError):
         typer.echo()
-        raise ConfirmationUnavailable(
+        confirmation_unavailable: type[Exception] = _attr("ConfirmationUnavailable")
+        raise confirmation_unavailable(
             f"No terminal is connected to answer this question: {prompt}"
         ) from None
 
 
 def _terminal_confirm(prompt: str) -> bool:
-    runtime = api._get_runtime()
+    runtime = _attr("api")._get_runtime()
     if runtime.overlay is not None:
-        return runtime.overlay.ask_confirm(prompt)
+        return bool(runtime.overlay.ask_confirm(prompt))
     return _ask_terminal(prompt)
 
 
@@ -646,9 +718,10 @@ def _run_task(
     max_seconds: float | None = None,
 ) -> bool:
     """Run one request with live output. Returns whether a pointer could be drawn."""
+    api = _attr("api")
     api.configure(config)
     runtime = api._get_runtime()
-    print_events(runtime.bus, typer.echo, verbose=verbose)
+    _attr("print_events")(runtime.bus, typer.echo, verbose=verbose)
     said: list[str] = []
     runtime.bus.on("say", lambda **data: said.append(str(data.get("text"))))
     had_overlay = runtime.overlay is not None
@@ -683,7 +756,9 @@ def _app_name(app: str | None) -> str | None:
 def _task_config(
     profile: str | None, decider: str | None, dry_run: bool, yolo: bool
 ) -> dict[str, Any]:
-    config = profile_config(profile) if profile else _load_cli_config()
+    profile_fn: Callable[[str], dict[str, Any]] = _attr("profile_config")
+    config = profile_fn(profile) if profile else _load_cli_config()
+    _start_hosted(config)
     if decider is not None:
         if not decider.strip():
             raise typer.BadParameter("decider cannot be empty")
@@ -762,20 +837,22 @@ def point(
     verbose: bool = _VERBOSE,
 ) -> None:
     """Point at a screen element without clicking it."""
+    api = _attr("api")
     config = _task_config(profile, None, dry_run, yolo)
     api.configure(config)
     runtime = api._get_runtime()
-    print_events(runtime.bus, typer.echo, verbose=verbose)
+    _attr("print_events")(runtime.bus, typer.echo, verbose=verbose)
     had_overlay = runtime.overlay is not None
     temporary = _attach_temporary_overlay(runtime) if not had_overlay else None
     finished = False
     try:
         typer.echo(f"Locating {what}")
-        with _stop_on_interrupt(), logged_run(runtime.bus, f"point at {what}", config):
+        with _stop_on_interrupt(), _attr("logged_run")(runtime.bus, f"point at {what}", config):
             result = api.locate(what)
         _exit_with_error(result)
         box = result.get("box")
-        located = Point(
+        point_cls: type[Point] = _attr("Point")
+        located = point_cls(
             int(result["x"]),
             int(result["y"]),
             box=tuple(box) if box is not None else None,
@@ -784,7 +861,9 @@ def point(
         if runtime.overlay is not None:
             runtime.overlay.show_point(located, located.note)
             runtime.overlay.glide_to(located)
-        typer.echo(f"Pointed at {located.x},{located.y}")
+        typer.echo(
+            f"Pointed at {located.x},{located.y}" + (" (cached)" if result.get("cached") else "")
+        )
         _echo_target_box(located.box)
         if not had_overlay and (temporary is None or temporary.failed):
             typer.echo(HEADLESS_POINTER_HINT)
@@ -795,15 +874,23 @@ def point(
 
 
 @app.command()
-def logs() -> None:
+def logs(
+    redact: bool = typer.Option(
+        False,
+        "--redact",
+        help="Replace usernames and home paths for sharing in a report.",
+    ),
+) -> None:
     """Print the last run for a bug report. Typed text and API keys are left out."""
-    try:
-        content = log_path().read_text(encoding="utf-8")
-    except FileNotFoundError:
-        typer.echo('Nothing has been run yet. Try: localdive do "Click the Back button"')
-        raise typer.Exit(1) from None
+    config: dict[str, Any] = {}
     with suppress(Exception):
-        content = redact_text(content, configured_secrets(load_config()))
+        config = _attr("load_config")()
+    content = _attr("last_run")(config)
+    if content is None:
+        typer.echo('Nothing has been run yet. Try: localdive do "Click the Back button"')
+        raise typer.Exit(1)
+    if redact:
+        content = _attr("redact_paths")(content)
     typer.echo(content, nl=False)
 
 
@@ -818,15 +905,18 @@ def latency_report(
     as_json: Annotated[bool, typer.Option("--json", help="Print the numbers as JSON.")] = False,
 ) -> None:
     """Print how long each stage of the last tasks took: count, p50 and p95."""
-    path = log or api.action_log(load_config())
-    summary = ledger.summarize(ledger.load(path), last)
+    ledger_module = _attr("ledger")
+    path = log or _attr("api").action_log(_attr("load_config")())
+    summary = ledger_module.summarize(ledger_module.load(path), last)
     if as_json:
+        import json
+
         typer.echo(json.dumps(summary, indent=2))
         return
     if not path.exists():
-        typer.echo("Nothing has been run yet. Try: localdive do \"Click the Back button\"")
+        typer.echo('Nothing has been run yet. Try: localdive do "Click the Back button"')
         raise typer.Exit(1)
-    typer.echo("\n".join(ledger.render(summary)))
+    typer.echo("\n".join(ledger_module.render(summary)))
 
 
 @app.command()
@@ -842,6 +932,9 @@ def mcp(
     from localdive.mcp_server import main
 
     try:
+        config = _attr("load_config")()
+        _start_hosted(config, err=True)
+        _attr("api").configure(config)
         main(http, allow_risky)
     except ValueError as error:
         raise typer.BadParameter(str(error), param_hint="--http") from None
@@ -881,7 +974,8 @@ def gpu_memory_gb() -> float:
     executable = shutil.which("nvidia-smi")
     if executable is None:
         # AMD and Intel cards, and NVIDIA cards without the tool.
-        return adapter_memory_gb()
+        adapter_fn: Callable[[], float] = _attr("adapter_memory_gb")
+        return adapter_fn()
     try:
         result = subprocess.run(
             [executable, "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
@@ -906,17 +1000,20 @@ def gpu_memory_gb() -> float:
 
 
 def _computer() -> tuple[float, float, bool]:
+    import platform
+
     apple = sys.platform == "darwin" and platform.machine() == "arm64"
     return system_ram_gb(), gpu_memory_gb(), apple
 
 
 def _install(profile: str, *, whole: bool) -> None:
     """Download what is missing, save the profile, and prove that the models work."""
+    no_runtime_error: type[NoRuntime] = _attr("NoRuntime")
     try:
-        chosen = plan(profile, detect_runtimes())
+        chosen = _attr("plan")(profile, _attr("detect_runtimes")())
     except ValueError as error:
         raise typer.BadParameter(str(error), param_hint="PROFILE") from None
-    except NoRuntime as error:
+    except no_runtime_error as error:
         typer.echo(f"{error}\n  Fix: {error.fix}", err=True)
         raise typer.Exit(1) from None
     if chosen.loading:
@@ -928,24 +1025,27 @@ def _install(profile: str, *, whole: bool) -> None:
             err=True,
         )
         raise typer.Exit(1)
-    with OllamaClient(chosen.server.base_url.removesuffix("/v1")) as client:
+    ollama_client = _attr("OllamaClient")
+    provider_error: type[Exception] = _attr("ProviderError")
+    with ollama_client(chosen.server.base_url.removesuffix("/v1")) as client:
         for model in chosen.missing:
             try:
                 client.pull(model, _show_download(model))
-            except ProviderError as error:
-                typer.echo(f"Failed: {describe_error(error)}", err=True)
+            except provider_error as error:
+                typer.echo(f"Failed: {_describe_error(error)}", err=True)
                 typer.echo("  Fix: Run the command again. It goes on where it stopped.", err=True)
                 raise typer.Exit(1) from None
-    aside = keep_settings(chosen.config)
+    aside = _attr("keep_settings")(chosen.config)
     if aside is not None:
         typer.echo(f"The old configuration could not be read. It is now {aside}")
-    typer.echo(f"Saved {profile} on {chosen.server.runtime} in {save_config(chosen.config)}")
+    saved = _attr("save_config")(chosen.config)
+    typer.echo(f"Saved {profile} on {chosen.server.runtime} in {saved}")
     if whole:
         _report(doctor_checks())
         return
-    runtime = api.Runtime(load_config())
-    print_events(runtime.bus, typer.echo)
-    _report(prove_models(runtime))
+    runtime = _attr("api").Runtime(_attr("load_config")())
+    _attr("print_events")(runtime.bus, typer.echo)
+    _report(_attr("prove_models")(runtime))
 
 
 def _show_download(model: str) -> Callable[[dict[str, Any]], None]:
@@ -972,26 +1072,47 @@ def setup(
     yes: bool = typer.Option(
         False, "--yes", help="Download the models, save the profile and check everything."
     ),
+    hosted: str | None = typer.Option(
+        None, "--hosted", help="Test with hosted API models: hf or ollama."
+    ),
 ) -> None:
     """Recommend a profile for this computer and install its models with --yes."""
+    if hosted is not None:
+        try:
+            config = _attr("hosted_config")(hosted)
+        except ValueError as error:
+            raise typer.BadParameter(str(error), param_hint="--hosted") from None
+        host = _attr("hosted_host")(config)
+        warning = (
+            f"Hosted test mode sends screen captures and typed text to {host}. "
+            "The aim of localdive is fully local. Continue?"
+        )
+        if not yes and not typer.confirm(warning, default=False):
+            typer.echo("Nothing was changed.")
+            raise typer.Exit(1)
+        path = _attr("save_config")(config)
+        typer.echo(f"Saved hosted test mode for {hosted} in {path}")
+        return
     ram, gpu, apple = _computer()
-    profile = recommend_profile(ram, gpu, apple)
-    servers = detect_runtimes()
+    profile = _attr("recommend_profile")(ram, gpu, apple)
+    servers = _attr("detect_runtimes")()
     for server in servers:
         typer.echo(f"Runtime {server.runtime}: {len(server.models)} models at {server.base_url}")
     typer.echo(f"Recommended profile: {profile} ({ram:.1f} GB RAM, {gpu:.1f} GB GPU)")
     if yes:
         _install(profile, whole=True)
         return
+    no_runtime_error: type[NoRuntime] = _attr("NoRuntime")
+    models_of_fn = _attr("models_of")
     try:
-        chosen = plan(profile, servers)
-    except NoRuntime as error:
+        chosen = _attr("plan")(profile, servers)
+    except no_runtime_error as error:
         typer.echo(f"{error}\n  Fix: {error.fix}")
-        missing, pulls = models_of(profile_config(profile)), True
+        missing, pulls = models_of_fn(_attr("profile_config")(profile)), True
     else:
         missing, pulls = chosen.missing, chosen.pulls
         if not missing:
-            names = ", ".join(models_of(chosen.config))
+            names = ", ".join(models_of_fn(chosen.config))
             typer.echo(f"It uses {names} on {chosen.server.runtime}. Nothing has to be downloaded.")
         elif chosen.loading:
             typer.echo(chosen.loading)
@@ -1004,64 +1125,71 @@ def setup(
 
 
 def _overlay_check() -> Check:
+    check_cls = _check_type()
     try:
         if importlib.util.find_spec("PySide6") is None:
-            return Check(
+            return check_cls(
                 "Overlay",
                 "note",
                 "The optional extra ui is not installed",
                 f"Install localdive[ui] from source: {_INSTALL_URL}",
             )
         if not _display_available():
-            return Check("Overlay", "not checked", "Qt needs a display to start")
+            return check_cls("Overlay", "not checked", "Qt needs a display to start")
         _qt_application()
     except Exception as error:
-        detail = describe_error(error)
-        return Check("Overlay", "fix", f"Qt could not start: {detail}", _qt_fix(detail))
-    return Check("Overlay", "ok", "Qt starts")
+        detail = _describe_error(error)
+        return check_cls("Overlay", "fix", f"Qt could not start: {detail}", _qt_fix(detail))
+    return check_cls("Overlay", "ok", "Qt starts")
 
 
 def _reply_voice_check(config: dict[str, Any]) -> Check:
-    resolved = resolve_voice(config)
+    check_cls = _check_type()
+    resolved = _attr("resolve_voice")(config)
     language = resolved["language"] or "empty"
     tts = config.get("tts") or {}
     if tts.get("engine") == "voxcpm":
         model = str(tts.get("model") or "").strip()
         detail = f"language {language} uses VoxCPM" + (f" ({model})" if model else "")
-        return Check("Reply voice", "ok", detail)
+        return check_cls("Reply voice", "ok", detail)
     model = resolved["tts"]
     if resolved["language"] not in {"", "en"} and model == "tts-kokoro-en":
-        return Check(
+        return check_cls(
             "Reply voice",
             "note",
             f"language {language} falls back to the English voice {model}",
             "Set reply.voice = false to keep replies as text.",
         )
-    return Check("Reply voice", "ok", f"language {language} uses {model}")
+    return check_cls("Reply voice", "ok", f"language {language} uses {model}")
 
 
-def _voice_checks(config: dict[str, Any]) -> Iterator[Check]:
+def _voice_checks(config: dict[str, Any], *, latency: bool = False) -> Iterator[Check]:
     from localdive.voice.setup import VoiceSetup, VoiceUnavailable, microphone_unavailable
 
+    check_cls = _check_type()
+    setup = VoiceSetup(config)
+    echo = check_cls("Echo cancellation", "ok", setup.echo_path)
     try:
-        missing = VoiceSetup(config).missing()
+        missing = setup.missing()
     except VoiceUnavailable as error:
-        yield Check("Voice", "fix", describe_error(error))
+        yield check_cls("Voice", "fix", _describe_error(error))
+        yield echo
         return
     names = ", ".join(model.name for model in missing)
-    yield Check(
+    yield check_cls(
         "Speech models",
         "fix" if missing else "ok",
         f"Missing: {names}" if missing else "Downloaded",
         "Run 'localdive models pull voice'." if missing else "",
     )
     yield _reply_voice_check(config)
+    yield echo
     from localdive.voice import audio
 
     try:
         devices = audio.list_devices()
         inputs = [device for device in devices if device.inputs > 0]
-        yield Check(
+        yield check_cls(
             "Microphone",
             "ok" if inputs else "fix",
             ", ".join(
@@ -1081,7 +1209,7 @@ def _voice_checks(config: dict[str, Any]) -> Iterator[Check]:
         output_valid = bool(outputs) and (
             resolved_output is None or any(device.index == resolved_output for device in outputs)
         )
-        yield Check(
+        yield check_cls(
             "Speaker",
             "ok" if output_valid else "fix",
             ", ".join(f"{device.name} ({device.host_api})" for device in outputs)
@@ -1092,19 +1220,19 @@ def _voice_checks(config: dict[str, Any]) -> Iterator[Check]:
             "or remove the setting to use the system default. Connect an output device "
             "if none is listed.",
         )
-        if inputs:
+        if inputs and latency:
             configured = config.get("listen", {}).get("input_device")
             default = next((device for device in inputs if device.default_input), inputs[0])
             target = configured if configured is not None else default.index
-            latency = audio.measure_latency(device=target)
+            elapsed = audio.measure_latency(device=target)
             detail = (
-                f"{latency:.1f} ms round trip ({configured})"
+                f"{elapsed:.1f} ms round trip ({configured})"
                 if configured is not None
-                else f"{latency:.1f} ms round trip"
+                else f"{elapsed:.1f} ms round trip"
             )
-            yield Check("Audio latency", "ok", detail)
+            yield check_cls("Audio latency", "ok", detail)
     except audio.SilentMicrophone as error:
-        yield Check(
+        yield check_cls(
             "Audio latency",
             "fix",
             str(error),
@@ -1112,7 +1240,7 @@ def _voice_checks(config: dict[str, Any]) -> Iterator[Check]:
             + str(microphone_unavailable("the capture is silent")),
         )
     except audio.AudioError as error:
-        yield Check(
+        yield check_cls(
             "Audio devices",
             "fix",
             str(error),
@@ -1122,8 +1250,11 @@ def _voice_checks(config: dict[str, Any]) -> Iterator[Check]:
 
 
 def _system_checks() -> Iterator[Check]:
+    import platform
+
+    check_cls = _check_type()
     supported = sys.platform in {"win32", "darwin", "linux"}
-    yield Check(
+    yield check_cls(
         "System",
         "ok" if supported else "fix",
         f"{platform.platform()}, Python {platform.python_version()}, localdive {__version__}",
@@ -1141,7 +1272,7 @@ def _system_checks() -> Iterator[Check]:
             else:
                 name = "unknown compositor"
             access = "XWayland only" if os.environ.get("DISPLAY") else "no X display"
-            yield Check(
+            yield check_cls(
                 "Display",
                 "note",
                 f"Wayland ({name}). Default capture: MSS ({access}). "
@@ -1149,18 +1280,18 @@ def _system_checks() -> Iterator[Check]:
                 "Choose an X11 session at the login screen.",
             )
         elif os.environ.get("DISPLAY"):
-            yield Check("Display", "ok", "X11")
-            compositor = x11_compositor_running()
+            yield check_cls("Display", "ok", "X11")
+            compositor = _attr("x11_compositor_running")()
             if compositor is None:
-                yield Check(
+                yield check_cls(
                     "X11 compositor",
                     "not checked",
                     "Could not determine whether a compositing manager is running",
                 )
             elif compositor:
-                yield Check("X11 compositor", "ok", "Compositing manager is running")
+                yield check_cls("X11 compositor", "ok", "Compositing manager is running")
             else:
-                yield Check(
+                yield check_cls(
                     "X11 compositor",
                     "note",
                     "No compositing manager is running; the pointer overlay falls "
@@ -1169,12 +1300,12 @@ def _system_checks() -> Iterator[Check]:
                     "(or xcompmgr) for translucent overlay windows.",
                 )
         else:
-            yield Check("Display", "fix", "No display detected", NO_DESKTOP)
+            yield check_cls("Display", "fix", "No display detected", _attr("NO_DESKTOP"))
     if sys.platform == "win32":
         import ctypes
 
         if not ctypes.windll.shell32.IsUserAnAdmin():
-            yield Check(
+            yield check_cls(
                 "Windows input",
                 "note",
                 "Standard process permissions, so apps that run as administrator ignore localdive",
@@ -1183,11 +1314,14 @@ def _system_checks() -> Iterator[Check]:
 
 
 def _runtime_checks(config: dict[str, Any], quick: bool) -> Iterator[Check]:
-    runtimes = detect_runtimes()
+    check_cls = _check_type()
+    runtimes = _attr("detect_runtimes")()
     for runtime in runtimes:
-        yield Check(f"Runtime {runtime.runtime}", "ok", ", ".join(runtime.models) or "No models")
+        yield check_cls(
+            f"Runtime {runtime.runtime}", "ok", ", ".join(runtime.models) or "No models"
+        )
     if not runtimes:
-        yield Check(
+        yield check_cls(
             "Runtime",
             "note",
             "No model server answers at its usual address",
@@ -1196,14 +1330,14 @@ def _runtime_checks(config: dict[str, Any], quick: bool) -> Iterator[Check]:
     if not quick:
         return
     roles = {"brain": config["brain"], "eyes": config.get("eyes"), "decider": None}
-    roles["decider"] = resolve_decider(config)
+    roles["decider"] = _attr("resolve_decider")(config)
     for role, settings in roles.items():
         if not settings or settings.get("base_url"):
             continue
         name = str(settings.get("model"))
         server = next((item for item in runtimes if item.runtime == settings["runtime"]), None)
         if server is not None and not {name, f"{name}:latest"} & set(server.models):
-            yield Check(
+            yield check_cls(
                 f"Model of the {role}",
                 "fix",
                 f"{name} is not installed",
@@ -1223,10 +1357,11 @@ def _key_state(settings: dict[str, Any]) -> tuple[str, str]:
 
 def _key_checks(config: dict[str, Any]) -> Iterator[Check]:
     """Say for every configured model whether its API key is available. Never the key."""
+    check_type = _check_type()
     roles = (
         ("brain", config.get("brain", {})),
         ("eyes", config.get("eyes") or config.get("brain", {})),
-        ("decider", resolve_decider(config)),
+        ("decider", _attr("resolve_decider")(config)),
     )
     seen: set[str] = set()
     for _role, settings in roles:
@@ -1240,11 +1375,11 @@ def _key_checks(config: dict[str, Any]) -> Iterator[Check]:
         name = f"Key of {model}"
         if state == "set":
             where = f" the environment variable {env}" if env else " the config file"
-            yield Check(name, "ok", f"API key is set in{where}")
+            yield check_type(name, "ok", f"API key is set in{where}")
         elif state == "not needed":
-            yield Check(name, "ok", "No API key needed at this address")
+            yield check_type(name, "ok", "No API key needed at this address")
         else:
-            yield Check(
+            yield check_type(
                 name,
                 "fix",
                 f"The config expects an API key in {env}, which is not set",
@@ -1258,44 +1393,50 @@ def doctor_checks(
     models_only: bool = False,
     ping: bool = False,
     as_json: bool = False,
+    latency: bool = False,
 ) -> Iterator[Check]:
     if not models_only and not ping:
         yield from _system_checks()
         yield _overlay_check()
     try:
-        config = load_config()
+        config = _attr("load_config")()
     except (OSError, ValueError) as error:
         yield _config_error(error)
         return
+    if host := _attr("hosted_host")(config):
+        yield _check_type()("Hosted test mode", "note", f"{config.get('hosted')} at {host}")
     if not models_only and not ping:
         yield from _runtime_checks(config, quick)
     yield from _key_checks(config)
-    runtime = api.Runtime(config)
+    runtime = _attr("api").Runtime(config)
     # JSON on stdout must stay valid JSON, so events go to stderr in that mode.
     events = (lambda text: typer.echo(text, err=True)) if as_json else typer.echo
-    print_events(runtime.bus, events)
+    _attr("print_events")(runtime.bus, events)
     if ping:
-        yield Check(
+        yield _check_type()(
             "Ping",
             "note",
             "A short text goes to each provider below, which can incur charges",
         )
-        yield from ping_models(runtime)
+        yield from _attr("ping_models")(runtime)
         return
     if models_only:
-        yield from prove_models(runtime)
+        yield from _attr("prove_models")(runtime)
         return
-    yield from prove(runtime, models=not quick)
-    if voice:
-        yield from _voice_checks(config)
+    yield from _attr("prove")(runtime, models=not quick)
+    if voice or latency:
+        yield from _voice_checks(config, latency=latency)
     else:
-        yield Check("Voice", "not checked", "Run 'localdive doctor --voice'")
+        yield _check_type()("Voice", "not checked", "Run 'localdive doctor --voice'")
 
 
 @app.command()
 def doctor(
     voice: bool = typer.Option(
-        False, "--voice", help="Also check the speech models and the microphone."
+        False, "--voice", help="Check speech models and audio devices without recording."
+    ),
+    latency: bool = typer.Option(
+        False, "--audio-latency", help="Include voice checks and record 50 ms to measure latency."
     ),
     quick: bool = typer.Option(False, "--quick", help="Do not ask the models."),
     models_only: bool = typer.Option(
@@ -1317,7 +1458,15 @@ def doctor(
     """Use every part of localdive once and say what works and how to fix the rest."""
     if ping and quick:
         raise typer.BadParameter("--ping asks the models, so it does not fit with --quick.")
-    _report(doctor_checks(voice, quick, models_only, ping, as_json), as_json)
+    checks = doctor_checks(
+        voice=voice,
+        quick=quick,
+        models_only=models_only,
+        ping=ping,
+        as_json=as_json,
+        latency=latency,
+    )
+    _report(checks, as_json)
 
 
 def _report(checks: Iterator[Check], as_json: bool = False) -> None:
@@ -1347,6 +1496,8 @@ def _report_json(checks: Iterator[Check]) -> None:
     """The whole report as one JSON object, so scripts never parse prose. Never key values."""
     found = list(checks)
     broken = [check.name for check in found if check.status == "fix"]
+    import json
+
     typer.echo(
         json.dumps(
             {
@@ -1365,7 +1516,7 @@ def _report_json(checks: Iterator[Check]) -> None:
 @models_app.command("list")
 def models_list() -> None:
     """List available profiles and models installed in local runtimes."""
-    for name, profile in available_profiles().items():
+    for name, profile in _attr("available_profiles")().items():
         verified = all(
             profile[section].get("verified", False) for section in ("brain", "eyes", "stt", "tts")
         )
@@ -1373,7 +1524,7 @@ def models_list() -> None:
             f"{name}: brain={profile['brain']['model']} eyes={profile['eyes']['model']} "
             f"verified={str(verified).lower()}"
         )
-    for runtime in detect_runtimes():
+    for runtime in _attr("detect_runtimes")():
         typer.echo(f"Installed at {runtime.runtime}: {', '.join(runtime.models) or 'no models'}")
 
 
@@ -1399,7 +1550,7 @@ def _pull_voice(config: dict[str, Any]) -> None:
     try:
         VoiceSetup(config).download(on_model=show)
     except VoiceUnavailable as error:
-        typer.echo(f"Failed: {describe_error(error)}", err=True)
+        typer.echo(f"Failed: {_describe_error(error)}", err=True)
         raise typer.Exit(1) from None
     typer.echo("The speech models are installed.")
 
@@ -1412,7 +1563,9 @@ def models_pull(
     if profile == "voice":
         _pull_voice(_load_cli_config())
         return
-    if profile in available_profiles() and (warning := too_large(profile, *_computer())):
+    if profile in _attr("available_profiles")() and (
+        warning := _attr("too_large")(profile, *_computer())
+    ):
         typer.echo(f"Warning: {warning}")
     _install(profile, whole=False)
 
@@ -1420,7 +1573,7 @@ def models_pull(
 @config_app.command("path")
 def config_path_command() -> None:
     """Print the configuration file path."""
-    typer.echo(str(config_path()))
+    typer.echo(str(_attr("config_path")()))
 
 
 @config_app.command("show")
@@ -1428,10 +1581,12 @@ def config_show() -> None:
     """Print the effective configuration."""
     import tomli_w
 
-    typer.echo(tomli_w.dumps(redact_secrets(_load_cli_config())), nl=False)
+    typer.echo(tomli_w.dumps(_attr("redact_secrets")(_load_cli_config())), nl=False)
 
 
 def _editor_command() -> list[str]:
+    import shlex
+
     default = "notepad" if sys.platform == "win32" else "vi"
     raw = (os.environ.get("EDITOR") or "").strip() or default
     if sys.platform == "win32":
@@ -1446,10 +1601,10 @@ def _editor_command() -> list[str]:
 @config_app.command("edit")
 def config_edit() -> None:
     """Open the configuration file in your editor."""
-    path = config_path()
+    path = _attr("config_path")()
     if not path.exists():
-        config = load_config()
-        save_config(config, path)
+        config = _attr("load_config")()
+        _attr("save_config")(config, path)
         typer.echo(
             f"{path} holds only what differs from the {config['profile']} profile. "
             "'localdive config show' prints every setting."
@@ -1458,7 +1613,7 @@ def config_edit() -> None:
         editor = _editor_command()
         result = subprocess.run([*editor, str(path)], check=False)
     except (OSError, ValueError) as error:
-        typer.echo(describe_error(error), err=True)
+        typer.echo(_describe_error(error), err=True)
         raise typer.Exit(1) from None
     if result.returncode:
         raise typer.Exit(result.returncode)
@@ -1471,5 +1626,117 @@ def version() -> None:
 
 
 def main() -> None:
-    use_safe_output()
+    safe_output = globals().get("use_safe_output", _MISSING)
+    if safe_output is not _MISSING:
+        safe_output()
+    else:
+        for stream in (sys.stdout, sys.stderr):
+            reconfigure = getattr(stream, "reconfigure", None)
+            if reconfigure is not None:
+                reconfigure(errors="replace")
     app(prog_name="localdive")
+
+
+@bench_app.command("verify")
+def bench_verify(
+    record: Annotated[Path, typer.Argument(help="Benchmark record JSON file.")],
+    expect: str | None = typer.Option(
+        None, "--expect", help="sha256 the author published. Fails if the record differs."
+    ),
+    jobset: Annotated[
+        Path | None,
+        typer.Option("--jobset", help="Job set directory or file. Checks the job ids and splits."),
+    ] = None,
+) -> None:
+    """Check a record's structure and checksum. The checksum is not a signature."""
+    from localdive.benchmark.jobs import JobSetError, load_jobset
+    from localdive.benchmark.records import RecordError, verify
+
+    try:
+        loaded_set = None if jobset is None else load_jobset(jobset)
+        data = verify(record, expect=expect, jobset=loaded_set)
+    except (RecordError, JobSetError) as exc:
+        typer.echo(f"FAILED: {exc}", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(f"OK: {record} sha256 {data['sha256']}")
+
+
+@bench_app.command("summarize")
+def bench_summarize(
+    records: Annotated[list[Path], typer.Argument(help="Benchmark record JSON files.")],
+    jobset: Annotated[
+        Path | None,
+        typer.Option("--jobset", help="Job set directory or file. Checks the job ids and splits."),
+    ] = None,
+    allow_mixed: bool = typer.Option(
+        False, "--allow-mixed", help="Add up records from different benchmark versions or sets."
+    ),
+) -> None:
+    """Print pass counts, false done claims and p50 and p90 timings of verified records."""
+    from localdive.benchmark.jobs import JobSetError, load_jobset
+    from localdive.benchmark.records import RecordError, summarize, verify
+
+    try:
+        loaded_set = None if jobset is None else load_jobset(jobset)
+        loaded = [verify(path, jobset=loaded_set) for path in records]
+        table = summarize(loaded, allow_mixed=allow_mixed)
+    except (RecordError, JobSetError) as exc:
+        typer.echo(f"FAILED: {exc}", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(table)
+    if loaded_set is None and any(record["jobs"] for record in loaded):
+        typer.echo("\nSplits are as each record states them. Pass --jobset to check them.")
+
+
+@bench_app.command("reaction")
+def bench_reaction(
+    variant: str = typer.Option("visual", "--variant", help="visual or spoken."),
+    trials: int = typer.Option(200, "--trials", min=1, help="Number of targets or commands."),
+    target_size: int = typer.Option(64, "--target-size", min=1, help="Target side in pixels."),
+    seed: int | None = typer.Option(None, "--seed", help="Seed for target positions."),
+    width: int = typer.Option(1000, "--width", min=100, help="Window width in pixels."),
+    height: int = typer.Option(700, "--height", min=100, help="Window height in pixels."),
+    gpu: str | None = typer.Option(None, "--gpu", help="GPU name, or none without a card."),
+    vram_gb: float | None = typer.Option(None, "--vram-gb", help="GPU memory in GiB."),
+    ram_gb: float | None = typer.Option(None, "--ram-gb", help="System memory in GiB."),
+    refresh_hz: float | None = typer.Option(None, "--refresh-hz", help="Display refresh rate."),
+    output: Annotated[Path, typer.Option("--output", "-o", help="Destination record JSON.")] = (
+        Path("reaction-benchmark.json")
+    ),
+) -> None:
+    """Time clicks on randomly placed targets and write a checksummed record."""
+    import random
+
+    from localdive.benchmark.reaction import ReactionError, run_reaction
+    from localdive.benchmark.records import RecordError, write_record
+
+    hardware: dict[str, Any] = {}
+    if gpu is not None:
+        hardware["gpu"] = None if gpu.lower() == "none" else gpu
+        found = None if gpu.lower() == "none" else _attr("adapter_memory_gb")() or None
+        hardware["vram_gb"] = vram_gb if vram_gb is not None else found
+    for name, value in (("ram_gb", ram_gb), ("refresh_hz", refresh_hz)):
+        if value is not None:
+            hardware[name] = value
+    chosen = seed if seed is not None else random.SystemRandom().randrange(2**31)
+    try:
+        record = run_reaction(
+            variant=variant,
+            trials=trials,
+            target_size=target_size,
+            seed=chosen,
+            width=width,
+            height=height,
+            hardware=hardware,
+        )
+        write_record(output, record)
+    except (RecordError, ReactionError, ValueError, ImportError, OSError) as exc:
+        typer.echo(f"Could not run the reaction benchmark: {_describe_error(exc)}", err=True)
+        if isinstance(exc, RecordError):
+            typer.echo(
+                "Pass the missing hardware fields with --gpu (use none without a graphics "
+                "card), --vram-gb, --ram-gb and --refresh-hz.",
+                err=True,
+            )
+        raise typer.Exit(1) from None
+    typer.echo(f"Seed {chosen}. Record written to {output}")

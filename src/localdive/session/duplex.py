@@ -36,6 +36,8 @@ from localdive.voice.setup import Part, VoiceSetup, microphone_silent, microphon
 LISTEN_MODES = {"always", "push_to_talk", "off"}
 BARGE_IN_MODES = {"auto", "always", "off"}
 HISTORY_TURNS = 6
+#: Seconds a confirmation waits for an answer before it counts as a no.
+QUESTION_TIMEOUT = 60.0
 """Earlier requests that a new one can refer to."""
 DOWNLOAD, NOT_NOW = "Download", "Not now"
 _LEVEL_SECONDS = 0.05
@@ -161,6 +163,7 @@ class DuplexSession:
         reply_voice: bool = True,
         partial_transcripts: bool = True,
         can_ask: bool = True,
+        question_timeout: float = QUESTION_TIMEOUT,
         bus: EventBus | None = None,
     ) -> None:
         if listen_mode not in LISTEN_MODES:
@@ -174,6 +177,7 @@ class DuplexSession:
         self.reply_voice = reply_voice and voice is not None
         self.partial_transcripts = partial_transcripts
         self.can_ask = can_ask
+        self.question_timeout = question_timeout
         self.bus = bus or EventBus()
 
         self._inbox: queue.SimpleQueue[Callable[[], None] | None] = queue.SimpleQueue()
@@ -547,7 +551,14 @@ class DuplexSession:
                 self._answer(question, named[0] if named else question.options[not answer])
                 return
             if is_question(text):
-                return  # A question to the assistant leaves the confirmation open.
+                # A question to the assistant leaves the confirmation open, and says how to end it.
+                self._publish(
+                    "notice",
+                    code="answer_yes_or_no",
+                    message="Please answer yes or no.",
+                    values={},
+                )
+                return
         runs = self._active is not None and not self._active.done
         if (runs or self._waiting) and not is_follow_up(text):
             self._cancel(discard_speech=False)
@@ -732,8 +743,10 @@ class DuplexSession:
             hints,
         )
         self._post(self._show_question, question)
+        # Nobody answering is a no, and it frees the input that waits for the question.
+        deadline = time.monotonic() + self.question_timeout
         while not question.answered.wait(0.2):
-            if self._closing.is_set():
+            if self._closing.is_set() or time.monotonic() >= deadline:
                 break
         self._post(self._drop_question, question)
         return question.choice

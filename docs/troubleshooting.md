@@ -44,7 +44,7 @@ The last line sums it up. The exit code is `1` when there is something to fix.
 | `Decision model` | The model gave probabilities and chose the right one of two actions. |
 | `Vision model` | The model found a button in a test picture. A `FIX` here with a model of your own often means that `eyes.adapter` does not fit it. |
 | `Memory` | Ollama keeps all models loaded together. A `NOTE` explains why each step is slow on your computer. |
-| `Speech models`, `Reply voice`, `Microphone`, `Audio latency`, `Audio devices` | Only with `--voice`. `Reply voice` names the language and TTS model used for spoken replies; a `NOTE` means a non-English language falls back to the English voice. |
+| `Speech models`, `Reply voice`, `Microphone`, `Speaker`, `Echo cancellation`, `Audio devices` | Use `--voice` to check without recording. Add `--audio-latency` to record 50 ms for the `Audio latency` check. `Reply voice` names the language and TTS model used for spoken replies; a `NOTE` means a non-English language falls back to the English voice. |
 
 "Loaded in" is the time a model needs once, "answered in" the time of every answer after that.
 
@@ -96,6 +96,10 @@ Check whether that app runs as administrator. A standard localdive process canno
 ## Linux display problems
 
 For X11, confirm that `DISPLAY` is set inside the desktop session. For Wayland, use an X11 session or XWayland. A headless SSH session has no screen or input desktop by default. Native Wayland backends remain on the roadmap.
+
+### NixOS
+
+NixOS does not ship `/etc/ld.so.cache` or FHS paths like `/usr/bin/python3`. Enable AT-SPI2 in your system configuration (`services.gnome.at-spi2-core.enable = true;`), and if you install localdive outside Nixpkgs (for example with `uv` or `pip`), expose `libX11` (and `libGL` / `libEGL` for the Qt overlay) via `programs.nix-ld.libraries` or `LD_LIBRARY_PATH` so XKB key mapping and X11 compositor detection can load `libX11.so.6`.
 
 ## Overlay or voice dependencies are missing
 
@@ -151,7 +155,7 @@ A risky action needs an overlay confirmation, MCP elicitation or an explicit ris
 
 ## Get more help
 
-Use [GitHub Discussions](https://github.com/EschatiaLabs/localdive/discussions) for setup questions. Open a bug report with reproduction steps and redacted diagnostics. Use private vulnerability reporting for security issues, following [SECURITY.md](../SECURITY.md).
+Use [GitHub Discussions](https://github.com/EschatiaLabs/localdive/discussions) for setup questions. Open a bug report with reproduction steps and redacted diagnostics (`localdive logs --redact`), or submit a [Windows field report](windows-field-reports.md) to record scaling, multi-monitor, audio and privilege checks. Use private vulnerability reporting for security issues, following [SECURITY.md](../SECURITY.md).
 
 ### Check a native Wayland session from a source checkout
 

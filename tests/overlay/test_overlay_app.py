@@ -563,6 +563,59 @@ def test_tray_controls_resident_session_lifecycle(qapp, backdrop, pump, monkeypa
     assert hotkeys[0].stopped is True
 
 
+def test_stop_action_tracks_a_running_task_and_cancels_it(qapp, backdrop, pump) -> None:
+    session = FakeSession()
+    pill = Pill()
+    app = OverlayApp(
+        session,
+        pill=pill,
+        pointer=PointerOverlay(screens=[FakeScreen()], parent=backdrop),
+        hotkeys_factory=FakeHotkeys,
+    )
+    app.start()
+    pump(0.05)
+
+    assert app.tray.stop_action.text() == strings.text(app.locale, "stop_task")
+    assert app.tray.stop_action.isEnabled() is False
+    assert pill._stop.isHidden()
+
+    session.emit("session.state", acting=True)
+    wait_for(lambda: app.tray.stop_action.isEnabled(), pump, "stop enabled while acting")
+    assert pill._stop.isHidden() is False
+
+    app.tray.stop_action.trigger()
+    wait_for(lambda: session.cancel_count == 1, pump, "cancel reached the session")
+
+    session.emit("session.state", acting=False, speaking=True)
+    wait_for(lambda: app.tray.stop_action.isEnabled(), pump, "stop enabled while speaking")
+
+    session.emit("session.state", speaking=False)
+    wait_for(
+        lambda: not app.tray.stop_action.isEnabled(), pump, "stop disabled when idle"
+    )
+    assert pill._stop.isHidden()
+    app.close()
+
+
+def test_stop_button_cancels_the_running_task_from_the_bar(qapp, backdrop, pump) -> None:
+    session = FakeSession()
+    pill = Pill()
+    app = OverlayApp(
+        session,
+        pill=pill,
+        pointer=PointerOverlay(screens=[FakeScreen()], parent=backdrop),
+        hotkeys_factory=FakeHotkeys,
+    )
+    app.start()
+    try:
+        session.emit("session.state", acting=True)
+        wait_for(lambda: not pill._stop.isHidden(), pump, "stop button shown while acting")
+        QTest.mouseClick(pill._stop, Qt.MouseButton.LeftButton)
+        assert session.cancel_count == 1
+    finally:
+        app.close()
+
+
 def test_model_settings_dialog_is_parented_to_the_pill(qapp, backdrop, monkeypatch) -> None:
     session = FakeSession()
     pill = Pill()

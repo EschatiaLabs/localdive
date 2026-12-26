@@ -49,6 +49,8 @@ def test_bar_has_the_duplex_controls_and_accessible_names(pill: Pill) -> None:
     assert not pill._settings.icon().isNull()
     assert pill._field.accessibleName() == "Message localdive"
     assert pill._close.accessibleName() == "Close localdive"
+    assert pill._stop.accessibleName() == "Stop task"
+    assert not pill._stop.icon().isNull()
     assert pill._field.placeholderText() == "Type a request"
     assert pill.bar_radius == 28
     assert pill._voice.size() == pill._close.size()
@@ -124,6 +126,32 @@ def test_session_state_selects_the_highest_priority_state(pill: Pill) -> None:
     assert pill.state == "speaking"
     assert pill._voice.isChecked()
     assert not pill._mic.isChecked()
+
+
+def test_stop_button_shows_while_a_task_runs_and_emits_stop(pill: Pill) -> None:
+    pill.set_session_state(
+        listening=True, speaking=False, acting=False, mic_muted=False, reply_voice=True
+    )
+    assert pill._stop.isHidden()
+
+    stopped: list[bool] = []
+    pill.stop_requested.connect(lambda: stopped.append(True))
+    pill.set_session_state(
+        listening=False, speaking=False, acting=True, mic_muted=False, reply_voice=True
+    )
+    assert not pill._stop.isHidden()
+    pill._stop.click()
+    assert stopped == [True]
+
+    pill.set_session_state(
+        listening=True, speaking=True, acting=False, mic_muted=False, reply_voice=True
+    )
+    assert not pill._stop.isHidden()
+
+    pill.set_session_state(
+        listening=True, speaking=False, acting=False, mic_muted=False, reply_voice=True
+    )
+    assert pill._stop.isHidden()
 
 
 def test_partial_transcript_is_muted_and_final_is_full_strength(pill: Pill) -> None:
