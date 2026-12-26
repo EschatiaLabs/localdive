@@ -153,7 +153,7 @@ def test_cli_logs_redact_flag_scrubs_paths_and_usernames(monkeypatch, tmp_path: 
         r"0.2  Opened C:\Users\LocalTester\Desktop\secret_plan.txt for LocalTester" + "\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr(cli, "log_path", lambda: log_file)
+    monkeypatch.setattr(cli, "last_run", lambda config: log_file.read_text(encoding="utf-8"))
     monkeypatch.setattr(cli, "load_config", lambda: {"api_key": "sk-secret-token"})
     monkeypatch.setenv("USERNAME", "LocalTester")
 

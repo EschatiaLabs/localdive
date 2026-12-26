@@ -1,3 +1,6 @@
+from __future__ import annotations
+
+import importlib
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
@@ -7,38 +10,55 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-import numpy as np
 from platformdirs import user_data_dir
 
-from localdive import __version__, ledger, report
-from localdive.a11y.types import Element, ElementSource
-from localdive.agent import route as router
-from localdive.agent.cache import RadixCache
-from localdive.agent.commands import Command, parse
-from localdive.agent.decision import DecisionLoop
-from localdive.agent.executor import Executor, StepResult
-from localdive.agent.instant import carry_out
-from localdive.agent.loop import AgentLoop
-from localdive.agent.result import AgentResult, CommandFailed, ConfirmationUnavailable, failure
-from localdive.agent.scope import ScopedWindows, scoped
-from localdive.config import load_config, require_hosted_consent, resolve_model
-from localdive.decide.log import DecisionLog
-from localdive.decide.types import Decider
+from localdive import __version__, ledger
+from localdive.config import load_config, resolve_model
 from localdive.events import EventBus
-from localdive.grounding.ensemble import DEFAULT_AGREE_PX, EnsembleGrounder
-from localdive.grounding.grounder import VLMLocator, adapter_for
-from localdive.interfaces import STT, TTS, Actuator, Brain, Grounder, Overlay, Point, Screen, Shot
-from localdive.perception.screen import MSSScreen, downscale, png_base64
-from localdive.perception.windows import Window, WindowSource, make_windows
-from localdive.providers import make_brain
-from localdive.report import logged_run
-from localdive.safety import question
+from localdive.interfaces import STT, TTS, Actuator, Brain, Grounder, Overlay, Point, Screen
 from localdive.safety.killswitch import KillSwitch
-from localdive.safety.policy import SafetyPolicy
-from localdive.safety.takeover import TakeoverWatcher
 
 if TYPE_CHECKING:
+    import numpy as np
+
+    from localdive.a11y.types import Element, ElementSource
+    from localdive.agent.decision import DecisionLoop
+    from localdive.agent.executor import Executor, StepResult
+    from localdive.agent.loop import AgentLoop
+    from localdive.agent.result import AgentResult
+    from localdive.decide.log import DecisionLog
+    from localdive.decide.types import Decider
+    from localdive.interfaces import Shot
+    from localdive.perception.windows import Window, WindowSource
+    from localdive.safety.policy import SafetyPolicy
     from localdive.voice.setup import VoiceSetup
+else:
+    class _NumpyTypes:
+        ndarray = Any
+
+    np = _NumpyTypes
+    Element = ElementSource = DecisionLoop = Executor = StepResult = Any
+    AgentLoop = AgentResult = Decider = Window = WindowSource = SafetyPolicy = VoiceSetup = Any
+
+
+_LAZY_EXPORTS: dict[str, tuple[str, str]] = {
+    "make_brain": ("localdive.providers", "make_brain"),
+    "make_decider": ("localdive.decide", "make_decider"),
+}
+
+
+def __getattr__(name: str) -> Any:
+    target = _LAZY_EXPORTS.get(name)
+    if target is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module_name, attr_name = target
+    value = getattr(importlib.import_module(module_name), attr_name)
+    globals()[name] = value
+    return value
+
+
+def _attr(name: str) -> Any:
+    return globals()[name] if name in globals() else __getattr__(name)
 
 
 class _UnavailableGrounder:
@@ -65,14 +85,25 @@ class Runtime:
         elements: ElementSource | None = None,
         windows: WindowSource | None = None,
     ) -> None:
+        from localdive.agent.cache import RadixCache
+        from localdive.config import require_hosted_consent
+
         require_hosted_consent(config)
         self.config = config
-        self.windows = windows or make_windows()
+        if windows is None:
+            from localdive.perception.windows import make_windows
+
+            windows = make_windows()
+        self.windows = windows
         self.bus = bus or EventBus()
         self.stop = stop or KillSwitch()
         self.radix_cache = RadixCache()
-        pinned = int(config.get("monitor") or 0) or None
-        self.screen = screen or MSSScreen(monitor=pinned)
+        if screen is None:
+            from localdive.perception.screen import MSSScreen
+
+            pinned = int(config.get("monitor") or 0) or None
+            screen = MSSScreen(monitor=pinned)
+        self.screen = screen
         self.overlay = overlay
         self.tts = tts
         self.stt = stt
@@ -98,7 +129,7 @@ class Runtime:
     def get_brain(self) -> Brain:
         if self._brain is None:
             settings = resolve_model(self.config, "brain")
-            self._brain = make_brain(settings, role="brain", on_event=self._model_event)
+            self._brain = _attr("make_brain")(settings, role="brain", on_event=self._model_event)
         return self._brain
 
     def get_optional_brain(self) -> Brain | None:
@@ -108,6 +139,9 @@ class Runtime:
 
     def get_grounder(self) -> Grounder:
         if self._grounder is None:
+            from localdive.grounding.grounder import VLMLocator, adapter_for
+
+            make_brain = _attr("make_brain")
             if self.config.get("eyes") or self.config.get("brain"):
                 eyes = resolve_model(self.config, "eyes")
                 brain = make_brain(eyes, role="eyes", on_event=self._model_event)
@@ -126,6 +160,8 @@ class Runtime:
             if isinstance(advisor_cfg, dict) and advisor_cfg.get("enabled", True):
                 advisor_settings = self._advisor_settings(advisor_cfg)
                 if advisor_settings is not None:
+                    from localdive.grounding.ensemble import DEFAULT_AGREE_PX, EnsembleGrounder
+
                     advisor_brain = make_brain(
                         advisor_settings, role="eyes", on_event=self._model_event
                     )
@@ -136,9 +172,7 @@ class Runtime:
                     advisor_locator = VLMLocator(advisor_brain, advisor_adapter)
                     referee = self.get_optional_brain()
                     if referee is None or not getattr(referee, "vision", False):
-                        referee = (
-                            advisor_brain if getattr(advisor_brain, "vision", False) else None
-                        )
+                        referee = advisor_brain if getattr(advisor_brain, "vision", False) else None
                     mode = str(advisor_cfg.get("mode", "fallback")).lower()
                     agree_px = float(advisor_cfg.get("agree_px", DEFAULT_AGREE_PX))
                     self._grounder = EnsembleGrounder(
@@ -165,10 +199,8 @@ class Runtime:
 
     def get_decider(self) -> Decider:
         if self._decider is None:
-            from localdive.decide import make_decider
-
             settings = resolve_model(self.config, "decider")
-            self._decider = make_decider(settings, on_event=self._model_event)
+            self._decider = _attr("make_decider")(settings, on_event=self._model_event)
         return self._decider
 
     def get_elements(self) -> ElementSource:
@@ -178,7 +210,7 @@ class Runtime:
             self._elements = make_source()
         return self._elements
 
-    def get_voice(self) -> "VoiceSetup":
+    def get_voice(self) -> VoiceSetup:
         """The microphone and the voice. Each part loads when it is used for the first time."""
         if self._voice is None:
             from localdive.voice.setup import VoiceSetup
@@ -216,6 +248,9 @@ _questions_lock = threading.Lock()
 
 @contextmanager
 def _question_open() -> Iterator[None]:
+    from localdive.agent.result import CommandFailed
+    from localdive.safety import question
+
     global _questions
     with _questions_lock:
         _questions += 1
@@ -237,6 +272,9 @@ def _question_open() -> Iterator[None]:
 
 
 def _refuse_while_asking() -> None:
+    from localdive.agent.result import CommandFailed
+    from localdive.safety import question
+
     if _questions or question.open_elsewhere():
         raise CommandFailed(
             "A question is waiting for the person, so nothing was done.",
@@ -289,6 +327,8 @@ def _get_runtime() -> Runtime:
 
 
 def _policy(runtime: Runtime) -> SafetyPolicy:
+    from localdive.safety.policy import SafetyPolicy
+
     return SafetyPolicy(
         yolo=bool(
             runtime.config.get("allow_risky") or runtime.config.get("yolo") or _risk_allowed.get()
@@ -306,6 +346,8 @@ def _ask(prompt: str) -> bool:
     if runtime.overlay is not None:
         with _question_open():
             return runtime.overlay.ask_confirm(prompt)
+    from localdive.agent.result import ConfirmationUnavailable
+
     raise ConfirmationUnavailable(
         prompt,
         "Run it while 'localdive up' is open, or set allow_risky = true in the configuration to "
@@ -327,11 +369,15 @@ def _log_path(runtime: Runtime) -> Path | None:
 
 def _decision_log(runtime: Runtime) -> DecisionLog | None:
     """The log of every decision, only when the configuration names a file for it."""
+    from localdive.decide.log import DecisionLog
+
     path = runtime.config.get("decision_log")
     return DecisionLog(Path(str(path))) if path else None
 
 
 def _executor(windows: WindowSource | None = None) -> Executor:
+    from localdive.agent.executor import Executor
+
     runtime = _get_runtime()
     return Executor(
         runtime.screen,
@@ -374,6 +420,8 @@ def _with_task_confirmer(confirmer: Callable[[str], bool]) -> Iterator[None]:
 
 
 def _failed(error: Exception, **details: Any) -> dict[str, Any]:
+    from localdive.agent.result import failure
+
     ended = failure(error)
     return {
         "ok": False,
@@ -410,6 +458,8 @@ def _act(work: Callable[[Executor], StepResult], **details: Any) -> dict[str, An
 
 def screenshot(monitor: int | None = None, max_side: int = 1280) -> dict[str, Any]:
     try:
+        from localdive.perception.screen import downscale, png_base64
+
         shot = _get_runtime().screen.capture(monitor)
         image, _ = downscale(shot.image, max_side)
         return {
@@ -508,6 +558,8 @@ def click(
 
 
 def type_text(text: str, target: str | None = None, enter: bool = False) -> dict[str, Any]:
+    from localdive.agent.commands import Command
+
     def work(executor: Executor) -> StepResult:
         typed = executor.run(Command("type", target or "", text=text))
         if typed.ok and enter:
@@ -519,21 +571,29 @@ def type_text(text: str, target: str | None = None, enter: bool = False) -> dict
 
 
 def press_keys(keys: list[str]) -> dict[str, Any]:
+    from localdive.agent.commands import Command
+
     return _act(lambda executor: executor.run(Command("press", keys=tuple(keys))), keys=keys)
 
 
 def scroll(direction: str, amount: int = 5, target: str | None = None) -> dict[str, Any]:
+    from localdive.agent.commands import Command
+
     command = Command("scroll", target or "", direction=direction, amount=amount)
     return _act(lambda executor: executor.run(command), direction=direction, amount=amount)
 
 
 def open(what: str) -> dict[str, Any]:
+    from localdive.agent.commands import Command
+
     command = Command("goto" if urlsplit(what).scheme in {"http", "https"} else "open", what)
     return _act(lambda executor: executor.run(command), what=what)
 
 
 def point(target: str, note: str = "") -> dict[str, Any]:
     if _get_runtime().overlay is None:
+        from localdive.agent.result import CommandFailed
+
         return _failed(
             CommandFailed(
                 "The overlay is not running",
@@ -541,6 +601,8 @@ def point(target: str, note: str = "") -> dict[str, Any]:
                 fix='Run localdive point "<target>" in a terminal to open the overlay.',
             )
         )
+    from localdive.agent.commands import Command
+
     command = Command("point", target, text=note)
     return _act(lambda executor: executor.run(command), x=0, y=0, note=note)
 
@@ -581,6 +643,8 @@ def route(request: str, context: str = "") -> str:
     It needs no look at the screen, and no model when the request is a plain command. Raises when
     the decision model cannot answer.
     """
+    from localdive.agent import route as router
+
     runtime = _get_runtime()
     can_answer = runtime.get_optional_brain() is not None
     with ledger.task():
@@ -611,6 +675,8 @@ def _watch_takeover(runtime: Runtime, mode: str) -> AbstractContextManager[Any]:
         position()
     except Exception:
         return nullcontext()
+    from localdive.safety.takeover import TakeoverWatcher
+
     return TakeoverWatcher(runtime.stop, position, actuator=actuator, bus=runtime.bus)
 
 
@@ -631,6 +697,12 @@ def run_task(
         runtime = _get_runtime()
     except Exception as exc:
         return _failed(exc)
+    from localdive.agent.commands import parse
+    from localdive.agent.instant import carry_out
+    from localdive.agent.result import failure
+    from localdive.agent.scope import ScopedWindows, scoped
+    from localdive.report import logged_run
+
     app = (app or "").strip()
     with (
         logged_run(runtime.bus, goal, runtime.config, scope=app),
@@ -695,6 +767,8 @@ def _loop(
     executor = _executor(windows)
     hands = (runtime.screen, runtime.get_grounder(), runtime.get_actuator())
     if planner == "llm" and mode != "auto":
+        from localdive.agent.loop import AgentLoop
+
         return AgentLoop(
             runtime.get_brain(),
             *hands,
@@ -702,6 +776,8 @@ def _loop(
             lookahead=int(runtime.config.get("lookahead_steps", 1)),
             **common,
         )
+    from localdive.agent.decision import DecisionLoop
+
     return DecisionLoop(
         runtime.get_decider(),
         runtime.get_elements(),
@@ -731,6 +807,8 @@ def status() -> dict[str, Any]:
 
 def last_run() -> dict[str, Any]:
     """Return what `localdive logs` prints. Before the first run the log is empty, with a note."""
+    from localdive import report
+
     try:
         log = report.last_run(_get_runtime().config)
     except Exception as exc:
