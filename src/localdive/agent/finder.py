@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from functools import partial
 from typing import Literal
 
+from localdive import ledger
 from localdive.a11y.types import Element, ElementSource
 from localdive.agent.result import CommandFailed
 from localdive.agent.scene import (
@@ -42,16 +43,17 @@ from localdive.agent.targets import (
 from localdive.events import EventBus
 from localdive.grounding.ensemble import EnsembleGrounder
 from localdive.grounding.grounder import VLMLocator
-from localdive.interfaces import Grounder, ModelError, Screen, Shot
+from localdive.interfaces import Bar, Grounder, ModelError, Screen, Shot
 from localdive.perception.change import difference, wait_until_still
+from localdive.perception.screen import capture_place
 from localdive.perception.windows import Window, WindowSource
 from localdive.safety.killswitch import KillSwitch
+from localdive.safety.policy import press_risk
 
 How = Literal["", "accessibility", "eyes", "keyboard", "system"]
 
 _LOOKS = 3
 _AGAIN_S = 1.0
-_MONITORS = 16
 #: The ring of localdive covers a whole monitor and lets every click through. Its bar does not.
 _RING_SIZE = 600_000
 
@@ -85,14 +87,16 @@ class Finder:
         stop: KillSwitch,
         bus: EventBus,
         clear_ring: Callable[[], None],
+        bar: Callable[[], Bar | None] = lambda: None,
     ) -> None:
-        self.screen = screen
+        self.screen = ledger.timed_screen(screen)
         self.elements = elements
         self.windows = windows
         self.eyes = eyes
         self.stop = stop
         self.bus = bus
         self.clear_ring = clear_ring
+        self.bar = bar
         self.capture: Callable[[], Shot] = screen.capture
         self._last_seen: tuple[str, Scene, Spot] | None = None
         self.recent_change: Box | None = None
@@ -170,25 +174,28 @@ class Finder:
         if window is not None:
             # The title may be a new one by now.
             window = next((other for other in listed if other.id == window.id), window)
-        return Scene(window, listed, self.elements.snapshot(window=window), shot)
+        with ledger.span("a11y_read"):
+            snapshot = self.elements.snapshot(window=window)
+        return Scene(window, listed, snapshot, shot)
 
     def settle(self, scene: Scene) -> Scene:
         """The scene right before an action: hover colors are there, what moves alone is known.
 
         This has to be quick. A tooltip that comes up later would look like a change.
         """
-        shot = wait_until_still(
-            self.capture, timeout_s=0.5, still_s=0.15, check=self.stop.check, box=scene.box
-        )
-        if difference(scene.shot, shot, scene.box):
-            scene = self.read(scene.window, shot)
-        moving = None
-        for _ in range(4):
-            later = self.capture()
-            if not difference(shot, later, scene.box):
-                break
-            moving = moving_area(shot, later, moving)
-            time.sleep(0.05)
+        with ledger.span("settle_wait"):
+            shot = wait_until_still(
+                self.capture, timeout_s=0.5, still_s=0.15, check=self.stop.check, box=scene.box
+            )
+            if difference(scene.shot, shot, scene.box):
+                scene = self.read(scene.window, shot)
+            moving = None
+            for _ in range(4):
+                later = self.capture()
+                if not difference(shot, later, scene.box):
+                    break
+                moving = moving_area(shot, later, moving)
+                time.sleep(0.05)
         return replace(scene, shot=shot, moving=moving)
 
     def rest(self, seconds: float) -> None:
@@ -201,9 +208,20 @@ class Finder:
         """The window that a click at this place would hit."""
         for window in self.windows.windows():
             ring = window.own and window.box[2] * window.box[3] > _RING_SIZE
-            if not ring and holds(window.box, place):
-                return window
+            if ring or not holds(window.box, place) or self._see_through(window, place):
+                continue
+            return window
         return None
+
+    def _see_through(self, window: Window, place: Place) -> bool:
+        """Whether this is the window of the bar at a place where it shows nothing.
+
+        The bar lets such a click through. Other windows of localdive take every click.
+        """
+        bar = self.bar() if window.own else None
+        if bar is None or any(holds(part, place) for part in bar.parts):
+            return False
+        return all(abs(a - b) <= 2 for a, b in zip(window.box, bar.window, strict=True))
 
     def _covered(self, window: Window) -> bool:
         """Whether a window of another program lies on top of this one."""
@@ -219,19 +237,7 @@ class Finder:
 
     def _aim(self, place: Place | None) -> Shot:
         """Take this picture and the next ones on the monitor that shows the place."""
-        pinned = getattr(self.screen, "pinned_monitor", None)
-        if pinned is not None:
-            shot = self.screen.capture(pinned)
-            self.capture = partial(self.screen.capture, shot.monitor)
-            return shot
-        shot = self.screen.capture()
-        for monitor in range(1, _MONITORS):
-            if place is None or holds(desktop_box(shot), place):
-                break
-            try:
-                shot = self.screen.capture(monitor)
-            except ValueError:
-                break
+        shot = capture_place(self.screen, place)
         self.capture = partial(self.screen.capture, shot.monitor)
         return shot
 
@@ -244,6 +250,13 @@ class Finder:
         at the label, and a click there does nothing.
         """
         scene, target = self._in_its_window(clean(description), scene)
+        if not target.strip():
+            raise CommandFailed(
+                "No control name was given, so I did not click.",
+                "not_found",
+                "The action had an empty target.",
+                "Name the control to use.",
+            )
         for _ in range(_LOOKS):
             spot, elsewhere = self.named(target, scene), ""
             if spot is None:
@@ -266,9 +279,18 @@ class Finder:
     def named(self, target: str, scene: Scene) -> Spot | None:
         """Find a control by its exact name, in the words of the app or of another language."""
         for reading in readings(target):
-            found = innermost(
-                [element for element in exact(reading, scene.elements) if element.role in CONTROLS]
-            )
+            candidates = [
+                element for element in exact(reading, scene.elements) if element.role in CONTROLS
+            ]
+            found = innermost(candidates)
+            # Offscreen copies are safe to ignore for harmless names; a destructive name still asks.
+            if (
+                len(found) > 1
+                and any(not element.visible for element in found)
+                and not any(press_risk(element.name, element.role) for element in found)
+            ):
+                shown = [element for element in found if element.visible]
+                found = innermost(shown) if shown else found
             if len(found) == 1:
                 return spot_of(found[0])
             if found and reading.name:
@@ -285,12 +307,15 @@ class Finder:
             if asked == question and same_view(before, scene):
                 return spot, ""
         focus = self._focus_for(scene)
-        if focus is not None and isinstance(self.eyes, (VLMLocator, EnsembleGrounder)):
-            point = self.stop.during(
-                lambda: self.eyes.locate(scene.shot, question, scene.window, focus=focus)
-            )
-        else:
-            point = self.stop.during(lambda: self.eyes.locate(scene.shot, question, scene.window))
+        with ledger.span("ground"):
+            if focus is not None and isinstance(self.eyes, (VLMLocator, EnsembleGrounder)):
+                point = self.stop.during(
+                    lambda: self.eyes.locate(scene.shot, question, scene.window, focus=focus)
+                )
+            else:
+                point = self.stop.during(
+                    lambda: self.eyes.locate(scene.shot, question, scene.window)
+                )
         place = (point.x, point.y)
         top = self.window_at(place) if point.found else None
         if point.found and (top is None or same_app(top, scene.window)):
@@ -341,6 +366,12 @@ class Finder:
 
     def _chosen(self, found: list[Element], reading: Reading, target: str, scene: Scene) -> Spot:
         """One of several controls with the same name."""
+        if not reading.ordinal and not reading.place:
+            usable = [element for element in found if element.enabled]
+            if len(usable) == 1:
+                return spot_of(usable[0])
+            if usable:
+                found = usable
         if reading.ordinal:
             rows = sorted(found, key=lambda e: (round(e.center[1] / 12), e.center[0]))
             index = reading.ordinal - 1 if reading.ordinal > 0 else len(rows) - 1

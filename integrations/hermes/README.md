@@ -4,7 +4,7 @@ This package gives Hermes Agent the localdive tools: see the screen, find an ele
 scroll, open apps, point, speak and listen. It starts `localdive mcp` on your machine and contains no code of its
 own. The models run where you configured them, by default on the same machine. Windows, macOS and Linux.
 
-- Product: https://localdive.mertkayacs.com
+- Product: https://localdive.info
 - Source: https://github.com/EschatiaLabs/localdive
 - License: Apache-2.0
 
@@ -39,13 +39,14 @@ Hermes lists every tool as `mcp__localdive__NAME`:
 |---|---|
 | `status` | Version, profile, stop, overlay and voice state |
 | `screenshot` | Picture of the screen |
+| `controls` | Controls of the front window, without field values |
 | `locate` | Find an element without clicking |
 | `click` | Click a described target, or x and y |
 | `type_text` | Type text, optionally into a target and with Enter |
 | `press_keys` | Press a key or a combination |
 | `scroll` | Scroll at the pointer or a target |
 | `open` | Open an app, a URL or a file |
-| `point` | Draw a ring or box with a note, without clicking |
+| `point` | Needs the overlay. The standalone MCP server draws nothing. Run `localdive point "<target>"` in a terminal. |
 | `say`, `listen` | Speak, or record and transcribe. They need `localdive models pull voice` |
 | `run_task` | Hand over a whole goal |
 

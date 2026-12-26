@@ -1,3 +1,4 @@
+import threading
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
@@ -9,15 +10,16 @@ from urllib.parse import urlsplit
 import numpy as np
 from platformdirs import user_data_dir
 
-from localdive import __version__
-from localdive.a11y.types import ElementSource
+from localdive import __version__, ledger
+from localdive.a11y.types import Element, ElementSource
 from localdive.agent import route as router
 from localdive.agent.commands import Command, parse
 from localdive.agent.decision import DecisionLoop
 from localdive.agent.executor import Executor, StepResult
 from localdive.agent.instant import carry_out
 from localdive.agent.loop import AgentLoop
-from localdive.agent.result import AgentResult, ConfirmationUnavailable, failure
+from localdive.agent.result import AgentResult, CommandFailed, ConfirmationUnavailable, failure
+from localdive.agent.scope import ScopedWindows, scoped
 from localdive.config import load_config, require_hosted_consent, resolve_model
 from localdive.decide.types import Decider
 from localdive.events import EventBus
@@ -77,6 +79,7 @@ class Runtime:
         self._decider = decider
         self._elements = elements
         self._voice: VoiceSetup | None = None
+        ledger.configure(config, _log_path(self))
 
     def get_actuator(self) -> Actuator:
         if self._actuator is None:
@@ -198,6 +201,34 @@ _task_confirmer: ContextVar[Callable[[str], bool] | None] = ContextVar(
 )
 
 
+# A question waits for a person. Until it is answered, no other call may send input: a click
+# or a key that lands on the question would answer it.
+_questions = 0
+_questions_lock = threading.Lock()
+
+
+@contextmanager
+def _question_open() -> Iterator[None]:
+    global _questions
+    with _questions_lock:
+        _questions += 1
+    try:
+        yield
+    finally:
+        with _questions_lock:
+            _questions -= 1
+
+
+def _refuse_while_asking() -> None:
+    if _questions:
+        raise CommandFailed(
+            "A question is waiting for the person, so nothing was done.",
+            "waiting",
+            "Only the person at this computer can answer it.",
+            "Answer the question, then try again.",
+        )
+
+
 def configure(config: dict[str, Any]) -> None:
     global _config, _runtime
     _config = config
@@ -248,7 +279,8 @@ def _ask(prompt: str) -> bool:
     if confirmer is not None:
         return confirmer(prompt)
     if runtime.overlay is not None:
-        return runtime.overlay.ask_confirm(prompt)
+        with _question_open():
+            return runtime.overlay.ask_confirm(prompt)
     raise ConfirmationUnavailable(
         prompt,
         "Run it while 'localdive up' is open, or set allow_risky = true in the configuration to "
@@ -256,17 +288,21 @@ def _ask(prompt: str) -> bool:
     )
 
 
-def _log_path(runtime: Runtime) -> Path:
+def action_log(config: dict[str, Any]) -> Path:
     default = Path(user_data_dir("localdive")) / "actions.jsonl"
-    return Path(str(runtime.config.get("action_log") or default))
+    return Path(str(config.get("action_log") or default))
 
 
-def _executor() -> Executor:
+def _log_path(runtime: Runtime) -> Path:
+    return action_log(runtime.config)
+
+
+def _executor(windows: WindowSource | None = None) -> Executor:
     runtime = _get_runtime()
     return Executor(
         runtime.screen,
         runtime.get_elements(),
-        runtime.windows,
+        windows or runtime.windows,
         runtime.get_grounder(),
         runtime.get_actuator,
         ask=_ask,
@@ -290,7 +326,11 @@ def _approved_risk() -> Iterator[None]:
 
 @contextmanager
 def _with_task_confirmer(confirmer: Callable[[str], bool]) -> Iterator[None]:
-    token = _task_confirmer.set(confirmer)
+    def asking(prompt: str) -> bool:
+        with _question_open():
+            return confirmer(prompt)
+
+    token = _task_confirmer.set(asking)
     try:
         yield
     finally:
@@ -312,7 +352,9 @@ def _failed(error: Exception, **details: Any) -> dict[str, Any]:
 def _act(work: Callable[[Executor], StepResult], **details: Any) -> dict[str, Any]:
     """Let the executor do one thing and tell the caller what came of it."""
     try:
-        result = work(_executor())
+        _refuse_while_asking()
+        with ledger.task():
+            result = work(_executor())
     except Exception as exc:
         return _failed(exc, **details)
     if result.point is not None and "x" in details:
@@ -364,6 +406,50 @@ def locate(target: str) -> dict[str, Any]:
     }
 
 
+def _control(element: Element) -> dict[str, Any]:
+    # No value: a text field can hold what the person typed.
+    state: dict[str, bool] = {
+        "enabled": element.enabled,
+        "focused": element.focused,
+        "visible": element.visible,
+    }
+    for name in ("checked", "selected", "expanded"):
+        flag = getattr(element, name)
+        if flag is not None:
+            state[name] = flag
+    return {
+        "id": element.id,
+        "role": element.role,
+        "name": element.name,
+        "state": state,
+        "box": list(element.box),
+    }
+
+
+def controls() -> dict[str, Any]:
+    """List the controls of the front window from the accessibility tree, without values."""
+    try:
+        snapshot = _get_runtime().get_elements().snapshot()
+    except Exception as exc:
+        # An empty list with a note tells the client to fall back to a screenshot.
+        return {
+            "ok": True,
+            "app": "",
+            "window": "",
+            "source": "none",
+            "note": f"The accessibility tree could not be read: {exc}",
+            "controls": [],
+        }
+    return {
+        "ok": True,
+        "app": snapshot.app,
+        "window": snapshot.window,
+        "source": snapshot.source,
+        "note": snapshot.note,
+        "controls": [_control(element) for element in snapshot.elements],
+    }
+
+
 def click(
     target: str | None = None,
     x: int | None = None,
@@ -409,7 +495,13 @@ def open(what: str) -> dict[str, Any]:
 
 def point(target: str, note: str = "") -> dict[str, Any]:
     if _get_runtime().overlay is None:
-        return _failed(RuntimeError("The overlay is not running"))
+        return _failed(
+            CommandFailed(
+                "The overlay is not running",
+                "error",
+                fix='Run localdive point "<target>" in a terminal to open the overlay.',
+            )
+        )
     command = Command("point", target, text=note)
     return _act(lambda executor: executor.run(command), x=0, y=0, note=note)
 
@@ -451,15 +543,16 @@ def route(request: str, context: str = "") -> str:
     """
     runtime = _get_runtime()
     can_answer = runtime.get_optional_brain() is not None
-    return runtime.stop.during(
-        lambda: router.route(
-            request,
-            context,
-            runtime.get_decider(),
-            runtime.bus,
-            can_answer=can_answer,
+    with ledger.task():
+        return runtime.stop.during(
+            lambda: router.route(
+                request,
+                context,
+                runtime.get_decider(),
+                runtime.bus,
+                can_answer=can_answer,
+            )
         )
-    )
 
 
 def _watch_takeover(runtime: Runtime, mode: str) -> AbstractContextManager[Any]:
@@ -480,19 +573,42 @@ def _watch_takeover(runtime: Runtime, mode: str) -> AbstractContextManager[Any]:
     return TakeoverWatcher(runtime.stop, position, actuator=actuator, bus=runtime.bus)
 
 
-def run_task(goal: str, mode: str = "do", max_steps: int = 25, context: str = "") -> dict[str, Any]:
-    """Finish a whole request. context is the conversation so far, kept apart from the request."""
+def run_task(
+    goal: str,
+    mode: str = "do",
+    max_steps: int = 25,
+    context: str = "",
+    app: str | None = None,
+    max_seconds: float | None = None,
+) -> dict[str, Any]:
+    """Finish a whole request. context is the conversation so far, kept apart from the request.
+
+    app keeps every step inside the windows of that app. max_seconds defaults to the
+    configured max_seconds, where 0 means no time limit.
+    """
     try:
         runtime = _get_runtime()
     except Exception as exc:
         return _failed(exc)
-    with logged_run(runtime.bus, goal, runtime.config), _watch_takeover(runtime, mode):
+    app = (app or "").strip()
+    with (
+        logged_run(runtime.bus, goal, runtime.config, scope=app),
+        _watch_takeover(runtime, mode),
+        ledger.task(),
+    ):
         try:
+            _refuse_while_asking()
+            if max_seconds is None:
+                max_seconds = float(runtime.config.get("max_seconds") or 0)
+            windows = scoped(runtime.windows, app)
+            if isinstance(windows, ScopedWindows):
+                # Before any model starts: an app without a window ends the task at once.
+                windows.bring_forward()
             commands = parse(goal)
             result = (
-                carry_out(commands, _executor(), show=mode == "show")
+                carry_out(commands, _executor(windows), show=mode == "show")
                 if commands
-                else _loop(runtime, mode).run(goal, mode, max_steps, context)
+                else _loop(runtime, mode, windows).run(goal, mode, max_steps, context, max_seconds)
             )
         except Exception as exc:
             # The loops report how they end. This one could not start.
@@ -514,7 +630,9 @@ def _answer(result: AgentResult) -> dict[str, Any]:
     return response
 
 
-def _loop(runtime: Runtime, mode: str) -> AgentLoop | DecisionLoop:
+def _loop(
+    runtime: Runtime, mode: str, windows: WindowSource | None = None
+) -> AgentLoop | DecisionLoop:
     planner = str(runtime.config.get("planner", "decision"))
     if planner not in {"decision", "llm"}:
         raise ValueError("planner must be 'decision' or 'llm'")
@@ -528,9 +646,9 @@ def _loop(runtime: Runtime, mode: str) -> AgentLoop | DecisionLoop:
         "max_side": int(runtime.config.get("max_side", 1280)),
         "log_path": _log_path(runtime),
         "instructions": str(runtime.config.get("instructions", "")),
-        "windows": runtime.windows,
+        "windows": windows or runtime.windows,
     }
-    executor = _executor()
+    executor = _executor(windows)
     hands = (runtime.screen, runtime.get_grounder(), runtime.get_actuator())
     if planner == "llm" and mode != "auto":
         return AgentLoop(runtime.get_brain(), *hands, executor=executor, **common)

@@ -20,6 +20,7 @@ from localdive.a11y.types import Element, Snapshot
 from localdive.perception.windows import Window, WindowSource, make_windows
 
 _CHECKED_ROLES = {"checkbox", "radio", "switch"}
+_SELECTED_ROLES = {"tab", "listitem", "treeitem"}
 _VALUE_ROLES = {"combobox", "slider", "textbox"}
 _PERMISSION_NOTE = (
     "Accessibility permission is required. Enable localdive in "
@@ -210,6 +211,7 @@ class AxSource:
         raw_value = self._attribute(node, "AXValue")
         value = str(raw_value) if role in _VALUE_ROLES and raw_value is not None else None
         checked = self._checked(raw_value) if role in _CHECKED_ROLES else None
+        selected = self._selected(node, role, raw_value)
         closes_window = role == "button" and clean_name(subrole) == "AXCloseButton"
         return Element(
             id=element_id,
@@ -220,6 +222,7 @@ class AxSource:
             enabled=enabled,
             focused=focused,
             checked=checked,
+            selected=selected,
             visible=shown,
             closes_window=closes_window,
         )
@@ -263,6 +266,16 @@ class AxSource:
         if first is not None:
             return float(first), float(value.height)
         return float(value[0]), float(value[1])
+
+    def _selected(self, node: Any, role: str, raw_value: Any) -> bool | None:
+        if role not in _SELECTED_ROLES:
+            return None
+        raw_selected = self._attribute(node, "AXSelected")
+        if raw_selected is not None:
+            return self._checked(raw_selected)
+        if role == "tab" and isinstance(raw_value, int) and raw_value in {0, 1}:
+            return bool(raw_value)
+        return None
 
     @staticmethod
     def _checked(value: Any) -> bool | None:

@@ -14,7 +14,7 @@ Four swappable local parts cover different roles: optional voice, the Deixis cli
 
 The decision catalog offers Deem-4B for English, Karar-4B for Turkish, Wähler-4B for German, and stock qwen3.5 0.8B, 2B and 4B models. Other Ollama tags and runtime models with logprobs also work. Ollama 0.12.11 or newer is required because the decider reads first-token logprobs.
 
-With a brain configured, the shipped profiles reuse its Qwen or Hermes model as the default decider, so no extra download is needed. `tiny` targets 8 GB RAM, `balanced` and `hermes` target 16 GB, and `max` targets a 24 GB GPU or Apple Silicon with 32 GB RAM. Exact tags, calibration and selection settings are listed in [models](models.md). You can use another OpenAI-compatible server and select a matching grounding adapter.
+`tiny`, `balanced` and `max` reuse their brain model for decisions. The `hermes` profile needs a separate download of `qwen3.5:4b` to choose actions. `tiny` targets 8 GB RAM, `balanced` and `hermes` target 16 GB, and `max` targets a 24 GB GPU or Apple Silicon with 32 GB RAM. Exact tags, calibration and selection settings are listed in [models](models.md). You can use another OpenAI-compatible server and select a matching grounding adapter.
 
 ## Why a decision model?
 
@@ -27,6 +27,10 @@ The older language-model tool-call loop remains available with `planner = "llm"`
 The language model is optional. In the default decision loop, the brain client writes spoken or written answers, generates text to type when the request does not quote it, produces spoken status lines and handles assistant chat. The decision model chooses every action.
 
 With no brain configured, `run` never routes to `answer`, text to type comes from quotes only and startup continues without a language model. The older `llm` planner uses the language model to request tool calls.
+
+## Does localdive learn what I mean over time?
+
+No model training happens during use. While `localdive up` is running, a new request can refer to up to six earlier exchanges; each earlier request and reply is clipped to 400 characters before it is sent as context. That history is in memory and ends when the process exits. To keep preferences between runs, set `instructions` in [configuration](configuration.md); that text is supplied as guidance, not learned into the model's weights.
 
 ## Does anything leave my computer?
 

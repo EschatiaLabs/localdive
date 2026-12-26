@@ -3,7 +3,8 @@ from collections.abc import Callable
 
 import pytest
 import shiboken6
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, Qt
+from PySide6.QtGui import QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QLabel, QStyle, QWidget
 
@@ -52,11 +53,55 @@ def pill(qapp) -> Pill:
 def test_bar_has_the_duplex_controls_and_accessible_names(pill: Pill) -> None:
     assert pill._mic.accessibleName() == "Mute microphone"
     assert pill._voice.accessibleName() == "Reply voice"
+    assert pill._settings.accessibleName() == strings.text(pill._locale, "settings_models")
+    assert pill._settings.toolTip() == strings.text(pill._locale, "settings_title")
+    assert not pill._settings.icon().isNull()
     assert pill._field.accessibleName() == "Message localdive"
     assert pill._close.accessibleName() == "Close localdive"
     assert pill._field.placeholderText() == "Type a request"
     assert pill.bar_radius == 28
     assert pill._voice.size() == pill._close.size()
+    opened: list[bool] = []
+    pill.settings_requested.connect(lambda: opened.append(True))
+    pill._settings.click()
+    assert opened == [True]
+
+
+def test_settings_button_paints_custom_gear_instead_of_qt_logo(qapp) -> None:
+    for mode in ("dark", "light"):
+        widget = Pill(palette=theme.Palette.for_mode(mode))
+        qt_logo = (
+            widget.style()
+            .standardIcon(QStyle.StandardPixmap.SP_TitleBarMenuButton)
+            .pixmap(18, 18)
+            .toImage()
+        )
+        gear = widget._settings.icon().pixmap(18, 18).toImage()
+        assert not gear.isNull()
+        assert gear != qt_logo
+        widget.set_locale("de")
+        assert widget._settings.toolTip() == strings.text("de", "settings_title")
+        widget.deleteLater()
+
+
+def test_open_modal_dialog_keeps_pill_in_use_and_blocks_collapse(pill: Pill) -> None:
+    pill.set_dialog_open(True)
+    assert pill.in_use is True
+    pill.collapse_to_orb()
+    assert pill.is_collapsed is False
+
+    pill.set_dialog_open(False)
+    pill.collapse_to_orb()
+    assert pill.is_collapsed is True
+
+
+def test_compact_bar_keeps_settings_and_hides_transcript(qapp) -> None:
+    widget = Pill()
+    widget.place(FakeScreen(width=380))
+
+    assert not widget._settings.isHidden()
+    assert widget._transcript.isHidden()
+    widget.deleteLater()
 
 
 def test_window_is_frameless_translucent_and_always_on_top(qapp) -> None:
@@ -580,3 +625,122 @@ def test_the_focus_callback_of_the_expanding_bar_ends_with_the_bar(qapp, capfd) 
     QTest.qWait(20)
 
     assert "already deleted" not in capfd.readouterr().err
+
+
+def test_bar_drags_the_window_by_its_background(pill: Pill) -> None:
+    start = pill.pos()
+    local = QPointF(5, pill._bar_top + pill._bar.height() / 2)
+    global_start = QPointF(pill.mapToGlobal(local.toPoint()))
+    press = QMouseEvent(
+        QEvent.Type.MouseButtonPress,
+        local,
+        global_start,
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    pill.mousePressEvent(press)
+    global_moved = global_start + QPointF(40, -25)
+    move = QMouseEvent(
+        QEvent.Type.MouseMove,
+        local,
+        global_moved,
+        Qt.MouseButton.NoButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    pill.mouseMoveEvent(move)
+    release = QMouseEvent(
+        QEvent.Type.MouseButtonRelease,
+        local,
+        global_moved,
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    pill.mouseReleaseEvent(release)
+
+    assert pill.pos() == start + QPoint(40, -25)
+    assert pill._drag_offset is None
+
+
+def test_press_outside_the_bar_does_not_drag(pill: Pill) -> None:
+    start = pill.pos()
+    local = QPointF(5, 0)
+    global_start = QPointF(pill.mapToGlobal(local.toPoint()))
+    press = QMouseEvent(
+        QEvent.Type.MouseButtonPress,
+        local,
+        global_start,
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    pill.mousePressEvent(press)
+    move = QMouseEvent(
+        QEvent.Type.MouseMove,
+        local,
+        global_start + QPointF(40, 25),
+        Qt.MouseButton.NoButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    pill.mouseMoveEvent(move)
+
+    assert pill.pos() == start
+
+
+def test_the_orb_can_be_dragged_after_the_bar_folds(pill: Pill) -> None:
+    pill.collapse_to_orb()
+    QTest.qWait(20)
+    assert pill._orb.isVisibleTo(pill)
+    start = pill.pos()
+    local = QPointF(pill._orb.mapTo(pill, pill._orb.rect().center()))
+    global_start = QPointF(pill.mapToGlobal(local.toPoint()))
+    press = QMouseEvent(
+        QEvent.Type.MouseButtonPress,
+        local,
+        global_start,
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    pill.mousePressEvent(press)
+    global_moved = global_start + QPointF(30, -20)
+    pill.mouseMoveEvent(
+        QMouseEvent(
+            QEvent.Type.MouseMove,
+            local,
+            global_moved,
+            Qt.MouseButton.NoButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+    )
+    pill.mouseReleaseEvent(
+        QMouseEvent(
+            QEvent.Type.MouseButtonRelease,
+            local,
+            global_moved,
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+    )
+
+    assert pill.pos() == start + QPoint(30, -20)
+
+
+def test_the_places_of_the_bar_leave_out_its_empty_part(pill: Pill, pump) -> None:
+    pill.show_pill()
+    pump(0.3)
+
+    window, parts = pill.places.window, pill.places.parts
+
+    assert window == (pill.x(), pill.y(), pill.width(), pill.height())
+    assert parts
+    assert sum(width * height for _, _, width, height in parts) < window[2] * window[3] / 2
+
+    pill.move(pill.x() + 30, pill.y() - 20)
+    assert pill.places.window[:2] == (window[0] + 30, window[1] - 20)
+    assert pill.places.parts[0][:2] == (parts[0][0] + 30, parts[0][1] - 20)

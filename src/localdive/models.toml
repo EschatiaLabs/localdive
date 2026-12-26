@@ -154,3 +154,23 @@ vision = true
 runtime = "ollama"
 model = "qwen3.5:4b"
 vision = true
+
+[deciders."gemma4-e4b"]
+runtime = "ollama"
+model = "gemma4:e4b"
+vision = true
+
+[deciders."qwen3.5-9b"]
+runtime = "ollama"
+model = "qwen3.5:9b"
+vision = true
+
+[voice.stt.light]
+model = "stt-whisper-tiny"
+
+[voice.stt.accurate]
+model = "stt-parakeet-tdt-0.6b-v3"
+fallback = "stt-whisper-base"
+
+[voice.tts.multilingual]
+model = "tts-supertonic-3"

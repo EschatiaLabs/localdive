@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import math
 import os
 import platform
 import queue
@@ -11,12 +12,13 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
+from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated, Any, TextIO
 
 import typer
 
-from localdive import __version__, api
+from localdive import __version__, api, ledger
 from localdive.agent.result import ConfirmationUnavailable
 from localdive.config import (
     available_profiles,
@@ -31,9 +33,11 @@ from localdive.config import (
     redact_text,
     require_hosted_consent,
     resolve_decider,
+    resolve_voice,
     save_config,
 )
-from localdive.doctor import Check, prove, prove_models
+from localdive.doctor import Check, ping_models, prove, prove_models
+from localdive.gpu import adapter_memory_gb
 from localdive.install import (
     NoRuntime,
     keep_settings,
@@ -59,7 +63,7 @@ from localdive.session.autostart import AutostartManager
 from localdive.session.instance import InstanceControl, notify_instance
 
 app = typer.Typer(
-    help="The fully local, free and open source alternative to OpenAI Skydive.",
+    help="The #1 fully local, free and open source alternative to OpenAI Skydive.",
     no_args_is_help=False,
 )
 models_app = typer.Typer(help="List and install local models.")
@@ -71,6 +75,24 @@ app.add_typer(autostart_app, name="autostart")
 benchmark_app = typer.Typer(help="Measure localdive latency.")
 app.add_typer(benchmark_app, name="benchmark")
 _INSTALL_URL = "https://github.com/EschatiaLabs/localdive#install"
+
+
+def _config_error(error: OSError | ValueError) -> Check:
+    return Check(
+        "Configuration",
+        "fix",
+        f"{config_path()} cannot be read: {describe_error(error)}",
+        "Correct the file, or run 'localdive setup --yes' to write a new one.",
+    )
+
+
+def _load_cli_config() -> dict[str, Any]:
+    try:
+        return load_config()
+    except (OSError, ValueError) as error:
+        check = _config_error(error)
+        typer.echo(f"{check.detail}\n  Fix: {check.fix}", err=True)
+        raise typer.Exit(1) from None
 
 
 def _instance_control() -> InstanceControl:
@@ -161,10 +183,10 @@ def up(
         return
 
     try:
+        config = _load_cli_config()
         # An old login entry must not keep localdive from starting.
         with suppress(OSError):
             _autostart_manager().refresh()
-        config = load_config()
         _start_hosted(config, err=headless)
         if listen is not None:
             config["listen"]["mode"] = listen
@@ -241,8 +263,9 @@ def benchmark_duplex(
     if real:
         from localdive.benchmark.live import live_run
 
+        config = _load_cli_config()
         try:
-            data = live_run(warmup, runs, timeout, typer.echo)
+            data = live_run(warmup, runs, timeout, typer.echo, config=config)
         except (RuntimeError, ImportError, OSError) as exc:
             typer.echo(f"Could not run the live benchmark: {exc}", err=True)
             from localdive.benchmark.duplex import report
@@ -282,6 +305,59 @@ def benchmark_duplex(
         or any(r["failed"] or r["timeouts"] for r in data["measured"]["summary"].values())
     ):
         raise typer.Exit(1)
+
+
+@benchmark_app.command("grounding")
+def benchmark_grounding(
+    dataset: Annotated[
+        Path | None,
+        typer.Option(
+            "--dataset",
+            "-d",
+            help="Folder of screenshots and <image>.json box labels.",
+        ),
+    ] = None,
+    output: Annotated[
+        Path,
+        typer.Option("--output", "-o", help="Destination JSON report."),
+    ] = Path("grounding-benchmark.json"),
+) -> None:
+    """Score the configured eyes model against a folder of labeled screenshots."""
+    from localdive.benchmark.grounding import default_dataset_dir, run_grounding_benchmark
+
+    config = _load_cli_config()
+    folder = dataset if dataset is not None else default_dataset_dir()
+    try:
+        data = run_grounding_benchmark(folder, config)
+    except (FileNotFoundError, ValueError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from None
+    except ProviderError as exc:
+        typer.echo(describe_error(exc), err=True)
+        raise typer.Exit(7) from None
+    except OSError as exc:
+        typer.echo(describe_error(exc), err=True)
+        raise typer.Exit(1) from None
+
+    try:
+        output.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    except OSError as exc:
+        typer.echo(f"Could not write the report: {exc}", err=True)
+        raise typer.Exit(1) from None
+
+    typer.echo(f"Model: {data['model'] or '(none)'} (adapter: {data['adapter']})")
+    typer.echo(f"{'Image':26} {'Target':24} {'Result':6} {'Time ms':>10}")
+    for row in data["rows"]:
+        status = "hit" if row["hit"] else "miss"
+        typer.echo(f"{row['image'][:26]:26} {row['target'][:24]:24} {status:6} {row['ms']:>10.2f}")
+
+    summary = data["summary"]
+    rate_pct = summary["hit_rate"] * 100
+    median = f"{summary['median_ms']:.2f} ms" if summary["median_ms"] is not None else "-"
+    typer.echo(
+        f"\nHits: {summary['hits']}/{summary['targets']} ({rate_pct:.1f}%)  Median time: {median}"
+    )
+    typer.echo(f"Report written to {output}")
 
 
 @app.command("up")
@@ -551,6 +627,20 @@ def _terminal_confirm(prompt: str) -> bool:
     return _ask_terminal(prompt)
 
 
+_MAX_STEPS = typer.Option(
+    None, "--max-steps", min=1, max=200, help="Override the configured step limit for this task."
+)
+_MAX_SECONDS = typer.Option(
+    None,
+    "--max-seconds",
+    min=0,
+    help="Override the configured time limit for this task, in seconds. 0 removes the limit.",
+)
+_APP = typer.Option(
+    None,
+    "--app",
+    help='Keep the task in the windows of this app, as localdive names it: "TextEdit".',
+)
 _VERBOSE = typer.Option(
     False,
     "--verbose",
@@ -564,8 +654,11 @@ def _run_task(
     mode: str,
     config: dict[str, Any],
     *,
+    max_steps: int | None,
     verbose: bool,
     linger: bool,
+    app: str | None = None,
+    max_seconds: float | None = None,
 ) -> bool:
     """Run one request with live output. Returns whether a pointer could be drawn."""
     api.configure(config)
@@ -578,7 +671,13 @@ def _run_task(
     finished = False
     try:
         with _stop_on_interrupt(), api._with_task_confirmer(_terminal_confirm):
-            result = api.run_task(request, mode=mode, max_steps=int(config.get("max_steps", 25)))
+            if max_steps is None:
+                max_steps = int(config.get("max_steps", 25))
+            # Only a scoped task names its app, so a plain task keeps the old call.
+            scope = {"app": app} if app else {}
+            # Left out when not given, so the configured max_seconds applies.
+            budget = {} if max_seconds is None else {"max_seconds": max_seconds}
+            result = api.run_task(request, mode=mode, max_steps=max_steps, **scope, **budget)
         _exit_with_error(result)
         summary = str(result.get("summary") or "Done")
         if summary not in said:
@@ -590,10 +689,16 @@ def _run_task(
     return had_overlay or (temporary is not None and not temporary.failed)
 
 
+def _app_name(app: str | None) -> str | None:
+    if app is not None and not app.strip():
+        raise typer.BadParameter("app cannot be empty", param_hint="--app")
+    return app.strip() if app else None
+
+
 def _task_config(
     profile: str | None, decider: str | None, dry_run: bool, yolo: bool
 ) -> dict[str, Any]:
-    config = profile_config(profile) if profile else load_config()
+    config = profile_config(profile) if profile else _load_cli_config()
     _start_hosted(config)
     if decider is not None:
         if not decider.strip():
@@ -613,6 +718,9 @@ def do(
     profile: str | None = typer.Option(None, "--profile", help="Use this model profile once."),
     planner: str | None = typer.Option(None, "--planner", help="Planner: decision or llm."),
     decider: str | None = typer.Option(None, "--decider", help="Catalog name or raw Ollama tag."),
+    max_steps: int | None = _MAX_STEPS,
+    max_seconds: float | None = _MAX_SECONDS,
+    app: str | None = _APP,
     verbose: bool = _VERBOSE,
 ) -> None:
     """Carry out a task or guide you with live step logs."""
@@ -621,7 +729,16 @@ def do(
         if planner not in {"decision", "llm"}:
             raise typer.BadParameter("planner must be decision or llm")
         config["planner"] = planner
-    drawn = _run_task(task, "show" if show else "do", config, verbose=verbose, linger=show)
+    drawn = _run_task(
+        task,
+        "show" if show else "do",
+        config,
+        max_steps=max_steps,
+        verbose=verbose,
+        linger=show,
+        app=_app_name(app),
+        max_seconds=max_seconds,
+    )
     if show and not drawn:
         typer.echo(HEADLESS_POINTER_HINT)
 
@@ -633,11 +750,23 @@ def run(
     yolo: bool = typer.Option(False, "--yolo", help="Do risky actions without asking."),
     profile: str | None = typer.Option(None, "--profile", help="Use this model profile once."),
     decider: str | None = typer.Option(None, "--decider", help="Catalog name or raw Ollama tag."),
+    max_steps: int | None = _MAX_STEPS,
+    max_seconds: float | None = _MAX_SECONDS,
+    app: str | None = _APP,
     verbose: bool = _VERBOSE,
 ) -> None:
     """Route a request to act, show, answer, or ask."""
     config = _task_config(profile, decider, dry_run, yolo)
-    _run_task(request, "auto", config, verbose=verbose, linger=True)
+    _run_task(
+        request,
+        "auto",
+        config,
+        max_steps=max_steps,
+        verbose=verbose,
+        linger=True,
+        app=_app_name(app),
+        max_seconds=max_seconds,
+    )
 
 
 @app.command()
@@ -692,6 +821,26 @@ def logs() -> None:
     with suppress(Exception):
         content = redact_text(content, configured_secrets(load_config()))
     typer.echo(content, nl=False)
+@app.command("report")
+def latency_report(
+    log: Annotated[
+        Path | None, typer.Option("--log", help="Action log to read. Default: the configured one.")
+    ] = None,
+    last: Annotated[
+        int, typer.Option("--last", min=0, help="Tasks to list, newest last. 0 lists all.")
+    ] = 3,
+    as_json: Annotated[bool, typer.Option("--json", help="Print the numbers as JSON.")] = False,
+) -> None:
+    """Print how long each stage of the last tasks took: count, p50 and p95."""
+    path = log or api.action_log(load_config())
+    summary = ledger.summarize(ledger.load(path), last)
+    if as_json:
+        typer.echo(json.dumps(summary, indent=2))
+        return
+    if not path.exists():
+        typer.echo("Nothing has been run yet. Try: localdive do \"Click the Back button\"")
+        raise typer.Exit(1)
+    typer.echo("\n".join(ledger.render(summary)))
 
 
 @app.command()
@@ -748,7 +897,8 @@ def system_ram_gb() -> float:
 def gpu_memory_gb() -> float:
     executable = shutil.which("nvidia-smi")
     if executable is None:
-        return 0.0
+        # AMD and Intel cards, and NVIDIA cards without the tool.
+        return adapter_memory_gb()
     try:
         result = subprocess.run(
             [executable, "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
@@ -757,10 +907,19 @@ def gpu_memory_gb() -> float:
             timeout=2,
             check=False,
         )
-        values = [float(line.strip()) for line in result.stdout.splitlines() if line.strip()]
-        return max(values, default=0.0) / 1024
-    except (OSError, ValueError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired):
         return 0.0
+    if result.returncode != 0:
+        return 0.0
+    values: list[float] = []
+    for line in result.stdout.splitlines():
+        try:
+            value = float(line.strip())
+        except ValueError:
+            continue
+        if math.isfinite(value) and value > 0:
+            values.append(value)
+    return max(values, default=0.0) / 1024
 
 
 def _computer() -> tuple[float, float, bool]:
@@ -898,8 +1057,27 @@ def _overlay_check() -> Check:
     return Check("Overlay", "ok", "Qt starts")
 
 
+def _reply_voice_check(config: dict[str, Any]) -> Check:
+    resolved = resolve_voice(config)
+    language = resolved["language"] or "empty"
+    tts = config.get("tts") or {}
+    if tts.get("engine") == "voxcpm":
+        model = str(tts.get("model") or "").strip()
+        detail = f"language {language} uses VoxCPM" + (f" ({model})" if model else "")
+        return Check("Reply voice", "ok", detail)
+    model = resolved["tts"]
+    if resolved["language"] not in {"", "en"} and model == "tts-kokoro-en":
+        return Check(
+            "Reply voice",
+            "note",
+            f"language {language} falls back to the English voice {model}",
+            "Set reply.voice = false to keep replies as text.",
+        )
+    return Check("Reply voice", "ok", f"language {language} uses {model}")
+
+
 def _voice_checks(config: dict[str, Any]) -> Iterator[Check]:
-    from localdive.voice.setup import VoiceSetup, VoiceUnavailable
+    from localdive.voice.setup import VoiceSetup, VoiceUnavailable, microphone_unavailable
 
     try:
         missing = VoiceSetup(config).missing()
@@ -913,10 +1091,12 @@ def _voice_checks(config: dict[str, Any]) -> Iterator[Check]:
         f"Missing: {names}" if missing else "Downloaded",
         "Run 'localdive models pull voice'." if missing else "",
     )
+    yield _reply_voice_check(config)
     from localdive.voice import audio
 
     try:
-        inputs = [device for device in audio.list_devices() if device.inputs > 0]
+        devices = audio.list_devices()
+        inputs = [device for device in devices if device.inputs > 0]
         yield Check(
             "Microphone",
             "ok" if inputs else "fix",
@@ -931,6 +1111,23 @@ def _voice_checks(config: dict[str, Any]) -> Iterator[Check]:
             else "Connect a microphone and give the app that runs localdive the microphone "
             "permission.",
         )
+        outputs = [device for device in devices if device.outputs > 0]
+        output_device = config.get("reply", {}).get("output_device")
+        resolved_output = audio.resolve_device(output_device, kind="output")
+        output_valid = bool(outputs) and (
+            resolved_output is None or any(device.index == resolved_output for device in outputs)
+        )
+        yield Check(
+            "Speaker",
+            "ok" if output_valid else "fix",
+            ", ".join(f"{device.name} ({device.host_api})" for device in outputs)
+            or "No speaker found",
+            ""
+            if output_valid
+            else "Check reply.output_device: choose a listed output device index or name, "
+            "or remove the setting to use the system default. Connect an output device "
+            "if none is listed.",
+        )
         if inputs:
             configured = config.get("listen", {}).get("input_device")
             default = next((device for device in inputs if device.default_input), inputs[0])
@@ -942,6 +1139,14 @@ def _voice_checks(config: dict[str, Any]) -> Iterator[Check]:
                 else f"{latency:.1f} ms round trip"
             )
             yield Check("Audio latency", "ok", detail)
+    except audio.SilentMicrophone as error:
+        yield Check(
+            "Audio latency",
+            "fix",
+            str(error),
+            "Unmute the input and check microphone permissions. "
+            + str(microphone_unavailable("the capture is silent")),
+        )
     except audio.AudioError as error:
         yield Check(
             "Audio devices",
@@ -962,10 +1167,21 @@ def _system_checks() -> Iterator[Check]:
     )
     if sys.platform == "linux":
         if os.environ.get("WAYLAND_DISPLAY"):
+            desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").casefold().split(":")
+            if "gnome" in desktop:
+                name = "GNOME"
+            elif "kde" in desktop:
+                name = "KDE"
+            elif set(desktop) & {"sway", "wayfire", "river", "labwc", "wlroots"}:
+                name = "wlroots"
+            else:
+                name = "unknown compositor"
+            access = "XWayland only" if os.environ.get("DISPLAY") else "no X display"
             yield Check(
                 "Display",
                 "note",
-                "Wayland lets localdive see and control only a part of the desktop",
+                f"Wayland ({name}). Default capture: MSS ({access}). "
+                f"Default input: pynput ({access}). Native control not verified.",
                 "Choose an X11 session at the login screen.",
             )
         elif os.environ.get("DISPLAY"):
@@ -1031,24 +1247,82 @@ def _runtime_checks(config: dict[str, Any], quick: bool) -> Iterator[Check]:
             )
 
 
-def doctor_checks(voice: bool = False, quick: bool = False) -> Iterator[Check]:
-    yield from _system_checks()
-    yield _overlay_check()
+def _key_state(settings: dict[str, Any]) -> tuple[str, str]:
+    """(state, env name) of one role's API key, never the key itself."""
+    if isinstance(settings.get("api_key"), str) and settings["api_key"].strip():
+        return "set", ""
+    env = str(settings.get("api_key_env") or "").strip()
+    if not env:
+        return "not needed", ""
+    return ("set", env) if os.environ.get(env, "").strip() else ("not set", env)
+
+
+def _key_checks(config: dict[str, Any]) -> Iterator[Check]:
+    """Say for every configured model whether its API key is available. Never the key."""
+    roles = (
+        ("brain", config.get("brain", {})),
+        ("eyes", config.get("eyes") or config.get("brain", {})),
+        ("decider", resolve_decider(config)),
+    )
+    seen: set[str] = set()
+    for _role, settings in roles:
+        if not settings or not settings.get("model"):
+            continue
+        model = str(settings["model"])
+        if model in seen:
+            continue
+        seen.add(model)
+        state, env = _key_state(settings)
+        name = f"Key of {model}"
+        if state == "set":
+            where = f" the environment variable {env}" if env else " the config file"
+            yield Check(name, "ok", f"API key is set in{where}")
+        elif state == "not needed":
+            yield Check(name, "ok", "No API key needed at this address")
+        else:
+            yield Check(
+                name,
+                "fix",
+                f"The config expects an API key in {env}, which is not set",
+                f"Set {env} in your environment, or remove api_key_env from the config.",
+            )
+
+
+def doctor_checks(
+    voice: bool = False,
+    quick: bool = False,
+    models_only: bool = False,
+    ping: bool = False,
+    as_json: bool = False,
+) -> Iterator[Check]:
+    if not models_only and not ping:
+        yield from _system_checks()
+        yield _overlay_check()
     try:
         config = load_config()
     except (OSError, ValueError) as error:
-        yield Check(
-            "Configuration",
-            "fix",
-            f"{config_path()} cannot be read: {describe_error(error)}",
-            "Correct the file, or run 'localdive setup --yes' to write a new one.",
-        )
+        yield _config_error(error)
         return
     if host := hosted_host(config):
         yield Check("Hosted test mode", "note", f"{config.get('hosted')} at {host}")
-    yield from _runtime_checks(config, quick)
+    if not models_only and not ping:
+        yield from _runtime_checks(config, quick)
+    yield from _key_checks(config)
     runtime = api.Runtime(config)
-    print_events(runtime.bus, typer.echo)
+    # JSON on stdout must stay valid JSON, so events go to stderr in that mode.
+    events = (lambda text: typer.echo(text, err=True)) if as_json else typer.echo
+    print_events(runtime.bus, events)
+    if ping:
+        yield Check(
+            "Ping",
+            "note",
+            "A short text goes to each provider below, which can incur charges",
+        )
+        yield from ping_models(runtime)
+        return
+    if models_only:
+        yield from prove_models(runtime)
+        return
     yield from prove(runtime, models=not quick)
     if voice:
         yield from _voice_checks(config)
@@ -1062,13 +1336,33 @@ def doctor(
         False, "--voice", help="Also check the speech models and the microphone."
     ),
     quick: bool = typer.Option(False, "--quick", help="Do not ask the models."),
+    models_only: bool = typer.Option(
+        False,
+        "--models-only",
+        help="Check configured models without interacting with the desktop.",
+    ),
+    ping: bool = typer.Option(
+        False,
+        "--ping",
+        help="Send one tiny request to each configured provider. Can incur charges.",
+    ),
+    as_json: bool = typer.Option(
+        False,
+        "--json",
+        help="Print the report as JSON for scripts and AI agents.",
+    ),
 ) -> None:
     """Use every part of localdive once and say what works and how to fix the rest."""
-    _report(doctor_checks(voice, quick))
+    if ping and quick:
+        raise typer.BadParameter("--ping asks the models, so it does not fit with --quick.")
+    _report(doctor_checks(voice, quick, models_only, ping, as_json), as_json)
 
 
-def _report(checks: Iterator[Check]) -> None:
+def _report(checks: Iterator[Check], as_json: bool = False) -> None:
     """Print each check as it ends, then what is left to do. Exit code 1 when something is."""
+    if as_json:
+        _report_json(checks)
+        return
     found: list[Check] = []
     fixes: set[str] = set()
     for check in checks:
@@ -1085,6 +1379,25 @@ def _report(checks: Iterator[Check]) -> None:
         typer.echo(f"To fix: {', '.join(broken)}")
         raise typer.Exit(1)
     typer.echo("Everything that was checked works.")
+
+
+def _report_json(checks: Iterator[Check]) -> None:
+    """The whole report as one JSON object, so scripts never parse prose. Never key values."""
+    found = list(checks)
+    broken = [check.name for check in found if check.status == "fix"]
+    typer.echo(
+        json.dumps(
+            {
+                "ready": not broken,
+                "checks": [asdict(check) for check in found],
+                "to_fix": broken,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    if broken:
+        raise typer.Exit(1)
 
 
 @models_app.command("list")
@@ -1135,7 +1448,7 @@ def models_pull(
 ) -> None:
     """Install, select and check every model of a profile, or install the speech models."""
     if profile == "voice":
-        _pull_voice(load_config())
+        _pull_voice(_load_cli_config())
         return
     if profile in available_profiles() and (warning := too_large(profile, *_computer())):
         typer.echo(f"Warning: {warning}")
@@ -1153,7 +1466,7 @@ def config_show() -> None:
     """Print the effective configuration."""
     import tomli_w
 
-    typer.echo(tomli_w.dumps(redact_secrets(load_config())), nl=False)
+    typer.echo(tomli_w.dumps(redact_secrets(_load_cli_config())), nl=False)
 
 
 def _editor_command() -> list[str]:

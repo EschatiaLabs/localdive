@@ -14,18 +14,28 @@ from typing import Any
 
 from PIL import Image
 
+from localdive import ledger
 from localdive.a11y.types import Element, ElementSource, Snapshot
 from localdive.agent.commands import ACTIONS, Command
 from localdive.agent.executor import Executor, StepResult
 from localdive.agent.prompts import ANSWER_PROMPT, with_context, with_wishes
-from localdive.agent.result import AgentResult, ConfirmationUnavailable, declined, failure
+from localdive.agent.result import (
+    AgentResult,
+    CommandFailed,
+    ConfirmationUnavailable,
+    declined,
+    failure,
+    time_limit,
+)
 from localdive.agent.route import route
+from localdive.agent.scope import ScopedWindows
 from localdive.agent.targets import normal
 from localdive.decide.types import UNKNOWN, Decider, Decision, FieldResult, Question
 from localdive.events import EventBus
 from localdive.interfaces import TTS, Actuator, Brain, Grounder, Overlay, Point, Screen, Shot
-from localdive.perception.screen import downscale
-from localdive.perception.windows import WindowSource, make_windows
+from localdive.perception.change import moved_on, sign
+from localdive.perception.screen import capture_for, downscale
+from localdive.perception.windows import Window, WindowSource, make_windows
 from localdive.providers.openai_compat import vision_message
 from localdive.safety.killswitch import KillSwitch, PausedError, StoppedError
 from localdive.safety.policy import SafetyPolicy
@@ -250,10 +260,12 @@ class DecisionLoop:
         windows: WindowSource | None = None,
         executor: Executor | None = None,
     ) -> None:
+        self.screen = ledger.timed_screen(screen)
         self.windows = windows or make_windows()
+        # A scoped source keeps every step in the windows of one app.
+        self._scope = self.windows if isinstance(self.windows, ScopedWindows) else None
         self.decider = decider
         self.elements = elements
-        self.screen = screen
         self.grounder = grounder
         self.actuator = actuator
         self.brain = brain
@@ -274,14 +286,27 @@ class DecisionLoop:
         self._history: list[str] = []
         self._eyes_available = True
         self._unchanged = 0
+        self._max_seconds = 0.0
+        self._deadline: float | None = None
 
     def run(
-        self, goal: str, mode: str = "do", max_steps: int = 25, context: str = ""
+        self,
+        goal: str,
+        mode: str = "do",
+        max_steps: int = 25,
+        context: str = "",
+        max_seconds: float = 0,
     ) -> AgentResult:
+        """max_seconds stops the task before a step that would start later. 0: no time limit."""
         if not goal.strip():
             raise ValueError("A goal is required")
         if max_steps < 1:
             raise ValueError("max_steps must be positive")
+        if max_seconds < 0:
+            raise ValueError("max_seconds must not be negative")
+        self._max_seconds = max_seconds
+        # Routing a request in auto mode counts against the time too.
+        self._deadline = time.monotonic() + max_seconds if max_seconds > 0 else None
         normalized = mode.strip().lower()
         if normalized not in {"do", "show", "auto"}:
             raise ValueError("Mode must be 'do', 'show' or 'auto'")
@@ -290,6 +315,12 @@ class DecisionLoop:
         self._history = []
         self._eyes_available = True
         self._unchanged = 0
+        if self._scope is not None:
+            try:
+                self._scope.bring_forward()
+            except CommandFailed as exc:
+                # Nothing was done yet, so the task ends before its first action.
+                return self._end(failure(exc))
         try:
             if normalized == "auto":
                 return self._route(goal, max_steps)
@@ -303,12 +334,15 @@ class DecisionLoop:
             try:
                 proposed: Command | None = None
                 self.stop.wait()
+                if self._out_of_time():
+                    return self._end(time_limit(step - 1, self._max_seconds))
                 self.bus.emit("status", status="Thinking")
                 self.bus.emit("step", step=step, max_steps=max_steps)
                 if self.overlay is not None:
                     self.overlay.clear()
-                shot = self.screen.capture()
-                snapshot = self.elements.snapshot()
+                window = self._scope.bring_forward() if self._scope is not None else None
+                shot = capture_for(self.screen, window or self.windows.target())
+                snapshot = self._snapshot(window)
                 options = build_options(
                     snapshot,
                     goal,
@@ -334,14 +368,15 @@ class DecisionLoop:
                     abstain=True,
                 )
                 model_image, _ = downscale(shot.image, self.max_side)
-                decision = self.stop.during(
-                    partial(
-                        self.decider.decide,
-                        state,
-                        {"action": question},
-                        image=model_image,
+                with ledger.span("decide", tag="action"):
+                    decision = self.stop.during(
+                        partial(
+                            self.decider.decide,
+                            state,
+                            {"action": question},
+                            image=model_image,
+                        )
                     )
-                )
                 field = decision.fields["action"]
                 self._emit_decision("action", options, field, decision)
                 option = self._selected_option(options, field)
@@ -360,7 +395,7 @@ class DecisionLoop:
                             return self._finish(False, unsure, step, code="needs_user")
                         prompt = self._confidence_prompt(option)
                         try:
-                            approved = self._ask(prompt, option.value)
+                            approved = self._ask(prompt, option.value, shot, window)
                         except ConfirmationUnavailable as exc:
                             return self._finish(False, unsure, step, str(exc), "needs_user")
                         if not approved:
@@ -411,14 +446,16 @@ class DecisionLoop:
                     if self._complete(goal, summary, step):
                         return self._finish(True, summary, step)
                 else:
-                    if mode == "do" and not self._authorized(option, snapshot, text_to_type):
+                    if mode == "do" and not self._authorized(option, snapshot, text_to_type, shot):
                         return self._end(declined(step))
                     self._emit_action("planned", option, step)
                     summary = self._execute(option, goal, shot, text_to_type, mode)
                     self._emit_action("done", option, step)
                 self._history.append(summary)
-                after_shot = self.screen.capture()
-                after_snapshot = self.elements.snapshot()
+                after_shot = capture_for(
+                    self.screen, self._scoped_window() or self.windows.target()
+                )
+                after_snapshot = self._snapshot(self._scoped_window())
                 changed = _screen_signature(shot) != _screen_signature(
                     after_shot
                 ) or _snapshot_signature(snapshot) != _snapshot_signature(after_snapshot)
@@ -431,6 +468,16 @@ class DecisionLoop:
             except Exception as exc:
                 return self._end(failure(exc, step))
         return self._finish(False, f"Reached the {max_steps}-step limit", max_steps, code="limit")
+
+    def _scoped_window(self) -> Window | None:
+        return self._scope.target() if self._scope is not None else None
+
+    def _snapshot(self, window: Window | None) -> Snapshot:
+        """Read window, or the window the user means when there is no scope."""
+        with ledger.span("a11y_read"):
+            if window is None:
+                return self.elements.snapshot()
+            return self.elements.snapshot(window=window)
 
     def _propose_command(
         self,
@@ -453,8 +500,9 @@ class DecisionLoop:
             if option.kind != "done"
         )
         system = with_wishes(
-            "Choose exactly one safe next screen command as JSON. Use a visible control name. "
-            "Do not claim completion and do not ask the user.",
+            "Choose exactly one safe next screen command as JSON. Use a visible control name when "
+            "the current window fits the goal, or use open or switch when the goal belongs to "
+            "another app. Do not claim completion and do not ask the user.",
             self.instructions,
         )
         prompt = (
@@ -553,17 +601,18 @@ class DecisionLoop:
             state["conversation"] = self._context
         while True:
             self.stop.wait()
-            shot = self.screen.capture()
+            shot = capture_for(self.screen, self._scoped_window() or self.windows.target())
             image, _ = downscale(shot.image, self.max_side)
             try:
-                decision = self.stop.during(
-                    partial(
-                        self.decider.decide,
-                        state,
-                        {"goal_complete": Question(type="noul")},
-                        image=image,
+                with ledger.span("decide", tag="goal_check"):
+                    decision = self.stop.during(
+                        partial(
+                            self.decider.decide,
+                            state,
+                            {"goal_complete": Question(type="noul")},
+                            image=image,
+                        )
                     )
-                )
                 break
             except PausedError:
                 # The action was already proved. Recheck completion on the fresh screen after
@@ -603,10 +652,13 @@ class DecisionLoop:
                     can_answer=self.brain is not None,
                 )
             )
+            # Routing can use up the time. Then no branch may start more model work.
+            if self._out_of_time():
+                return self._end(time_limit(0, self._max_seconds))
             if intent in ("act", "show"):
                 return self._run_actions(request, "do" if intent == "act" else "show", max_steps)
             if intent == "answer":
-                return self._answer(request, self.elements.snapshot())
+                return self._answer(request, self._snapshot(self._scoped_window()))
             unclear = "I am not sure what you want. Please say it in other words."
             return self._finish(False, unclear, 1, code="needs_user")
         except Exception as exc:
@@ -618,7 +670,7 @@ class DecisionLoop:
         prompt = f"Answer this request briefly: {with_context(request, self._context)}"
         use_vision = bool(getattr(self.brain, "vision", False))
         if use_vision:
-            shot = self.screen.capture()
+            shot = capture_for(self.screen, self._scoped_window() or self.windows.target())
             image, _ = downscale(shot.image, self.max_side)
             message = vision_message(prompt, image)
         else:
@@ -654,8 +706,8 @@ class DecisionLoop:
                 {
                     "role": "system",
                     "content": (
-                        "Return the exact text the user wants typed, or NONE. "
-                        "Return only that text."
+                        "Return only the exact text the user wants typed into a field, "
+                        "or NONE if the user is giving a task instruction rather than text to type."
                     ),
                 },
                 {"role": "user", "content": with_context(goal, self._context)},
@@ -665,7 +717,12 @@ class DecisionLoop:
             max_tokens=40,
         )
         text = (reply.content or "").strip()
-        return "" if text.upper() == "NONE" else text
+        if not text or text.upper() == "NONE":
+            return ""
+        # Models sometimes echo back an entire unquoted multi-word task instruction instead of NONE.
+        if len(goal.split()) >= 4 and normal(text) == normal(goal):
+            return ""
+        return text
 
     def _selected_option(
         self,
@@ -696,16 +753,67 @@ class DecisionLoop:
             self.overlay is not None and hasattr(self.overlay, "ask_confirm")
         )
 
-    def _ask(self, prompt: str, action: str) -> bool:
-        self.bus.emit("confirm_request", prompt=prompt, action=action, arguments={})
-        if self.confirm is not None:
-            approved = self.confirm(prompt)
-        elif self.overlay is not None and hasattr(self.overlay, "ask_confirm"):
-            approved = self.overlay.ask_confirm(prompt)
-        else:
-            approved = False
-        self.bus.emit("confirm_reply", approved=approved, action=action)
-        return approved
+    def _ask(
+        self,
+        prompt: str,
+        action: str,
+        shot: Shot | None = None,
+        window: Window | None = None,
+    ) -> bool:
+        """Ask. With a picture, a yes counts only for the screen that was there when asked.
+
+        After a yes the screen is looked at again. When it is another one, the answer is dropped
+        and the question comes once more. Another change after that ends the task.
+        """
+        asked = sign(window or self.windows.target(), shot) if shot is not None else None
+        for attempt in range(2):
+            self.bus.emit("confirm_request", prompt=prompt, action=action, arguments={})
+            # Only the wait on the person is timed here. The re-look below is a capture span.
+            with ledger.span("confirm_wait"):
+                if self.confirm is not None:
+                    approved = self.confirm(prompt)
+                elif self.overlay is not None and hasattr(self.overlay, "ask_confirm"):
+                    approved = self.overlay.ask_confirm(prompt)
+                else:
+                    approved = False
+            self.bus.emit("confirm_reply", approved=approved, action=action)
+            if not approved or asked is None:
+                return approved
+            front = self._scoped_window() or self.windows.target()
+            now = sign(front, capture_for(self.screen, front))
+            if not moved_on(asked, now):
+                return True
+            self._log_dropped_approval(action, attempt)
+            asked = now
+        raise CommandFailed(
+            "The screen kept changing, so nothing was done.",
+            "unverified",
+            "A yes only counts for the screen it was given for.",
+            "Try again when the window stays as it is.",
+        )
+
+    def _log_dropped_approval(self, action: str, attempt: int) -> None:
+        error = (
+            "The screen changed after the yes, so I asked again."
+            if attempt == 0
+            else "The screen changed again after the yes."
+        )
+        self.bus.emit(
+            "action", status="approval_dropped", action=action, arguments={}, step=0, error=error
+        )
+        if self._log_path is None:
+            return
+        record = {
+            "time": datetime.now(timezone.utc).isoformat(),
+            "status": "approval_dropped",
+            "action": action,
+            "arguments": {},
+            "step": 0,
+            "error": error,
+        }
+        self._log_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._log_path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
 
     def _option_action(self, option: ActionOption, text_to_type: str) -> tuple[str, dict[str, Any]]:
         element = option.element
@@ -727,6 +835,7 @@ class DecisionLoop:
         option: ActionOption,
         snapshot: Snapshot,
         text_to_type: str,
+        shot: Shot | None = None,
     ) -> bool:
         if self.policy.dry_run:
             return True
@@ -735,12 +844,17 @@ class DecisionLoop:
         decision = self.policy.evaluate(
             action,
             arguments,
-            f"{snapshot.app} {snapshot.window}",
+            snapshot.window,
+            window_app=snapshot.app,
             closes_window=closes_window,
         )
+        if decision.forbidden:
+            return False
         if not decision.confirmation_required:
             return True
-        return self._ask(f"Allow {action}? {decision.reason}", action)
+        return self._ask(
+            f"Allow {action}? {decision.reason}", action, shot, self._scoped_window()
+        )
 
     def _execute(
         self,
@@ -855,6 +969,9 @@ class DecisionLoop:
         self._log_path.parent.mkdir(parents=True, exist_ok=True)
         with self._log_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+    def _out_of_time(self) -> bool:
+        return self._deadline is not None and time.monotonic() >= self._deadline
 
     def _finish(
         self, ok: bool, summary: str, steps: int, reason: str = "", code: str = ""

@@ -87,7 +87,7 @@ A failed command prints what happened, why, and what you can do. The exit code t
 | `5` | A question needs your answer and nobody could be asked |
 | `6` | You said no |
 | `7` | A model or the model server did not answer |
-| `8` | The step limit was reached |
+| `8` | The step limit or the time limit (`max_seconds`) was reached |
 | `130` | You stopped it |
 
 localdive keeps the last run, whatever started it: the command line, the bar, an MCP client or Hermes. Print it for a bug report:
@@ -97,6 +97,8 @@ localdive logs
 ```
 
 Text that localdive typed is left out. Your request and the names on the screen are in it, so read it before you share it.
+
+To see how long each stage of the last tasks took, run `localdive report`. Add `--json` for the numbers as JSON. See [latency ledger](latency.md).
 
 ## Setup and diagnostics
 
@@ -109,6 +111,9 @@ Text that localdive typed is left out. Your request and the names on the screen 
 | `localdive models pull voice` | Downloads the speech models |
 | `localdive doctor` | Uses every part once and says what works |
 | `localdive doctor --quick` | The same without asking the models |
+| `localdive doctor --models-only` | Checks the configured models without interacting with the desktop |
+| `localdive doctor --ping` | Sends one tiny request to each configured provider. Warns first, and can incur charges |
+| `localdive doctor --json` | Prints the whole report as JSON for scripts and AI agents. Never contains key values |
 | `localdive doctor --voice` | Checks the speech models and the microphone too |
 | `localdive config show` | Prints the settings in use |
 

@@ -48,6 +48,7 @@ class Pane:
     focused: Control | None = None
     own: bool = False
     launcher: bool = False
+    elevated: bool = False  # Runs as administrator: input from localdive has no effect.
     typed: str = ""
     keys: list[tuple[str, ...]] = field(default_factory=list)
     on_key: Callable[[tuple[str, ...]], None] | None = None
@@ -96,15 +97,30 @@ class Clock:
         self.later.append((self.now + seconds, act))
 
 
+@dataclass(frozen=True)
+class Monitor:
+    """One display: where it sits, how big it is, and its image pixels per desktop point."""
+
+    origin: tuple[int, int] = (0, 0)
+    size: tuple[int, int] = (800, 600)
+    scale: float = 1.0
+
+
 class Desktop:
     """The screen, the windows, the accessibility tree, the eyes and the hands in one object."""
 
-    platform = "linux"
-
-    def __init__(self, *panes: Pane, tree: bool = True) -> None:
+    def __init__(
+        self,
+        *panes: Pane,
+        tree: bool = True,
+        monitors: list[Monitor] | None = None,
+        platform: str = "linux",
+    ) -> None:
         self.panes = list(panes)  # front to back
         self.active = next((p for p in self.panes if not p.own and not p.launcher), None)
         self.tree = tree
+        self.monitors = monitors if monitors is not None else [Monitor()]
+        self.platform = platform
         self.events: list[tuple[Any, ...]] = []
         self.looks: list[str] = []
         self.pointer = (0, 0)
@@ -118,7 +134,17 @@ class Desktop:
 
     def windows(self) -> list[Window]:
         return [
-            Window(p.id, p.title, p.app, p.pid or p.id, p.box, p is self.active, p.own, p.launcher)
+            Window(
+                p.id,
+                p.title,
+                p.app,
+                p.pid or p.id,
+                p.box,
+                p is self.active,
+                p.own,
+                p.launcher,
+                p.elevated,
+            )
             for p in self.panes
         ]
 
@@ -202,27 +228,38 @@ class Desktop:
     # Screen
 
     def capture(self, monitor: int | None = None) -> Shot:
-        if monitor not in (None, 1):
-            raise ValueError("Monitor must be between 1 and 1")
-        image = Image.new("RGB", (800, 600), "#204060")
+        number = 1 if monitor is None else monitor
+        if not 1 <= number <= len(self.monitors):
+            raise ValueError(f"Monitor must be between 1 and {len(self.monitors)}")
+        display = self.monitors[number - 1]
+        scale = display.scale
+        left, top = display.origin
+
+        def at(x: int, y: int) -> tuple[int, int]:
+            return round((x - left) * scale), round((y - top) * scale)
+
+        size = (round(display.size[0] * scale), round(display.size[1] * scale))
+        image = Image.new("RGB", size, "#204060")
         draw = ImageDraw.Draw(image)
         for pane in reversed(self._stack()):
             x, y, width, height = pane.box
-            draw.rectangle((x, y, x + width, y + height), "white", "black")
-            draw.text((x + 6, y + 6), pane.title, "black")
+            draw.rectangle((*at(x, y), *at(x + width, y + height)), "white", "black")
+            draw.text(at(x + 6, y + 6), pane.title, "black")
             for c in pane.controls:
                 if not c.visible:
                     continue
-                left, top = x + c.box[0], y + c.box[1]
-                edge = (left, top, left + c.box[2], top + c.box[3])
+                cx, cy = x + c.box[0], y + c.box[1]
+                edge = (*at(cx, cy), *at(cx + c.box[2], cy + c.box[3]))
                 on = c.checked or c.selected
                 draw.rectangle(edge, "#80c080" if on else "#e0e0e0", "black")
-                draw.text((left + 4, top + 4), f"{c.name} {c.value or ''}", "black")
-            draw.text((x + 6, y + height - 16), pane.typed[-60:], "black")
+                draw.text(at(cx + 4, cy + 4), f"{c.name} {c.value or ''}", "black")
+            draw.text(at(x + 6, y + height - 16), pane.typed[-60:], "black")
         if self.ring is not None:
             x, y = self.ring.x, self.ring.y
-            draw.ellipse((x - 30, y - 30, x + 30, y + 30), outline="orange", width=6)
-        return Shot(image, 1, (0, 0), 1.0)
+            ring = (*at(x - 30, y - 30), *at(x + 30, y + 30))
+            draw.ellipse(ring, outline="orange", width=max(1, round(6 * scale)))
+        origin = (round(left * scale), round(top * scale))
+        return Shot(image, number, origin, scale)
 
     # Eyes: they read the names like a person, sees holds what they get wrong
 
@@ -252,7 +289,7 @@ class Desktop:
         kind = "double" if double else button
         self.events.append((kind, control.name if control else pane.title if pane else None))
         in_menu, self.menu = pane is self.menu, None
-        if pane is None:
+        if pane is None or pane.elevated:
             return
         if not in_menu:
             self.raise_(pane)
@@ -288,7 +325,7 @@ class Desktop:
     def type_text(self, text: str) -> None:
         self.events.append(("type", text))
         pane = self.active
-        if pane is None:
+        if pane is None or pane.elevated:
             return
         if pane.focused is not None:
             pane.focused.value = (pane.focused.value or "") + text
@@ -298,7 +335,7 @@ class Desktop:
     def press_keys(self, keys: list[str]) -> None:
         self.events.append(("keys", *keys))
         pane = self.active
-        if pane is None:
+        if pane is None or pane.elevated:
             return
         pane.keys.append(tuple(keys))
         if keys == ["mod", "a"] and pane.focused is not None:

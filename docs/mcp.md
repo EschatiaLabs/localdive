@@ -4,13 +4,19 @@ localdive runs a local [Model Context Protocol](https://modelcontextprotocol.io/
 
 ## Start the server
 
-Run the source package directly:
+To run the localdive release pinned by the npm package, use `npx`. You need Node.js 18 or newer and either `uv` or `pipx` on `PATH`.
+
+```sh
+npx -y localdive mcp
+```
+
+The `uvx` command runs localdive from the repository's `main` branch.
 
 ```sh
 uvx --from "localdive @ git+https://github.com/EschatiaLabs/localdive" localdive mcp
 ```
 
-If localdive is already installed, run:
+If localdive is already on your `PATH`, you can run that installed version directly.
 
 ```sh
 localdive mcp
@@ -28,17 +34,18 @@ localdive doctor
 
 | Tool | Arguments | Result |
 |---|---|---|
-| `screenshot` | `monitor=None`, `max_side=1280` | PNG image content plus width, height and monitor |
+| `screenshot` | `monitor=None` (1 or higher when set), `max_side=1280` | PNG from the specified monitor, the configured monitor, or the monitor under the pointer, in that order. Also returns width, height and monitor. |
+| `controls` | None | `app`, `window`, `source` and `note` of the front window, and `controls`: each control's `id`, `role`, `name`, `state` and `box`, without field values. An empty list with a `note` means the window shows no controls to other programs, so use `screenshot` |
 | `locate` | `target` | Coordinates, found state, optional box and note |
 | `click` | `target=None`, `x=None`, `y=None`, `button="left"`, `double=False` | Click by description or global coordinates |
 | `type_text` | `text`, `target=None`, `enter=False` | Type into focus or a target |
 | `press_keys` | `keys` | Press a list of key names together |
 | `scroll` | `direction`, `amount=5`, `target=None` | Scroll up, down, left or right |
 | `open` | `what` | Open an app, URL or path |
-| `point` | `target`, `note=""` | Draw a pointer without clicking |
+| `point` | `target`, `note=""` | Requires the overlay. The standalone `localdive mcp` server draws nothing. Run `localdive point "<target>"` in a terminal. |
 | `say` | `text` | Speak through the attached local voice |
 | `listen` | `seconds=8` | Record and transcribe the microphone |
-| `run_task` | `goal`, `mode="do"`, `max_steps=25` | Run the decision loop; modes are `do`, `show` and `auto` |
+| `run_task` | `goal`, `mode="do"`, `max_steps` (defaults to configured `max_steps`), `max_seconds` (defaults to configured `max_seconds`, `0` for no time limit), `app` (optional) | Run the decision loop; modes are `do`, `show` and `auto`. With `app`, every step stays in the windows of that app |
 | `status` | None | `ok` (bool), `version` (str), `profile` (str or null), `stopped` (bool), `overlay` (bool), `voice` (bool) |
 
 Give `click` either a target or both coordinates. Use `mode="show"` to remove input actions from the decision options. Use `mode="auto"` to make one routing decision among `act`, `show`, `answer` and `ask` before localdive follows that route.

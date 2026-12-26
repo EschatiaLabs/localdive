@@ -1,4 +1,5 @@
 import math
+import subprocess
 
 import pytest
 from PySide6.QtGui import QColor
@@ -62,6 +63,68 @@ def test_motion_uses_the_brief_duration_and_respects_reduction() -> None:
     theme.set_reduced_motion(True)
     assert theme.motion_duration() == 0
     theme.set_reduced_motion(None)
+
+
+@pytest.mark.parametrize(
+    ("returncode", "stdout", "reduced"),
+    [
+        (0, "false\n", True),
+        (0, "true\n", False),
+        (0, "", False),
+        # A missing schema or key makes gsettings exit with 1.
+        (1, "", False),
+        (1, "false\n", False),
+    ],
+)
+def test_linux_follows_the_gnome_animation_setting(
+    monkeypatch: pytest.MonkeyPatch, returncode: int, stdout: str, reduced: bool
+) -> None:
+    calls = []
+
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append((command, kwargs))
+        return subprocess.CompletedProcess(command, returncode, stdout, "")
+
+    monkeypatch.setattr(theme.sys, "platform", "linux")
+    monkeypatch.setattr(theme.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(theme.subprocess, "run", run)
+
+    assert theme._os_prefers_reduced_motion() is reduced
+    [(command, kwargs)] = calls
+    assert command == [
+        "/usr/bin/gsettings",
+        "get",
+        "org.gnome.desktop.interface",
+        "enable-animations",
+    ]
+    assert 0 < kwargs["timeout"] <= 2
+
+
+def test_linux_without_gsettings_keeps_motion(monkeypatch: pytest.MonkeyPatch) -> None:
+    def run(*args: object, **kwargs: object) -> None:
+        pytest.fail("gsettings is not installed, so nothing should run")
+
+    monkeypatch.setattr(theme.sys, "platform", "linux")
+    monkeypatch.setattr(theme.shutil, "which", lambda name: None)
+    monkeypatch.setattr(theme.subprocess, "run", run)
+
+    assert theme._os_prefers_reduced_motion() is False
+
+
+@pytest.mark.parametrize(
+    "error", [subprocess.TimeoutExpired("gsettings", 1), OSError("cannot execute")]
+)
+def test_linux_keeps_motion_when_gsettings_fails(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    def run(*args: object, **kwargs: object) -> None:
+        raise error
+
+    monkeypatch.setattr(theme.sys, "platform", "linux")
+    monkeypatch.setattr(theme.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(theme.subprocess, "run", run)
+
+    assert theme._os_prefers_reduced_motion() is False
 
 
 def test_geometry_tokens_match_the_overlay_brief() -> None:

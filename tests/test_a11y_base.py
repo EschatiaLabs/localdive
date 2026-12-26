@@ -33,6 +33,7 @@ def test_role_tables_normalize_backend_names() -> None:
     assert normalize_role(50004, UIA_ROLES) == "textbox"
     assert normalize_role("ControlType.Hyperlink", UIA_ROLES) == "link"
     assert normalize_role("AXButton", AX_ROLES, "AXSwitch") == "switch"
+    assert normalize_role("AXRadioButton", AX_ROLES, "AXTabButton") == "tab"
     assert normalize_role("unknown", ATSPI_ROLES) == "other"
     assert normalize_role("label", ATSPI_ROLES) == "text"
     assert normalize_role("toggle button", ATSPI_ROLES) == "button"
