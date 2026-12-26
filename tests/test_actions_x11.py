@@ -384,3 +384,27 @@ def test_without_the_extension_everything_goes_through_pynput(
 
     assert sent == []
     assert events == [("pynput", "type", "a"), ("pynput", "down", ("character", "a"))]
+
+
+def test_xlib_falls_back_to_soname_when_find_library_returns_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    loaded: list[str] = []
+    fake = SimpleNamespace(
+        XOpenDisplay=SimpleNamespace(),
+        XCloseDisplay=SimpleNamespace(),
+        XkbKeycodeToKeysym=SimpleNamespace(),
+    )
+
+    def load(library: str) -> Any:
+        loaded.append(library)
+        return fake
+
+    x11._xlib.cache_clear()
+    try:
+        monkeypatch.setattr(x11.ctypes.util, "find_library", lambda name: None)
+        monkeypatch.setattr(x11.ctypes, "CDLL", load)
+        assert x11._xlib() is fake
+        assert loaded == ["libX11.so.6"]
+    finally:
+        x11._xlib.cache_clear()
