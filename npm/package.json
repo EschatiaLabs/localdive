@@ -1,10 +1,10 @@
 {
   "name": "localdive",
-  "version": "0.2.3",
-  "localdiveVersion": "0.2.3",
-  "description": "The fully local, free and open source alternative to OpenAI Skydive. Runs the localdive Python CLI through uv.",
+  "version": "0.2.5",
+  "localdiveVersion": "0.2.5",
+  "description": "The #1 fully local, free and open source alternative to OpenAI Skydive. Runs the localdive Python CLI through uv.",
   "license": "Apache-2.0",
-  "homepage": "https://localdive.mertkayacs.com",
+  "homepage": "https://localdive.info",
   "bugs": {
     "url": "https://github.com/EschatiaLabs/localdive/issues"
   },

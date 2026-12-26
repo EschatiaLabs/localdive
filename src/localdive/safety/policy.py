@@ -7,6 +7,7 @@ What counts is the control that gets pressed, not the title of the window or the
 import re
 from dataclasses import dataclass
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from localdive.agent.targets import fold
 from localdive.perception.windows import Window
@@ -19,6 +20,7 @@ _PAY = "This can cost money."
 _INSTALL = "This installs or removes software."
 _QUIT = "This can close programs with unsaved work."
 _UNSAVED = "This can close work that is not saved."
+_UNIDENTIFIED = "This clicks a place localdive could not identify."
 
 # What a button says that does it. Latin words stand without accents and match as whole words.
 # English, German, Spanish, French, Italian, Portuguese, Turkish, Swahili, then other scripts.
@@ -125,11 +127,22 @@ _RISKS = [
     for reason, words in _VERBS.items()
     for latin in [re.sub(r"\s*\n\s*", "", words)]
 ]
+#: Money and credentials ask for a yes even when risky actions are allowed: a mistaken
+#: payment or a leaked password costs more than any later undo.
+_ALWAYS = frozenset(
+    {
+        _PAY,
+        "This types into a field for a password or a payment.",
+        "The text contains the number of a payment card.",
+    }
+)
 #: Pressing one of these chooses something. Only buttons, links and menus do what they say.
 _CHOICES = {
     "checkbox", "radio", "switch", "tab", "textbox", "combobox", "slider", "listitem", "treeitem"
 }  # fmt: skip
 _LINK_WORDS = 4  # a longer link is a headline, "How to delete your account"
+#: A coordinate pair like "200,150" is where a click was aimed at, not a control localdive found.
+_COORD = re.compile(r"-?\d+(?:[.,]\d+)?, ?-?\d+(?:[.,]\d+)?$")
 
 _SECRET = re.compile(
     r"(?<!\w)(?:pass ?(?:word|code|phrase)|pin(?: code)?|cvv|cvc|card number|security code"
@@ -138,8 +151,39 @@ _SECRET = re.compile(
     r"|senha|palavra-passe|numero do cartao|sifre|kart numarasi|nenosiri)(?!\w)"
     r"|كلمة المرور|पासवर्ड|পাসওয়ার্ড|パスワード|暗証番号|비밀번호|암호|密码|密碼"
 )
-_COMMANDS = re.compile(r"(?:^|\s)(?:sudo|rm\s+-[a-z]*r|mkfs|shutdown|reboot)(?:\s|$)", re.I)
+_COMMANDS = re.compile(
+    r"(?:^|\s)(?:sudo|rm\s+(?:-[a-z]*r|--recursive)|mkfs|shutdown|reboot"
+    r"|rmdir\s+/[a-z]*s|rd\s+/[a-z]*s|del\s+/[a-z]*[fsq]"
+    r"|remove-item\b[^\n\r]*-recurse\b|dd\s+if=\S+"
+    r"|powershell(?:\.exe)?\s+[^\n\r]*-(?:enc(?:odedcommand)?|e|c|command)\b)(?:\s|$)"
+    r"|\|\s*(?:ba|z|da)?sh(?:\s|$)",
+    re.I,
+)
 _PROGRAM = re.compile(r"\.(?:exe|msi|msix|bat|cmd|ps1|deb|rpm|run|appimage|dmg|pkg|sh)$", re.I)
+_LOCAL_EXEC = re.compile(
+    r"\.(?:vbs|vbe|js|jse|wsf|wsh|hta|scr|pif|reg|msc|cpl|lnk|inf|jar"
+    r"|command|workflow|scpt|applescript|desktop)$",
+    re.I,
+)
+_JS_APP_NAMES = re.compile(
+    r"^(?:node|next|nuxt|vue|react|three|express|nest|electron|alpine|htmx)\.js$",
+    re.I,
+)
+_URI_SCHEME = re.compile(r"^([a-z][a-z0-9+.-]+):", re.I)
+_DANGEROUS_SCHEMES = frozenset(
+    {
+        "file",
+        "javascript",
+        "vbscript",
+        "data",
+        "ms-appinstaller",
+        "ms-msdt",
+        "search-ms",
+        "shell",
+        "hcp",
+        "mhtml",
+    }
+)
 
 _TERMINALS = re.compile(
     r"(?<!\w)(?:(?:[\w-]*[\s.-])?terminal|iterm2?|konsole|xterm|uxterm|urxvt|alacritty|kitty|wezterm"
@@ -156,22 +200,114 @@ _SYSTEM_APPS = re.compile(
     r"|.*polkit.*|.*policykit.*|lxpolkit|pinentry.*|gcr-prompter|gksu.*|kdesu.*|.*askpass)$"
 )
 _SYSTEM_TITLES = re.compile(
-    r"^(?:user account control|benutzerkontensteuerung|kullanici hesabi denetimi|windows security"
-    r"|windows-sicherheit|windows guvenligi|authenticat(?:e|ion required)|authentifizierung.*"
-    r"|kimlik dogrulama.*|.* (?:setup|installer|setup wizard|installationsassistent|kurulumu))$"
+    # User Account Control and Windows Security. The incoming title is folded.
+    r"^(?:user account control|benutzerkontensteuerung|control de cuentas de usuario"
+    r"|controle de compte d['’]utilisateur|controllo dell['’]account utente"
+    r"|controle de conta de usuario|kullanici hesabi denetimi|udhibiti wa akaunti ya mtumiaji"
+    r"|التحكم في حساب المستخدم|उपयोगकर्ता खाता नियंत्रण|ব্যবহারকারীর অ্যাকাউন্ট নিয়ন্ত্রণ"
+    r"|ユーザー アカウント制御|사용자 계정 컨트롤|用户帐户控制"
+    r"|windows security|windows-sicherheit|seguridad de windows|securite windows"
+    r"|sicurezza di windows|seguranca do windows|windows guvenligi|usalama wa windows"
+    r"|أمن windows|أمان windows|windows सुरक्षा|windows নিরাপত্তা"
+    r"|windows セキュリティ|windows 보안|windows 安全中心"
+    # GNOME Shell and KDE's polkit agent sometimes translate the same prompt differently.
+    r"|authenticat(?:e|ion required)|authentifizierung.*|anmeldung erforderlich"
+    r"|se necesita autenticacion|authentification (?:necessaire|requise)"
+    r"|richiesta autenticazione|autenticazione richiesta|autenticacao necessaria"
+    r"|kimlik dogrulama.*|uthibitishaji unahitajika|الاستيثاق مطلوب"
+    r"|सत्यापन आवश्यक|प्रमाणित करना|প্রমাণীকরণ আবশ্যক"
+    r"|認証が必要です|인증이 필요합니다|인증 필요함|需要认证|需要进行身份验证"
+    r"|.* (?:setup|installer|setup wizard|installationsassistent|kurulumu))$"
+)
+# Product names can also be browser tabs or documents. Check the app when available.
+_INSTALLER_APPS = re.compile(r"(?:setup|install(?:er)?)(?![a-z])")
+_INSTALLER_TITLES = re.compile(
+    r"^(?:(?:installation de|instalacion de|installazione di|instalacao do|usanidi wa|تثبيت) .+"
+    r"|(?:setup|installation|instalar|설치) - .+|.+ - (?:instalador|kurulum yardimcisi)"
+    r"|.+-installation|.+ (?:সেটআপ|の?セットアップ|설치|安装))$"
 )
 
-_KEY_ALIASES = {"control": "ctrl", "command": "cmd", "option": "alt"}
+_PLUS = re.compile(r"(?<=[^\s+])\s*\+\s*")
+_DASH_OR_SPACE = re.compile(r"(?<=[^\s-])\s*[\s-]\s*")
+_KEY_ALIASES = {
+    spelling: name
+    for name, spellings in {
+        "ctrl": "control ctl ctrll leftctrl lctrl ctrlleft leftcontrol controlleft ctrlr rightctrl "
+        "rctrl ctrlright rightcontrol controlright ⌃",
+        "alt": "option opt altl leftalt lalt altleft altr rightalt ralt altright ⌥",
+        "alt_gr": "altgr altgraph",
+        "shift": "shiftl leftshift lshift shiftleft shiftr rightshift rshift shiftright ⇧",
+        "cmd": "command cmdl leftcmd cmdr rightcmd leftcommand rightcommand ⌘",
+        "win": "windows super meta winkey windowskey superl superr leftwin rightwin lwin rwin "
+        "metaleft metaright start ⊞",
+        "enter": "return ret kpenter numpadenter ↵ ⏎",
+        "space": "spacebar spacekey",
+        "delete": "del forwarddelete ⌦",
+    }.items()
+    for spelling in spellings.split()
+}
 _CLOSING = (
-    {"alt", "f4"}, {"cmd", "q"}, {"command", "q"}, {"mod", "q"}, {"ctrl", "q"},
-    {"cmd", "w"}, {"command", "w"}, {"mod", "w"}, {"ctrl", "w"},
+    {"alt", "f4"}, {"alt_gr", "f4"}, {"ctrl", "f4"},
+    {"cmd", "q"}, {"mod", "q"}, {"ctrl", "q"}, {"win", "q"},
+    {"cmd", "w"}, {"mod", "w"}, {"ctrl", "w"}, {"win", "w"},
+    {"cmd", "shift", "w"}, {"mod", "shift", "w"}, {"ctrl", "shift", "w"}, {"win", "shift", "w"},
 )  # fmt: skip
 _ENTER = {"enter", "return"}
+_LAUNCHERS = (  # fmt: skip
+    ({"win", "r"}, "This opens the run dialog, where typed text can start a program."),
+    ({"cmd", "r"}, "This opens the run dialog, where typed text can start a program."),
+    ({"win", "x"}, "This opens a system menu with administrative options."),
+)
+
+
+def _collapse_key(part: str) -> str:
+    lowered = part.lower()
+    return re.sub(r"(?<=\w)[\s_-]+(?=\w)|_", "", lowered) if len(part) > 1 else lowered
+
+
+def _canonical_key(part: str) -> str:
+    collapsed = _collapse_key(part)
+    return _KEY_ALIASES.get(collapsed, collapsed)
+
+
+def _normalize_keys(raw_keys: Any) -> set[str]:
+    """Normalize key names and compound shortcuts to match PynputActuator._names()."""
+    if not isinstance(raw_keys, (list, tuple, set)):
+        return set()
+    normalized: set[str] = set()
+    for raw in raw_keys:
+        spelled = str(raw).strip()
+        if not spelled:
+            continue
+        parts = [spelled] if len(spelled) == 1 else _PLUS.split(spelled)
+        for part in parts:
+            part = part.strip()
+            if not part:
+                continue
+            collapsed = _collapse_key(part)
+            if collapsed in _KEY_ALIASES:
+                normalized.add(_KEY_ALIASES[collapsed])
+            elif len(part) > 1 and _DASH_OR_SPACE.search(part):
+                for token in _DASH_OR_SPACE.split(part):
+                    if token.strip():
+                        normalized.add(_canonical_key(token.strip()))
+            else:
+                normalized.add(collapsed)
+    return normalized
+
+
+def _truthy(value: object) -> bool:
+    if isinstance(value, str):
+        return value.strip().lower() in {"1", "true", "yes", "on"}
+    return bool(value)
 
 
 @dataclass(frozen=True)
 class PolicyDecision:
-    """forbidden means that only the user may do it, also when risky actions are allowed."""
+    """forbidden means that only the user may do it, also when risky actions are allowed.
+
+    confirmation_required stays set for money and credentials even under yolo.
+    """
 
     risky: bool
     confirmation_required: bool
@@ -179,9 +315,13 @@ class PolicyDecision:
     forbidden: bool = False
 
 
-def press_risk(name: str, role: str = "") -> str:
+def press_risk(name: str, role: str = "", *, closes_window: bool = False) -> str:
     """What pressing a control with this name can do, or nothing when it is harmless."""
+    if closes_window:
+        return _UNSAVED
     plain = " ".join(fold(name).split())
+    if _COORD.match(plain):
+        return _UNIDENTIFIED
     if role in _CHOICES or (role == "link" and len(plain.split()) > _LINK_WORDS):
         return ""
     return next((reason for reason, verbs in _RISKS if verbs.search(plain)), "")
@@ -190,9 +330,12 @@ def press_risk(name: str, role: str = "") -> str:
 def is_system_dialog(window: Window | None) -> bool:
     if window is None:
         return False
+    app = fold(window.app).strip()
+    title = fold(window.title).strip()
     return bool(
-        _SYSTEM_APPS.match(fold(window.app).strip())
-        or _SYSTEM_TITLES.match(fold(window.title).strip())
+        _SYSTEM_APPS.match(app)
+        or _SYSTEM_TITLES.match(title)
+        or ((not app or _INSTALLER_APPS.search(app)) and _INSTALLER_TITLES.match(title))
     )
 
 
@@ -210,6 +353,7 @@ class SafetyPolicy:
         text: str = "",
         keys: tuple[str, ...] = (),
         window: Window | None = None,
+        closes_window: bool = False,
     ) -> PolicyDecision:
         """Judge what is about to happen.
 
@@ -219,19 +363,34 @@ class SafetyPolicy:
         if deed != "open" and is_system_dialog(window):
             reason = "Only you may answer a system window that asks for a permission or a password."
             return PolicyDecision(True, True, reason, forbidden=True)
-        raw_keys = keys if isinstance(keys, (list, tuple, set)) else ()
-        normalized_keys = {
-            _KEY_ALIASES.get(normalized, normalized)
-            for key in raw_keys
-            if (normalized := str(key).strip().lower())
-        }
-        reason = getattr(self, f"_{deed}")(name, role, text, normalized_keys, window)
-        return PolicyDecision(bool(reason), bool(reason) and not self.yolo, reason)
+        normalized_keys = _normalize_keys(keys)
+        reason = getattr(self, f"_{deed}")(
+            name, role, text, normalized_keys, window, closes_window
+        )
+        return PolicyDecision(
+            bool(reason), (bool(reason) and not self.yolo) or reason in _ALWAYS, reason
+        )
 
-    def _press(self, name: str, role: str, *_: Any) -> str:
-        return press_risk(name, role)
+    def _press(
+        self,
+        name: str,
+        role: str,
+        _text: str,
+        _keys: set[str],
+        _window: Window | None,
+        closes_window: bool = False,
+    ) -> str:
+        return press_risk(name, role, closes_window=closes_window)
 
-    def _type(self, name: str, role: str, text: str, _: set[str], window: Window | None) -> str:
+    def _type(
+        self,
+        name: str,
+        role: str,
+        text: str,
+        _: set[str],
+        window: Window | None,
+        _closes_window: bool = False,
+    ) -> str:
         if _SECRET.search(fold(name)):
             return "This types into a field for a password or a payment."
         if _valid_card_number(text):
@@ -240,29 +399,68 @@ class SafetyPolicy:
             return "The text is a command that changes the whole system."
         if _in(_TERMINALS, window) or _TERMINALS.search(fold(name)):
             return "This types into a terminal, where text can run as a command."
-        if "\n" in text and _in(_MESSENGERS, window):
+        if ("\n" in text or "\r" in text) and _in(_MESSENGERS, window):
             return _SEND
         return ""
 
-    def _keys(self, name: str, role: str, text: str, keys: set[str], window: Window | None) -> str:
+    def _keys(
+        self,
+        name: str,
+        role: str,
+        text: str,
+        keys: set[str],
+        window: Window | None,
+        closes_window: bool = False,
+    ) -> str:
+        for known, reason in _LAUNCHERS:
+            if keys == known:
+                return reason
         if keys in _CLOSING:
             return _UNSAVED
         if _in(_TERMINALS, window):
             return "Keys in a terminal can run a command."
         if keys & _ENTER and _in(_MESSENGERS, window) and "search" not in fold(name):
             return _SEND
+        if (
+            keys & _ENTER
+            and role in {"listitem", "treeitem"}
+            and (_PROGRAM.search(name) or _LOCAL_EXEC.search(name))
+        ):
+            return "This runs the selected file."
         if keys <= _ENTER | {"space"}:
-            return press_risk(name, role)
+            return press_risk(name, role, closes_window=closes_window)
         if "delete" in keys and role in {"listitem", "treeitem"}:
             return _DELETE
         return ""
 
     def _open(self, name: str, *_: Any) -> str:
-        if _PROGRAM.search(name.strip()):
+        cleaned = name.strip().strip("\"'")
+        if cleaned.startswith(("\\\\", "//")):
+            return "This opens a network share or remote path."
+        if scheme_match := _URI_SCHEME.match(cleaned):
+            scheme = scheme_match.group(1).lower()
+            if scheme in _DANGEROUS_SCHEMES:
+                return "This opens an external URI handler or local file URL."
+            if _PROGRAM.search(cleaned) or (
+                scheme in {"http", "https"} and _PROGRAM.search(urlsplit(cleaned).path)
+            ):
+                return "This starts a program or an installer from a file."
+            return press_risk(name)
+        if _PROGRAM.search(cleaned) or (
+            _LOCAL_EXEC.search(cleaned) and not _JS_APP_NAMES.fullmatch(cleaned)
+        ):
             return "This starts a program or an installer from a file."
         return press_risk(name)
 
-    def _close(self, name: str, role: str, text: str, _: set[str], window: Window | None) -> str:
+    def _close(
+        self,
+        name: str,
+        role: str,
+        text: str,
+        _: set[str],
+        window: Window | None,
+        _closes_window: bool = False,
+    ) -> str:
         title = window.title if window else ""
         unsaved = re.match(r"[*•●]", title) or re.search(
             r"(?:\*|\((?:unsaved|modified)\)| [-–] (?:edited|bearbeitet))$", title, re.I
@@ -270,22 +468,38 @@ class SafetyPolicy:
         return _UNSAVED if unsaved else ""
 
     def evaluate(
-        self, action: str, arguments: dict[str, Any], window_title: str = ""
+        self,
+        action: str,
+        arguments: dict[str, Any],
+        window_title: str = "",
+        *,
+        window_app: str = "",
+        closes_window: bool = False,
     ) -> PolicyDecision:
         """Judge a tool call of a model that names what it wants to use."""
         target = str(arguments.get("target") or arguments.get("what") or "")
+        x, y = arguments.get("x"), arguments.get("y")
+        if not target and action == "click" and x is not None and y is not None:
+            target = f"{x},{y}"
         deed: dict[str, Deed] = {
             "click": "press", "type_text": "type", "press_keys": "keys", "open": "open"
         }  # fmt: skip
         if action not in deed:
             return PolicyDecision(False, False)
-        return self.judge(
+        window = Window(0, title=window_title, app=window_app)
+        decision = self.judge(
             deed[action],
             name=target,
             text=str(arguments.get("text") or ""),
             keys=arguments.get("keys"),
-            window=Window(0, title=window_title),
+            window=window,
+            closes_window=closes_window,
         )
+        if action == "type_text" and _truthy(arguments.get("enter")) and not decision.risky:
+            enter_decision = self.judge("keys", name=target, keys=("enter",), window=window)
+            if enter_decision.risky:
+                return enter_decision
+        return decision
 
 
 def _in(apps: re.Pattern[str], window: Window | None) -> bool:

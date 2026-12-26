@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import functools
+import shutil
+import subprocess
 import sys
 from enum import Enum
 
@@ -189,7 +191,27 @@ def _os_prefers_reduced_motion() -> bool:
             return not enabled.value
         except Exception:
             return False
+    if sys.platform.startswith("linux"):
+        return _gnome_animations_disabled()
     return False
+
+
+def _gnome_animations_disabled() -> bool:
+    gsettings = shutil.which("gsettings")
+    if gsettings is None:
+        return False
+    try:
+        # The overlay waits for this answer, so a stuck settings service must not hold it up.
+        result = subprocess.run(
+            [gsettings, "get", "org.gnome.desktop.interface", "enable-animations"],
+            capture_output=True,
+            text=True,
+            timeout=1,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0 and result.stdout.strip() == "false"
 
 
 def draw_shadow(painter: QPainter, body: QRect, radius: int, color: QColor) -> None:

@@ -202,6 +202,8 @@ def test_decider_catalog_lookup_and_raw_tag() -> None:
         "qwen3.5-0.8b",
         "qwen3.5-2b",
         "qwen3.5-4b",
+        "gemma4-e4b",
+        "qwen3.5-9b",
     }
     assert resolve_decider({"decider": "deem-4b"}) == {
         "runtime": "ollama",
@@ -272,6 +274,96 @@ def test_voice_doctor_marks_default_microphone(monkeypatch: pytest.MonkeyPatch) 
     latency_check = next(check for check in configured_checks if check.name == "Audio latency")
     assert measured == ["USB Mic"]
     assert "USB Mic" in latency_check.detail
+
+
+@pytest.mark.parametrize(
+    ("device", "status"),
+    [
+        (None, "ok"),
+        (1, "ok"),
+        ("Speakers", "ok"),
+        ("Speakers, WASAPI", "ok"),
+        ("speak", "ok"),
+        ("Microphone", "fix"),
+        (9, "fix"),
+        ("missing", "fix"),
+    ],
+)
+def test_voice_doctor_lists_speakers_and_checks_the_output_device(
+    monkeypatch: pytest.MonkeyPatch, device: int | str | None, status: str
+) -> None:
+    from localdive.voice import audio
+
+    monkeypatch.setattr(cli.importlib.util, "find_spec", lambda name: object())
+    monkeypatch.setattr(
+        audio,
+        "list_devices",
+        lambda: [
+            audio.Device(0, "Microphone", 1, 0, 48_000, "WASAPI", True),
+            audio.Device(1, "Speakers", 0, 2, 48_000, "WASAPI"),
+            audio.Device(2, "Headphones", 0, 2, 48_000, "DirectSound"),
+        ],
+    )
+    monkeypatch.setattr(audio, "measure_latency", lambda device: 4.0)
+
+    speaker = next(
+        check
+        for check in cli._voice_checks({"reply": {"output_device": device}})
+        if check.name == "Speaker"
+    )
+
+    assert speaker.status == status
+    assert speaker.detail == "Speakers (WASAPI), Headphones (DirectSound)"
+    assert ("reply.output_device" in speaker.fix) == (status == "fix")
+
+
+def test_voice_doctor_reports_no_speakers(monkeypatch: pytest.MonkeyPatch) -> None:
+    from localdive.voice import audio
+
+    monkeypatch.setattr(cli.importlib.util, "find_spec", lambda name: object())
+    monkeypatch.setattr(audio, "list_devices", lambda: [])
+
+    speaker = next(check for check in cli._voice_checks({}) if check.name == "Speaker")
+
+    assert speaker.status == "fix"
+    assert speaker.detail == "No speaker found"
+    assert "reply.output_device" in speaker.fix
+
+
+@pytest.mark.parametrize("sample", [0.0, 1e-12, -1e-12])
+def test_voice_doctor_detects_a_silent_capture(
+    monkeypatch: pytest.MonkeyPatch, sample: float
+) -> None:
+    import numpy as np
+
+    from localdive.voice import audio
+
+    samples = np.zeros((800, 1), dtype="float32")
+    samples[-1, 0] = sample
+    monkeypatch.setattr(cli.importlib.util, "find_spec", lambda name: object())
+    monkeypatch.setattr(
+        audio,
+        "list_devices",
+        lambda: [audio.Device(0, "Mic", 1, 0, 48_000, "Fake Audio", True)],
+    )
+    monkeypatch.setattr(audio, "resolve_device", lambda device, **kwargs: device)
+    monkeypatch.setattr(
+        audio,
+        "_portaudio",
+        lambda: SimpleNamespace(rec=lambda *args, **kwargs: samples, wait=lambda: None),
+    )
+
+    checks = list(cli._voice_checks({}))
+
+    capture = next(check for check in checks if check.name == "Audio latency")
+    assert capture.status == ("fix" if sample == 0 else "ok")
+    if sample == 0:
+        assert "silence" in capture.detail
+        assert "unmute" in capture.fix.lower()
+        assert "microphone" in capture.fix.lower()
+        assert "permission" in capture.fix.lower()
+    else:
+        assert capture.fix == ""
 
 
 def test_missing_optional_extras_link_the_source_install(
@@ -365,10 +457,115 @@ def test_run_command_uses_auto_mode_and_help_lists_new_options(
     assert captured["mode"] == "auto"
     assert captured["max_steps"] == 25
     assert captured["config"]["decider"] == "custom:7b"
+    assert "--max-steps" in do_help_text
+    assert "--max-steps" in run_help_text
     assert "--planner" in do_help_text
     assert "--decider" in do_help_text
     assert "--decider" in run_help_text
     assert "Route a request" in run_help_text
+
+
+@pytest.mark.parametrize("command", ["do", "run"])
+@pytest.mark.parametrize("limit", [None, 1, 3, 200])
+def test_task_step_limit(command: str, limit: int | None, monkeypatch: pytest.MonkeyPatch) -> None:
+    runtime = SimpleNamespace(bus=EventBus(), overlay=None)
+    limits: list[int] = []
+
+    def run_task(goal: str, mode: str, max_steps: int) -> dict[str, Any]:
+        limits.append(max_steps)
+        return {"ok": True, "summary": "Finished"}
+
+    monkeypatch.setattr(cli, "load_config", lambda: {"max_steps": 17})
+    monkeypatch.setattr(api, "configure", lambda config: None)
+    monkeypatch.setattr(api, "_get_runtime", lambda: runtime)
+    monkeypatch.setattr(cli, "_attach_temporary_overlay", lambda current: None)
+    monkeypatch.setattr(api, "run_task", run_task)
+    args = [command, "Click Save"]
+    if limit is not None:
+        args.extend(["--max-steps", str(limit)])
+
+    result = CliRunner().invoke(cli.app, args)
+
+    assert result.exit_code == 0
+    assert limits == [17 if limit is None else limit]
+
+
+@pytest.mark.parametrize("command", ["do", "run"])
+@pytest.mark.parametrize("limit", ["0", "201"])
+def test_task_rejects_out_of_range_step_limit(
+    command: str, limit: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(api, "configure", lambda config: pytest.fail("unexpected task"))
+    result = CliRunner().invoke(cli.app, [command, "Click Save", "--max-steps", limit])
+
+    assert result.exit_code == 2
+    assert "--max-steps" in unstyle(result.output)
+
+
+@pytest.mark.parametrize("command", ["do", "run"])
+def test_task_app_scope(command: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    runtime = SimpleNamespace(bus=EventBus(), overlay=None)
+    apps: list[str | None] = []
+
+    def run_task(goal: str, mode: str, max_steps: int, app: str | None = None) -> dict[str, Any]:
+        apps.append(app)
+        return {"ok": True, "summary": "Finished"}
+
+    monkeypatch.setattr(cli, "load_config", lambda: {})
+    monkeypatch.setattr(api, "configure", lambda config: None)
+    monkeypatch.setattr(api, "_get_runtime", lambda: runtime)
+    monkeypatch.setattr(cli, "_attach_temporary_overlay", lambda current: None)
+    monkeypatch.setattr(api, "run_task", run_task)
+
+    plain = CliRunner().invoke(cli.app, [command, "Click Save"])
+    scoped = CliRunner().invoke(cli.app, [command, "Click Save", "--app", " TextEdit "])
+    empty = CliRunner().invoke(cli.app, [command, "Click Save", "--app", " "])
+    help_text = unstyle(CliRunner().invoke(cli.app, [command, "--help"]).output)
+
+    assert (plain.exit_code, scoped.exit_code) == (0, 0)
+    assert apps == [None, "TextEdit"]
+    assert empty.exit_code == 2 and "--app" in unstyle(empty.output)
+    assert "--app" in help_text
+
+
+@pytest.mark.parametrize("command", ["do", "run"])
+@pytest.mark.parametrize("seconds", [None, "0", "90", "2.5"])
+def test_task_time_limit(
+    command: str, seconds: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime = SimpleNamespace(bus=EventBus(), overlay=None)
+    calls: list[dict[str, Any]] = []
+
+    def run_task(goal: str, mode: str, max_steps: int, **options: Any) -> dict[str, Any]:
+        calls.append(options)
+        return {"ok": True, "summary": "Finished"}
+
+    monkeypatch.setattr(cli, "load_config", lambda: {"max_seconds": 600})
+    monkeypatch.setattr(api, "configure", lambda config: None)
+    monkeypatch.setattr(api, "_get_runtime", lambda: runtime)
+    monkeypatch.setattr(cli, "_attach_temporary_overlay", lambda current: None)
+    monkeypatch.setattr(api, "run_task", run_task)
+    args = [command, "Click Save"]
+    if seconds is not None:
+        args.extend(["--max-seconds", seconds])
+
+    result = CliRunner().invoke(cli.app, args)
+
+    assert result.exit_code == 0
+    # Without the option, run_task gets no max_seconds and uses the configured one.
+    assert calls == [{} if seconds is None else {"max_seconds": float(seconds)}]
+
+
+@pytest.mark.parametrize("command", ["do", "run"])
+def test_task_rejects_negative_time_limit(command: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(api, "configure", lambda config: pytest.fail("unexpected task"))
+    result = CliRunner().invoke(cli.app, [command, "Click Save", "--max-seconds", "-1"])
+    help_text = unstyle(CliRunner().invoke(cli.app, [command, "--help"]).output)
+
+    assert result.exit_code == 2
+    assert "--max-seconds" in unstyle(result.output)
+    assert "--max-seconds" in help_text
+    assert "removes the" in help_text
 
 
 def test_no_command_runs_up(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -908,6 +1105,42 @@ def test_up_qt_platform_failure_exits_cleanly(monkeypatch: pytest.MonkeyPatch) -
     assert "Traceback" not in result.output
 
 
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["config", "show"],
+        ["do", "x", "--dry-run"],
+        ["run", "x", "--dry-run"],
+        ["point", "x", "--dry-run"],
+        ["models", "pull", "voice"],
+        ["benchmark", "duplex", "--real"],
+        ["up"],
+    ],
+)
+@pytest.mark.parametrize(
+    ("contents", "reason"),
+    [("max_steps = ", "Invalid value"), ('profile = "missing"', "Unknown profile missing")],
+)
+def test_unreadable_config_reports_path_and_fix(
+    args: list[str], contents: str, reason: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli, "_autostart_manager", lambda: pytest.fail("touched autostart"))
+    monkeypatch.setattr(
+        "localdive.benchmark.live.live_run", lambda *a, **kw: pytest.fail("ran live benchmark")
+    )
+    path = config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(contents, encoding="utf-8")
+
+    result = CliRunner().invoke(cli.app, args)
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert f"{path} cannot be read: {reason}" in result.stderr
+    assert "Correct the file, or run 'localdive setup --yes' to write a new one." in result.stderr
+    assert "Traceback" not in result.output
+
+
 def test_config_path_show_and_version(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(cli, "config_path", lambda: tmp_path / "settings.toml")
     monkeypatch.setattr(cli, "load_config", lambda: profile_config("tiny"))
@@ -1171,6 +1404,14 @@ class FakeScreen:
         return Shot(Image.new("RGB", (4, 2), "white"), 1, (0, 0), 1.0)
 
 
+class FakeActuator:
+    """Without it the runtime makes the real mouse, and the test clicks on the desktop."""
+
+    def move(self, x: int, y: int, glide: float = 0.0) -> None: ...
+
+    def click(self, x: int, y: int, button: str = "left", double: bool = False) -> None: ...
+
+
 class FakeGrounder:
     def locate(self, shot: Shot, target: str, window: Window | None = None) -> Point:
         return Point(25, 50)
@@ -1199,6 +1440,7 @@ def test_every_way_to_run_a_request_is_logged_once(
     runtime = api.Runtime(
         profile_config("tiny"),
         screen=FakeScreen(),
+        actuator=FakeActuator(),
         grounder=FakeGrounder(),
         elements=FakeElements(),
         windows=NoWindows("no desktop in tests"),
@@ -1290,6 +1532,7 @@ def test_up_does_not_blame_qt_for_a_voice_problem(monkeypatch: pytest.MonkeyPatc
     assert result.exit_code == 1
     assert "voice models are missing: vad-silero" in result.output
     assert "Qt" not in result.output
+
 def test_config_path_is_absolute_and_does_not_create_files(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
@@ -1304,3 +1547,75 @@ def test_config_path_is_absolute_and_does_not_create_files(
     assert printed == config_path()
     assert printed.is_relative_to(tmp_path)
     assert not printed.exists()
+
+
+def _fake_nvidia_smi(
+    monkeypatch: pytest.MonkeyPatch,
+    stdout: str = "",
+    error: Exception | None = None,
+    returncode: int = 0,
+) -> None:
+    monkeypatch.setattr(cli.shutil, "which", lambda name: f"/usr/bin/{name}")
+
+    def run(*args: Any, **kwargs: Any) -> SimpleNamespace:
+        if error is not None:
+            raise error
+        return SimpleNamespace(stdout=stdout, returncode=returncode)
+
+    monkeypatch.setattr(cli.subprocess, "run", run)
+
+
+@pytest.mark.parametrize(
+    ("stdout", "expected"),
+    [
+        ("24576\n8192\n", 24.0),
+        ("24576\n[N/A]\n", 24.0),
+        ("[N/A]\n8192\n", 8.0),
+        ("[N/A]\n[N/A]\n", 0.0),
+        ("", 0.0),
+        ("nan\n8192\n", 8.0),
+        ("8192\nnan\n", 8.0),
+        ("inf\n8192\n", 8.0),
+        ("0\n-1\n8192\n", 8.0),
+        ("nan\n", 0.0),
+    ],
+)
+def test_gpu_memory_skips_cards_without_a_reading(
+    monkeypatch: pytest.MonkeyPatch, stdout: str, expected: float,
+) -> None:
+    _fake_nvidia_smi(monkeypatch, stdout)
+
+    assert cli.gpu_memory_gb() == expected
+
+
+def test_gpu_memory_ignores_output_when_nvidia_smi_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fake_nvidia_smi(monkeypatch, "24576\n", returncode=9)
+
+    assert cli.gpu_memory_gb() == 0.0
+
+
+@pytest.mark.parametrize(
+    "error",
+    [OSError("nvidia-smi failed"), cli.subprocess.TimeoutExpired("nvidia-smi", 2)],
+)
+def test_gpu_memory_is_zero_when_nvidia_smi_fails(
+    monkeypatch: pytest.MonkeyPatch, error: Exception,
+) -> None:
+    _fake_nvidia_smi(monkeypatch, error=error)
+
+    assert cli.gpu_memory_gb() == 0.0
+
+
+@pytest.mark.parametrize(
+    ("model", "adapter"),
+    [
+        ("Qwen/Qwen2.5-VL-7B-Instruct", "qwen2.5-vl"),
+        ("OS-Copilot/OS-Atlas-Base-7B", "os-atlas"),
+        ("OS-Copilot/OS-Atlas-Pro-7B", "generic-json"),
+    ],
+)
+def test_profile_config_picks_adapter_for_single_model_server(model: str, adapter: str) -> None:
+    config = profile_config("balanced", runtime="vllm", models=[model])
+    assert config["eyes"]["adapter"] == adapter

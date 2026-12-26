@@ -1,10 +1,14 @@
+import json
+import os
 import re
 import sys
+from collections.abc import Iterable
 from copy import deepcopy
 from functools import lru_cache
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import tomli_w
 from platformdirs import user_config_dir
@@ -25,12 +29,16 @@ _DEFAULTS: dict[str, Any] = {
     "monitor": 0,
     "max_side": 1280,
     "max_steps": 25,
+    # Seconds a task may run before no further step starts. 0: no time limit.
+    "max_seconds": 0,
     "planner": "decision",
     "act_min_confidence": 0.6,
     "cursor_speed": 0.2,
     # Pause when the user moves the mouse during a task, then resume once still.
     "takeover": True,
     "dry_run": False,
+    # Time every stage of a task and write the spans to the action log.
+    "ledger": True,
     "allow_risky": False,
     # Empty: the language of the system.
     "language": "",
@@ -64,12 +72,98 @@ def _profile_data() -> dict[str, Any]:
 
 def available_profiles() -> dict[str, Any]:
     return {
-        name: deepcopy(profile) for name, profile in _profile_data().items() if name != "deciders"
+        name: deepcopy(profile)
+        for name, profile in _profile_data().items()
+        if name not in {"deciders", "voice"}
     }
 
 
 def available_deciders() -> dict[str, Any]:
     return deepcopy(_profile_data().get("deciders", {}))
+
+
+def available_voice_presets() -> dict[str, Any]:
+    return deepcopy(_profile_data().get("voice", {}))
+
+
+def normalize_language(language: object) -> str:
+    """Normalize a config language tag such as ``de-DE`` or ``tr_TR.UTF-8`` to its base code."""
+    raw = str(language or "").strip()
+    if not raw:
+        return ""
+    cleaned = raw.split(".", 1)[0].split("@", 1)[0].replace("_", "-").casefold()
+    if cleaned in {"auto", "multi", "multilingual"}:
+        return "auto"
+    return cleaned.split("-", 1)[0]
+
+
+def resolve_voice(config: dict[str, Any]) -> dict[str, str]:
+    """Select the sherpa-onnx STT and TTS registry keys for ``language`` and explicit overrides.
+
+    Empty or ``en`` keeps the fast English defaults. Any other language (or ``auto``) switches to
+    multilingual models (light for the ``tiny`` profile and accurate for larger profiles) unless
+    ``listen.model`` or ``reply.model`` overrides a role explicitly.
+    """
+    from localdive.voice import models as voice_models
+
+    language = normalize_language(config.get("language"))
+    listen = config.get("listen") or {}
+    reply = config.get("reply") or {}
+    presets = available_voice_presets()
+    stt_presets = presets.get("stt", {})
+    tts_presets = presets.get("tts", {})
+
+    light_stt = str(
+        stt_presets.get("light", {}).get("model", voice_models.DEFAULT_STT_MULTILINGUAL_LIGHT)
+    )
+    accurate_stt = str(
+        stt_presets.get("accurate", {}).get("model", voice_models.DEFAULT_STT_MULTILINGUAL_ACCURATE)
+    )
+    fallback_stt = str(
+        stt_presets.get("accurate", {}).get(
+            "fallback", voice_models.DEFAULT_STT_MULTILINGUAL_FALLBACK
+        )
+    )
+    multilingual_tts = str(
+        tts_presets.get("multilingual", {}).get("model", voice_models.DEFAULT_TTS_MULTILINGUAL)
+    )
+
+    def _accurate_stt_for(lang: str) -> str:
+        if lang in {"zh", "yue"}:
+            return voice_models.DEFAULT_STT_MULTILINGUAL
+        accurate_langs = set(voice_models.get(accurate_stt).languages.split())
+        if lang in {"", "auto"} or lang in accurate_langs:
+            return accurate_stt
+        return fallback_stt
+
+    explicit_stt = str(listen.get("model") or "").strip()
+    if explicit_stt == "light":
+        stt_key = light_stt
+    elif explicit_stt == "accurate":
+        stt_key = _accurate_stt_for(language)
+    elif explicit_stt:
+        stt_key = explicit_stt
+    elif language in {"", "en"}:
+        stt_key = voice_models.DEFAULT_STT
+    elif str(config.get("profile") or "") == "tiny":
+        stt_key = light_stt
+    else:
+        stt_key = _accurate_stt_for(language)
+
+    explicit_tts = str(reply.get("model") or "").strip()
+    if explicit_tts == "multilingual":
+        tts_key = multilingual_tts
+    elif explicit_tts == "light":
+        tts_key = voice_models.DEFAULT_TTS_LIGHT
+    elif explicit_tts:
+        tts_key = explicit_tts
+    elif language in {"", "en"}:
+        tts_key = voice_models.DEFAULT_TTS
+    else:
+        tts_langs = set(voice_models.get(multilingual_tts).languages.split())
+        tts_key = multilingual_tts if language in tts_langs else voice_models.DEFAULT_TTS
+
+    return {"language": language, "stt": stt_key, "tts": tts_key}
 
 
 def resolve_decider(config: dict[str, Any]) -> dict[str, Any]:
@@ -100,8 +194,93 @@ def resolve_decider(config: dict[str, Any]) -> dict[str, Any]:
 
 
 def _connection(settings: dict[str, Any]) -> dict[str, Any]:
-    keys = ("base_url", "api_key", "prefer_ipv4", "timeout", "load_timeout", "context")
+    keys = (
+        "base_url",
+        "api_key",
+        "api_key_env",
+        "prefer_ipv4",
+        "timeout",
+        "load_timeout",
+        "context",
+    )
     return {key: settings[key] for key in keys if key in settings}
+
+
+def configured_secrets(config: dict[str, Any]) -> list[str]:
+    """Collect literal api_key values and resolved api_key_env values from a configuration."""
+    found: set[str] = set()
+
+    def walk(node: Any) -> None:
+        if not isinstance(node, dict):
+            return
+        for key, value in node.items():
+            if isinstance(value, dict):
+                walk(value)
+            elif key == "api_key" and isinstance(value, str) and value.strip():
+                found.add(value.strip())
+            elif key == "api_key_env" and isinstance(value, str) and value.strip():
+                env_val = os.environ.get(value.strip(), "").strip()
+                if env_val:
+                    found.add(env_val)
+
+    walk(config)
+    return sorted(found, key=len, reverse=True)
+
+
+def _percent_char_regex(ch: str) -> str:
+    """Match the UTF-8 percent-encoded bytes of a single character case-insensitively."""
+    encoded = quote(ch, safe="")
+    parts: list[str] = []
+    for i in range(0, len(encoded), 3):
+        hex_pair = encoded[i + 1 : i + 3]
+        pair = "".join(f"[{c.lower()}{c.upper()}]" if c.isalpha() else c for c in hex_pair)
+        parts.append(f"%{pair}")
+    return "".join(parts)
+
+
+def _secret_pattern(secret: str) -> re.Pattern[str]:
+    """Compile a whole-token pattern matching raw, JSON-escaped and percent-encoded secret forms."""
+    pieces: list[str] = []
+    for ch in secret:
+        alts = [re.escape(ch)]
+        if ch == "/":
+            alts.append(re.escape(r"\/"))
+        json_escaped = json.dumps(ch)[1:-1]
+        if json_escaped != ch and re.escape(json_escaped) not in alts:
+            alts.append(re.escape(json_escaped))
+        if not (ch.isascii() and ch.isalnum()):
+            alts.append(_percent_char_regex(ch))
+            if ch == " ":
+                alts.append(re.escape("+"))
+        pieces.append(alts[0] if len(alts) == 1 else f"(?:{'|'.join(alts)})")
+    left = r"(?<!\w)" if (secret[0].isalnum() or secret[0] == "_") else ""
+    right = r"(?!\w)" if (secret[-1].isalnum() or secret[-1] == "_") else r"(?:(?<=[^\w])|(?!\w))"
+    return re.compile(f"{left}{''.join(pieces)}{right}")
+
+
+def redact_text(text: str, secrets: Iterable[str]) -> str:
+    """Replace whole-token raw, JSON-escaped and percent-encoded secret occurrences with '***'."""
+    ordered = sorted(
+        {secret.strip() for secret in secrets if isinstance(secret, str) and secret.strip()},
+        key=len,
+        reverse=True,
+    )
+    for secret in ordered:
+        text = _secret_pattern(secret).sub("***", text)
+    return text
+
+
+def redact_secrets(config: dict[str, Any]) -> dict[str, Any]:
+    """Return a copy of a configuration with literal API keys masked for display."""
+    redacted: dict[str, Any] = {}
+    for key, value in config.items():
+        if isinstance(value, dict):
+            redacted[key] = redact_secrets(value)
+        elif key == "api_key" and isinstance(value, str) and value.strip():
+            redacted[key] = "***"
+        else:
+            redacted[key] = deepcopy(value)
+    return redacted
 
 
 def resolve_model(config: dict[str, Any], role: str) -> dict[str, Any]:
@@ -180,7 +359,13 @@ def _move(settings: dict[str, Any], runtime: str, models: list[str]) -> None:
 
 def _adapter_of(model: str) -> str:
     stem = model_stem(model)
-    families = {"deixis": "deixis", "holo": "holo", "ui-tars": "uitars"}
+    families = {
+        "deixis": "deixis",
+        "holo": "holo",
+        "ui-tars": "uitars",
+        "qwen2.5-vl": "qwen2.5-vl",
+        "os-atlas-base": "os-atlas",
+    }
     return next((adapter for key, adapter in families.items() if key in stem), "generic-json")
 
 
@@ -240,11 +425,33 @@ def _changes(config: dict[str, Any], defaults: dict[str, Any]) -> dict[str, Any]
     return changed
 
 
+def _scrub_api_keys(node: Any, section: str, removed: list[str]) -> Any:
+    """Drop literal api_key values so a saved file never holds a token."""
+    if not isinstance(node, dict):
+        return node
+    scrubbed: dict[str, Any] = {}
+    for key, value in node.items():
+        if key == "api_key" and isinstance(value, str) and value.strip():
+            removed.append(section)
+        elif isinstance(value, dict):
+            scrubbed[key] = _scrub_api_keys(value, key, removed)
+        else:
+            scrubbed[key] = value
+    return scrubbed
+
+
 def save_config(config: dict[str, Any], path: Path | None = None) -> Path:
     """Save the profile and what differs from it, so new defaults reach the user later."""
     selected = path or config_path()
     profile = str(config.get("profile", _DEFAULTS["profile"]))
     stored = {"profile": profile, **_changes(config, profile_config(profile))}
+    removed: list[str] = []
+    stored = _scrub_api_keys(stored, "", removed)
+    for section in removed:
+        print(
+            f"Note: the literal api_key in [{section}] was not saved. Set api_key_env instead.",
+            file=sys.stderr,
+        )
     selected.parent.mkdir(parents=True, exist_ok=True)
     temporary = selected.with_suffix(".tmp")
     temporary.write_text(tomli_w.dumps(stored), encoding="utf-8")

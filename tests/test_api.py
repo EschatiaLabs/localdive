@@ -11,7 +11,7 @@ from PIL import Image
 from fake_desktop import Clock, Control, Desktop, Pane
 from localdive import api
 from localdive.a11y.types import Snapshot
-from localdive.agent.result import ConfirmationUnavailable
+from localdive.agent.result import AgentResult, ConfirmationUnavailable
 from localdive.decide.types import Decision, FieldResult
 from localdive.grounding.grounder import MAX_SIDE
 from localdive.interfaces import BrainReply, ModelError, Point, Shot
@@ -185,7 +185,15 @@ def test_a_direct_action_without_an_effect_is_no_success(
 ) -> None:
     desk = desktop_runtime(tmp_path, monkeypatch)
 
-    nothing = api.click(x=300, y=300)
+    gated = api.click(x=300, y=300)
+    assert (gated["ok"], gated["code"]) == (False, "needs_user")
+    assert (
+        gated["reason"]
+        == 'Click "300,300" in Letter? This clicks a place localdive could not identify.'
+    )
+
+    with api._with_task_confirmer(lambda prompt: True):
+        nothing = api.click(x=300, y=300)
     missing = api.click(target="Export")
     still = api.scroll("down")
 
@@ -329,6 +337,54 @@ def test_risky_action_is_refused_without_confirmation(
     assert desk.input() == []
 
 
+def test_no_call_can_act_or_answer_while_a_question_waits_for_the_person(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every MCP tool calls one of these functions, so what they cannot do here, no tool can."""
+    desk = desktop_runtime(tmp_path, monkeypatch)
+    asked, answer = threading.Event(), threading.Event()
+    verdict: list[bool] = []
+
+    def person(prompt: str) -> bool:
+        asked.set()
+        assert answer.wait(5)
+        return verdict[0]
+
+    outcome: list[dict[str, Any]] = []
+
+    def first_task() -> None:
+        with api._with_task_confirmer(person):
+            outcome.append(api.click(target="Send"))
+
+    worker = threading.Thread(target=first_task)
+    worker.start()
+    assert asked.wait(5)
+
+    calls = [
+        lambda: api.press_keys(["enter"]),
+        lambda: api.click(target="OK"),
+        lambda: api.click(x=30, y=60),
+        lambda: api.type_text("yes", enter=True),
+        lambda: api.open("Settings"),
+        lambda: api.scroll("down"),
+        lambda: api.run_task("Click OK"),
+    ]
+    results = [call() for call in calls]
+
+    assert [(r["ok"], r["code"]) for r in results] == [(False, "waiting")] * len(calls)
+    assert all("waiting for the person" in r["error"] for r in results)
+    assert desk.input() == []
+    assert worker.is_alive() and outcome == []
+
+    verdict.append(False)
+    answer.set()
+    worker.join(5)
+
+    assert outcome[0]["code"] == "declined"
+    assert desk.input() == []
+    assert api.click(target="OK")["ok"]
+
+
 def test_allow_risky_in_the_configuration_asks_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -350,6 +406,28 @@ def test_run_task_and_status(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     assert current["ok"]
     assert current["voice"]
     assert (tmp_path / "actions.jsonl").exists()
+
+
+def test_run_task_reads_max_seconds_from_the_configuration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    desktop_runtime(tmp_path, monkeypatch, max_seconds=45)
+    budgets: list[float] = []
+
+    class Loop:
+        def run(
+            self, goal: str, mode: str, max_steps: int, context: str, max_seconds: float
+        ) -> AgentResult:
+            budgets.append(max_seconds)
+            return AgentResult(True, "Done", 1)
+
+    monkeypatch.setattr(api, "_loop", lambda runtime, mode, windows=None: Loop())
+
+    api.run_task("Get the letter ready")
+    api.run_task("Get the letter ready", max_seconds=5)
+    api.run_task("Get the letter ready", max_seconds=0)
+
+    assert budgets == [45, 5, 0]
 
 
 class FakeDecider:
@@ -884,3 +962,65 @@ def test_the_default_action_log_is_kept_in_the_folder_of_the_test(tmp_path: Path
     expected = tmp_path / "home" / "data" / "localdive" / "actions.jsonl"
 
     assert api._log_path(api.Runtime({}, screen=FakeScreen(), windows=NO_WINDOWS)) == expected
+
+
+def test_a_task_scoped_to_an_app_works_in_it_while_another_app_is_in_front(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("localdive.report.log_path", lambda: tmp_path / "last-run.log")
+    desk = desktop_runtime(tmp_path, monkeypatch)
+    desk.add(Pane(2, "Start Page", app="Browser"))
+
+    result = api.run_task("Click OK", app="Editor")
+
+    assert result["ok"], result
+    assert ("activate", "Letter") in desk.events
+    assert desk.input() == [("left", "OK")]
+    assert "scope: Editor" in (tmp_path / "last-run.log").read_text()
+
+
+def test_a_task_scoped_to_an_app_without_a_window_does_nothing_and_names_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("localdive.report.log_path", lambda: tmp_path / "last-run.log")
+    desk = desktop_runtime(tmp_path, monkeypatch)
+
+    for goal in ("Click OK", "Get the letter ready"):
+        result = api.run_task(goal, app="Calculator")
+
+        assert (result["ok"], result["code"], result["steps"]) == (False, "not_found", 0)
+        assert "Calculator" in result["summary"]
+        assert "Apps with a window now: Editor." in result["fix"]
+    assert desk.events == []
+
+
+def test_task_replays_provider_replies_on_mock_desktop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from localdive.decide import make_decider
+    from localdive.providers import make_brain
+    from model_http_fixture import ReplayFixture
+
+    settings = {"runtime": "ollama", "model": "test:1b", "base_url": "http://synthetic.invalid"}
+    cassette = Path(__file__).parent / "fixtures" / "decide" / "mock_desktop_http_replay.json"
+    transport = ReplayFixture(cassette.read_text(encoding="utf-8"), compare_png_pixels=True)
+    desk = desktop_runtime(tmp_path, monkeypatch)
+    runtime = api._get_runtime()
+    runtime._brain = make_brain(settings, transport=transport)
+    runtime._decider = make_decider(settings, transport=transport)
+
+    result = api.run_task("Finish the current operation")
+
+    # Only the visual reply needs a stable screenshot. Keep the desktop click above intact.
+    def fixed_capture(monitor=None):
+        return Shot(Image.new("RGB", (800, 600), "#204060"), 1, (0, 0), 1.0)
+
+    monkeypatch.setattr(desk, "capture", fixed_capture)
+    answered = api.run_task("What is open?", mode="auto")
+
+    assert result["ok"], result
+    assert result["summary"] == "Clicked OK."
+    assert desk.presses("OK") == 1
+    assert answered["summary"] == "A short reply"
+    assert desk.presses("Send") == 0
+    transport.verify_consumed()

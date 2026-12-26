@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from localdive import api
 from localdive.agent.result import ConfirmationUnavailable
+from localdive.agent.targets import CONTROLS, exact, readings
 from localdive.linux_session import NO_DESKTOP, adopt_desktop
 from localdive.perception.screen import active_window
 from localdive.report import NO_REASON, fix_for, print_events
@@ -81,6 +82,29 @@ def _policy(allow_risky: bool) -> SafetyPolicy:
     return SafetyPolicy(yolo=allow_risky or base.yolo, dry_run=base.dry_run)
 
 
+def _target_closes_window(runtime: Any, action: str, arguments: dict[str, Any]) -> bool:
+    if action != "click":
+        return False
+    target = arguments.get("target")
+    if not isinstance(target, str) or not target.strip():
+        return False
+    try:
+        windows = getattr(runtime, "windows", None)
+        window = windows.target() if windows is not None else None
+        snapshot = runtime.get_elements().snapshot(window=window)
+    except Exception:
+        return False
+    for reading in readings(target):
+        if not reading.name:
+            continue
+        found = [
+            element for element in exact(reading, snapshot.elements) if element.role in CONTROLS
+        ]
+        if found:
+            return any(element.closes_window for element in found)
+    return False
+
+
 def _checked(result: dict[str, Any]) -> dict[str, Any]:
     """Every failure says why and, when it is known, what to do."""
     if result.get("ok"):
@@ -118,8 +142,19 @@ def create_server(
     ) -> ConfirmationOutcome:
         runtime = api._get_runtime()
         window = active_window()
-        decision = _policy(allow_risky).evaluate(action, arguments, window.title)
-        if not decision.confirmation_required or runtime.overlay is not None:
+        window_app = getattr(window, "app", "")
+        policy = _policy(allow_risky)
+        decision = policy.evaluate(action, arguments, window.title, window_app=window_app)
+        if (
+            not decision.confirmation_required
+            and not policy.yolo
+            and runtime.overlay is None
+            and _target_closes_window(runtime, action, arguments)
+        ):
+            decision = policy.evaluate(
+                action, arguments, window.title, window_app=window_app, closes_window=True
+            )
+        if decision.forbidden or not decision.confirmation_required or runtime.overlay is not None:
             return _NOT_REQUIRED
         if not _can_elicit(ctx):
             return _UNAVAILABLE
@@ -156,7 +191,8 @@ def create_server(
         ctx: Context,
         goal: str,
         mode: Literal["do", "show", "auto"] = "do",
-        max_steps: int = 25,
+        max_steps: int | None = None,
+        max_seconds: float | None = None,
     ) -> ConfirmationOutcome:
         # Confirmations arise mid-task, after Resolve has run, so run_task
         # asks once up front: approving covers the risky and low-confidence
@@ -177,8 +213,27 @@ def create_server(
         ctx: Context,
         call: Callable[[], dict[str, Any]],
         confirmation: Confirmation | None = None,
+        *,
+        short_circuit_declined: bool = False,
     ) -> dict[str, Any]:
         """Run blocking work in a thread, with progress, questions and cancellation."""
+        data = getattr(confirmation, "data", None)
+        if (
+            short_circuit_declined
+            and confirmation is not None
+            and data != _NOT_REQUIRED
+            and data != _UNAVAILABLE
+            and not _approved(confirmation)
+        ):
+            return _checked(
+                {
+                    "ok": False,
+                    "summary": "You said no, so nothing was done.",
+                    "error": "You said no, so nothing was done.",
+                    "code": "declined",
+                    "reason": "The action was declined.",
+                }
+            )
         runtime = api._get_runtime()
         loop = asyncio.get_running_loop()
         reported = 0
@@ -230,7 +285,14 @@ def create_server(
     @server.tool(annotations=_LOOK, structured_output=False)
     async def screenshot(
         monitor: Annotated[
-            int | None, Field(description="Monitor number, 1 is the first. Leave out for all.")
+            int | None,
+            Field(
+                description=(
+                    "Monitor number, starting at 1. Omit to use the configured monitor "
+                    "or, if none is configured, the monitor under the pointer."
+                ),
+                ge=1,
+            ),
         ] = None,
         max_side: Annotated[
             int, Field(description="Longest side of the returned image in pixels.", ge=64, le=4096)
@@ -245,6 +307,13 @@ def create_server(
         if image is not None:
             content.append(ImageContent(type="image", data=image, mimeType="image/png"))
         return content
+
+    @server.tool(annotations=_LOOK)
+    async def controls() -> dict[str, Any]:
+        """List the controls of the front window: id, role, name, state and box. Field values
+        are left out. An empty list means the window shows no controls, so use screenshot.
+        """
+        return _checked(await asyncio.to_thread(api.controls))
 
     @server.tool(annotations=_LOOK)
     async def locate(ctx: Context, target: Target) -> dict[str, Any]:
@@ -282,7 +351,12 @@ def create_server(
         enter: Annotated[bool, Field(description="Press Enter after the text.")] = False,
     ) -> dict[str, Any]:
         """Type text into a field. For shortcuts use press_keys."""
-        return await use_desktop(ctx, lambda: api.type_text(text, target, enter), confirmation)
+        return await use_desktop(
+            ctx,
+            lambda: api.type_text(text, target, enter),
+            confirmation,
+            short_circuit_declined=True,
+        )
 
     @server.tool(annotations=_ACT)
     async def press_keys(
@@ -331,7 +405,11 @@ def create_server(
         target: Target,
         note: Annotated[str, Field(description="Short text to show beside the ring.")] = "",
     ) -> dict[str, Any]:
-        """Draw a ring around a control without clicking it. Needs the localdive overlay."""
+        """Draw a ring around a control without clicking it.
+
+        The standalone localdive mcp server has no overlay. Run localdive point
+        "<target>" in a terminal to draw the ring.
+        """
         return await use_desktop(ctx, lambda: api.point(target, note))
 
     @server.tool(annotations=_SHOW)
@@ -362,14 +440,43 @@ def create_server(
             ),
         ] = "do",
         max_steps: Annotated[
-            int, Field(description="Stop after this many steps.", ge=1, le=200)
-        ] = 25,
+            int | None,
+            Field(
+                description="Stop after this many steps. Defaults to the configured max_steps.",
+                ge=1,
+                le=200,
+            ),
+        ] = None,
+        app: Annotated[
+            str | None,
+            Field(
+                description="Keep every step in the windows of this app, as localdive names it "
+                "(the window owner on macOS, the file description on Windows, the window class "
+                'on Linux): "TextEdit". Leave out to work in whichever window is in front.',
+                min_length=1,
+            ),
+        ] = None,
+        max_seconds: Annotated[
+            float | None,
+            Field(
+                description="Start no step after this many seconds. 0 sets no time limit. "
+                "Defaults to the configured max_seconds.",
+                ge=0,
+            ),
+        ] = None,
     ) -> dict[str, Any]:
         """Carry out a whole task on the desktop and check each result.
 
         Reports progress for every step. Cancel the request to stop it.
         """
-        return await use_desktop(ctx, lambda: api.run_task(goal, mode, max_steps), confirmation)
+        if max_steps is None:
+            max_steps = int(api._get_runtime().config.get("max_steps", 25))
+        scope = {"app": app} if app else {}
+        # Left out when not given, so the configured max_seconds applies.
+        budget = {} if max_seconds is None else {"max_seconds": max_seconds}
+        return await use_desktop(
+            ctx, lambda: api.run_task(goal, mode, max_steps, **scope, **budget), confirmation
+        )
 
     @server.tool(annotations=_LOOK)
     async def status() -> dict[str, Any]:

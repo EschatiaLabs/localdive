@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from localdive import ledger
 from localdive.benchmark.duplex import METRICS, PHASES, Stamp, measure, report, result, stamp
 from localdive.session.events import Event
 
@@ -96,19 +97,39 @@ def set_muted(session: Any, subscriber: queue.SimpleQueue[Event], muted: bool) -
     raise RuntimeError("session did not acknowledge the microphone state")
 
 
+def session_voice_models(config: dict[str, Any]) -> tuple[dict[str, str], dict[str, str | None]]:
+    """Return the resolved voice registry keys and SHA-256 hashes for a session config."""
+    from localdive.config import resolve_voice
+    from localdive.voice import models
+
+    resolved = resolve_voice(config)
+    selected = {
+        "stt": resolved["stt"],
+        "tts": resolved["tts"],
+        "vad": models.DEFAULT_VAD,
+    }
+    hashes = {
+        kind: models.MODELS[key].sha256 if key in models.MODELS else None
+        for kind, key in selected.items()
+    }
+    return selected, hashes
+
+
 def live_run(
     warmup: int,
     runs: int,
     timeout: float,
     notify: Callable[[str], None],
     ready: Callable[[], str] = input,
+    *,
+    config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     from localdive import api
     from localdive.config import load_config, resolve_decider
     from localdive.session.duplex import create_local_session
-    from localdive.voice import models
 
-    config = load_config()
+    if config is None:
+        config = load_config()
     # The benchmark must never perform desktop input, even if the saved config allows it.
     config["dry_run"] = True
     config["allow_risky"] = False
@@ -116,6 +137,7 @@ def live_run(
     config["listen"]["barge_in"] = "always"
     api.configure(config)
     session = create_local_session(config, listen_mode="always", reply_voice=True)
+    ledger.default.recent.clear()
     subscriber = session.bus.subscribe()
     attempts: list[list[dict[str, Any]]] = [[], []]
     try:
@@ -144,7 +166,7 @@ def live_run(
                     session.cancel()
     finally:
         session.stop()
-    data = report("real", attempts[0], attempts[1])
+    data = report("real", attempts[0], attempts[1], list(ledger.default.recent))
     data["configured_components"] = {
         section: {
             key: value
@@ -158,13 +180,5 @@ def live_run(
     data["configured_components"]["decider"] = {
         key: decider[key] for key in ("runtime", "model") if isinstance(decider.get(key), str)
     }
-    data["session_voice_models"] = {
-        "stt": config["listen"].get("model") or models.DEFAULT_STT,
-        "tts": config["reply"].get("model") or models.DEFAULT_TTS,
-        "vad": models.DEFAULT_VAD,
-    }
-    data["voice_model_sha256"] = {
-        kind: models.MODELS[key].sha256 if key in models.MODELS else None
-        for kind, key in data["session_voice_models"].items()
-    }
+    data["session_voice_models"], data["voice_model_sha256"] = session_voice_models(config)
     return data

@@ -2,7 +2,7 @@ import base64
 import json
 import math
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from io import BytesIO
 from typing import Any
@@ -10,6 +10,8 @@ from typing import Any
 import httpx
 from PIL import Image
 
+from localdive import ledger
+from localdive.config import redact_text
 from localdive.interfaces import BrainReply, ModelError
 
 ModelEvent = Callable[[dict[str, Any]], None]
@@ -162,6 +164,7 @@ class OpenAICompatBrain:
         *,
         role: str = "brain",
         api_key: str | None = None,
+        secrets: Iterable[str] = (),
         vision: bool = True,
         context: int = 8192,
         timeout: float = 60.0,
@@ -181,6 +184,15 @@ class OpenAICompatBrain:
         self._on_event = on_event
         self._rejected: set[str] = set()
         self._last_answer = -math.inf
+        self._secrets: list[str] = sorted(
+            {
+                s.strip()
+                for s in ([api_key, *secrets] if api_key else secrets)
+                if isinstance(s, str) and s.strip()
+            },
+            key=len,
+            reverse=True,
+        )
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else None
         effective_transport = (
             transport
@@ -210,6 +222,9 @@ class OpenAICompatBrain:
 
     def _load_in_lmstudio(self, limit: httpx.Timeout) -> None:
         """LM Studio loads on demand with its own context, so ask for the context we need."""
+        host = (httpx.URL(self.base_url).host or "").lower()
+        if host not in {"127.0.0.1", "localhost", "::1"}:
+            return
         root = self.base_url.removesuffix("/v1")
         response = self._client.get(f"{root}/api/v1/models")
         if response.is_error or "json" not in response.headers.get("content-type", ""):
@@ -242,6 +257,7 @@ class OpenAICompatBrain:
         started = time.monotonic()
         with self._errors(f"waiting for {self.model} to answer", self.timeout):
             data = self._post(payload)
+            ledger.note_usage(data)
             message = data["choices"][0]["message"]
             content = strip_reasoning(message.get("content") or "")
             if schema is not None:
@@ -266,6 +282,7 @@ class OpenAICompatBrain:
             else:
                 body = {"logprobs": True, "top_logprobs": 20}
                 data = self._post({**self._payload(prompt, 1), **body})
+            ledger.note_usage(data)
             table = token_table(data["choices"][0].get("logprobs"))
         self._emit("call", time.monotonic() - started)
         return table
@@ -336,23 +353,41 @@ class OpenAICompatBrain:
                 {"role": self.role, "model": self.model, "phase": phase, "seconds": seconds}
             )
 
+    def _scrub(self, text: str) -> str:
+        return redact_text(text, self._secrets) if self._secrets else text
+
     @contextmanager
     def _errors(self, doing: str, limit: float) -> Iterator[None]:
-        with request_errors(f"the model server at {self.base_url}", doing, limit):
-            try:
-                yield
-            except httpx.HTTPStatusError as exc:
-                raise self._status_error(exc.response) from exc
+        try:
+            with request_errors(f"the model server at {self.base_url}", doing, limit):
+                try:
+                    yield
+                except httpx.HTTPStatusError as exc:
+                    raise self._status_error(exc.response) from exc
+        except ProviderError as err:
+            if self._secrets:
+                scrubbed_msg = self._scrub(str(err))
+                scrubbed_fix = self._scrub(err.fix)
+                if scrubbed_msg != str(err) or scrubbed_fix != err.fix:
+                    raise ProviderError(scrubbed_msg, err.kind, scrubbed_fix) from err.__cause__
+            raise
 
     def _status_error(self, response: httpx.Response) -> ProviderError:
-        detail = error_text(response)
+        detail = self._scrub(error_text(response))
         lowered = detail.lower()
         status = response.status_code
-        if status in (401, 403):
+        if status == 401:
             return ProviderError(
-                f"The model server at {self.base_url} wants an API key.",
+                f"The model server at {self.base_url} rejected the API key.",
                 "error",
-                f"Set api_key for the {self.role} in the configuration.",
+                f"Check api_key_env or api_key for the {self.role} in the configuration.",
+            )
+        if status == 403:
+            return ProviderError(
+                f"The model server at {self.base_url} refused the request for the {self.role}.",
+                "error",
+                "The API key may be valid, but the server does not allow it; check the server's "
+                "access list or the key's permissions.",
             )
         if "model" in lowered and (status == 404 or "not found" in lowered):
             served = ", ".join(self._served()) or "no model"

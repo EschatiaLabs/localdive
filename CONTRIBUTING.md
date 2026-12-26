@@ -1,6 +1,6 @@
 # Contributing to localdive
 
-localdive is small enough that a careful patch gets reviewed quickly. Here is the short version.
+localdive takes pull requests of any size, from a one-line fix to a new platform backend, and reviews them quickly. Here is the short version.
 
 ## Fast path
 
@@ -14,9 +14,12 @@ If a step fails on your machine, open a bug report with the `localdive doctor` o
 
 ## Before you start
 
-- For anything larger than a typo, open an issue or a Discussion first. It saves a rewrite.
-- Good first issues are scoped for one sitting and list the files and the acceptance check.
-- Keep pull requests small. One behavior per PR.
+- Comment `/claim` on an issue to take it, and the bot assigns it to you. You can hold two claims at a time, and a claim is released if no pull request follows within 48 hours.
+- Good first issues are scoped for one sitting and list the files and the acceptance check. Help wanted issues are bigger: whole features, platform work and integrations.
+- Big pull requests are welcome. A complete feature can come as one PR with its tests and docs. For work that size, a short issue or Discussion first lets us agree on the approach before you put in the hours.
+- Bug fixes, tests and docs can go straight to a pull request.
+- Keep unrelated changes in separate PRs, so one open question doesn't hold up the rest.
+- [ROADMAP.md](ROADMAP.md) lists the planned work and what stays out of scope.
 
 ## What a good change looks like
 
@@ -69,6 +72,10 @@ Maintainers release from `main`:
 3. Once the GitHub release exists, publish the npm launcher from `npm/` with `npm publish --access public`. The launcher downloads the wheel from that release. CI does not publish to npm while [npm/cli#9969](https://github.com/npm/cli/issues/9969) is open.
 4. Run the MCP registry workflow for the tag: `gh workflow run mcp-registry.yml --ref vX.Y.Z`.
 5. Update the formula in [EschatiaLabs/homebrew-tap](https://github.com/EschatiaLabs/homebrew-tap) and the manifest in [EschatiaLabs/scoop-bucket](https://github.com/EschatiaLabs/scoop-bucket).
+
+## No paid bounties
+
+Eschatia Labs is a non-profit. We don't offer paid bounties or paid work for contributions, and requests for payment are closed automatically.
 
 ## Where to ask
 

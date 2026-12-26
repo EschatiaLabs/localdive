@@ -7,13 +7,12 @@ This roadmap records planned phases and dependencies. Items move only after thei
 - Local brain and grounding through OpenAI-compatible endpoints.
 - Do and Show me modes with risk confirmation and dry-run previews.
 - Windows, macOS and Linux X11 capture and input.
-- Local STT, TTS, VAD and push-to-talk components.
+- Local STT, TTS and VAD components, with always-listening as the default mode and push-to-talk as an option.
 - MCP server and native Hermes Agent plugin.
-- GitHub and local-wheel installers.
+- npm launcher, Homebrew tap and Scoop bucket, plus GitHub and local-wheel installers.
 
 ## Next: release and verification
 
-- Publish the npm launcher and verify its `npx localdive` installation path.
 - Verify the overlay, voice session and global hotkeys together on all three operating systems.
 - Add the recorded README demonstration with OS, model, hardware and edit details.
 - Publish clean-machine installation results and hardware-specific model measurements.
@@ -29,7 +28,7 @@ This roadmap records planned phases and dependencies. Items move only after thei
 
 ## Later: interaction and agent capabilities
 
-- Add an opt-in always-on wake word without changing the push-to-talk default.
+- Add an opt-in wake word mode. Always listening stays the default.
 - Expand multilingual speech profiles and publish their model licenses and hardware results.
 - Add accessibility-tree perception alongside screenshots, with scoped app and window controls.
 - Evaluate more local brain and grounding models with recorded task success, unintended actions and stop latency.

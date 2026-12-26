@@ -14,8 +14,9 @@ pipx install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 
 | Runs from | Command | Args |
 |-----------|---------|------|
-| uvx | `uvx` | `--from`, `localdive @ git+https://github.com/EschatiaLabs/localdive`, `localdive`, `mcp` |
-| installed | `localdive` | `mcp` |
+| Source on `main` | `uvx` | `--from`, `localdive @ git+https://github.com/EschatiaLabs/localdive`, `localdive`, `mcp` |
+| Release pinned by the npm package | `npx` | `-y`, `localdive`, `mcp` |
+| Installed version on `PATH` | `localdive` | `mcp` |
 
 For OpenCode and Zed, which take one command array, the installed form is
 `["localdive", "mcp"]`. For Goose, `cmd: localdive` and `args: [mcp]`.
@@ -37,6 +38,8 @@ whether the setup, models and overlay are ready.
 | Continue | `~/.continue/config.yaml`, or `.continue/mcpServers/localdive.yaml` | `continue.yaml` |
 | LM Studio | `mcp.json`, from Program > Install > Edit mcp.json | `lm-studio.json` |
 | Hermes Agent | `~/.hermes/config.yaml` | `hermes-agent.yaml` |
+| Gemini CLI | `~/.gemini/settings.json`, or `.gemini/settings.json` in a project | `gemini-cli.json` |
+| Cline | the settings file opened from the MCP Servers panel; CLI: `~/.cline/data/settings/cline_mcp_settings.json` | `cline.json` |
 
 ## Claude Desktop
 
@@ -121,6 +124,21 @@ Docs: https://lmstudio.ai/docs/app/mcp
 ## Hermes Agent
 
 Merge the `mcp_servers` entry into `~/.hermes/config.yaml`. The same result is available from the
-CLI: `hermes mcp add localdive --command uvx --args localdive mcp`.
+CLI: `hermes mcp add localdive --command uvx --args --from "localdive @ git+https://github.com/EschatiaLabs/localdive" localdive mcp`.
 
 Docs: https://hermes-agent.nousresearch.com/docs/user-guide/features/mcp
+
+## Gemini CLI
+
+Merge the `mcpServers` entry into `~/.gemini/settings.json` for every project, or into
+`.gemini/settings.json` inside one project. Restart Gemini CLI and run `/mcp` to see the server.
+
+Docs: https://geminicli.com/docs/tools/mcp-server/
+
+## Cline
+
+In the extension, open the MCP Servers panel, choose the Configure tab, then Configure MCP
+Servers. The Cline CLI reads `~/.cline/data/settings/cline_mcp_settings.json`. Merge the
+`mcpServers` entry into that file.
+
+Docs: https://docs.cline.bot/mcp/mcp-overview

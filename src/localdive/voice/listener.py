@@ -4,15 +4,19 @@ from __future__ import annotations
 
 import queue
 import threading
+import time
 from collections import deque
 from collections.abc import Callable
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import numpy as np
 
+from localdive import ledger
 from localdive.voice.audio import SAMPLE_RATE, AudioError, Microphone, refresh_devices
 from localdive.voice.echo import EchoFilter
-from localdive.voice.stt import Utterance
+
+if TYPE_CHECKING:
+    from localdive.voice.stt import Utterance
 
 BEFORE = 0.5
 """Seconds from before the first detected sound that belong to a sentence."""
@@ -26,6 +30,10 @@ LONG_PAUSE = 0.8
 """Silence that ends every other sentence."""
 LONGEST = 30.0
 """A longer sentence is cut."""
+SILENT_RMS = 1e-6
+"""RMS at or below this level counts as digital silence (dead or idle virtual microphone)."""
+SILENT_SECONDS = 3.0
+"""Continuous seconds of digital silence before warning that the microphone is silent."""
 _DEVICE_TIMEOUT = 2.0
 
 OnEvent = Callable[[str, Any], None]
@@ -70,6 +78,8 @@ class Sentences:
         self._text: str | None = None
         self._quiet = 0.0
         self._length = 0.0
+        self._stt_began = 0.0
+        self._stt_seconds = 0.0
 
     def feed(self, block: np.ndarray) -> None:
         loudness = _rms(block)
@@ -97,7 +107,7 @@ class Sentences:
         else:
             self._quiet += seconds
             if self._text is None and self._quiet >= PAUSE:
-                self._text = self._utterance.text()
+                self._text = self._timed_text()
                 if self._complete(self._text):
                     self._end()
             elif self._quiet >= LONG_PAUSE:
@@ -134,9 +144,20 @@ class Sentences:
             self._partial = text
             self._on_event("partial", text)
 
+    def _timed_text(self) -> str:
+        assert self._utterance is not None
+        self._stt_began = time.monotonic()
+        text = self._utterance.text()
+        self._stt_seconds = time.monotonic() - self._stt_began
+        return text
+
     def _end(self) -> None:
         assert self._utterance is not None
-        text = self._utterance.text() if self._text is None else self._text
+        text = self._timed_text() if self._text is None else self._text
+        # The quiet time is counted in audio, so the end of the speech is that long ago.
+        zero = time.monotonic() - self._quiet
+        origin = ledger.Origin(zero, "spoken", self._quiet, self._stt_seconds, self._stt_began)
+        ledger.default.heard(origin)
         self._utterance = None
         self._on_event("final", text)
 
@@ -145,7 +166,8 @@ class Listener:
     """Runs Sentences on the microphone, on a thread of its own.
 
     ``on_event`` is called on that thread. Besides the events of Sentences it gets
-    ``microphone`` with the reason when the device stops, and with "" when it is back.
+    ``microphone`` with the reason when the device stops (and "" when it is back), and
+    ``mic.silent`` with True when active input stays digitally silent and False when audio resumes.
     """
 
     def __init__(
@@ -166,9 +188,16 @@ class Listener:
         self._muted = False
         self._waited = False
         self._lost = False
+        self._silent_seconds = 0.0
+        self._silent_mic = False
         self._microphone.open()
         self._thread = threading.Thread(target=self._run, name="localdive-listener", daemon=True)
         self._thread.start()
+
+    @property
+    def silent_mic(self) -> bool:
+        """Whether the active microphone stream is currently flagged as digitally silent."""
+        return self._silent_mic
 
     def hold(self, active: bool) -> None:
         """Push to talk: the key went down or up."""
@@ -185,8 +214,27 @@ class Listener:
     def _on_block(self, block: np.ndarray) -> None:
         self._inbox.put((block, self._echo.reference(block.size)))
 
+    def _reset_silence(self, *, notify: bool = False) -> None:
+        self._silent_seconds = 0.0
+        if self._silent_mic:
+            self._silent_mic = False
+            if notify:
+                self._on_event("mic.silent", False)
+
+    def _track_silence(self, block: np.ndarray) -> None:
+        if block.size == 0:
+            return
+        if _rms(block) <= SILENT_RMS:
+            self._silent_seconds += block.size / SAMPLE_RATE
+            if self._silent_seconds >= SILENT_SECONDS and not self._silent_mic:
+                self._silent_mic = True
+                self._on_event("mic.silent", True)
+        else:
+            self._reset_silence(notify=True)
+
     def _mute(self, muted: bool) -> None:
         self._muted = muted
+        self._reset_silence(notify=True)
         self._sentences.reset()
         if muted:
             self._microphone.close()
@@ -210,11 +258,13 @@ class Listener:
                 if self._lost:
                     self._lost = False
                     self._on_event("microphone", "")
+                self._track_silence(item[0])
                 for block in self._echo.clean(*item):
                     self._sentences.feed(block)
 
     def _revive(self) -> None:
         """No sound arrives: the device was unplugged or the computer slept. Open it again."""
+        self._reset_silence(notify=True)
         reason = "it delivers no sound" if self._waited else ""
         self._waited = True
         self._microphone.close()
@@ -229,6 +279,8 @@ class Listener:
 
 
 def _rms(block: np.ndarray) -> float:
+    if block.size == 0:
+        return 0.0
     return float(np.sqrt(np.mean(np.square(block))))
 
 
