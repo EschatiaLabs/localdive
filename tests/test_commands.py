@@ -33,6 +33,11 @@ Open example.com                                     => go to https://example.co
 go to example.com                                    => go to https://example.com
 Go to https://example.com/docs?a=1.                  => go to https://example.com/docs?a=1
 open localhost:8000                                  => go to http://localhost:8000
+open https://localhost:8443                          => go to https://localhost:8443
+open https://127.0.0.1/docs                          => go to https://127.0.0.1/docs
+open 127.0.0.1:8000                                  => go to http://127.0.0.1:8000
+open localhost.example.com                           => go to https://localhost.example.com
+open 123.example.com                                 => go to https://123.example.com
 go to wikipedia.org and search for cats              => go to https://wikipedia.org | search for "cats"
 Go to Privacy                                        => open Privacy
 open Settings, then Appearance, and turn on dark mode => open Settings | click Appearance | turn on dark mode

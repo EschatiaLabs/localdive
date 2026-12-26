@@ -103,7 +103,7 @@ The actuator therefore receives the global input point `(2170, 100)`. [`tests/te
 
 ## Providers and model profiles
 
-Provider discovery checks loopback services for Ollama, LM Studio, llama.cpp, vLLM and mlx-vlm. The decision runtime needs first-token logprobs and requires Ollama 0.12.11 or newer with the shipped Ollama configuration. The OpenAI-compatible provider handles language generation, image data and the older planner's tool schemas. Ollama model downloads happen only through the explicit model-pull command.
+Provider discovery checks loopback services for Ollama, LM Studio, llama.cpp, vLLM, mlx-vlm and Rapid-MLX. The decision runtime needs first-token logprobs and requires Ollama 0.12.11 or newer with the shipped Ollama configuration. The OpenAI-compatible provider handles language generation, image data and the older planner's tool schemas. Ollama model downloads happen only through the explicit model-pull command.
 
 `src/localdive/models.toml` defines the `tiny`, `balanced`, `max` and `hermes` profiles. Each profile selects a brain, eyes and grounding adapter, plus speech recognition and speech output. `tiny`, `balanced` and `max` reuse their brain model for decisions. The `hermes` profile needs a separate download of `qwen3.5:4b` to choose actions. Deem-4B is the trained option with built-in calibration. [Models](models.md) explains the hardware targets, calibration and selection commands.
 

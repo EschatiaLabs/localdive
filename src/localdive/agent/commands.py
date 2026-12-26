@@ -144,7 +144,7 @@ _JA_BAD_NAME = re.compile(
     r"|(?:開い|開け|押し|打っ|書い|閉じ|戻っ|進ん|行っ|選ん|切り替え|待っ|探し)て"
 )
 _URL = re.compile(
-    r"https?://\S+|localhost(?::\d+)?(?:/\S*)?|(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:/\S*)?"
+    r"(?P<explicit>https?://\S+)|(?P<local>localhost|(?:\d{1,3}\.){3}\d{1,3})(?::\d+)?(?:/\S*)?"
     r"|(?:[\w-]+\.)+(?:com|org|net|edu|gov|io|dev|ai|co|me|info|tv|eu|uk|de|fr|es|it|pt|br|tr|nl"
     r"|ch|at|be|pl|se|no|dk|fi|ie|us|ca|au|nz|jp|kr|cn|in|ru|ua|gr|cz|ro|hu|mx|ar|cl|za|xyz"
     r"|online|site|shop|cloud|blog|news)(?::\d+)?(?:[/?#]\S*)?"
@@ -698,9 +698,10 @@ def _open(lang: _Language, part: Part) -> Made:
         None if (lang.code == "ja" and _JA_SCRIPT.search(candidate)) else _URL.fullmatch(candidate)
     )
     if address:
-        web = address[0] if "://" in address[0] else f"https://{address[0]}"
-        local = re.match(r"https://(?:localhost|\d+\.)", web)
-        return Command("goto", web.replace("https", "http", 1) if local else web)
+        if address["explicit"]:
+            return Command("goto", address[0])
+        scheme = "http" if address["local"] else "https"
+        return Command("goto", f"{scheme}://{address[0]}")
     name = lang.name(part["target"], part.get("case", "accusative"))
     if not name or (len(name.split()) > 5 and not has_kind(name)):
         return None
