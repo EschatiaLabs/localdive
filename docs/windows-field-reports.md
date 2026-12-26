@@ -130,4 +130,4 @@ A field report records the whole machine run, while bugs are fixed one cause at 
   3. **Expected:** `run` answers `OPEN` with zero mouse clicks (`events == []`).
   4. **Actual:** `run` routes to an action and clicks the word `OPEN` in the picture (`events == ['photo:open']`, `0/3` pass).
 
-- **Previously isolated and resolved Windows field defects (reference examples):** field-report defects split from `#47` including UI Automation initialization on active windows (`#59`, `#60`, `#61`), `localdive config edit` Notepad path quoting (`#118`), duplicate microphone names across Windows audio APIs (`#119`), multi-turn `BitBlt` capture errors in `localdive up` (`#125`), and Start Menu / `App Paths` folder entries when opening apps (`#132`, `#170`).
+- **Previously isolated and resolved Windows field defects (reference examples):** field-report defects split from `#47` (`#59`, `#60`, `#61`), `localdive config edit` Notepad path quoting (`#118`), duplicate microphone names across Windows audio APIs (`#119`), multi-turn `BitBlt` capture errors in `localdive up` (`#125`), and Start Menu / `App Paths` folder entries when opening apps (`#132`, `#170`).

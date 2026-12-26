@@ -52,8 +52,9 @@ def test_windows_platform_matrix_records_passes_failures_and_redaction() -> None
     assert "## Turn confirmed defects into focused issues" in text
     assert "## Remove private data before sharing evidence" in text
     assert "````markdown" in text
-    assert "https://github.com/EschatiaLabs/localdive/issues/new?template=windows-field-report.yml" in text
-    assert "https://github.com/EschatiaLabs/localdive/issues/new?template=bug.yml" in text
+    forms = "https://github.com/EschatiaLabs/localdive/issues/new?template="
+    assert f"{forms}windows-field-report.yml" in text
+    assert f"{forms}bug.yml" in text
     assert "`localdive 0.2.5`" not in text
     assert "| `pass`" in text
     assert "| `fail`" in text
@@ -61,6 +62,7 @@ def test_windows_platform_matrix_records_passes_failures_and_redaction() -> None
     assert "26300" in text
     assert "(-1920, 161)" in text
     assert "#59" in text and "#60" in text and "#61" in text
+    assert "UI Automation initialization on active windows" not in text
     assert "`#117`" not in text
     assert "Windows 11" in text
     assert "elevated" in text
