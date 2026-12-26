@@ -24,6 +24,19 @@ The tags below come directly from `src/localdive/models.toml`.
 
 `tiny`, `balanced` and `max` reuse their brain model for decisions. The `hermes` profile needs a separate download of `qwen3.5:4b` to choose actions. The brain client is separate from the decision runtime and writes words only when they are needed. The tiny profile is designed to keep only one model active at a time. The Hermes profile uses the Deixis eyes to supply screen coordinates because its brain has no vision input.
 
+The same memory tiers exist for LM Studio and for mlx-vlm on Apple Silicon. Each uses its brain model for decisions:
+
+| Profile | Hardware guide | Runtime | Brain | Eyes | Adapter |
+|---|---|---|---|---|---|
+| `lmstudio-tiny` | 8 GB RAM | LM Studio | `qwen/qwen3.5-2b` | `mertkayaai/deixis-0.8b` | `deixis` |
+| `lmstudio-balanced` | 16 GB RAM | LM Studio | `qwen/qwen3.5-4b` | `mertkayaai/deixis-4b` | `deixis` |
+| `lmstudio-max` | 24 GB GPU or Apple Silicon with 32 GB RAM | LM Studio | `qwen/qwen3.5-27b` | `mertkayaai/deixis-4b` | `deixis` |
+| `mlx-tiny` | Apple Silicon with 8 GB RAM | mlx-vlm | `mlx-community/Qwen3.5-2B-MLX-4bit` | `mlx-community/Holo-3.1-0.8B-4bit` | `holo` |
+| `mlx-balanced` | Apple Silicon with 16 GB RAM | mlx-vlm | `mlx-community/Qwen3.5-4B-MLX-4bit` | `mlx-community/Holo-3.1-4B-4bit` | `holo` |
+| `mlx-max` | Apple Silicon with 32 GB RAM | mlx-vlm | `mlx-community/Qwen3.5-27B-4bit` | `mlx-community/Holo-3.1-4B-4bit` | `holo` |
+
+`models pull` cannot download for these runtimes. Download and load the models in LM Studio, or let mlx-vlm fetch them from Hugging Face into its cache. `localdive models pull lmstudio-balanced` then saves the profile, and when a model is missing it names the ones to load. See the [LM Studio](../integrations/presets/lm-studio.md) and [MLX](../integrations/presets/mlx.md) guides.
+
 List the profiles before downloading anything:
 
 ```sh

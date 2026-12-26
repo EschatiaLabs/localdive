@@ -315,6 +315,14 @@ The products make different trade-offs. See the [sourced comparison](docs/compar
 | `balanced` | 16 GB RAM | `qwen3.5:4b` | `qwen3.5:4b` | `mertkayacs/deixis-4b:q4_k_m` |
 | `max` | 24 GB GPU or Apple Silicon with 32 GB RAM | `qwen3.5:27b` | `qwen3.5:27b` | `mertkayacs/deixis-4b:q4_k_m` |
 | `hermes` | 16 GB RAM | `hermes3:8b` | `qwen3.5:4b` | `mertkayacs/deixis-4b:q4_k_m` |
+| `lmstudio-tiny` | 8 GB RAM, LM Studio | `qwen/qwen3.5-2b` | `qwen/qwen3.5-2b` | `mertkayaai/deixis-0.8b` |
+| `lmstudio-balanced` | 16 GB RAM, LM Studio | `qwen/qwen3.5-4b` | `qwen/qwen3.5-4b` | `mertkayaai/deixis-4b` |
+| `lmstudio-max` | 24 GB GPU or Apple Silicon with 32 GB RAM, LM Studio | `qwen/qwen3.5-27b` | `qwen/qwen3.5-27b` | `mertkayaai/deixis-4b` |
+| `mlx-tiny` | Apple Silicon with 8 GB RAM, mlx-vlm | `mlx-community/Qwen3.5-2B-MLX-4bit` | `mlx-community/Qwen3.5-2B-MLX-4bit` | `mlx-community/Holo-3.1-0.8B-4bit` |
+| `mlx-balanced` | Apple Silicon with 16 GB RAM, mlx-vlm | `mlx-community/Qwen3.5-4B-MLX-4bit` | `mlx-community/Qwen3.5-4B-MLX-4bit` | `mlx-community/Holo-3.1-4B-4bit` |
+| `mlx-max` | Apple Silicon with 32 GB RAM, mlx-vlm | `mlx-community/Qwen3.5-27B-4bit` | `mlx-community/Qwen3.5-27B-4bit` | `mlx-community/Holo-3.1-4B-4bit` |
+
+`models pull` cannot download for LM Studio or mlx-vlm: load the models there first, and the command then saves the profile. See the [model guide](docs/models.md#hardware-profiles).
 
 ```sh
 localdive models list
