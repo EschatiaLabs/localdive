@@ -1241,6 +1241,7 @@ class ModelSettingsDialog(QDialog):
             else:
                 preset_id = "openai" if initial_runtime == "openai" else initial_runtime
 
+        self._active_api_preset = preset_id
         self._populating = True
         try:
             preset_idx = self.provider_preset.findData(preset_id)
@@ -1285,7 +1286,9 @@ class ModelSettingsDialog(QDialog):
     def _on_api_preset_changed(self, _index: int) -> None:
         if self._populating:
             return
+        previous_preset = self._active_api_preset
         preset_id = str(self.provider_preset.currentData() or "")
+        self._active_api_preset = preset_id
         self._api_modified = True
         chosen_runtime = ""
         self._populating = True
@@ -1301,6 +1304,33 @@ class ModelSettingsDialog(QDialog):
                     break
         finally:
             self._populating = False
+
+        if preset_id.startswith("hosted:"):
+            hosted_name = preset_id.split(":", 1)[1]
+            try:
+                hosted_cfg = config_module.hosted_config(hosted_name)
+            except ValueError:
+                hosted_cfg = None
+            if hosted_cfg is not None:
+                self._populate(hosted_cfg)
+                self._refresh_api_indicators()
+                return
+
+        if previous_preset.startswith("hosted:") and preset_id != "openai":
+            profile = str(self.profile.currentData() or self._config.get("profile") or "balanced")
+            try:
+                local_cfg = config_module.profile_config(profile)
+            except ValueError:
+                local_cfg = None
+            if local_cfg is not None:
+                if chosen_runtime:
+                    for role in _ROLES:
+                        if isinstance(local_cfg.get(role), dict):
+                            local_cfg[role]["runtime"] = chosen_runtime
+                self._populate(local_cfg)
+                self._refresh_api_indicators()
+                return
+
         for role in _ROLES:
             restored = chosen_runtime or self._selected_profile_runtime(role)
             self.model_runtimes[role] = restored
