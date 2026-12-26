@@ -63,6 +63,15 @@ def test_a_dict_decider_keeps_its_catalog_defaults() -> None:
     }
 
 
+def test_only_a_decider_table_sets_the_language() -> None:
+    table = resolve_decider({"decider": {"model": "mertkayacs/karar-4b", "language": "tr"}})
+
+    assert table["language"] == "tr"
+    assert table["calibration"] == "builtin:karar-4b"
+    by_name = resolve_decider({"language": "tr", "decider": "karar-4b"})
+    assert "language" not in by_name
+
+
 def test_a_new_catalog_default_reaches_users_who_never_changed_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -12,6 +12,7 @@ from localdive.perception.change import (
     _pieces,
     changed_box,
     difference,
+    motion,
     moved_on,
     sign,
     wait_until_still,
@@ -320,6 +321,118 @@ def test_a_window_without_a_size_compares_the_whole_screen() -> None:
     nowhere = Window(1, "Editor", "Notes")
     assert sign(nowhere, shot()).box is None
     assert moved_on(sign(nowhere, shot()), sign(nowhere, shot(_block(1.0))))
+
+
+# The yes is also bound to the control it was given for
+
+_SEND = (300, 250, 80, 24)
+
+
+def _over_the_button(fill: str) -> Callable[[ImageDraw.ImageDraw], None]:
+    """A toast of 100 x 20 over the button: under 2 percent of the window."""
+    return lambda canvas: canvas.rectangle((290, 245, 389, 264), fill=fill)
+
+
+def _label(text: str) -> Callable[[ImageDraw.ImageDraw], None]:
+    return lambda canvas: canvas.text((310, 255), text, fill="black")
+
+
+def test_a_small_change_over_the_control_moves_on_where_the_window_share_does_not() -> None:
+    window, place = _window(), (340, 262)
+    toast = shot(_over_the_button("gray"))
+    relabelled = shot(_label("Pay"))
+    assert not moved_on(sign(window, shot()), sign(window, toast))
+    assert not moved_on(sign(window, shot(_label("Send"))), sign(window, relabelled))
+
+    asked = sign(window, shot(), place=place, control=("button", "Send", _SEND))
+    assert moved_on(asked, sign(window, toast, place=place, control=("button", "Send", _SEND)))
+    labelled = sign(window, shot(_label("Send")), place=place, control=("button", "Send", _SEND))
+    assert moved_on(
+        labelled, sign(window, relabelled, place=place, control=("button", "Send", _SEND))
+    )
+
+
+def test_another_control_at_the_place_moves_on() -> None:
+    window, place = _window(), (340, 262)
+    asked = sign(window, shot(), place=place, control=("button", "Send", _SEND))
+
+    assert moved_on(asked, sign(window, shot(), place=place, control=("button", "Pay", _SEND)))
+    moved = (300, 280, 80, 24)
+    assert moved_on(asked, sign(window, shot(), place=place, control=("button", "Send", moved)))
+    assert not moved_on(asked, sign(window, shot(), place=place, control=("button", "Send", _SEND)))
+
+
+def test_a_caret_next_to_the_control_still_holds_the_approval() -> None:
+    window, place = _window(), (340, 262)
+    caret = shot(lambda canvas: canvas.rectangle((385, 252, 386, 270), fill="black"))
+
+    asked = sign(window, shot(), place=place, control=("textbox", "To", _SEND))
+    assert not moved_on(asked, sign(window, caret, place=place, control=("textbox", "To", _SEND)))
+
+
+def test_one_new_digit_on_the_control_moves_on() -> None:
+    window, place, control = _window(), (340, 262), ("button", "Pay", _SEND)
+    asked = sign(window, shot(_label("Pay $100")), place=place, control=control)
+
+    assert moved_on(asked, sign(window, shot(_label("Pay $200")), place=place, control=control))
+
+
+# A part of the window that moves on its own, like a video, does not take every yes away
+
+
+def _video(frame: int) -> Callable[[ImageDraw.ImageDraw], None]:
+    """A video of 100 x 60 in the corner: 5 percent of the window, another frame each time."""
+    color = (40 + frame * 37 % 200, 0, 0)
+    return lambda canvas: canvas.rectangle((0, 0, 99, 59), fill=color)
+
+
+def _playing() -> Callable[[], Shot]:
+    frames = iter(range(1000))
+    return lambda: shot(_video(next(frames)))
+
+
+def test_what_moves_while_asking_is_left_out_of_the_window_share() -> None:
+    window, capture = _window(), _playing()
+    first = capture()
+    asked = sign(window, first, moving=motion(capture, first, window.box))
+    later = capture()
+    now = sign(window, later, moving=motion(capture, later, window.box))
+
+    assert asked.moving is not None
+    assert not moved_on(asked, now)
+    assert moved_on(sign(window, first), sign(window, later))
+
+
+def test_a_change_outside_of_the_moving_part_still_moves_on() -> None:
+    window, capture = _window(), _playing()
+    first = capture()
+    asked = sign(window, first, moving=motion(capture, first, window.box))
+    toast = shot(lambda canvas: canvas.rectangle((200, 100, 399, 159), fill="black"))
+
+    assert moved_on(asked, sign(window, toast))
+
+
+def test_motion_over_the_control_still_moves_on() -> None:
+    window, capture = _window(), _playing()
+    first = capture()
+    place = (50, 30)
+    asked = sign(window, first, place=place, moving=motion(capture, first, window.box))
+
+    assert moved_on(asked, sign(window, capture(), place=place))
+
+
+def test_motion_over_most_of_the_window_is_never_left_out() -> None:
+    window = _window()
+    frames = iter(range(1000))
+
+    def capture() -> Shot:
+        color = (40 + next(frames) * 37 % 200, 0, 0)
+        return shot(lambda canvas: canvas.rectangle((0, 0, 399, 199), fill=color))
+
+    first = capture()
+    asked = sign(window, first, moving=motion(capture, first, window.box))
+
+    assert moved_on(asked, sign(window, capture()))
 
 
 def _reference_pieces(mask: np.ndarray) -> list[tuple[int, int, int, int, int]]:
