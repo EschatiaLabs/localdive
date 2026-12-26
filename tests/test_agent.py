@@ -748,6 +748,25 @@ def test_an_executor_decline_still_ends_the_task() -> None:
     assert len(executor.calls) == 1
 
 
+def test_a_stopped_handover_does_not_start_the_model_loop() -> None:
+    brain = FakeBrain(
+        [
+            native("click", {"target": "OK"}),
+            native("done", {"summary": "Clicked OK"}),
+        ]
+    )
+    stop = KillSwitch()
+    stop.stop()
+    executor = FakeExecutor()
+    loop, _, _ = make_loop(brain, stop=stop, executor=executor)
+
+    result = loop.run("Click OK", prior_attempts=[])
+
+    assert (result.ok, result.code) == (False, "stopped")
+    assert brain.calls == []
+    assert executor.calls == []
+
+
 def test_drag_between_maps_the_screenshot_grid_through_the_executor() -> None:
     class Dragging(FakeExecutor):
         def drag_between(

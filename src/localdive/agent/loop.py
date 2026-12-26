@@ -283,7 +283,8 @@ class AgentLoop:
         if max_seconds < 0:
             raise ValueError("max_seconds must not be negative")
         deadline = time.monotonic() + max_seconds if max_seconds > 0 else None
-        self.stop.reset()
+        if prior_attempts is None:
+            self.stop.reset()
         self._history = []
         self._grounding_notes = []
         failures = 0
