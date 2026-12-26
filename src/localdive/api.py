@@ -617,7 +617,9 @@ def run_task(
                 missed = not result.ok and result.code in {"not_found", "unverified"}
                 found_by_eyes = result.ok and any(step.how == "eyes" for _, step in trace)
                 if hand_over and (missed or found_by_eyes):
-                    ran = [command for command, step in trace if step.ok]
+                    attempted = [
+                        command for command, step in trace if step.ok or step.code == "unverified"
+                    ]
                     reports = " ".join(
                         step.summary if step.ok else f"{step.error} {step.reason}".strip()
                         for _, step in trace
@@ -631,7 +633,8 @@ def run_task(
                         max_steps,
                         f"{context}\n{note}".strip(),
                         max_seconds,
-                        prior_commands=ran,
+                        prior_attempts=attempted,
+                        prior_proven=any(step.ok for _, step in trace),
                     )
             else:
                 result = _loop(runtime, mode, windows).run(

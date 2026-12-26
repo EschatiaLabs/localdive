@@ -659,6 +659,37 @@ def test_llm_planner_takes_over_when_a_parsed_command_misses(
     assert "could not find Export" in brain.prompts[0]
 
 
+def test_llm_planner_does_not_repeat_an_unverified_parsed_action(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class ContinueElsewhere:
+        vision = False
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def step(self, messages: list[dict], tools: list[dict], **options: Any) -> BrainReply:
+            self.calls += 1
+            if self.calls == 1:
+                call = {"name": "click", "arguments": {"target": "Idle"}}
+            elif self.calls == 2:
+                call = {"name": "click", "arguments": {"target": "OK"}}
+            else:
+                call = {"name": "done", "arguments": {"summary": "Recovered"}}
+            return BrainReply(tool_calls=[{"function": call}])
+
+    desk = desktop_runtime(tmp_path, monkeypatch, planner="llm")
+    assert desk.active is not None
+    desk.active.button("Idle")
+    api._get_runtime()._brain = ContinueElsewhere()
+
+    result = api.run_task("Click Idle")
+
+    assert result["ok"]
+    assert desk.presses("Idle") == 1
+    assert desk.presses("OK") == 1
+
+
 def test_llm_planner_keeps_the_accessibility_fast_path_model_free(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

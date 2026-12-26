@@ -135,6 +135,24 @@ def _recoverable(result: StepResult) -> bool:
     return result.code in _RECOVERABLE or ambiguity
 
 
+def _command_fingerprints(command: Command) -> set[tuple[Any, ...]]:
+    """Equivalent model calls for a parsed command that has already run."""
+    name, arguments = command_event(command)
+    fingerprints = {_fingerprint(name, arguments)}
+    if command.action == "toggle":
+        fingerprints.add(_fingerprint("click", {"target": command.target}))
+    if command.action in {"set", "search"}:
+        fingerprints.add(
+            _fingerprint(
+                "type_text",
+                {"target": command.target, "text": command.text},
+            )
+        )
+    if command.action == "switch":
+        fingerprints.add(_fingerprint("open", {"what": command.target}))
+    return fingerprints
+
+
 @dataclass(frozen=True)
 class ToolCall:
     name: str
@@ -253,7 +271,8 @@ class AgentLoop:
         max_steps: int = 25,
         context: str = "",
         max_seconds: float = 0,
-        prior_commands: list[Command] | None = None,
+        prior_attempts: list[Command] | None = None,
+        prior_proven: bool = False,
     ) -> AgentResult:
         """max_seconds stops the task before a step that would start later. 0: no time limit."""
         normalized = normalize_mode(mode)
@@ -269,11 +288,11 @@ class AgentLoop:
         self._grounding_notes = []
         failures = 0
         misses = 0
-        proven = int(bool(prior_commands))
+        proven = int(prior_proven)
         repeats = 0
-        executed = {
-            _fingerprint(*command_event(command)) for command in (prior_commands or [])
-        }
+        executed = set().union(
+            *(_command_fingerprints(command) for command in (prior_attempts or []))
+        )
         failed_calls: set[tuple[str, str]] = set()
         schemas = tool_schemas(normalized)
         allowed = tool_names(normalized)
