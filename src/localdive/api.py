@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     import numpy as np
 
     from localdive.a11y.types import Element, ElementSource
+    from localdive.agent.commands import Command
     from localdive.agent.decision import DecisionLoop
     from localdive.agent.executor import Executor, StepResult
     from localdive.agent.loop import AgentLoop
@@ -680,6 +681,14 @@ def _watch_takeover(runtime: Runtime, mode: str) -> AbstractContextManager[Any]:
     return TakeoverWatcher(runtime.stop, position, actuator=actuator, bus=runtime.bus)
 
 
+def _handover_report(command: Command, step: StepResult) -> str:
+    if command.action in {"type", "set", "search"}:
+        where = command.target or "the active window"
+        outcome = "succeeded" if step.ok else f"failed with {step.code}"
+        return f"{command.action} on {where} {outcome}."
+    return step.summary if step.ok else f"{step.error} {step.reason}".strip()
+
+
 def run_task(
     goal: str,
     mode: str = "do",
@@ -718,11 +727,41 @@ def run_task(
                 # Before any model starts: an app without a window ends the task at once.
                 windows.bring_forward()
             commands = parse(goal)
-            result = (
-                carry_out(commands, _executor(windows), show=mode == "show")
-                if commands
-                else _loop(runtime, mode, windows).run(goal, mode, max_steps, context, max_seconds)
-            )
+            hand_over = runtime.config.get("planner", "decision") == "llm" and mode == "do"
+            if commands:
+                trace: list[tuple[Command, StepResult]] = []
+                result = carry_out(
+                    commands,
+                    _executor(windows),
+                    show=mode == "show",
+                    model_fallback=hand_over,
+                    trace=trace,
+                )
+                missed = not result.ok and result.code in {"not_found", "unverified"}
+                found_by_eyes = result.ok and any(step.how == "eyes" for _, step in trace)
+                if hand_over and (missed or found_by_eyes):
+                    from localdive.agent.loop import AgentLoop as RuntimeAgentLoop
+
+                    attempted = [
+                        command for command, step in trace if step.ok or step.code == "unverified"
+                    ]
+                    reports = " ".join(_handover_report(command, step) for command, step in trace)
+                    note = f"Fixed commands ran first. {reports}"
+                    loop = _loop(runtime, mode, windows)
+                    assert isinstance(loop, RuntimeAgentLoop)
+                    result = loop.run(
+                        goal,
+                        mode,
+                        max_steps,
+                        f"{context}\n{note}".strip(),
+                        max_seconds,
+                        prior_attempts=attempted,
+                        prior_proven=any(step.ok for _, step in trace),
+                    )
+            else:
+                result = _loop(runtime, mode, windows).run(
+                    goal, mode, max_steps, context, max_seconds
+                )
         except Exception as exc:
             # The loops report how they end. This one could not start.
             result = failure(exc)

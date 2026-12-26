@@ -70,7 +70,7 @@ flowchart LR
 
 The loop stops on `done`, `fail`, the configured step limit, a stop event or three consecutive failures. Show mode limits decisions to pointing, speech, waiting, questions and completion. [Do and Show me](modes.md) lists the available actions and the request router.
 
-The older capture-and-tool-call loop remains available with `planner = "llm"` or `localdive do --planner llm`. In that loop, the language model returns a native tool call or a strict JSON action at each step. The default is `planner = "decision"`.
+The older capture-and-tool-call loop remains available with `planner = "llm"` or `localdive do --planner llm`. In that loop, the language model returns a native tool call or a strict JSON action at each step. Recoverable executor misses and ambiguous control names return to the next model step with a fixed miss cap and a list of failed calls. The default is `planner = "decision"`.
 
 ## Runtime roles
 

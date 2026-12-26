@@ -273,6 +273,10 @@ def test_todo_text_is_typed_once_then_enter_then_done() -> None:
     field = Element(0, "textbox", "New task", "", (10, 10, 100, 20), focused=True)
     source = FakeElements(snapshot_with(field))
     brain = FakeBrain([])
+    events: list[tuple[str, dict[str, Any]]] = []
+    bus = EventBus()
+    bus.on("decision", lambda **data: events.append(("decision", data)))
+    bus.on("action", lambda **data: events.append(("action", data)))
 
     def choose(state: dict[str, object], options: dict[str, str]) -> str:
         for value, text in options.items():
@@ -286,6 +290,7 @@ def test_todo_text_is_typed_once_then_enter_then_done() -> None:
         source,
         choose,
         brain=brain,
+        bus=bus,
         policy=SafetyPolicy(yolo=True),
     )
 
@@ -304,6 +309,9 @@ def test_todo_text_is_typed_once_then_enter_then_done() -> None:
     assert decider.calls[0][1]["e0"] == 'type "Buy milk" into textbox "New task"'
     assert decider.calls[1][1]["e0"] == 'click into textbox "New task"'
     assert "type" not in decider.calls[1][1]
+    published = json.dumps(events)
+    assert "Buy milk" not in published
+    assert "[text omitted]" in published
     assert brain.calls == []
 
 

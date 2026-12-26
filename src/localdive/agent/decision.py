@@ -1024,7 +1024,11 @@ class DecisionLoop:
             options=[
                 {
                     "value": option.value,
-                    "text": option.text,
+                    "text": (
+                        "type [text omitted]"
+                        if option.kind in {"type", "type_element"}
+                        else option.text
+                    ),
                     "probability": field.probs.get(option.value, 0.0),
                 }
                 for option in options
@@ -1039,26 +1043,26 @@ class DecisionLoop:
 
     def _emit_action(self, status: str, option: ActionOption, step: int) -> None:
         action, arguments = self._option_action(option, "")
+        reported = dict(arguments)
+        if "text" in reported:
+            reported["text"] = "[text omitted]"
         self.bus.emit(
             "action",
             status=status,
             action=action,
-            arguments=arguments,
+            arguments=reported,
             step=step,
             error="",
         )
         if self._log_path is None:
             return
-        logged = dict(arguments)
-        if "text" in logged:
-            logged["text"] = "[text omitted]"
         record = {
             "v": ledger.SCHEMA_VERSION,
             "kind": "action",
             "time": datetime.now(timezone.utc).isoformat(),
             "status": status,
             "action": action,
-            "arguments": logged,
+            "arguments": reported,
             "step": step,
             "error": "",
         }

@@ -9,7 +9,7 @@ from typing import Any
 from localdive import ledger
 from localdive.actions.apps import open_target
 from localdive.agent.commands import Command
-from localdive.agent.executor import Executor, StepResult
+from localdive.agent.executor import Executor, StepResult, command_event
 from localdive.agent.prompts import system_prompt, with_context
 from localdive.agent.result import (
     AgentResult,
@@ -50,12 +50,15 @@ class TargetNotFound(RuntimeError):
     pass
 
 
+_MAX_MISSES = 4
+_RECOVERABLE = {"error", "not_found", "unverified"}
 _EXECUTOR_TOOLS = {
     "click",
     "type_text",
     "press_keys",
     "scroll",
     "drag",
+    "drag_between",
     "open",
     "point",
     "wait",
@@ -100,6 +103,14 @@ def _fingerprint(name: str, arguments: dict[str, Any]) -> tuple[Any, ...]:
             return ("press_keys", _words(arguments, "keys"))
         case "drag":
             return ("drag", _words(arguments, "from_target"), _words(arguments, "to_target"))
+        case "drag_between":
+            return (
+                "drag_between",
+                arguments.get("from_x"),
+                arguments.get("from_y"),
+                arguments.get("to_x"),
+                arguments.get("to_y"),
+            )
         case "open":
             return ("open", str(arguments.get("what", "")))
         case "point":
@@ -114,6 +125,37 @@ def _boolean(value: object) -> bool:
     if isinstance(value, str):
         return value.strip().lower() in {"1", "true", "yes", "on"}
     return bool(value)
+
+
+def _recoverable(result: StepResult) -> bool:
+    ambiguity = result.code == "needs_user" and result.fix.startswith("Say it more exactly")
+    return result.code in _RECOVERABLE or ambiguity
+
+
+def _shown_arguments(name: str, arguments: dict[str, Any]) -> str:
+    shown = dict(arguments)
+    if name == "type_text" and "text" in shown:
+        shown["text"] = "[text omitted]"
+    return json.dumps(shown, sort_keys=True)
+
+
+def _command_fingerprints(command: Command) -> set[tuple[Any, ...]]:
+    """Equivalent model calls for a parsed command that has already run."""
+    name, arguments = command_event(command)
+    fingerprints = {_fingerprint(name, arguments)}
+    if command.action == "toggle":
+        fingerprints.add(_fingerprint("click", {"target": command.target}))
+    if command.action in {"type", "set", "search"}:
+        for enter in (False, True):
+            fingerprints.add(
+                _fingerprint(
+                    "type_text",
+                    {"target": command.target, "text": command.text, "enter": enter},
+                )
+            )
+    if command.action == "switch":
+        fingerprints.add(_fingerprint("open", {"what": command.target}))
+    return fingerprints
 
 
 @dataclass(frozen=True)
@@ -238,6 +280,8 @@ class AgentLoop:
         max_steps: int = 25,
         context: str = "",
         max_seconds: float = 0,
+        prior_attempts: list[Command] | None = None,
+        prior_proven: bool = False,
     ) -> AgentResult:
         """max_seconds stops the task before a step that would start later. 0: no time limit."""
         normalized = normalize_mode(mode)
@@ -248,14 +292,19 @@ class AgentLoop:
         if max_seconds < 0:
             raise ValueError("max_seconds must not be negative")
         deadline = time.monotonic() + max_seconds if max_seconds > 0 else None
-        self.stop.reset()
+        if prior_attempts is None:
+            self.stop.reset()
         self._history = []
         self._grounding_notes = []
         failures = 0
-        proven = 0
+        misses = 0
+        proven = int(prior_proven)
         repeats = 0
         pending: list[ToolCall] = []
-        executed: set[tuple[Any, ...]] = set()
+        executed = set().union(
+            *(_command_fingerprints(command) for command in (prior_attempts or []))
+        )
+        failed_calls: set[tuple[str, str]] = set()
         schemas = tool_schemas(normalized)
         allowed = tool_names(normalized)
         scope = self.windows if isinstance(self.windows, ScopedWindows) else None
@@ -294,6 +343,14 @@ class AgentLoop:
                         f"Active window: {active or 'Unavailable'}\n"
                         f"Recent actions:\n{recent}\nGrounder notes:\n{grounding}"
                     )
+                    if failed_calls:
+                        listed = "; ".join(
+                            f"{name} {args}" for name, args in sorted(failed_calls)
+                        )
+                        prompt += (
+                            "\nThese calls already failed. Choose a different tool or different "
+                            f"arguments: {listed}"
+                        )
                     use_vision = (
                         getattr(self.brain, "vision", True)
                         if self.vision is None
@@ -364,7 +421,7 @@ class AgentLoop:
                             # The screen may still be settling (an app opening, a dialog loading).
                             # Wait and look again instead of failing on the second identical call.
                             repeats += 1
-                            if repeats > 3:
+                            if repeats >= _MAX_MISSES:
                                 reason = (
                                     f"Stopped before repeating {call.name}; "
                                     "the screen was checked again."
@@ -374,7 +431,7 @@ class AgentLoop:
                                 )
                             pending.clear()
                             self._history.append(
-                                f"Already did {call.name}; waited and looked again "
+                                f"Already tried {call.name}; waited and looked again "
                                 "instead of repeating."
                             )
                             self._sleep(2.0)
@@ -384,8 +441,20 @@ class AgentLoop:
                         if not result.ok:
                             if from_plan:
                                 pending.clear()
-                                self._history.append(
-                                    f"Planned action did not apply: {result.reason}"
+                            misses += 1
+                            if _recoverable(result) and misses < _MAX_MISSES:
+                                arguments = _shown_arguments(call.name, call.arguments)
+                                executed.add(fingerprint)
+                                failed_calls.add((call.name, arguments))
+                                details = " ".join(
+                                    part
+                                    for part in (result.error, result.reason, result.fix)
+                                    if part
+                                )
+                                self._record_failure(
+                                    f"FAILED: {call.name} {arguments}: {details} "
+                                    "Try another way.",
+                                    step,
                                 )
                                 break
                             return self._end(
@@ -537,6 +606,11 @@ class AgentLoop:
             return self.executor.run(
                 Command("drag", str(args["from_target"]), to=str(args["to_target"]))
             )
+        if call.name == "drag_between":
+            return self.executor.drag_between(
+                self._grid_point(args["from_x"], args["from_y"]),
+                self._grid_point(args["to_x"], args["to_y"]),
+            )
         if call.name == "open":
             return self.executor.run(Command("open", str(args["what"])))
         if call.name == "point":
@@ -544,6 +618,16 @@ class AgentLoop:
         if call.name == "wait":
             return self.executor.run(Command("wait", seconds=float(args["seconds"])))
         raise ActionParseError(f"Unknown executor tool: {call.name}")
+
+    def _grid_point(self, x: Any, y: Any) -> tuple[int, int]:
+        """Map a point on the screenshot's 0-to-1000 grid to desktop input units."""
+        if self._shot is None:
+            raise RuntimeError("No screenshot is available")
+        shot = self._shot
+        return (
+            round((shot.origin[0] + float(x) / 1000 * shot.image.width) / shot.scale),
+            round((shot.origin[1] + float(y) / 1000 * shot.image.height) / shot.scale),
+        )
 
     def _confirm_on_screen(self, prompt: str, call: ToolCall, step: int) -> bool | None:
         """Ask, then look again before acting. None: the screen changed again after a new question.
@@ -735,26 +819,26 @@ class AgentLoop:
         step: int,
         error: str = "",
     ) -> None:
+        reported = dict(arguments)
+        if "text" in reported:
+            reported["text"] = "[text omitted]"
         self.bus.emit(
             "action",
             status=status,
             action=action,
-            arguments=arguments,
+            arguments=reported,
             step=step,
             error=error,
         )
         if self._log_path is None:
             return
-        logged = dict(arguments)
-        if "text" in logged:
-            logged["text"] = "[text omitted]"
         record = {
             "v": ledger.SCHEMA_VERSION,
             "kind": "action",
             "time": datetime.now(timezone.utc).isoformat(),
             "status": status,
             "action": action,
-            "arguments": logged,
+            "arguments": reported,
             "step": step,
             "error": error,
         }
