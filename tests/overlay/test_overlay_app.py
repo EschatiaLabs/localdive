@@ -1528,3 +1528,85 @@ def test_response_done_beats_stale_application_bus_takeover_in_same_poll_batch(
     finally:
         app.close()
         theme.set_reduced_motion(None)
+
+
+def test_pointer_show_forwards_detail_and_hide_clears_it(qapp, backdrop, pump) -> None:
+    theme.set_reduced_motion(True)
+    session = FakeSession()
+    app = OverlayApp(
+        session,
+        pill=Pill(palette=theme.Palette.for_mode("dark")),
+        pointer=PointerOverlay(screens=[FakeScreen()], parent=backdrop),
+        hotkeys_factory=FakeHotkeys,
+    )
+    app.start()
+    try:
+        session.emit(
+            "pointer.show",
+            x=120,
+            y=80,
+            label="Click: Performance",
+            detail='click tab "Performance" (84%)',
+        )
+        wait_for(
+            lambda: app.pointer.layers[0]._label == "Click: Performance"
+            and app.pointer.layers[0]._detail == 'click tab "Performance" (84%)',
+            pump,
+            "pointer detail was not forwarded",
+        )
+        session.emit("pointer.hide")
+        wait_for(
+            lambda: app.pointer.layers[0]._ring is None and app.pointer.layers[0]._detail == "",
+            pump,
+            "pointer hide did not clear detail",
+        )
+    finally:
+        app.close()
+        theme.set_reduced_motion(None)
+
+
+def test_point_lasts_for_the_reply_but_click_hides_immediately(qapp, backdrop, pump) -> None:
+    app, session = make_app(backdrop)
+    layer = app.pointer.layers[0]
+
+    def finish(route: str) -> None:
+        session.emit("response.created", response_id=route, route=route)
+        session.emit("pointer.show", x=120, y=80, label="Open File")
+        app._drain_events()
+        assert layer._ring is not None
+        session.emit("pointer.hide")
+        app._drain_events()
+        assert (layer._ring is not None) == (route == "show")
+        session.emit("response.done", response_id=route, status="completed")
+        app._drain_events()
+
+    try:
+        finish("show")
+        assert layer._ring is not None and layer._label == "Open File"
+        assert app.pill.reply.retention_timer.isActive()
+        app.pill.reply.retention_timer.start(1)
+        wait_for(lambda: layer._ring is None, pump, "point outlived the reply")
+
+        finish("act")
+        assert layer._ring is None and layer._label == ""
+    finally:
+        app.close()
+
+
+def test_point_clears_on_the_next_request_or_an_unsuccessful_reply(qapp, backdrop) -> None:
+    app, session = make_app(backdrop)
+    layer = app.pointer.layers[0]
+    try:
+        for status in ("completed", "cancelled", "failed"):
+            session.emit("response.created", response_id=status, route="show")
+            session.emit("pointer.show", x=120, y=80, label="Open File")
+            session.emit("pointer.hide")
+            session.emit("response.done", response_id=status, status=status)
+            app._drain_events()
+            if status == "completed":
+                assert layer._ring is not None
+                session.emit("input_text", text="Find Save")
+                app._drain_events()
+            assert layer._ring is None
+    finally:
+        app.close()

@@ -50,6 +50,8 @@ _DEFAULTS: dict[str, Any] = {
     # Time every stage of a task and write the spans to the action log.
     "ledger": True,
     "allow_risky": False,
+    # Show model thoughts next to the pointer. Off by default: thoughts may repeat private text.
+    "show_thoughts": False,
     # Keep a line per finished task and remind a local language model of the last ones.
     "task_history": False,
     # Empty: the language of the system.
@@ -536,6 +538,30 @@ def load_config(path: Path | None = None) -> dict[str, Any]:
     return _normalize_audio_settings(_merge(defaults, _drop_old_defaults(stored, profile)))
 
 
+_LOOPBACK_HOSTS = frozenset({"", "127.0.0.1", "localhost", "::1"})
+
+
+def _is_remote_url(url: object) -> bool:
+    raw = str(url or "").strip()
+    if not raw:
+        return False
+    candidate = raw if "://" in raw else f"https://{raw}"
+    try:
+        host = (urlsplit(candidate).hostname or "").strip().lower()
+    except ValueError:
+        return False
+    return bool(host) and host not in _LOOPBACK_HOSTS
+
+
+def _brain_is_hosted(stored: dict[str, Any]) -> bool:
+    if stored.get("hosted"):
+        return True
+    brain = stored.get("brain")
+    if not isinstance(brain, dict):
+        return False
+    return _is_remote_url(brain.get("base_url"))
+
+
 def _drop_old_defaults(stored: dict[str, Any], profile: str) -> dict[str, Any]:
     """Forget values that an earlier version wrote only because they were its defaults.
 
@@ -543,16 +569,20 @@ def _drop_old_defaults(stored: dict[str, Any], profile: str) -> dict[str, Any]:
     """
     kept = deepcopy(stored)
     catalog = available_profiles()[profile]
+    hosted_brain = _brain_is_hosted(kept)
     for role in ROLES:
         section = kept.get(role)
         if not isinstance(section, dict):
             continue
         source = catalog.get(role, catalog["brain"])
         old = [*source.get("replaces", [])]
+        runtime = section.get("runtime", "ollama")
         if role == "decider":
+            if hosted_brain and not _is_remote_url(section.get("base_url")):
+                # Keep an explicit local decider when the brain uses a hosted provider.
+                continue
             # The decider was saved as a copy of the brain.
             old += [source["model"], catalog["brain"]["model"]]
-        runtime = section.get("runtime", "ollama")
         if section.get("model") in old and runtime == source.get("runtime", "ollama"):
             for key in ("runtime", "model", "engine", "adapter", "voice", "vision", "verified"):
                 section.pop(key, None)

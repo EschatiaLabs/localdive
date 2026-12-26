@@ -21,6 +21,7 @@ from typing import Any, Protocol
 from localdive import ledger
 from localdive.interfaces import ModelError
 from localdive.report import describe_error
+from localdive.safety.killswitch import StoppedError
 from localdive.session.events import Event, EventBus
 from localdive.voice.commands import (
     fixed_request,
@@ -640,7 +641,10 @@ class DuplexSession:
                         report(self._wrote, chunk)
                     report(self._answered)
         except Exception as error:
-            log.warning("the request failed", exc_info=error)
+            if cancelled.is_set() or isinstance(error, StoppedError):
+                log.debug("request cancelled: %s", error)
+            else:
+                log.warning("the request failed", exc_info=error)
             report(self._failed, error)
         self._post(self._ended)
 

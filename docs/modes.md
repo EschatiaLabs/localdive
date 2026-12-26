@@ -139,6 +139,8 @@ localdive up
 
 The desktop interface combines the overlay, voice input and hotkeys. The bar shows status and transcripts, accepts typed tasks, switches modes and provides a Stop button. The pointer layer is hidden from captures where the OS supports exclusion, or hidden for the capture frame on Linux.
 
+When you ask the bar to point at a control, the ring and its label stay with the reply. A new request clears them. For a click, the ring still disappears as soon as the action finishes.
+
 ## Stop a task
 
 Press Escape twice within 600 ms, use the Stop button, press Ctrl+C or say "stop" during a voice session. The actuator checks the stop flag before every low-level input event.

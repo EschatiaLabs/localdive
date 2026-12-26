@@ -28,6 +28,27 @@ name. The key value stays in the environment.
 Without `--yes`, setup asks before saving either preset. Each run prints the remote host. MCP and
 Hermes runs can record consent with `LOCALDIVE_HOSTED_CONSENT=1`.
 
+## Other OpenAI-compatible providers
+
+Any OpenAI-compatible endpoint can be configured directly in `config.toml` by setting
+`runtime = "openai"`, `base_url`, and `api_key_env` on `[brain]`, `[eyes]`, or `[decider]` (see
+[configuration](configuration.md)). Keep API keys in environment variables, never in `config.toml`.
+
+The `decider` role uses token logprobs. If a hosted model does not return logprobs, keep `[decider]`
+on a local runtime (such as Ollama) while using the hosted endpoint for `[brain]` and `[eyes]`.
+
+- **OpenRouter** (`https://openrouter.ai/api/v1`, `OPENROUTER_API_KEY`): aggregates many providers
+  and includes free-tier text and vision models. Availability, vision support, and logprobs depend
+  on the selected model; pick a fixed, named vision model for `[eyes]` (avoid dynamic routers such
+  as `openrouter/auto`, because different models return click coordinates in different formats).
+  Review your OpenRouter account's data-logging and provider-routing settings before sending
+  screenshots.
+- **Google AI Studio (Gemini)** (`https://generativelanguage.googleapis.com/v1beta/openai/`,
+  `GEMINI_API_KEY`): **Warning — on Google's free tier, Google may use sent prompts and
+  screenshots to improve its products and human reviewers may read them** (see the
+  [Gemini API terms](https://ai.google.dev/gemini-api/terms)). Do not send private desktop screens
+  on the free tier; use a paid tier with data-use protections or a local profile instead.
+
 ## Live verification
 
 The probe used a generated 1280 x 800 settings window with six labelled buttons. A grounding hit
@@ -47,6 +68,6 @@ request with HTTP 402 before the tool, decision or image payload could run.
 
 ## Privacy
 
-Hosted test mode sends screen captures and typed text to Hugging Face or Ollama Cloud. Review the
-provider's data terms before using private material. Use a standard local profile when screen data
-must stay on your computer.
+Hosted test mode and custom hosted endpoints send screen captures and typed text to the selected
+provider. Review that provider's data terms before using private material. Use a standard local
+profile when screen data must stay on your computer.

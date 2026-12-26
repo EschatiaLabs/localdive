@@ -497,3 +497,58 @@ def test_without_native_windows_no_number_is_used_as_an_address(qapp, monkeypatc
 
     assert exclude_from_capture(SimpleNamespace(winId=lambda: 7)) is False
     assert used == []
+
+
+def test_pointer_callout_renders_two_line_detail_elides_and_clears(qapp, backdrop, screens) -> None:
+    layer = PointerLayer(screens[0], parent=backdrop)
+    anchor = QPoint(120, 120)
+
+    single_box, single_label, single_detail = layer._callout_layout(anchor, "Click: Close")
+    two_box, two_label, two_detail = layer._callout_layout(
+        anchor,
+        "Click: Close",
+        'click button "Close" (88%) — ' + "x" * 200,
+    )
+    assert single_label == "Click: Close"
+    assert single_detail == ""
+    assert two_label == "Click: Close"
+    assert two_detail.endswith("…") or two_detail.endswith("...")
+    assert two_box.height() > single_box.height()
+    assert two_box.width() <= layer.width() - 16
+
+    # Detail-only promotes cleanly to a single-line callout.
+    promoted_box, promoted_label, promoted_detail = layer._callout_layout(
+        anchor, "", "Looking for Close button"
+    )
+    assert promoted_label == "Looking for Close button"
+    assert promoted_detail == ""
+    assert promoted_box.height() == single_box.height()
+
+    layer.show_point(120, 120, "Click: Close", 'click button "Close" (88%)')
+    image = layer.grab().toImage()
+    callout_rect = two_box.toAlignedRect()
+    assert image.pixelColor(callout_rect.center()).alpha() > 0
+
+    layer.clear()
+    assert layer._detail == ""
+    assert layer._label == ""
+
+
+def test_shaped_layer_masks_two_line_callout_pixels(qapp, backdrop, screens) -> None:
+    theme.set_reduced_motion(True)
+    try:
+        layer = PointerLayer(screens[0], parent=backdrop, shaped=True)
+        layer.show_point(100, 120, "Click: Close", "Looking for Close button")
+        box, _, _ = layer._callout_layout(
+            QPoint(100, 120), "Click: Close", "Looking for Close button"
+        )
+        rect = box.toAlignedRect()
+        mask = layer.mask()
+
+        # Both the top action row and the bottom detail row must be inside the shaped mask.
+        assert mask.contains(QPoint(rect.center().x(), rect.top() + 8))
+        assert mask.contains(QPoint(rect.center().x(), rect.bottom() - 6))
+        assert not mask.contains(QPoint(100, 120))
+        layer.clear()
+    finally:
+        theme.set_reduced_motion(None)
