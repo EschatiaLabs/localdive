@@ -206,7 +206,10 @@ def test_three_step_task_uses_one_capture_per_step(tmp_path: Path) -> None:
         ]
     )
     log_path = tmp_path / "actions.jsonl"
-    loop, actuator, screen = make_loop(brain, log_path=log_path)
+    events: list[dict[str, Any]] = []
+    bus = EventBus()
+    bus.on("action", lambda **data: events.append(data))
+    loop, actuator, screen = make_loop(brain, bus=bus, log_path=log_path)
 
     result = loop.run("Test the app")
 
@@ -218,6 +221,9 @@ def test_three_step_task_uses_one_capture_per_step(tmp_path: Path) -> None:
     logged = log_path.read_text()
     assert "hello" not in logged
     assert "[text omitted]" in logged
+    published = json.dumps(events)
+    assert "hello" not in published
+    assert "[text omitted]" in published
 
 
 def test_loop_captures_the_monitor_of_the_active_window() -> None:
@@ -414,6 +420,46 @@ def test_a_screen_that_keeps_changing_never_clicks_in_the_llm_path() -> None:
     assert not result.ok
     assert actuator.events == []
     assert len(overlay.prompts) == 2
+
+
+def test_a_screen_that_changes_while_the_eyes_look_after_a_yes_is_never_clicked() -> None:
+    """The grounder is a model call of seconds. The yes must hold after it, right before input."""
+    screen = ChangingScreen()
+
+    class SlowEyes(FakeGrounder):
+        def locate(self, shot: Shot, target: str, window: Window | None = None) -> Point:
+            screen.color = "black"
+            return super().locate(shot, target, window)
+
+    overlay = AskingOverlay([True], lambda number: None)
+    brain = FakeBrain([native("click", {"target": "Send"}), native("done", {"summary": "Sent"})])
+    loop, actuator, _ = make_loop(brain, overlay=overlay, screen=screen, grounder=SlowEyes())
+
+    result = loop.run("Click Send")
+
+    assert (result.ok, result.code) == (False, "unverified")
+    assert actuator.events == []
+
+
+class PlayingScreen(FakeScreen):
+    """A video in a corner of the window, 5 percent of it, with another frame each time."""
+
+    def capture(self, monitor: int | None = None) -> Shot:
+        self.captures += 1
+        image = Image.new("RGB", (100, 100), "white")
+        color = (40 + self.captures * 37 % 200, 0, 0)
+        image.paste(color, (70, 70, 90, 95))
+        return Shot(image, 1, (0, 0), 1.0)
+
+
+def test_a_video_in_the_window_does_not_take_the_yes_away_in_the_llm_path() -> None:
+    overlay = AskingOverlay([True], lambda number: None)
+    brain = FakeBrain([native("click", {"target": "Send"}), native("done", {"summary": "Sent"})])
+    loop, actuator, _ = make_loop(brain, overlay=overlay, screen=PlayingScreen())
+
+    assert loop.run("Click Send").ok
+    assert len(overlay.prompts) == 1
+    assert actuator.events == [("click", 10, 20, "left", False)]
 
 
 def test_stop_event_mid_task() -> None:
@@ -1097,3 +1143,17 @@ def test_time_budget_stops_the_language_model_loop(monkeypatch: pytest.MonkeyPat
     assert (result.ok, result.code, result.steps) == (False, "limit", 3)
     assert result.summary == "Reached the 10-second limit"
     assert "max_seconds" in result.fix
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments"),
+    [
+        ("scroll", {"direction": "down", "amount": [5]}),
+        ("wait", {"seconds": {"value": 1}}),
+        ("press_keys", {"keys": 5}),
+    ],
+)
+def test_malformed_arguments_still_get_a_fingerprint(name: str, arguments: dict) -> None:
+    from localdive.agent.loop import _fingerprint
+
+    assert _fingerprint(name, arguments) in {_fingerprint(name, dict(arguments))}

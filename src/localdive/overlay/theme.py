@@ -37,6 +37,7 @@ class Status(str, Enum):
     LISTENING = "listening"
     THINKING = "thinking"
     ACTING = "acting"
+    PAUSED = "paused"
     SPEAKING = "speaking"
     ERROR = "error"
 
@@ -83,11 +84,22 @@ class Palette:
         self.listening = QColor("#42C68A") if is_dark else QColor("#18794E")
         self.thinking = QColor("#72A7FF") if is_dark else QColor("#245EA8")
         self.acting = QColor("#F0AC4D") if is_dark else QColor("#9A5B00")
+        self.paused = QColor("#38D6C4") if is_dark else QColor("#0F766E")
         self.speaking = QColor("#BD91FF") if is_dark else QColor("#7046A8")
         self.error = QColor("#FF7770") if is_dark else QColor("#B42318")
         self.danger = QColor("#A52A24") if is_dark else QColor("#A42620")
         self.danger_text = QColor("#FFFFFF")
         self.ring = QColor("#F0AC4D") if is_dark else QColor("#9A5B00")
+        if is_dark:
+            self.takeover_bg = QColor(15, 42, 46, 246)
+            self.takeover_bg_opaque = QColor("#0F2A2E")
+            self.takeover_border = QColor(56, 214, 196, 175)
+            self.takeover_text = QColor("#ECFEFF")
+        else:
+            self.takeover_bg = QColor(236, 253, 250, 248)
+            self.takeover_bg_opaque = QColor("#ECFDFA")
+            self.takeover_border = QColor(15, 118, 110, 155)
+            self.takeover_text = QColor("#0D3B38")
 
         if high_contrast:
             # Windows contrast themes and macOS Increase contrast ask for opaque panels,
@@ -111,10 +123,15 @@ class Palette:
                 self.listening = QColor("#7CF0B8")
                 self.thinking = QColor("#A9C8FF")
                 self.acting = QColor("#FFD08A")
+                self.paused = QColor("#7CF0E0")
                 self.speaking = QColor("#E0C6FF")
                 self.error = QColor("#FF9E99")
                 self.accent = QColor("#8FB8FF")
                 self.ring = QColor("#FFD400")
+                self.takeover_bg = QColor("#000000")
+                self.takeover_bg_opaque = QColor("#000000")
+                self.takeover_border = QColor("#FFFFFF")
+                self.takeover_text = QColor("#FFFFFF")
             else:
                 self.panel = QColor("#FFFFFF")
                 self.panel_opaque = QColor("#FFFFFF")
@@ -134,10 +151,15 @@ class Palette:
                 self.listening = QColor("#00512E")
                 self.thinking = QColor("#123E7A")
                 self.acting = QColor("#5A3400")
+                self.paused = QColor("#00504A")
                 self.speaking = QColor("#3E1E66")
                 self.error = QColor("#7A0F08")
                 self.accent = QColor("#0B3D91")
                 self.ring = QColor("#5A3400")
+                self.takeover_bg = QColor("#FFFFFF")
+                self.takeover_bg_opaque = QColor("#FFFFFF")
+                self.takeover_border = QColor("#000000")
+                self.takeover_text = QColor("#000000")
 
     @classmethod
     def for_mode(cls, mode: str, high_contrast: bool = False) -> Palette:
@@ -165,6 +187,7 @@ class Palette:
             Status.LISTENING: self.listening,
             Status.THINKING: self.thinking,
             Status.ACTING: self.acting,
+            Status.PAUSED: self.paused,
             Status.SPEAKING: self.speaking,
             Status.ERROR: self.error,
         }[status]

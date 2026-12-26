@@ -1,6 +1,6 @@
 """Carry out a request that is plain enough for the parser. No model decides anything here."""
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 from localdive.agent.commands import Command
 from localdive.agent.executor import Executor, StepResult
@@ -21,7 +21,13 @@ def carry_out(
     if show:
         # The later controls are often not on the screen yet, so the first one is the answer.
         commands = [_pointing(commands[0])]
-    executor.bus.emit("plan", commands=[str(command) for command in commands])
+    shown = [
+        str(replace(command, text="[text omitted]"))
+        if command.action in {"type", "set", "search"} and command.text
+        else str(command)
+        for command in commands
+    ]
+    executor.bus.emit("plan", commands=shown)
     result = _run(commands, executor, show, trace)
     hand_over = model_fallback and (
         (not result.ok and result.code in {"not_found", "unverified"})
@@ -30,7 +36,14 @@ def carry_out(
     if hand_over:
         return result
     executor.bus.emit("status", status="Done" if result.ok else "Stopped")
-    executor.bus.emit("done", **asdict(result))
+    reported = asdict(result)
+    for command in commands:
+        if command.action not in {"type", "set", "search"} or not command.text:
+            continue
+        for key, value in reported.items():
+            if isinstance(value, str):
+                reported[key] = value.replace(command.text, "[text omitted]")
+    executor.bus.emit("done", **reported)
     return result
 
 

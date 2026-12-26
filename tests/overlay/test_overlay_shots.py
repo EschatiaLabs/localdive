@@ -43,6 +43,7 @@ def apply_state(pill: Pill, pointer: PointerLayer, state: str) -> None:
     pill.reply.reset()
     pill._field.clear()
     pill.set_transcript("", final=True)
+    pill.set_takeover(False)
     pill.set_state("idle")
     if state == "listening":
         pill.set_session_state(
@@ -71,6 +72,12 @@ def apply_state(pill: Pill, pointer: PointerLayer, state: str) -> None:
         pill.begin_response("r3", "act")
         pill.append_response_text("This action needs your approval.")
         pill.show_confirm("r3", "Send this message?", ["Allow", "Deny"])
+    elif state == "paused":
+        pill.set_transcript("click the Send button", final=True)
+        pill.begin_response("r4", "act")
+        pill.append_response_text("I found Send and will click it now.")
+        pill.set_actions([{"id": "c1", "kind": "click", "label": "Click Send"}])
+        pill.set_takeover(True)
 
 
 def test_overlay_states_render_at_two_times_scale(qapp, desktop_scene, tmp_path: Path) -> None:
@@ -83,7 +90,7 @@ def test_overlay_states_render_at_two_times_scale(qapp, desktop_scene, tmp_path:
         pill = Pill(desktop_scene, palette=theme.Palette.for_mode(mode))
         pill.place(FakeScreen())
         pill.show()
-        for state in ("listening", "acting", "answering", "typed", "confirm"):
+        for state in ("listening", "acting", "paused", "answering", "typed", "confirm"):
             apply_state(pill, pointer, state)
             qapp.processEvents()
             if state == "confirm":

@@ -45,7 +45,7 @@ flowchart LR
 | `src/localdive/api.py` | Shared Python facade for the CLI and the MCP server |
 | `src/localdive/agent/` | Decision-loop orchestration and the older language-model planner |
 | `src/localdive/decide/` | Labeled option decisions, first-token probabilities and calibration |
-| `src/localdive/a11y/` | UI Automation, AX and AT-SPI element snapshots |
+| `src/localdive/a11y/` | UI Automation, AX and AT-SPI element snapshots and direct AT-SPI2 actions |
 | `src/localdive/perception/` | Monitor capture and display metadata |
 | `src/localdive/grounding/` | Model-specific target parsing and coordinate mapping |
 | `src/localdive/providers/` | Decision requests with logprobs, language and grounding requests, runtime discovery and Ollama model management |
@@ -61,7 +61,7 @@ flowchart LR
 
 1. The CLI, overlay or MCP server calls the Python API with a goal. The runtime creates the screen, accessibility source, decider, language client, grounder, actuator and policy from the effective configuration.
 2. The agent captures a monitor and takes an accessibility snapshot of the active window. The snapshot contains element names, roles, values and boxes from UI Automation, AX or AT-SPI. Screenshots are downscaled to `max_side`, whose default longest side is 1280 pixels.
-3. The goal, short history, active window and current elements become a short list of labeled options.
+3. The agent offers up to 20 actions for the current step. It reserves space for actions such as scrolling and waiting, then fills the remaining slots with the highest-ranked enabled controls. The decision model also receives the goal, recent history and active window.
 4. The decision model scores the options in one forward pass. localdive reads the probabilities from the first answer token's logprobs and selects an option. A fitted temperature is applied when calibration is configured.
 5. The confidence gate compares the chosen option's probability with `act_min_confidence`. At or above the threshold, the action continues to the safety policy. Below it, localdive asks the user and waits.
 6. For a described target, localdive uses the center of its accessible element box. Deixis supplies coordinates from the screenshot when the accessibility tree has nothing usable. The grounding adapter maps those coordinates through downscaling, monitor origin and display scale.
@@ -135,7 +135,7 @@ Windows enables per-monitor DPI awareness at startup. Interacting with an elevat
 
 macOS needs Screen Recording, Accessibility and Microphone permissions for the application that starts localdive. The doctor names that application and the settings pane.
 
-Linux supports X11. Wayland capture and global input have session-dependent limits, so the doctor command explains the X11 or XWayland options.
+Linux supports X11. On Linux desktops with AT-SPI2, localdive can also invoke native controls, edit text fields and set sliders directly over D-Bus (`Action.DoAction`, `EditableText`, `Value`, controlled by `a11y_actions`), preferring direct actions automatically on Wayland and falling back to pointer/keyboard input when a control does not expose them. Wayland screen capture and global input still have session-dependent limits, so the doctor command explains the X11 or XWayland options.
 
 ## Local files
 
@@ -145,4 +145,4 @@ The user config directory holds `config.toml`. The user data directory holds `ac
 
 Unit tests use fake screens, accessibility sources, scripted deciders and brains, recorded grounding responses and recording actuators. They cover decisions, calibration and model output parsing without loading a model. Overlay tests use Qt's offscreen platform, and voice tests replace audio devices and speech engines with fakes.
 
-The X11 integration test under `tests/integration/` creates a small desktop window, uses a scripted grounder and sends real pointer input under Xvfb. `tests/desktop/test_spoken.py` holds the talk key, hears a fixed request from a fake microphone and speech model, and checks the click in a practice app on Windows, macOS and Linux X11. CI runs lint, unit tests across Windows, macOS and Linux, the X11 integration test, and package builds.
+The X11 integration test under `tests/integration/` creates a small desktop window, uses a scripted grounder and sends real pointer input under Xvfb. The model-free desktop suite under `tests/desktop/` runs against a real desktop on Windows, macOS and Linux X11. `tests/desktop/test_spoken.py` holds the talk key, hears a fixed request from a fake microphone and speech model, and checks the click in a practice app on Windows, macOS and Linux X11. CI runs lint, unit tests across Windows, macOS and Linux, the X11 integration test, the desktop suites, and package builds.
