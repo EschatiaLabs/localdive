@@ -9,7 +9,12 @@ from typing import Any
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import (
+    QAbstractSpinBox,
+    QMessageBox,
+    QScrollArea,
+    QSizePolicy,
+)
 
 from localdive import config
 from localdive.overlay import audio_settings, strings, theme
@@ -280,6 +285,138 @@ def test_audio_panel_sliders_spinboxes_and_apply_to_config(qapp) -> None:
     assert updated["reply"]["voice"] is False
     assert updated["reply"]["output_device"] == "Headphones"
     assert updated["reply"]["voice_name"] == "M1"
+    panel.close()
+
+
+def test_audio_panel_uses_shared_chevrons_hides_spin_buttons_and_aligns_rtl(qapp) -> None:
+    panel = AudioSettingsPanel(
+        "ar",
+        config.profile_config("balanced"),
+        device_lister=lambda: [],
+    )
+    dialog = ModelSettingsDialog(
+        "ar",
+        config=config.profile_config("balanced"),
+        runtimes=[],
+    )
+
+    combos = [panel.input_device, panel.output_device, panel.listen_mode, panel.barge_in]
+    expected_alignment = int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+    for combo in combos:
+        assert type(combo) is type(dialog.profile)
+        assert combo.layoutDirection() is Qt.LayoutDirection.RightToLeft
+        assert combo.itemData(0, Qt.ItemDataRole.TextAlignmentRole) == expected_alignment
+
+    for spin in (panel.input_gain_spin, panel.vad_threshold_spin):
+        assert spin.buttonSymbols() is QAbstractSpinBox.ButtonSymbols.NoButtons
+        assert spin.alignment() & Qt.AlignmentFlag.AlignRight
+
+    before = panel.input_gain_spin.value()
+    panel.input_gain_spin.setFocus()
+    QTest.keyClick(panel.input_gain_spin, Qt.Key.Key_Up)
+    assert panel.input_gain_spin.value() > before
+    dialog.close()
+    panel.close()
+
+
+@pytest.mark.parametrize("high_contrast", [False, True])
+def test_audio_checkboxes_use_palette_indicator_and_focus_ring(qapp, high_contrast: bool) -> None:
+    palette = theme.Palette(is_dark=True, high_contrast=high_contrast)
+    panel = AudioSettingsPanel(
+        "en",
+        config.profile_config("balanced"),
+        palette=palette,
+        device_lister=lambda: [],
+    )
+    panel.show()
+    checkbox = panel.reply_voice
+    checkbox.setFocus(Qt.FocusReason.TabFocusReason)
+    qapp.processEvents()
+
+    checked = checkbox.grab().toImage()
+    checked_colors = {
+        checked.pixelColor(x, y).rgba()
+        for x in range(checked.width())
+        for y in range(checked.height())
+    }
+    assert palette.accent.rgba() in checked_colors
+    assert palette.ring.rgba() in checked_colors
+
+    checkbox.clearFocus()
+    checkbox.setChecked(False)
+    qapp.processEvents()
+    unchecked = checkbox.grab().toImage()
+    unchecked_colors = {
+        unchecked.pixelColor(x, y).rgba()
+        for x in range(unchecked.width())
+        for y in range(unchecked.height())
+    }
+    assert palette.accent.rgba() not in unchecked_colors
+    if high_contrast:
+        assert palette.control.rgba() in unchecked_colors
+        assert palette.border_strong.rgba() in unchecked_colors
+    panel.close()
+
+
+def test_settings_dialog_keeps_models_compact_and_scrolls_audio(qapp) -> None:
+    dialog = ModelSettingsDialog(
+        "en",
+        config=config.profile_config("balanced"),
+        runtimes=[
+            RuntimeInfo(
+                "ollama",
+                "http://127.0.0.1:11434/v1",
+                ["qwen3.5:4b", "mertkayacs/deixis-4b:q4_k_m"],
+            )
+        ],
+    )
+    dialog.show()
+    qapp.processEvents()
+
+    for badge in dialog.runtime_labels.values():
+        assert badge.height() == badge.sizeHint().height()
+        assert badge.sizePolicy().verticalPolicy() is QSizePolicy.Policy.Fixed
+        assert badge.parentWidget().sizePolicy().verticalPolicy() is QSizePolicy.Policy.Fixed
+
+    first_badge = next(iter(dialog.runtime_labels.values()))
+    models_layout = first_badge.parentWidget().parentWidget().layout()
+    assert models_layout.itemAt(models_layout.count() - 1).spacerItem() is not None
+    assert dialog.maximumHeight() <= 720
+    audio_scroll = dialog.tabs.widget(1)
+    assert isinstance(audio_scroll, QScrollArea)
+    assert audio_scroll.widget() is dialog.audio_panel
+    dialog.close()
+
+
+def test_audio_panel_tab_order_follows_the_visual_controls(qapp) -> None:
+    panel = AudioSettingsPanel(
+        "en",
+        config.profile_config("balanced"),
+        device_lister=lambda: [],
+    )
+    expected = [
+        panel.input_device,
+        panel.refresh_button,
+        panel.output_device,
+        panel.test_button,
+        panel.listen_mode,
+        panel.barge_in,
+        panel.input_gain_slider,
+        panel.input_gain_spin,
+        panel.vad_threshold_slider,
+        panel.vad_threshold_spin,
+        panel.reply_voice,
+        panel.agc_enabled,
+        panel.echo_cancellation,
+    ]
+    panel.show()
+    expected[0].setFocus(Qt.FocusReason.TabFocusReason)
+    qapp.processEvents()
+    for current, following in zip(expected, expected[1:], strict=False):
+        assert current.hasFocus()
+        QTest.keyClick(current, Qt.Key.Key_Tab)
+        qapp.processEvents()
+        assert following.hasFocus()
     panel.close()
 
 

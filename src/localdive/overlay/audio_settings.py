@@ -13,8 +13,8 @@ import numpy as np
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
     QCheckBox,
-    QComboBox,
     QDoubleSpinBox,
     QFrame,
     QHBoxLayout,
@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from localdive import config as config_module
 from localdive.overlay import strings, theme
+from localdive.overlay.settings_controls import ChevronComboBox, PaletteCheckBox
 from localdive.voice.agc import AutoGainControl
 
 _HOST_API_PRIORITY: tuple[str, ...] = (
@@ -300,8 +301,30 @@ def settings_dialog_stylesheet(palette: theme.Palette) -> str:
         color: {text};
         border: 1px solid {border};
         border-radius: 6px;
-        padding: 4px 8px;
         min-height: 22px;
+    }}
+    QComboBox {{
+        padding: 4px 28px 4px 10px;
+    }}
+    QComboBox[rtl="true"] {{
+        padding: 4px 10px 4px 28px;
+    }}
+    QDoubleSpinBox {{
+        padding: 4px 8px;
+    }}
+    QComboBox::drop-down {{
+        subcontrol-origin: padding;
+        subcontrol-position: top right;
+        width: 24px;
+        border: none;
+    }}
+    QComboBox[rtl="true"]::drop-down {{
+        subcontrol-position: top left;
+    }}
+    QComboBox::down-arrow {{
+        image: none;
+        width: 0px;
+        height: 0px;
     }}
     QComboBox QAbstractItemView {{
         background-color: {field};
@@ -421,6 +444,7 @@ class AudioSettingsPanel(QWidget):
             selected_input=self._initial_input_device,
             selected_output=self._initial_output_device,
         )
+        self._set_tab_order()
         self._set_vad_indicator(False)
         self._set_status_message(self._t("audio_mic_test_idle"), "neutral")
         stop_holder = self._test_stop_holder
@@ -463,7 +487,7 @@ class AudioSettingsPanel(QWidget):
         mic_group.addWidget(self._field_label("audio_input_device", card))
         input_row = QHBoxLayout()
         input_row.setSpacing(8)
-        self.input_device = QComboBox(card)
+        self.input_device = ChevronComboBox(self._palette.text_dim, card)
         self.input_device.setMinimumWidth(260)
         self.refresh_button = QPushButton(self._t("audio_refresh_devices"), card)
         self.refresh_button.clicked.connect(self.refresh_devices)
@@ -477,7 +501,7 @@ class AudioSettingsPanel(QWidget):
         spk_group = QVBoxLayout()
         spk_group.setSpacing(4)
         spk_group.addWidget(self._field_label("audio_output_device", card))
-        self.output_device = QComboBox(card)
+        self.output_device = ChevronComboBox(self._palette.text_dim, card)
         self.output_device.setMinimumWidth(260)
         spk_group.addWidget(self.output_device)
         spk_group.addWidget(self._helper_label("audio_output_device_desc", card))
@@ -525,9 +549,10 @@ class AudioSettingsPanel(QWidget):
         listen_col = QVBoxLayout()
         listen_col.setSpacing(4)
         listen_col.addWidget(self._field_label("audio_listen_mode", card))
-        self.listen_mode = QComboBox(card)
+        self.listen_mode = ChevronComboBox(self._palette.text_dim, card)
         for value, key in _LISTEN_MODES:
             self.listen_mode.addItem(self._t(key), value)
+        self.listen_mode.align_items_to_layout()
         current_mode = str(listen.get("mode", "always"))
         self.listen_mode.setCurrentIndex(max(0, self.listen_mode.findData(current_mode)))
         listen_col.addWidget(self.listen_mode)
@@ -537,9 +562,10 @@ class AudioSettingsPanel(QWidget):
         barge_col = QVBoxLayout()
         barge_col.setSpacing(4)
         barge_col.addWidget(self._field_label("audio_barge_in", card))
-        self.barge_in = QComboBox(card)
+        self.barge_in = ChevronComboBox(self._palette.text_dim, card)
         for value, key in _BARGE_IN_MODES:
             self.barge_in.addItem(self._t(key), value)
+        self.barge_in.align_items_to_layout()
         current_barge = str(listen.get("barge_in", "auto"))
         self.barge_in.setCurrentIndex(max(0, self.barge_in.findData(current_barge)))
         barge_col.addWidget(self.barge_in)
@@ -571,6 +597,10 @@ class AudioSettingsPanel(QWidget):
         self.input_gain_spin.setDecimals(1)
         self.input_gain_spin.setSingleStep(1.0)
         self.input_gain_spin.setSuffix(" dB")
+        self.input_gain_spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        self.input_gain_spin.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
         self.input_gain_spin.setMinimumWidth(92)
         self.input_gain_spin.setValue(initial_gain)
         self.input_gain_slider.valueChanged.connect(self._sync_gain_from_slider)
@@ -601,6 +631,10 @@ class AudioSettingsPanel(QWidget):
         self.vad_threshold_spin.setRange(vad_low, vad_high)
         self.vad_threshold_spin.setDecimals(2)
         self.vad_threshold_spin.setSingleStep(0.05)
+        self.vad_threshold_spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        self.vad_threshold_spin.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
         self.vad_threshold_spin.setMinimumWidth(92)
         self.vad_threshold_spin.setValue(initial_vad)
         self.vad_threshold_slider.valueChanged.connect(self._sync_vad_from_slider)
@@ -612,15 +646,19 @@ class AudioSettingsPanel(QWidget):
         layout.addLayout(vad_group)
 
         # Feature toggles
-        self.reply_voice = QCheckBox(self._t("audio_reply_voice"), card)
+        self.reply_voice = PaletteCheckBox(
+            self._t("audio_reply_voice"), self._palette, card
+        )
         self.reply_voice.setChecked(bool(reply.get("voice", True)))
         layout.addLayout(self._checkbox_row(self.reply_voice, "audio_reply_voice_desc", card))
 
-        self.agc_enabled = QCheckBox(self._t("audio_agc"), card)
+        self.agc_enabled = PaletteCheckBox(self._t("audio_agc"), self._palette, card)
         self.agc_enabled.setChecked(bool(listen.get("agc", False)))
         layout.addLayout(self._checkbox_row(self.agc_enabled, "audio_agc_desc", card))
 
-        self.echo_cancellation = QCheckBox(self._t("audio_aec"), card)
+        self.echo_cancellation = PaletteCheckBox(
+            self._t("audio_aec"), self._palette, card
+        )
         self.echo_cancellation.setChecked(bool(listen.get("echo_cancellation", True)))
         layout.addLayout(self._checkbox_row(self.echo_cancellation, "audio_aec_desc", card))
         return card
@@ -682,7 +720,7 @@ class AudioSettingsPanel(QWidget):
 
     def _fill_device_combo(
         self,
-        combo: QComboBox,
+        combo: ChevronComboBox,
         names: Sequence[str],
         selected: object,
     ) -> None:
@@ -690,6 +728,7 @@ class AudioSettingsPanel(QWidget):
         combo.addItem(self._t("audio_system_default"), "")
         for name in names:
             combo.addItem(name, name)
+        combo.align_items_to_layout()
 
         normalized = self._normalize_device_data(selected)
         if normalized == "":
@@ -706,7 +745,27 @@ class AudioSettingsPanel(QWidget):
         if index < 0:
             combo.addItem(str(normalized), normalized)
             index = combo.count() - 1
+            combo.align_items_to_layout()
         combo.setCurrentIndex(index)
+
+    def _set_tab_order(self) -> None:
+        controls = [
+            self.input_device,
+            self.refresh_button,
+            self.output_device,
+            self.test_button,
+            self.listen_mode,
+            self.barge_in,
+            self.input_gain_slider,
+            self.input_gain_spin,
+            self.vad_threshold_slider,
+            self.vad_threshold_spin,
+            self.reply_voice,
+            self.agc_enabled,
+            self.echo_cancellation,
+        ]
+        for current, following in zip(controls, controls[1:], strict=False):
+            QWidget.setTabOrder(current, following)
 
     @staticmethod
     def _normalize_device_data(value: object) -> int | str:
