@@ -1058,9 +1058,6 @@ def test_speaker_stop_error_does_not_swallow_a_stop_word(monkeypatch: pytest.Mon
         assert len(backend.calls) == 1
 
 
-        backend.block.set()
-
-
 def test_silent_microphone_emits_deduplicated_event_and_notice_and_clears_on_audio() -> None:
     voice = FakeVoice()
     with live(voice=voice, reply_voice=False) as (session, log, _):
