@@ -2148,3 +2148,63 @@ def test_a11y_actions_never_double_fires_risky_control_on_no_visual_change(bench
     assert direct.invoked == ["Delete"]
     # Because Delete is risky and DoAction already dispatched, pointer fallback must NOT run.
     assert mouse_clicks == []
+
+
+def test_a11y_actions_never_double_fires_any_dispatched_control(bench: Any) -> None:
+    pane = Pane(1, "Calculator", app="Calculator")
+    mouse_clicks: list[str] = []
+    pane.button("No-op", lambda: None)
+    desk = bench(pane)
+    direct = _DirectA11yAdapter(desk, allow_invoke=True)
+    orig_click = desk.desktop.click
+
+    def spy_click(*args: Any, **kwargs: Any) -> None:
+        mouse_clicks.append("click")
+        orig_click(*args, **kwargs)
+
+    desk.desktop.click = spy_click
+    executor = Executor(
+        desk.desktop,
+        direct,
+        desk.desktop,
+        desk.desktop,
+        lambda: desk.desktop,
+        ask=lambda q: True,
+        a11y_actions="turbo",
+    )
+
+    result = executor.run(parse("Click No-op")[0])
+    assert not result.ok
+    assert result.code == "unverified"
+    assert direct.invoked == ["No-op"]
+    assert mouse_clicks == []
+
+
+def test_a11y_actions_never_types_again_after_unverified_direct_write(bench: Any) -> None:
+    pane = Pane(1, "Editor", app="Editor")
+    pane.controls.append(Control("textbox", "Notes", (20, 160, 220, 28), value=""))
+    desk = bench(pane)
+    direct = _DirectA11yAdapter(desk)
+
+    def unverified_write(
+        element: Any, text: str, *, replace: bool = True, timeout_s: float = 1.0
+    ) -> bool:
+        direct.texts.append((element.name, text, replace))
+        return True
+
+    direct.set_text = unverified_write  # type: ignore[method-assign]
+    executor = Executor(
+        desk.desktop,
+        direct,
+        desk.desktop,
+        desk.desktop,
+        lambda: desk.desktop,
+        ask=lambda q: True,
+        a11y_actions="always",
+    )
+
+    result = executor.run(parse('Type "hello" into Notes')[0])
+    assert not result.ok
+    assert result.code == "unverified"
+    assert direct.texts == [("Notes", "hello", False)]
+    assert desk.desktop.input() == []

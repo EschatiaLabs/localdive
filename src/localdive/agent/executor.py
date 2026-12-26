@@ -502,12 +502,12 @@ class Executor:
 
     def _a11y_set_text(
         self, scene: Scene, spot: Spot, text: str, *, replace: bool
-    ) -> Scene | None:
+    ) -> tuple[bool, Scene | None]:
         """Write text directly through the accessibility backend (e.g. AT-SPI2 EditableText)."""
         element = spot.element
         set_text = getattr(self.finder.elements, "set_text", None)
         if element is None or not element.ref or not callable(set_text):
-            return None
+            return False, None
         scene = self._prepare_a11y_target(scene, spot, "type")
         written = False
 
@@ -525,14 +525,16 @@ class Executor:
             should_wait=lambda: written,
             fast_proof=self._turbo_a11y(),
         )
-        return after if written else None
+        return written, (after if written else None)
 
-    def _a11y_set_value(self, scene: Scene, spot: Spot, value: float) -> Scene | None:
+    def _a11y_set_value(
+        self, scene: Scene, spot: Spot, value: float
+    ) -> tuple[bool, Scene | None]:
         """Set a numeric control directly through the accessibility backend (e.g. AT-SPI2 Value)."""
         element = spot.element
         set_value = getattr(self.finder.elements, "set_value", None)
         if element is None or not element.ref or not callable(set_value):
-            return None
+            return False, None
         scene = self._prepare_a11y_target(scene, spot, "change")
         updated = False
 
@@ -550,7 +552,7 @@ class Executor:
             should_wait=lambda: updated,
             fast_proof=self._turbo_a11y(),
         )
-        return after if updated else None
+        return updated, (after if updated else None)
 
     def _hit_pointer(
         self, scene: Scene, spot: Spot, button: str = "left", double: bool = False
@@ -601,29 +603,22 @@ class Executor:
         risky = bool(press_risk(spot.name, spot.role))
         if prefer_a11y:
             dispatched, after = self._a11y_invoke(scene, spot)
-            if after is not None:
+            if dispatched:
+                if after is None:
+                    raise _no_effect("Click", spot, scene)
                 return after
-            if dispatched and risky:
-                # Never double-fire a destructive control with a fallback mouse click.
-                return None
         try:
             after = self._hit_pointer(scene, spot, button, double)
         except (CommandFailed, StoppedError, PausedError):
             raise
         except Exception:
-            if can_a11y and self._allow_a11y_fallback() and not prefer_a11y:
-                _, after = self._a11y_invoke(scene, spot)
-                if after is not None:
+            if can_a11y and self._allow_a11y_fallback() and not prefer_a11y and not risky:
+                dispatched, after = self._a11y_invoke(scene, spot)
+                if dispatched:
+                    if after is None:
+                        raise _no_effect("Click", spot, scene) from None
                     return after
             raise
-        if (
-            after is None
-            and can_a11y
-            and self._allow_a11y_fallback()
-            and not prefer_a11y
-            and not risky
-        ):
-            _, after = self._a11y_invoke(scene, spot)
         return after
 
     def _press(
@@ -761,11 +756,17 @@ class Executor:
         if spot.role == "slider":
             done = self._slide(scene, spot, wanted)
         elif spot.role == "textbox" or not wanted:
-            if (
-                self._prefer_a11y_actions()
-                and (after := self._a11y_set_text(scene, spot, wanted, replace=True)) is not None
-            ):
-                done = self._proven(spot, after, wanted)
+            if self._prefer_a11y_actions():
+                written, after = self._a11y_set_text(scene, spot, wanted, replace=True)
+                if written:
+                    if after is None:
+                        raise _unproven(
+                            f"I set {spot.name}, but I cannot see whether it worked."
+                        )
+                    done = self._proven(spot, after, wanted)
+                else:
+                    self._hit(scene, spot)
+                    done = self._fill(spot, wanted)
             else:
                 self._hit(scene, spot)
                 done = self._fill(spot, wanted)
@@ -856,13 +857,19 @@ class Executor:
                 "The app does not say where the slider is.",
                 'Move it yourself, or say for example "press right 5 times".',
             )
-        if (
-            self._prefer_a11y_actions()
-            and (after := self._a11y_set_value(scene, spot, goal)) is not None
-        ):
-            moved = _number(self._value(spot, after))
-            if moved is not None and (moved == goal or abs(goal - moved) < 0.01):
-                return StepResult(True, f"{spot.name} is {moved:g} now.", changed=True)
+        if self._prefer_a11y_actions():
+            updated, after = self._a11y_set_value(scene, spot, goal)
+            if updated:
+                if after is None:
+                    raise _unproven(
+                        f"I set {spot.name}, but I cannot see whether it moved to {goal:g}."
+                    )
+                moved = _number(self._value(spot, after))
+                if moved is not None and (moved == goal or abs(goal - moved) < 0.01):
+                    return StepResult(True, f"{spot.name} is {moved:g} now.", changed=True)
+                raise _unproven(
+                    f"I set {spot.name}, but I cannot see that it moved to {goal:g}."
+                )
         self._hit(scene, spot)
         value = _number(self._value(spot, self.finder.now())) or value
         size = 0.0
@@ -909,10 +916,18 @@ class Executor:
             and spot.element.ref
             and self._prefer_a11y_actions()
         ):
-            after = self._a11y_set_text(scene, spot, text, replace=False)
-            if after is not None and self._arrived(scene, after, spot, text):
-                return StepResult(
-                    True, f"Typed {_quoted(text)} into {where}.", changed=True, how=how, point=point
+            written, after = self._a11y_set_text(scene, spot, text, replace=False)
+            if written:
+                if after is not None and self._arrived(scene, after, spot, text):
+                    return StepResult(
+                        True,
+                        f"Typed {_quoted(text)} into {where}.",
+                        changed=True,
+                        how=how,
+                        point=point,
+                    )
+                raise _unproven(
+                    f"I typed into {where}, but I cannot see whether the text arrived there."
                 )
         if spot is not None and not (spot.element and spot.element.focused):
             self._hit(scene, spot)
@@ -929,15 +944,19 @@ class Executor:
                 and self._allow_a11y_fallback()
                 and not self._prefer_a11y_actions()
             ):
-                after = self._a11y_set_text(ready, spot, text, replace=False)
-                if after is not None and self._arrived(ready, after, spot, text):
-                    return StepResult(
-                        True,
-                        f"Typed {_quoted(text)} into {where}.",
-                        changed=True,
-                        how=how,
-                        point=point,
-                    )
+                written, after = self._a11y_set_text(ready, spot, text, replace=False)
+                if written:
+                    if after is not None and self._arrived(ready, after, spot, text):
+                        return StepResult(
+                            True,
+                            f"Typed {_quoted(text)} into {where}.",
+                            changed=True,
+                            how=how,
+                            point=point,
+                        )
+                    raise _unproven(
+                        f"I typed into {where}, but I cannot see whether the text arrived there."
+                    ) from None
             raise
         fallback = after is None
         if fallback:
