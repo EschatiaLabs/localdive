@@ -4,6 +4,10 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Fixed
+
+- Copy and cut key presses are no longer reported as failed when the screen does not change. localdive checks whether the clipboard was written to, without reading it (#424).
+
 ## [0.3.0] - 2026-12-26
 
 ### Added

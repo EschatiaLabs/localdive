@@ -3,7 +3,8 @@
 import json
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -36,6 +37,22 @@ class Seer:
         return BrainReply(json.dumps({"answer": self.answers.pop(0)}))
 
 
+class FakeClipboard:
+    """Counts the writes, as the real systems do. It holds nothing to read."""
+
+    def __init__(self) -> None:
+        self.writes = 0
+        self.readable = True
+
+    def write(self) -> None:
+        self.writes += 1
+
+    @contextmanager
+    def watch(self) -> Iterator[Callable[[], bool] | None]:
+        before = self.writes
+        yield (lambda: self.writes != before) if self.readable else None
+
+
 class Bench:
     """An executor on a fake desktop, and everything it said and asked."""
 
@@ -52,6 +69,7 @@ class Bench:
         self.policy = SafetyPolicy()
         self.stop = KillSwitch()
         self.events: list[tuple[str, dict[str, Any]]] = []
+        self.clipboard = FakeClipboard()
 
     def ask(self, question: str) -> bool:
         self.questions.append(question)
@@ -80,6 +98,7 @@ class Bench:
             brain=self.brain,
             launch=self.launch,
             log_path=self.log,
+            clipboard=self.clipboard.watch,
         )
         for kind in ("plan", "step", "point", "action", "confirm_request", "done"):
             executor.bus.on(kind, lambda kind=kind, **data: self.events.append((kind, data)))
@@ -1782,6 +1801,46 @@ def test_keys_without_an_observed_effect_are_not_done(bench: Any) -> None:
     assert (result.ok, result.code, result.changed) == (False, "unverified", False)
     assert result.summary == "I pressed Cmd+N in Practice App, but nothing changed."
     assert desk.desktop.input() == [("keys", "cmd", "n")]
+
+
+@pytest.mark.parametrize("keys", ["Ctrl+C", "Cmd+C", "Ctrl+X", "Cmd+X"])
+def test_a_copy_that_writes_the_clipboard_is_done(bench: Any, keys: str) -> None:
+    pane = practice()
+    desk = bench(pane)
+    pane.on_key = lambda pressed: desk.clipboard.write()
+
+    # The second time the same text is copied again, and nothing on the screen changes either.
+    for _ in range(2):
+        result = desk.one(f"Press {keys}")
+
+        assert (result.ok, result.changed) == (True, True)
+        assert result.summary == f"Pressed {keys}."
+
+
+def test_a_copy_with_nothing_selected_is_not_done(bench: Any) -> None:
+    desk = bench(practice())
+    desk.clipboard.write()  # what was copied before does not count
+
+    result = desk.one("Press Ctrl+C")
+
+    assert (result.ok, result.code, result.changed) == (False, "unverified", False)
+
+
+def test_a_copy_is_not_done_when_the_clipboard_cannot_be_watched(bench: Any) -> None:
+    pane = practice()
+    desk = bench(pane)
+    pane.on_key = lambda pressed: desk.clipboard.write()
+    desk.clipboard.readable = False
+
+    assert desk.one("Press Ctrl+C").code == "unverified"
+
+
+def test_a_clipboard_write_proves_no_other_key(bench: Any) -> None:
+    pane = practice()
+    desk = bench(pane)
+    pane.on_key = lambda pressed: desk.clipboard.write()
+
+    assert desk.one("Press Ctrl+S").code == "unverified"
 
 
 def test_keys_are_not_pressed_again_after_a_pause(bench: Any) -> None:

@@ -9,7 +9,7 @@ import os
 import re
 import time
 from collections.abc import Callable
-from contextlib import suppress
+from contextlib import AbstractContextManager, ExitStack, nullcontext, suppress
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from functools import partial
@@ -84,6 +84,7 @@ from localdive.perception.change import (
     sign,
     wait_until_still,
 )
+from localdive.perception.clipboard import Written
 from localdive.perception.screen import downscale
 from localdive.perception.windows import Window, WindowSource
 from localdive.providers.openai_compat import vision_message
@@ -109,6 +110,8 @@ _FIELD = "the text field for {}"
 _PASSIVE = {"point", "wait"}
 #: Shortcuts that work without a window.
 _GLOBAL_KEYS = {"win", "cmd", "alt", "mod", "print_screen"}
+#: Copy and cut, whose result is on the clipboard and often nowhere else.
+_COPY_KEYS = [{mod, key} for mod in ("ctrl", "cmd", "mod") for key in ("c", "x")]
 _YES_NO = {
     "type": "object",
     "properties": {"answer": {"type": "string", "enum": ["yes", "no", "unclear"]}},
@@ -160,6 +163,7 @@ class Executor:
         before_act: Callable[[Place | None], None] | None = None,
         a11y_actions: str = "auto",
         budget: ActionBudget | None = None,
+        clipboard: Callable[[], AbstractContextManager[Written | None]] = nullcontext,
     ) -> None:
         self.stop = stop or KillSwitch()
         self.bus = bus or EventBus()
@@ -184,6 +188,7 @@ class Executor:
         self.log_path = log_path
         self.before_act = before_act
         self.budget = budget
+        self.clipboard = clipboard
         mode = a11y_actions.strip().lower()
         self._a11y_actions = mode if mode in {"auto", "always", "turbo", "off"} else "auto"
         self.step = 0
@@ -1134,15 +1139,23 @@ class Executor:
         if self.policy.dry_run:
             return StepResult(True, f"Would press {shown}.", how="keyboard")
 
-        def press() -> None:
-            # What was pressed before a pause is not pressed again after it.
-            while self._pressed < max(1, command.amount):
-                self.hands.press_keys(list(command.keys))
-                self._pressed += 1
+        written: Written | None = None
+        with ExitStack() as watching:
 
-        after = self._effect(scene, press, seconds=0.5)
+            def press() -> None:
+                nonlocal written
+                if set(command.keys) in _COPY_KEYS:
+                    written = watching.enter_context(self.clipboard())
+                # What was pressed before a pause is not pressed again after it.
+                while self._pressed < max(1, command.amount):
+                    self.hands.press_keys(list(command.keys))
+                    self._pressed += 1
+
+            after = self._effect(scene, press, seconds=0.5)
+            # A copy changes nothing on the screen, so the clipboard is its proof.
+            proven = after is not None or (written is not None and written())
         times = f" {command.amount} times" if command.amount > 1 else ""
-        if after is None:
+        if not proven:
             raise _unproven(
                 f"I pressed {shown}{times} in {title(scene.window)}, but nothing changed.",
                 "The app did not show any result of the key action.",
