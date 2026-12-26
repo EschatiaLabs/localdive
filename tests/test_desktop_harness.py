@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 
+import pytest
 
+
+@pytest.mark.skipif(sys.platform == "win32", reason="runs a Linux shell script")
 def test_linux_harness_does_not_remove_an_unreachable_x11_socket(tmp_path: Path) -> None:
     script = Path(__file__).parent / "desktop" / "linux-desktop.sh"
     trace = tmp_path / "removed"
