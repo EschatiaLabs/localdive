@@ -20,13 +20,14 @@ need_localdive() {
   fi
 }
 
-# Run localdive and tell running, done or error by its exit code.
+# Run "localdive <command> <text>" and tell running, done or error by its exit code.
 run_localdive() {
   local output code message
   need_localdive
   notify "Running: $2"
   # Without a terminal nobody can approve a risky action, so localdive declines it.
-  if output="$(localdive "$@" </dev/null 2>&1)"; then
+  # The -- keeps a text such as "--help" from being read as an option.
+  if output="$(localdive "$1" -- "$2" </dev/null 2>&1)"; then
     notify "Done: $2"
     echo "Done: $2"
     return 0

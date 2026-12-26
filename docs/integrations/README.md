@@ -22,5 +22,5 @@ user's machine; there is no account and no hosted relay.
 - [Raycast commands](../../integrations/launchers/README.md): run a task, point at a control or open
   the bar from Raycast on macOS. To install them, copy the
   [raycast folder](../../integrations/launchers/raycast/), add it in Raycast under
-  **Settings > Extensions > Script Commands**, and allow Raycast to record the screen and to use
+  **Settings > Script Commands**, and allow Raycast to record the screen and to use
   Accessibility.

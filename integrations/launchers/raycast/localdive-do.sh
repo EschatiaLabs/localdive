@@ -4,7 +4,7 @@
 # @raycast.title Do a Task
 # @raycast.mode silent
 # @raycast.packageName localdive
-# @raycast.icon 🖱️
+# @raycast.icon 🤿
 # @raycast.description Carry out a task on the screen with localdive
 # @raycast.argument1 { "type": "text", "placeholder": "Click the Save button" }
 

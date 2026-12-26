@@ -14,11 +14,12 @@
 1. Install localdive with its models and check that `localdive doctor` passes in Terminal.
 2. Copy the `raycast` folder from here to a place that you keep, such as `~/raycast/localdive`.
    All four files belong together.
-3. In Raycast, open **Settings > Extensions > Script Commands**, choose **Add Directories** and
+3. In Raycast, open **Settings > Script Commands**, press the plus button at **Script Folders** and
    pick that folder.
 4. macOS gives permissions to the app that starts localdive. Allow **Raycast** under Screen &
    System Audio Recording and under Accessibility, as described in the
-   [install guide](../../docs/install.md#macos-permissions).
+   [install guide](../../docs/install.md#macos-permissions). Restart Raycast after that. macOS then
+   asks a second time for the screen, to "bypass the system private window picker". Allow that too.
 
 ## What it shows
 

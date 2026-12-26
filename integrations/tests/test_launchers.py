@@ -55,13 +55,12 @@ def test_every_command_has_the_metadata_that_raycast_needs(path: Path) -> None:
 
 @shell
 @pytest.mark.parametrize("name", ["do", "point"])
-def test_a_finished_task_is_shown_as_done(tmp_path: Path, name: str) -> None:
-    task = "Click \"Save\"; it's $HOME"
-
+@pytest.mark.parametrize("task", ["Click \"Save\"; it's $HOME", "--help"])
+def test_a_finished_task_is_shown_as_done(tmp_path: Path, name: str, task: str) -> None:
     result = start(tmp_path, f"localdive-{name}.sh", task, fake="echo Clicked Save.")
 
     assert (result.returncode, result.stdout) == (0, f"Done: {task}\n")
-    assert (tmp_path / "arguments").read_text(encoding="utf-8") == f"{name}\n{task}\n"
+    assert (tmp_path / "arguments").read_text(encoding="utf-8") == f"{name}\n--\n{task}\n"
     notes = (tmp_path / "notes").read_text(encoding="utf-8").splitlines()
     assert notes == [f"Running: {task}", f"Done: {task}"]
 
