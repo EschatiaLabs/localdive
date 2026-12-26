@@ -71,11 +71,13 @@ class FakeHotkeys:
         self.stopped = True
 
 
-def make_app(backdrop) -> tuple[OverlayApp, FakeSession]:
+def make_app(backdrop, *, locale: str | None = None) -> tuple[OverlayApp, FakeSession]:
     session = FakeSession()
     pill = Pill(palette=theme.Palette.for_mode("dark"))
     pointer = PointerOverlay(screens=[FakeScreen()], parent=backdrop)
-    app = OverlayApp(session, pill=pill, pointer=pointer, hotkeys_factory=FakeHotkeys)
+    app = OverlayApp(
+        session, pill=pill, pointer=pointer, hotkeys_factory=FakeHotkeys, locale=locale
+    )
     app.start()
     return app, session
 
@@ -1609,5 +1611,89 @@ def test_point_clears_on_the_next_request_or_an_unsuccessful_reply(qapp, backdro
                 session.emit("input_text", text="Find Save")
                 app._drain_events()
             assert layer._ring is None
+    finally:
+        app.close()
+
+
+def test_model_download_unpack_and_load_progress_is_shown_and_cleared(qapp, backdrop) -> None:
+    app, session = make_app(backdrop, locale="de")
+    notices: list[str] = []
+    original_set_notice = app.pill.set_notice
+
+    def record_notice(text: str) -> None:
+        notices.append(text)
+        original_set_notice(text)
+
+    app.pill.set_notice = record_notice  # type: ignore[method-assign]
+    try:
+        # Two chunks with the same rounded percentage only update the bar once.
+        session.emit(
+            "model",
+            role="listen",
+            model="Whisper tiny",
+            phase="download",
+            done=50_000,
+            total=100_000,
+        )
+        session.emit(
+            "model",
+            role="listen",
+            model="Whisper tiny",
+            phase="download",
+            done=50_400,
+            total=100_000,
+        )
+        app._drain_events()
+        assert app.pill._transcript.text() == "Lade Whisper tiny herunter (50 %)…"
+        assert notices == ["Lade Whisper tiny herunter (50 %)…"]
+
+        # Unknown total falls back to the non-percentage download string.
+        session.emit(
+            "model",
+            role="reply",
+            model="Supertonic 3",
+            phase="download",
+            done=1024,
+            total=None,
+        )
+        app._drain_events()
+        assert app.pill._transcript.text() == "Lade Supertonic 3 herunter…"
+
+        session.emit("model", role="reply", model="Supertonic 3", phase="unpacking")
+        app._drain_events()
+        assert app.pill._transcript.text() == "Entpacke Supertonic 3…"
+
+        session.emit("model", role="reply", model="Supertonic 3", phase="loading")
+        app._drain_events()
+        assert app.pill._transcript.text() == "Lade Supertonic 3…"
+
+        session.emit("model", role="reply", model="Supertonic 3", phase="ready", seconds=1.2)
+        app._drain_events()
+        assert app.pill._transcript.text() == ""
+    finally:
+        app.close()
+
+
+def test_model_ready_does_not_clear_user_transcript_or_interrupt_acting(qapp, backdrop) -> None:
+    app, session = make_app(backdrop, locale="en")
+    try:
+        session.emit("model", role="listen", model="Whisper tiny", phase="loading")
+        app._drain_events()
+        assert app.pill._transcript.text() == "Loading Whisper tiny…"
+
+        # A user transcript overrides the loading notice; ready must not erase it.
+        session.emit("input_text", text="Open Notepad")
+        app._drain_events()
+        assert app.pill._transcript.text() == "Open Notepad"
+
+        session.emit("model", role="listen", model="Whisper tiny", phase="ready")
+        app._drain_events()
+        assert app.pill._transcript.text() == "Open Notepad"
+
+        # Background model loading while acting must not overwrite the active request.
+        session.emit("session.state", acting=True)
+        session.emit("model", role="eyes", model="deixis-4b", phase="loading")
+        app._drain_events()
+        assert app.pill._transcript.text() == "Open Notepad"
     finally:
         app.close()

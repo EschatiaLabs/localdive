@@ -272,6 +272,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "Global shortcut to bring the floating bar forward and focus the text input."
         ),
         "quit": "Quit",
+        "model_downloading": "Downloading {model}…",
+        "model_downloading_pct": "Downloading {model} ({percent}%)…",
+        "model_unpacking": "Unpacking {model}…",
+        "model_loading": "Loading {model}…",
         "unknown_error": "Unknown error",
     },
     "ar": {
@@ -516,6 +520,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_textbox_hotkey": "اختصار إظهار الشريط",
         "general_textbox_hotkey_desc": "اختصار عام لإظهار الشريط العائم والتركيز على مربع النص.",
         "quit": "إنهاء",
+        "model_downloading": "جارٍ تنزيل {model}…",
+        "model_downloading_pct": "جارٍ تنزيل {model} ({percent}%)…",
+        "model_unpacking": "جارٍ فك ضغط {model}…",
+        "model_loading": "جارٍ تحميل {model}…",
         "unknown_error": "خطأ غير معروف",
     },
     "bn": {
@@ -744,6 +752,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_textbox_hotkey": "বার দেখানোর শর্টকাট",
         "general_textbox_hotkey_desc": ("ভাসমান বার সামনে আনতে এবং টেক্সট বক্সে ফোকাস করতে গ্লোবাল শর্টকাট।"),
         "quit": "প্রস্থান করুন",
+        "model_downloading": "{model} ডাউনলোড হচ্ছে…",
+        "model_downloading_pct": "{model} ডাউনলোড হচ্ছে ({percent}%)…",
+        "model_unpacking": "{model} আনপ্যাক হচ্ছে…",
+        "model_loading": "{model} লোড হচ্ছে…",
         "unknown_error": "অজানা ত্রুটি",
     },
     "de": {
@@ -1035,6 +1047,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "Globales Tastenkürzel, um die schwebende Leiste nach vorn zu holen und zu fokussieren."
         ),
         "quit": "Beenden",
+        "model_downloading": "Lade {model} herunter…",
+        "model_downloading_pct": "Lade {model} herunter ({percent} %)…",
+        "model_unpacking": "Entpacke {model}…",
+        "model_loading": "Lade {model}…",
         "unknown_error": "Unbekannter Fehler",
     },
     "es": {
@@ -1315,6 +1331,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "Atajo global para traer la barra al frente y enfocar el cuadro de texto."
         ),
         "quit": "Salir",
+        "model_downloading": "Descargando {model}…",
+        "model_downloading_pct": "Descargando {model} ({percent}%)…",
+        "model_unpacking": "Descomprimiendo {model}…",
+        "model_loading": "Cargando {model}…",
         "unknown_error": "Error desconocido",
     },
     "fr": {
@@ -1600,6 +1620,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "Raccourci global pour afficher la barre flottante et activer la saisie."
         ),
         "quit": "Quitter",
+        "model_downloading": "Téléchargement de {model}…",
+        "model_downloading_pct": "Téléchargement de {model} ({percent} %)…",
+        "model_unpacking": "Décompression de {model}…",
+        "model_loading": "Chargement de {model}…",
         "unknown_error": "Erreur inconnue",
     },
     "hi": {
@@ -1830,6 +1854,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "फ्लोटिंग बार को सामने लाने और टेक्स्ट बॉक्स पर फ़ोकस करने का ग्लोबल शॉर्टकट।"
         ),
         "quit": "बाहर निकलें",
+        "model_downloading": "{model} डाउनलोड हो रहा है…",
+        "model_downloading_pct": "{model} डाउनलोड हो रहा है ({percent}%)…",
+        "model_unpacking": "{model} अनपैक हो रहा है…",
+        "model_loading": "{model} लोड हो रहा है…",
         "unknown_error": "अज्ञात त्रुटि",
     },
     "it": {
@@ -2111,6 +2139,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "Scorciatoia globale per portare in primo piano la barra e attivare il testo."
         ),
         "quit": "Esci",
+        "model_downloading": "Download di {model}…",
+        "model_downloading_pct": "Download di {model} ({percent}%)…",
+        "model_unpacking": "Estrazione di {model}…",
+        "model_loading": "Caricamento di {model}…",
         "unknown_error": "Errore sconosciuto",
     },
     "ja": {
@@ -2360,6 +2392,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "フローティングバーを前面に出し入力欄にフォーカスするショートカット。"
         ),
         "quit": "終了",
+        "model_downloading": "{model} をダウンロード中…",
+        "model_downloading_pct": "{model} をダウンロード中 ({percent}%)…",
+        "model_unpacking": "{model} を展開中…",
+        "model_loading": "{model} を読み込み中…",
         "unknown_error": "不明なエラー",
     },
     "ko": {
@@ -2605,6 +2641,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "플로팅 바를 앞으로 가져오고 입력창에 포커스하는 전역 단축키."
         ),
         "quit": "종료",
+        "model_downloading": "{model} 다운로드 중…",
+        "model_downloading_pct": "{model} 다운로드 중 ({percent}%)…",
+        "model_unpacking": "{model} 압축 해제 중…",
+        "model_loading": "{model} 불러오는 중…",
         "unknown_error": "알 수 없는 오류",
     },
     "pt-BR": {
@@ -2873,6 +2913,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "Atalho global para trazer a barra flutuante à frente e focar o texto."
         ),
         "quit": "Sair",
+        "model_downloading": "Baixando {model}…",
+        "model_downloading_pct": "Baixando {model} ({percent}%)…",
+        "model_unpacking": "Extraindo {model}…",
+        "model_loading": "Carregando {model}…",
         "unknown_error": "Erro desconhecido",
     },
     "sw": {
@@ -3146,6 +3190,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "Mkato wa kimataifa wa kuleta upau mbele na kulenga kisanduku cha maandishi."
         ),
         "quit": "Ondoka",
+        "model_downloading": "Inapakua {model}…",
+        "model_downloading_pct": "Inapakua {model} ({percent}%)…",
+        "model_unpacking": "Inafungua {model}…",
+        "model_loading": "Inapakia {model}…",
         "unknown_error": "Hitilafu isiyojulikana",
     },
     "tr": {
@@ -3421,6 +3469,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "Yüzen çubuğu öne getirmek ve metin kutusuna odaklanmak için genel kısayol."
         ),
         "quit": "Çıkış",
+        "model_downloading": "{model} indiriliyor…",
+        "model_downloading_pct": "{model} indiriliyor (%{percent})…",
+        "model_unpacking": "{model} açılıyor…",
+        "model_loading": "{model} yükleniyor…",
         "unknown_error": "Bilinmeyen hata",
     },
     "zh-CN": {
@@ -3625,6 +3677,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_textbox_hotkey": "显示悬浮条快捷键",
         "general_textbox_hotkey_desc": "将悬浮条置顶并聚焦到输入框的全局快捷键。",
         "quit": "退出",
+        "model_downloading": "正在下载 {model}…",
+        "model_downloading_pct": "正在下载 {model}（{percent}%）…",
+        "model_unpacking": "正在解压 {model}…",
+        "model_loading": "正在加载 {model}…",
         "unknown_error": "未知错误",
     },
 }

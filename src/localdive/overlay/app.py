@@ -484,6 +484,7 @@ class OverlayApp(QObject):
         self._settings_open = False
         self._active_dialog: Any | None = None
         self.restart_requested = False
+        self._active_model_status: tuple[str, str, int | None] | None = None
         self._actions = _ActionQueue()
         actions = self._actions
         self.destroyed.connect(lambda *_args: actions.close())
@@ -864,9 +865,12 @@ class OverlayApp(QObject):
                 self._schedule_idle()
         elif event_type == "takeover":
             self._set_takeover(bool(data.get("active", False)))
+        elif event_type == "model":
+            self._handle_model_event(data)
         elif event_type == "notice":
             message = str(data.get("message", ""))
             if message:
+                self._active_model_status = None
                 self._wake()
                 self.pill.set_notice(message)
         elif event_type == "input_audio.level":
@@ -880,13 +884,16 @@ class OverlayApp(QObject):
         elif event_type == "input_audio.speech_stopped":
             self._schedule_idle()
         elif event_type == "transcript.partial":
+            self._active_model_status = None
             self._wake()
             self.pill.set_transcript(str(data.get("text", "")), final=False)
         elif event_type in {"transcript.final", "input_text"}:
+            self._active_model_status = None
             self._clear_point_reply()
             self._wake()
             self.pill.set_transcript(str(data.get("text", "")), final=True)
         elif event_type == "response.created":
+            self._active_model_status = None
             self._clear_point_reply()
             self._set_takeover(False)
             self._wake()
@@ -951,6 +958,7 @@ class OverlayApp(QObject):
                 self._restore_state()
             self._schedule_idle()
         elif event_type == "error":
+            self._active_model_status = None
             self._clear_point_reply()
             self._set_takeover(False)
             self._wake()
@@ -961,6 +969,61 @@ class OverlayApp(QObject):
                 str(data.get("message", strings.text(self.locale, "unknown_error")))
             )
             self.pill.finish_response("failed")
+
+    def _handle_model_event(self, data: dict[str, Any]) -> None:
+        phase = str(data.get("phase") or "").strip().lower()
+        model = str(data.get("model") or "").strip()
+        if not phase or not model:
+            return
+        if phase == "download":
+            done_raw = data.get("done")
+            total_raw = data.get("total")
+            done = int(done_raw) if isinstance(done_raw, (int, float)) else 0
+            total = int(total_raw) if isinstance(total_raw, (int, float)) else 0
+            percent = min(100, max(0, (done * 100) // total)) if total > 0 else None
+            key = (model, "download", percent)
+            if key == self._active_model_status:
+                return
+            self._active_model_status = key
+            if percent is not None:
+                message = strings.format_text(
+                    self.locale, "model_downloading_pct", model=model, percent=percent
+                )
+            else:
+                message = strings.format_text(self.locale, "model_downloading", model=model)
+            self._wake()
+            self.pill.set_notice(message)
+        elif phase == "unpacking":
+            key = (model, "unpacking", None)
+            if key == self._active_model_status:
+                return
+            self._active_model_status = key
+            self._wake()
+            self.pill.set_notice(strings.format_text(self.locale, "model_unpacking", model=model))
+        elif phase == "loading":
+            if self._session_state["acting"] or self._session_state["speaking"]:
+                return
+            key = (model, "loading", None)
+            if key == self._active_model_status:
+                return
+            self._active_model_status = key
+            self._wake()
+            self.pill.set_notice(strings.format_text(self.locale, "model_loading", model=model))
+        elif (
+            phase == "ready"
+            and self._active_model_status is not None
+            and self._active_model_status[0] == model
+        ):
+            self._active_model_status = None
+            self.pill.set_notice("")
+            self._restore_state()
+            self._schedule_idle()
+        elif (
+            phase == "failed"
+            and self._active_model_status is not None
+            and self._active_model_status[0] == model
+        ):
+            self._active_model_status = None
 
     def _set_takeover(self, active: bool) -> None:
         active = bool(active)
