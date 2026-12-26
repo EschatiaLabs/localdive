@@ -350,7 +350,8 @@ def test_doctor_names_an_audio_problem(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(VoiceSetup, "missing", lambda self: [])
     monkeypatch.setattr(audio, "list_devices", fail)
 
-    models, reply_voice, devices = cli._voice_checks({})
+    models, reply_voice, echo, devices = cli._voice_checks({})
+    assert echo.name == "Echo cancellation"
 
     assert models.status == "ok"
     assert reply_voice.name == "Reply voice"
@@ -439,6 +440,27 @@ def test_doctor_json_is_machine_readable(monkeypatch: pytest.MonkeyPatch) -> Non
     assert payload["ready"] is True and payload["to_fix"] == []
     assert {"name", "status", "detail", "fix"} <= set(by_name["Key of qwen3.5:4b"])
     assert by_name["Mouse"]["status"] == "ok"
+
+
+@pytest.mark.parametrize("option", ["--voice", "--audio-latency"])
+def test_doctor_json_records_only_for_audio_latency(
+    monkeypatch: pytest.MonkeyPatch, option: str
+) -> None:
+    from localdive.voice import audio
+    from localdive.voice.setup import VoiceSetup
+
+    monkeypatch.setattr(VoiceSetup, "missing", lambda self: [])
+    monkeypatch.setattr(audio, "list_devices", lambda: [audio.Device(0, "Mic", 1, 1, 48_000)])
+    measured: list[int] = []
+    monkeypatch.setattr(audio, "measure_latency", lambda device: measured.append(device) or 4.0)
+
+    result = run_doctor(monkeypatch, "--json", option)
+
+    assert result.exit_code == 0
+    names = {check["name"] for check in json.loads(result.stdout)["checks"]}
+    assert "Echo cancellation" in names
+    assert ("Audio latency" in names) == (option == "--audio-latency")
+    assert measured == ([0] if option == "--audio-latency" else [])
 
 
 def test_doctor_json_says_what_is_broken(monkeypatch: pytest.MonkeyPatch) -> None:

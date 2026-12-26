@@ -48,6 +48,12 @@ def test_followups_repeat_the_last_command(monkeypatch: pytest.MonkeyPatch) -> N
         "tekrar",
         "もっと",
         "もう一度",
+        "再来一点",
+        "再多一点",
+        "重复一次",
+        "مرة أخرى",
+        "المزيد",
+        "كرر ذلك",
     ):
         assert followup.follow_up(phrase) == SCROLL, phrase
 
