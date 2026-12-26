@@ -39,6 +39,7 @@ from PySide6.QtGui import (
     QStandardItemModel,
 )
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QComboBox,
     QCompleter,
     QDialog,
@@ -736,8 +737,44 @@ def _detect_hardware(*, allow_subprocess: bool = True) -> tuple[float, float, bo
     return ram_gb, gpu_gb, apple_silicon
 
 
+def _style_completer_popup(
+    popup: QAbstractItemView,
+    palette: theme.Palette,
+    direction: Qt.LayoutDirection,
+) -> None:
+    """Apply dialog theme colors, row height, and direction to a parentless completer popup."""
+    popup_bg = QColor("#191E27") if palette.is_dark else QColor("#FFFFFF")
+    border = QColor("#333A48") if palette.is_dark else QColor("#C6CFDC")
+    selection_bg = QColor("#2D5AA6") if palette.is_dark else QColor("#1D5FBF")
+    selection_fg = QColor("#FFFFFF")
+    fg = QColor(palette.text)
+
+    qt_palette = popup.palette()
+    qt_palette.setColor(QPalette.ColorRole.Window, popup_bg)
+    qt_palette.setColor(QPalette.ColorRole.Base, popup_bg)
+    qt_palette.setColor(QPalette.ColorRole.AlternateBase, popup_bg)
+    qt_palette.setColor(QPalette.ColorRole.WindowText, fg)
+    qt_palette.setColor(QPalette.ColorRole.Text, fg)
+    qt_palette.setColor(QPalette.ColorRole.ButtonText, fg)
+    qt_palette.setColor(QPalette.ColorRole.Highlight, selection_bg)
+    qt_palette.setColor(QPalette.ColorRole.HighlightedText, selection_fg)
+    qt_palette.setColor(QPalette.ColorRole.Mid, border)
+    qt_palette.setColor(QPalette.ColorRole.Dark, border)
+    qt_palette.setColor(QPalette.ColorRole.Shadow, border)
+
+    popup.setLayoutDirection(direction)
+    popup.setPalette(qt_palette)
+    popup.setAutoFillBackground(True)
+    viewport = popup.viewport()
+    if viewport is not None:
+        viewport.setLayoutDirection(direction)
+        viewport.setPalette(qt_palette)
+        viewport.setAutoFillBackground(True)
+    popup.setItemDelegate(_ModelItemDelegate(palette, popup))
+
+
 class _ModelItemDelegate(QStyledItemDelegate):
-    """Paint non-selectable group headers and right-aligned model sizes in dropdowns."""
+    """Paint non-selectable group headers, favorite stars, and aligned model rows in dropdowns."""
 
     def __init__(self, palette: theme.Palette, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -763,10 +800,12 @@ class _ModelItemDelegate(QStyledItemDelegate):
             font.setPixelSize(max(10, theme.FONT_SMALL_PX))
             painter.setFont(font)
             painter.setPen(self._palette.text_dim)
+            rtl = option.direction == Qt.LayoutDirection.RightToLeft
+            align_leading = Qt.AlignmentFlag.AlignRight if rtl else Qt.AlignmentFlag.AlignLeft
             text_rect = option.rect.adjusted(10, 0, -10, 0)
             painter.drawText(
                 text_rect,
-                Qt.AlignmentFlag.AlignLeading | Qt.AlignmentFlag.AlignVCenter,
+                align_leading | Qt.AlignmentFlag.AlignVCenter,
                 str(index.data(Qt.ItemDataRole.DisplayRole) or ""),
             )
             painter.restore()
@@ -774,9 +813,6 @@ class _ModelItemDelegate(QStyledItemDelegate):
 
         meta = str(index.data(_MODEL_META_ROLE) or "")
         is_favorite = bool(index.data(_MODEL_FAVORITE_ROLE))
-        if not meta and not is_favorite:
-            super().paint(painter, option, index)
-            return
 
         painter.save()
         opt = QStyleOptionViewItem(option)
@@ -799,6 +835,8 @@ class _ModelItemDelegate(QStyledItemDelegate):
         meta_width = (painter.fontMetrics().horizontalAdvance(meta) + 12) if meta else 0
         star_width = (painter.fontMetrics().horizontalAdvance("★") + 6) if is_favorite else 0
         rtl = opt.direction == Qt.LayoutDirection.RightToLeft
+        align_leading = Qt.AlignmentFlag.AlignRight if rtl else Qt.AlignmentFlag.AlignLeft
+        align_trailing = Qt.AlignmentFlag.AlignLeft if rtl else Qt.AlignmentFlag.AlignRight
         if rtl:
             meta_rect = QRect(opt.rect.left() + 10, opt.rect.top(), meta_width, opt.rect.height())
             star_rect = QRect(
@@ -820,8 +858,7 @@ class _ModelItemDelegate(QStyledItemDelegate):
             painter.setPen(star_fg)
             painter.drawText(
                 star_rect,
-                (Qt.AlignmentFlag.AlignRight if rtl else Qt.AlignmentFlag.AlignLeft)
-                | Qt.AlignmentFlag.AlignVCenter,
+                align_leading | Qt.AlignmentFlag.AlignVCenter,
                 "★",
             )
 
@@ -833,7 +870,7 @@ class _ModelItemDelegate(QStyledItemDelegate):
         )
         painter.drawText(
             name_rect,
-            Qt.AlignmentFlag.AlignLeading | Qt.AlignmentFlag.AlignVCenter,
+            align_leading | Qt.AlignmentFlag.AlignVCenter,
             name_text,
         )
         if meta:
@@ -841,8 +878,7 @@ class _ModelItemDelegate(QStyledItemDelegate):
             painter.setPen(meta_fg)
             painter.drawText(
                 meta_rect,
-                (Qt.AlignmentFlag.AlignLeft if rtl else Qt.AlignmentFlag.AlignRight)
-                | Qt.AlignmentFlag.AlignVCenter,
+                align_trailing | Qt.AlignmentFlag.AlignVCenter,
                 meta,
             )
         painter.restore()
@@ -853,7 +889,7 @@ class _ModelItemDelegate(QStyledItemDelegate):
         height = 24 if kind == "header" else max(26, hint.height() + 4)
         meta = str(index.data(_MODEL_META_ROLE) or "")
         is_favorite = bool(index.data(_MODEL_FAVORITE_ROLE))
-        extra = option.fontMetrics.horizontalAdvance(meta) + 28 if meta else 12
+        extra = option.fontMetrics.horizontalAdvance(meta) + 28 if meta else 20
         if is_favorite:
             extra += option.fontMetrics.horizontalAdvance("★") + 8
         return QSize(hint.width() + extra, height)
@@ -1089,6 +1125,7 @@ class ModelSettingsDialog(QDialog):
             completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
             completer.setMaxVisibleItems(12)
             model.setCompleter(completer)
+            _style_completer_popup(completer.popup(), self._palette, self.layoutDirection())
             self._completer_models[role] = completer_model
             self._completers[role] = completer
             self.models[role] = model

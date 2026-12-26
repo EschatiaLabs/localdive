@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QProcess, Qt
+from PySide6.QtGui import QColor, QPalette
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QMessageBox, QWidget
 
@@ -17,6 +18,7 @@ from localdive.overlay.model_settings import (
     _MODEL_NAME_ROLE,
     ModelCheckDialog,
     ModelSettingsDialog,
+    _ModelItemDelegate,
 )
 from localdive.providers.detect import RuntimeInfo
 
@@ -798,6 +800,124 @@ def test_model_settings_substring_completer_and_smart_role_sorting(qapp) -> None
         assert "mertkayacs/deixis-4b:q4_k_m" in matches
         completer_items = dialog._completer_models["eyes"].stringList()
         assert strings.text("en", "settings_group_recommended_installed") not in completer_items
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+
+
+@pytest.mark.parametrize("mode", ["dark", "light"])
+def test_model_settings_completer_popup_matches_dialog_theme_and_row_height(
+    qapp, mode: str
+) -> None:
+    palette = theme.Palette.for_mode(mode)
+    # Force an opposite application palette so dark mode on a light OS is explicitly tested.
+    previous_app_palette = qapp.palette()
+    light_app = QPalette()
+    light_app.setColor(QPalette.ColorRole.Base, QColor("#FFFFFF"))
+    light_app.setColor(QPalette.ColorRole.Window, QColor("#FFFFFF"))
+    light_app.setColor(QPalette.ColorRole.Text, QColor("#000000"))
+    qapp.setPalette(light_app)
+
+    dialog = ModelSettingsDialog(
+        "en",
+        config=config.profile_config("balanced"),
+        runtimes=[
+            RuntimeInfo(
+                "ollama",
+                "http://127.0.0.1:11434/v1",
+                ["qwen3.5:4b", "gemma4:31b", "mertkayacs/deixis-4b:q4_k_m"],
+            )
+        ],
+        hardware=(16.0, 8.0, False),
+        palette=palette,
+    )
+    try:
+        combo = dialog.models["brain"]
+        completer = combo.completer()
+        assert completer is not None
+        popup = completer.popup()
+        assert popup is not None
+
+        expected_bg = "#191e27" if mode == "dark" else "#ffffff"
+        expected_highlight = "#2d5aa6" if mode == "dark" else "#1d5fbf"
+
+        assert popup.autoFillBackground()
+        assert popup.palette().color(QPalette.ColorRole.Base).name() == expected_bg
+        assert popup.palette().color(QPalette.ColorRole.Window).name() == expected_bg
+        assert popup.palette().color(QPalette.ColorRole.Text).name() == palette.text.name()
+        assert popup.palette().color(QPalette.ColorRole.Highlight).name() == expected_highlight
+        viewport = popup.viewport()
+        assert viewport is not None
+        assert viewport.autoFillBackground()
+        assert viewport.palette().color(QPalette.ColorRole.Base).name() == expected_bg
+        assert isinstance(popup.itemDelegate(), _ModelItemDelegate)
+
+        completer.setCompletionPrefix("31b")
+        completer.complete()
+        qapp.processEvents()
+
+        # Search popup rows match the height of normal dropdown rows.
+        model_row = next(
+            i for i in range(combo.count()) if combo.itemData(i, _ITEM_KIND_ROLE) == "model"
+        )
+        assert popup.sizeHintForRow(0) >= 26
+        assert popup.sizeHintForRow(0) == combo.view().sizeHintForRow(model_row)
+
+        # Rendered pixels reflect the dialog theme even on a light QApplication palette.
+        popup_img = popup.grab().toImage()
+        bg_pixel = popup_img.pixelColor(popup_img.width() - 3, popup_img.height() - 3)
+        if mode == "dark":
+            assert bg_pixel.red() < 50 and bg_pixel.green() < 55 and bg_pixel.blue() < 65
+        else:
+            assert bg_pixel.red() > 220 and bg_pixel.green() > 220 and bg_pixel.blue() > 220
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+        qapp.setPalette(previous_app_palette)
+
+
+def test_model_settings_completer_and_sizeless_rows_respect_rtl_alignment(qapp) -> None:
+    palette = theme.Palette.for_mode("dark")
+    dialog = ModelSettingsDialog(
+        "ar",
+        config=config.profile_config("balanced"),
+        runtimes=[
+            RuntimeInfo(
+                "ollama",
+                "http://127.0.0.1:11434/v1",
+                ["qwen3.5:4b", "gemma4:31b"],
+            )
+        ],
+        hardware=(16.0, 8.0, False),
+        palette=palette,
+    )
+    try:
+        combo = dialog.models["brain"]
+        completer = combo.completer()
+        assert completer is not None
+        popup = completer.popup()
+        assert popup is not None
+        assert popup.layoutDirection() == Qt.LayoutDirection.RightToLeft
+
+        # Paint an RTL row with no size and verify painted text lands on the right side.
+        combo.showPopup()
+        qapp.processEvents()
+        view_img = combo.view().grab().toImage()
+        bg = QColor("#191E27")
+        left_ink = sum(
+            1
+            for y in range(28, min(54, view_img.height()))
+            for x in range(10, view_img.width() // 3)
+            if view_img.pixelColor(x, y) != bg
+        )
+        right_ink = sum(
+            1
+            for y in range(28, min(54, view_img.height()))
+            for x in range(view_img.width() * 2 // 3, view_img.width() - 10)
+            if view_img.pixelColor(x, y) != bg
+        )
+        assert right_ink > left_ink
+        combo.hidePopup()
     finally:
         dialog.close()
         dialog.deleteLater()
