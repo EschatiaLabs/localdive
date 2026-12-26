@@ -115,7 +115,8 @@ To see how long each stage of the last tasks took, run `localdive report`. Add `
 | `localdive doctor --models-only` | Checks the configured models without interacting with the desktop |
 | `localdive doctor --ping` | Sends one tiny request to each configured provider. Warns first, and can incur charges |
 | `localdive doctor --json` | Prints the whole report as JSON for scripts and AI agents. Never contains key values |
-| `localdive doctor --voice` | Checks the speech models and the microphone too |
+| `localdive doctor --voice` | Checks speech models, audio devices and the echo cancellation setting without recording |
+| `localdive doctor --audio-latency` | Includes the voice checks and records 50 ms of microphone input to measure latency |
 | `localdive config show` | Prints the settings in use |
 
 `setup --yes`, `models pull` and `doctor` end with exit code `1` when something needs a fix. See [troubleshooting](troubleshooting.md) for every line of the doctor.

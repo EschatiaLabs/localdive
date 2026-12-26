@@ -109,6 +109,7 @@ The default action log is `actions.jsonl` below the `localdive` directory in the
 | `listen.partial_transcripts` | Boolean, `true` | Run interim STT while speech is active |
 | `listen.partial_interval` | Float, `0.6` | Minimum seconds between interim STT passes |
 | `listen.model` | String, voice registry default | Optional STT registry key, or `"light"` / `"accurate"` for multilingual presets |
+| `listen.macos_voice_processing` | Boolean, `false` | Use native echo cancellation on macOS with the system default microphone and speaker |
 | `listen.input_device` | Integer or string, system default | Optional PortAudio input device index or name |
 | `reply.voice` | Boolean, `true` | Speak replies when the voice extra and cached TTS model are available |
 | `reply.model` | String, voice registry default | Optional TTS registry key, or `"light"` / `"multilingual"` |
