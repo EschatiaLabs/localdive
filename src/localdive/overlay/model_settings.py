@@ -1242,6 +1242,7 @@ class ModelSettingsDialog(QDialog):
                 preset_id = "openai" if initial_runtime == "openai" else initial_runtime
 
         self._active_api_preset = preset_id
+        self._local_model_snapshot: tuple[str, dict[str, Any]] | None = None
         self._populating = True
         try:
             preset_idx = self.provider_preset.findData(preset_id)
@@ -1283,11 +1284,40 @@ class ModelSettingsDialog(QDialog):
             return str(config_module.resolve_decider(defaults).get("runtime") or "ollama")
         return str(self._role_config(defaults, role).get("runtime") or "ollama")
 
+    def _snapshot_local_models(self) -> tuple[str, dict[str, Any]]:
+        """Capture the current non-hosted models so trying a hosted preset is reversible."""
+        profile = str(self.profile.currentData() or self._config.get("profile") or "balanced")
+        brain_runtime = self.model_runtimes.get("brain") or self._selected_profile_runtime("brain")
+        eyes_runtime = self.model_runtimes.get("eyes") or self._selected_profile_runtime("eyes")
+        decider_runtime = self.model_runtimes.get("decider") or self._selected_profile_runtime(
+            "decider"
+        )
+        snapshot: dict[str, Any] = {
+            "profile": profile,
+            "brain": {"runtime": brain_runtime, "model": self._selected_model("brain")},
+            "eyes": {
+                "runtime": eyes_runtime,
+                "model": self._selected_model("eyes"),
+                "adapter": self.adapters["eyes"].currentText(),
+            },
+        }
+        selected_decider = self._selected_model("decider")
+        if selected_decider:
+            snapshot["decider"] = {"runtime": decider_runtime, "model": selected_decider}
+        return profile, snapshot
+
     def _on_api_preset_changed(self, _index: int) -> None:
         if self._populating:
             return
         previous_preset = self._active_api_preset
         preset_id = str(self.provider_preset.currentData() or "")
+        was_api_modified = self._api_modified
+        if (
+            preset_id.startswith("hosted:")
+            and not previous_preset.startswith("hosted:")
+            and (was_api_modified or not config_module._brain_is_hosted(self._config))
+        ):
+            self._local_model_snapshot = self._snapshot_local_models()
         self._active_api_preset = preset_id
         self._api_modified = True
         chosen_runtime = ""
@@ -1318,10 +1348,16 @@ class ModelSettingsDialog(QDialog):
 
         if previous_preset.startswith("hosted:") and preset_id != "openai":
             profile = str(self.profile.currentData() or self._config.get("profile") or "balanced")
-            try:
-                local_cfg = config_module.profile_config(profile)
-            except ValueError:
-                local_cfg = None
+            local_cfg: dict[str, Any] | None = None
+            if self._local_model_snapshot is not None:
+                snap_profile, snap_cfg = self._local_model_snapshot
+                if profile == snap_profile:
+                    local_cfg = deepcopy(snap_cfg)
+            if local_cfg is None:
+                try:
+                    local_cfg = config_module.profile_config(profile)
+                except ValueError:
+                    local_cfg = None
             if local_cfg is not None:
                 if chosen_runtime:
                     for role in _ROLES:
@@ -1880,6 +1916,10 @@ class ModelSettingsDialog(QDialog):
         profile = self.profile.currentData()
         if isinstance(profile, str):
             preset_id = str(self.provider_preset.currentData() or "")
+            if preset_id.startswith("hosted:"):
+                self._update_profile_details()
+                self._refresh_api_indicators()
+                return
             if self._api_modified and not preset_id and not self.api_base_url.text().strip():
                 self._populate(config_module.profile_config(profile))
             else:

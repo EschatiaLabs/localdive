@@ -1275,6 +1275,103 @@ def test_api_hosted_preset_switches_models_and_restores_local_defaults(
     dialog.deleteLater()
 
 
+def test_api_hosted_preset_revert_restores_custom_local_models(
+    qapp, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: QMessageBox.StandardButton.Ok)
+    custom = config.profile_config("balanced")
+    custom["brain"]["model"] = "my-own:12b"
+    custom["decider"] = {"runtime": "ollama", "model": "my-decider:3b"}
+    saved: list[dict[str, Any]] = []
+
+    dialog = ModelSettingsDialog(
+        "en",
+        config=custom,
+        runtimes=[
+            RuntimeInfo(
+                "ollama",
+                "http://127.0.0.1:11434/v1",
+                ["my-own:12b", "my-decider:3b", "mertkayacs/deixis-4b:q4_k_m"],
+            )
+        ],
+        saver=lambda value: saved.append(value) or tmp_path / "config.toml",
+    )
+    dialog.api_toggle.setChecked(True)
+    # Try Ollama Cloud, then Hugging Face, then go back to Local default.
+    dialog.provider_preset.setCurrentIndex(dialog.provider_preset.findData("hosted:ollama"))
+    assert dialog.models["brain"].currentText() == config.hosted_config("ollama")["brain"]["model"]
+    dialog.provider_preset.setCurrentIndex(dialog.provider_preset.findData("hosted:hf"))
+    assert dialog.models["brain"].currentText() == config.hosted_config("hf")["brain"]["model"]
+    dialog.provider_preset.setCurrentIndex(dialog.provider_preset.findData(""))
+
+    assert dialog.models["brain"].currentText() == "my-own:12b"
+    assert dialog.models["decider"].currentText() == "my-decider:3b"
+    assert dialog.models["eyes"].currentText() == custom["eyes"]["model"]
+    assert dialog.adapters["eyes"].currentText() == custom["eyes"]["adapter"]
+
+    dialog._save()
+    assert len(saved) == 1
+    assert "hosted" not in saved[0]
+    assert saved[0]["brain"]["model"] == "my-own:12b"
+    assert saved[0]["brain"]["runtime"] == "ollama"
+    assert "base_url" not in saved[0]["brain"]
+    resolved_decider = config.resolve_decider(saved[0])
+    assert resolved_decider["model"] == "my-decider:3b"
+    assert resolved_decider["runtime"] == "ollama"
+    assert "base_url" not in resolved_decider
+    dialog.close()
+    dialog.deleteLater()
+
+
+@pytest.mark.parametrize("start_hosted", [False, True])
+def test_changing_profile_while_hosted_preset_selected_keeps_hosted_models(
+    qapp, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, start_hosted: bool
+) -> None:
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: QMessageBox.StandardButton.Ok)
+    expected_hosted = config.hosted_config("ollama")
+    initial = expected_hosted if start_hosted else config.profile_config("balanced")
+    saved: list[dict[str, Any]] = []
+
+    dialog = ModelSettingsDialog(
+        "en",
+        config=initial,
+        runtimes=[
+            RuntimeInfo(
+                "ollama",
+                "http://127.0.0.1:11434/v1",
+                ["qwen3.5:4b", "mertkayacs/deixis-4b:q4_k_m"],
+            )
+        ],
+        saver=lambda value: saved.append(value) or tmp_path / "config.toml",
+    )
+    if not start_hosted:
+        dialog.api_toggle.setChecked(True)
+        dialog.provider_preset.setCurrentIndex(dialog.provider_preset.findData("hosted:ollama"))
+
+    # Switching profile while Ollama Cloud is selected must keep hosted models.
+    tiny_index = dialog.profile.findData("tiny")
+    assert tiny_index >= 0
+    dialog.profile.setCurrentIndex(tiny_index)
+
+    assert dialog.models["brain"].currentText() == expected_hosted["brain"]["model"]
+    assert dialog.models["eyes"].currentText() == expected_hosted["eyes"]["model"]
+    assert dialog.adapters["eyes"].currentText() == expected_hosted["eyes"]["adapter"]
+    assert dialog.runtime_labels["brain"].text() == "openai"
+
+    dialog._save()
+    assert len(saved) == 1
+    assert saved[0]["hosted"] == "ollama"
+    assert saved[0]["brain"]["model"] == expected_hosted["brain"]["model"]
+    assert saved[0]["brain"]["base_url"] == expected_hosted["brain"]["base_url"]
+    assert saved[0]["eyes"]["model"] == expected_hosted["eyes"]["model"]
+    assert saved[0]["eyes"]["adapter"] == expected_hosted["eyes"]["adapter"]
+    resolved_decider = config.resolve_decider(saved[0])
+    assert resolved_decider["model"] == expected_hosted["decider"]["model"]
+    assert resolved_decider["base_url"] == expected_hosted["decider"]["base_url"]
+    dialog.close()
+    dialog.deleteLater()
+
+
 def test_api_provider_revert_to_local_and_url_edge_cases(
     qapp, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
