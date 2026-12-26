@@ -826,3 +826,13 @@ def test_resume_schedules_new_run_when_config_changes(
         old_fp,
         runner.config_fingerprint(new_cfg),
     }
+
+
+def test_the_runner_reads_actions_and_skips_the_timing_spans() -> None:
+    lines = [
+        json.dumps({"v": 1, "status": "done", "action": "click", "step": 1}),
+        json.dumps({"v": 1, "kind": "span", "task": "t-1", "name": "capture", "t": 0, "dur": 0}),
+        "not json",
+        json.dumps({"status": "done", "action": "type", "step": 2}),
+    ]
+    assert [row["action"] for row in runner.read_actions(lines)] == ["click", "type"]

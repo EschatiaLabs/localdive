@@ -272,7 +272,7 @@ class DecisionLoop:
         self.decider = decider
         self.elements = elements
         self.grounder = grounder
-        self.actuator = actuator
+        self.actuator = ledger.timed_actuator(actuator)
         self.brain = brain
         self.overlay = overlay
         self.confirm = confirm
@@ -808,6 +808,8 @@ class DecisionLoop:
         if self._log_path is None:
             return
         record = {
+            "v": ledger.SCHEMA_VERSION,
+            "kind": "action",
             "time": datetime.now(timezone.utc).isoformat(),
             "status": "approval_dropped",
             "action": action,
@@ -963,6 +965,8 @@ class DecisionLoop:
         if "text" in logged:
             logged["text"] = "[text omitted]"
         record = {
+            "v": ledger.SCHEMA_VERSION,
+            "kind": "action",
             "time": datetime.now(timezone.utc).isoformat(),
             "status": status,
             "action": action,

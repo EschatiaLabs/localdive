@@ -160,7 +160,7 @@ class AgentLoop:
         self.brain = brain
         self.screen = ledger.timed_screen(screen)
         self.grounder = grounder
-        self.actuator = actuator
+        self.actuator = ledger.timed_actuator(actuator)
         self.overlay = overlay
         self.confirm = confirm
         self.tts = tts
@@ -662,6 +662,8 @@ class AgentLoop:
         if "text" in logged:
             logged["text"] = "[text omitted]"
         record = {
+            "v": ledger.SCHEMA_VERSION,
+            "kind": "action",
             "time": datetime.now(timezone.utc).isoformat(),
             "status": status,
             "action": action,

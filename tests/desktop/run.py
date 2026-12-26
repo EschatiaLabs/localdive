@@ -118,6 +118,17 @@ def action_lines() -> list[str]:
     return file.read_text(encoding="utf-8").splitlines() if file.exists() else []
 
 
+def read_actions(lines: list[str]) -> list[dict[str, Any]]:
+    """The action records of log lines. The latency ledger writes its spans to the same file."""
+    rows = []
+    for line in lines:
+        with contextlib.suppress(ValueError):
+            row = json.loads(line)
+            if isinstance(row, dict) and row.get("kind") != "span":
+                rows.append(row)
+    return rows
+
+
 def mode_of(task: Task) -> str:
     return {("do",): "do", ("do", "--show"): "show", ("run",): "auto"}.get(task.command, "point")
 
@@ -685,9 +696,7 @@ def perform(
             else:
                 run = use_driver(via, task, world.say(), env, timeout)
             run.seconds = run.seconds or time.monotonic() - started
-            for line in action_lines()[lines:]:
-                with contextlib.suppress(ValueError):
-                    run.actions.append(json.loads(line))
+            run.actions.extend(read_actions(action_lines()[lines:]))
             time.sleep(0.5)
             presses = len(mouse.places) - pressed if mouse.works else None
             with contextlib.suppress(Exception):

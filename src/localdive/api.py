@@ -294,7 +294,10 @@ def action_log(config: dict[str, Any]) -> Path:
     return Path(str(config.get("action_log") or default))
 
 
-def _log_path(runtime: Runtime) -> Path:
+def _log_path(runtime: Runtime) -> Path | None:
+    # action_log = false (the live benchmark) means no file at all, not the default one.
+    if runtime.config.get("action_log") is False:
+        return None
     return action_log(runtime.config)
 
 
