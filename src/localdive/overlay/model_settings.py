@@ -1355,7 +1355,11 @@ class ModelSettingsDialog(QDialog):
         for key, value in current_decider.items():
             if key in model_specific_keys:
                 continue
-            if key not in previous_decider or value != previous_decider[key]:
+            if (
+                key not in previous_decider
+                or value != previous_decider[key]
+                or (key == "runtime" and value != decider.get("runtime"))
+            ):
                 decider[key] = value
 
         if not selected_decider:
@@ -1384,7 +1388,17 @@ class ModelSettingsDialog(QDialog):
                     decider.pop("vision", None)
             decider["model"] = selected_decider
             baseline_decider = config_module.resolve_decider(defaults)
-            if decider == baseline_decider:
+            decider_matches_brain = (
+                decider.get("runtime") == config["brain"].get("runtime")
+                and decider.get("model") == config["brain"].get("model")
+                and not decider.get("calibration")
+                and not decider.get("prompt")
+            )
+            if (
+                decider == baseline_decider
+                and not config_module._brain_is_hosted(config)
+                and ("decider" in defaults or decider_matches_brain)
+            ):
                 config.pop("decider", None)
             else:
                 config["decider"] = decider

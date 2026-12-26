@@ -557,8 +557,6 @@ def _brain_is_hosted(stored: dict[str, Any]) -> bool:
     brain = stored.get("brain")
     if not isinstance(brain, dict):
         return False
-    if str(brain.get("runtime") or "").strip() == "copilot":
-        return True
     return _is_remote_url(brain.get("base_url"))
 
 
@@ -578,9 +576,7 @@ def _drop_old_defaults(stored: dict[str, Any], profile: str) -> dict[str, Any]:
         old = [*source.get("replaces", [])]
         runtime = section.get("runtime", "ollama")
         if role == "decider":
-            if hosted_brain and runtime != "copilot" and not _is_remote_url(
-                section.get("base_url")
-            ):
+            if hosted_brain and not _is_remote_url(section.get("base_url")):
                 # Keep an explicit local decider when the brain uses a hosted provider.
                 continue
             # The decider was saved as a copy of the brain.

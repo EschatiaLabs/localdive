@@ -257,15 +257,17 @@ def test_local_decider_matching_profile_default_stays_local_when_brain_is_hosted
     assert "base_url" not in decider
     assert "api_key_env" not in decider
 
-    # Also verify a hosted preset (such as hosted = "copilot") preserves an explicit local decider.
+    # Also verify a hosted preset preserves an explicit local decider.
     hosted_path = tmp_path / "hosted.toml"
     hosted_path.write_text(
         'profile = "balanced"\n'
-        'hosted = "copilot"\n'
+        'hosted = "ollama"\n'
         "hosted_consent = true\n\n"
         "[brain]\n"
-        'runtime = "copilot"\n'
-        'model = "gpt-4.1"\n\n'
+        'runtime = "openai"\n'
+        'base_url = "https://ollama.com/v1"\n'
+        'api_key_env = "OLLAMA_API_KEY"\n'
+        'model = "gemma4:31b"\n\n'
         "[decider]\n"
         'runtime = "ollama"\n'
         'model = "qwen3.5:4b"\n',
@@ -274,3 +276,4 @@ def test_local_decider_matching_profile_default_stays_local_when_brain_is_hosted
     hosted_decider = resolve_decider(load_config(hosted_path))
     assert hosted_decider["runtime"] == "ollama"
     assert hosted_decider["model"] == "qwen3.5:4b"
+    assert "base_url" not in hosted_decider
