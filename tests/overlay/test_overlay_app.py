@@ -1339,7 +1339,8 @@ def test_takeover_end_to_end_from_watcher_through_duplex_session_to_overlay(
             resume_after=0.06,
         ):
             task_started.set()
-            finish_task.wait(2.0)
+            # The test ends the task. The limit only stops a leaked thread.
+            finish_task.wait(60.0)
         return {"ok": True, "summary": "Done"}
 
     monkeypatch.setattr(api, "route", lambda text, context="": "act")
