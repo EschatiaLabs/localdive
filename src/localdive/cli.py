@@ -53,6 +53,7 @@ from localdive.report import (
     log_path,
     logged_run,
     print_events,
+    redact_paths,
     use_safe_output,
 )
 from localdive.session.autostart import AutostartManager
@@ -797,7 +798,13 @@ def point(
 
 
 @app.command()
-def logs() -> None:
+def logs(
+    redact: bool = typer.Option(
+        False,
+        "--redact",
+        help="Replace usernames and home paths for sharing in a report.",
+    ),
+) -> None:
     """Print the last run for a bug report. Typed text and API keys are left out."""
     try:
         content = log_path().read_text(encoding="utf-8")
@@ -806,6 +813,8 @@ def logs() -> None:
         raise typer.Exit(1) from None
     with suppress(Exception):
         content = redact_text(content, configured_secrets(load_config()))
+    if redact:
+        content = redact_paths(content)
     typer.echo(content, nl=False)
 
 
