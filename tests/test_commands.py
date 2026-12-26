@@ -2,12 +2,13 @@
 """The instant parser: what a person says on the left, the commands it must give on the right."""
 
 import random
+import re
 import time
 
 import pytest
 
 from localdive.agent.commands import ACTIONS, Command, _language, parse
-from localdive.agent.phrases import LANGUAGES
+from localdive.agent.phrases import LANGUAGES, LONG_KEYS
 
 ENGLISH = """
 open Settings                                        => open Settings
@@ -1246,3 +1247,11 @@ def test_the_parser_keeps_nothing_between_requests() -> None:
     for code in LANGUAGES:
         assert not _language(code).memo
         assert not _language(code).folds
+
+
+@pytest.mark.parametrize("pattern", LONG_KEYS)
+def test_long_key_names_are_plain_words(pattern: str) -> None:
+    # keys() skips them in a text without any of their letters, which needs words and no spaces
+    # alone: no classes, escapes or other groups than (?:…).
+    assert re.fullmatch(r"(?:\(\?:|[^\\\[\].*+{}^$(])*", pattern)
+    assert not any(re.fullmatch(f"(?:{pattern})", " " * count) for count in range(6))

@@ -131,8 +131,15 @@ _SIGN = "[\uf000-\uf0ff]"
 _SHOW_SIGNS = {0xF000 + ord(sign): sign for sign in "+,.;!?"}
 _SIGN_KEYS = {**_SHOW_SIGNS, 0xF000 + ord("+"): "plus", 0xF000 + ord(","): "comma"}
 _LONG_KEYS = [(re.compile(rf"(?<!\w)(?:{long})(?!\w)"), key) for long, key in LONG_KEYS.items()]
-# Whether any of them is in a text at all: most texts read as keys hold none.
-_ANY_LONG_KEY = re.compile("|".join(f"(?:{pattern.pattern})" for pattern, _ in _LONG_KEYS))
+# The long key names are plain words (a test checks it), so a text without any of their letters
+# holds none of them. Most texts that keys() reads, such as long Chinese requests, hold none of
+# these letters, so the ten substitutions are skipped.
+_LONG_KEY_LETTERS = re.compile(
+    f"[{re.escape(''.join(sorted(set(''.join(LONG_KEYS).replace('(?:', '')) - set('()|? '))))}]"
+)
+_ANY_SIGN = re.compile(_SIGN)
+_KEY_WORDS = re.compile(r"[^\s+]+|\+(?=\s*$|\s*\+)")
+_KEY_HYPHEN = re.compile(r"(?<=\w)-(?=\w)")
 _KEY_SIGN = re.compile(
     rf"(?<!\w)(?:{'|'.join(word for word, key in KEYS.items() if key in MODIFIERS)})"
     r"(?:\+| \+ |-(?=[,.;]))([+,.;!?])",
@@ -200,6 +207,10 @@ class _Language:
         self.memo: dict[tuple[str, tuple[Command, bool] | None], tuple[Command, ...] | None] = {}
         self.folds: dict[str, str] = {}
         self.words = LANGUAGES[code]
+        # For keys(), which reads many clauses of a long request.
+        self.key_the = re.compile(rf"^(?:{self.words['the']})(?=\S\S)")
+        self.key_word = re.compile(rf"^(?:{self.words['key']}) | (?:{self.words['key']})$")
+        self.key_join = re.compile(f"{self.words['and']}|,|{self.words['then']}")
         rules = (
             _TURKISH
             if code == "tr"
@@ -527,7 +538,8 @@ class _Language:
     def keys(self, raw: str) -> list[Command] | None:
         """ "ctrl and c" is one chord, "tab and enter" are two keys, anything else is None."""
         plain = self.folded(raw.strip(" .,。、"))
-        plain = re.sub(f"-(?={_SIGN})", "+", plain).translate(_SIGN_KEYS)
+        if _ANY_SIGN.search(plain):
+            plain = re.sub(f"-(?={_SIGN})", "+", plain).translate(_SIGN_KEYS)
         if self.code == "ja":
             plain = unicodedata.normalize("NFKC", plain)
             plain = re.sub(r" ?キー$", "", plain)
@@ -536,16 +548,16 @@ class _Language:
             plain = unicodedata.normalize("NFKC", plain)
             plain = re.sub(r" ?键$", "", plain)
             plain = re.sub(r"(?<=\S)(?:和|加|跟)(?=\S)", " ", plain)
-        plain = re.sub(rf"^(?:{self.words['the']})(?=\S\S)", "", plain)
-        plain = re.sub(rf"^(?:{self.words['key']}) | (?:{self.words['key']})$", "", plain)
-        if _ANY_LONG_KEY.search(plain):
+        plain = self.key_the.sub("", plain)
+        plain = self.key_word.sub("", plain)
+        if _LONG_KEY_LETTERS.search(plain):
             for pattern, key in _LONG_KEYS:
                 plain = pattern.sub(key, plain)
         chords: list[tuple[str, ...]] = []
         chord: list[str] = []
-        words = re.findall(r"[^\s+]+|\+(?=\s*$|\s*\+)", re.sub(r"(?<=\w)-(?=\w)", "+", plain))
+        words = _KEY_WORDS.findall(_KEY_HYPHEN.sub("+", plain))
         for word in words:
-            if re.fullmatch(f"{self.words['and']}|,|{self.words['then']}", word):
+            if self.key_join.fullmatch(word):
                 continue
             key = KEYS.get(word, "")
             if (
