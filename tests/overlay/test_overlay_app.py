@@ -1030,6 +1030,7 @@ def test_run_up_forwards_configured_language_to_overlay(monkeypatch) -> None:
         def __init__(self, session, **kwargs) -> None:
             captured.update(kwargs)
             self.pointer = object()
+            self.pill = None
 
         def start(self) -> None:
             pass
@@ -1040,7 +1041,7 @@ def test_run_up_forwards_configured_language_to_overlay(monkeypatch) -> None:
     monkeypatch.setattr(overlay_app.QApplication, "instance", staticmethod(lambda: StubApp()))
     monkeypatch.setattr(duplex, "create_local_session", lambda config: FakeSession())
     monkeypatch.setattr(overlay_app, "OverlayApp", StubOverlay)
-    monkeypatch.setattr(overlay_app, "SessionOverlay", lambda pointer, parent=None: object())
+    monkeypatch.setattr(overlay_app, "SessionOverlay", lambda *args, **kwargs: object())
     monkeypatch.setattr(api, "attach_overlay", lambda overlay: None)
 
     assert overlay_app.run_up({"language": "de"}) == 0
