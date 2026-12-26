@@ -61,7 +61,11 @@ from localdive import config as config_module
 from localdive import gpu as gpu_module
 from localdive import install as install_module
 from localdive.overlay import strings, theme
-from localdive.overlay.audio_settings import AudioSettingsPanel, settings_tab_stylesheet
+from localdive.overlay.audio_settings import (
+    AudioSettingsPanel,
+    settings_panel_stylesheet,
+    settings_tab_stylesheet,
+)
 from localdive.overlay.general_settings import GeneralSettingsPanel
 from localdive.overlay.settings_controls import (
     ChevronComboBox,
@@ -135,6 +139,8 @@ def _parse_api_url_host(url: str) -> tuple[str, bool]:
     if not host:
         return "", True
     return host, False
+
+
 _API_PRESETS: tuple[tuple[str, str, str, str, str], ...] = (
     # (preset_id, label_or_key, runtime, default_base_url, default_api_key_env)
     ("", "settings_api_provider_local", "", "", ""),
@@ -264,7 +270,12 @@ def _dialog_icon(palette: theme.Palette) -> QIcon:
     return icon
 
 
-def _apply_dialog_theme(dialog: QDialog, palette: theme.Palette) -> None:
+def _apply_dialog_theme(
+    dialog: QDialog,
+    palette: theme.Palette,
+    *,
+    extra_stylesheet: str = "",
+) -> None:
     """Apply an explicit high-contrast palette and stylesheet matching the overlay theme."""
     if palette.is_dark:
         bg = palette.panel_opaque.name()
@@ -327,6 +338,7 @@ def _apply_dialog_theme(dialog: QDialog, palette: theme.Palette) -> None:
         QScrollArea#settingsScrollArea,
         QWidget#settingsScrollViewport,
         QWidget#modelsSettingsPanel,
+        QWidget#audioSettingsPanel,
         QWidget#generalSettingsPanel {{
             background-color: {bg};
             color: {text};
@@ -425,6 +437,9 @@ def _apply_dialog_theme(dialog: QDialog, palette: theme.Palette) -> None:
             width: 24px;
             border: none;
         }}
+        QComboBox[rtl="true"]::drop-down {{
+            subcontrol-position: top left;
+        }}
         QComboBox::down-arrow {{
             image: none;
             width: 0px;
@@ -512,6 +527,7 @@ def _apply_dialog_theme(dialog: QDialog, palette: theme.Palette) -> None:
             border: 1px solid {border};
             padding: 4px 6px;
         }}
+        {extra_stylesheet}
         """
     )
     dialog.setPalette(qt_palette)
@@ -531,14 +547,8 @@ def _settings_scroll_area(
     scroll.setWidget(content)
 
     background = palette.panel_opaque
-    scroll.setStyleSheet(
-        f"QScrollArea#settingsScrollArea {{ background-color: {background.name()}; border: none; }}"
-    )
     viewport = scroll.viewport()
     viewport.setObjectName("settingsScrollViewport")
-    viewport.setStyleSheet(
-        f"QWidget#settingsScrollViewport {{ background-color: {background.name()}; border: none; }}"
-    )
     for widget in (scroll, viewport, content):
         widget_palette = widget.palette()
         widget_palette.setColor(QPalette.ColorRole.Window, background)
@@ -606,11 +616,15 @@ def _catalog_vision_lookup() -> dict[str, bool]:
     return lookup
 
 
-def _infer_vision(model: str) -> bool | None:
+def _infer_vision(
+    model: str,
+    *,
+    vision_lookup: dict[str, bool] | None = None,
+) -> bool | None:
     cleaned = model.strip()
     if not cleaned:
         return None
-    lookup = _catalog_vision_lookup()
+    lookup = _catalog_vision_lookup() if vision_lookup is None else vision_lookup
     lowered = cleaned.casefold()
     if lowered in lookup:
         return lookup[lowered]
@@ -1032,12 +1046,14 @@ class ModelSettingsDialog(QDialog):
             self._config,
             self,
             palette=self._palette,
+            apply_stylesheet=False,
         )
         self.general_panel = GeneralSettingsPanel(
             self._locale,
             self._config,
             self,
             palette=self._palette,
+            apply_stylesheet=False,
         )
         self.models_scroll = _settings_scroll_area(models_tab, self._palette, self)
         self.audio_scroll = _settings_scroll_area(self.audio_panel, self._palette, self)
@@ -1079,8 +1095,13 @@ class ModelSettingsDialog(QDialog):
         button_row.addWidget(self.save_button)
         layout.addLayout(button_row)
 
-        _apply_dialog_theme(self, self._palette)
-        self.setStyleSheet(self.styleSheet() + settings_tab_stylesheet(self._palette))
+        _apply_dialog_theme(
+            self,
+            self._palette,
+            extra_stylesheet=(
+                settings_tab_stylesheet(self._palette) + settings_panel_stylesheet(self._palette)
+            ),
+        )
 
         self.profile.currentIndexChanged.connect(self._load_profile)
         self._populate(self._config)
@@ -1300,13 +1321,10 @@ class ModelSettingsDialog(QDialog):
         preset_runtime = next(
             (rt for pid, _lbl, rt, _u, _e in _API_PRESETS if pid == preset_id), ""
         )
-        fallback_runtime = (
-            preset_runtime
-            or (
-                self._selected_profile_runtime("brain")
-                if self._api_modified and not url
-                else str(self._role_config(self._config, "brain").get("runtime", "ollama"))
-            )
+        fallback_runtime = preset_runtime or (
+            self._selected_profile_runtime("brain")
+            if self._api_modified and not url
+            else str(self._role_config(self._config, "brain").get("runtime", "ollama"))
         )
         host, url_invalid = _parse_api_url_host(url)
 
@@ -1534,20 +1552,34 @@ class ModelSettingsDialog(QDialog):
             if item is not None:
                 item.setFlags(Qt.ItemFlag.NoItemFlags)
 
-    def _model_item_tooltip(self, role: str, name: str, size_bytes: int | None) -> str:
+    def _model_item_tooltip(
+        self,
+        role: str,
+        name: str,
+        size_bytes: int | None,
+        *,
+        vision_lookup: dict[str, bool] | None = None,
+        decider_names: set[str] | None = None,
+    ) -> str:
         parts = [name]
         size_label = _format_model_size(size_bytes)
         if size_label:
             parts.append(size_label)
-        vision = _infer_vision(name)
+        vision = _infer_vision(name, vision_lookup=vision_lookup)
         if vision is True:
             parts.append("Vision")
         elif vision is False:
             parts.append("Text-only")
         if role == "eyes":
             parts.append(f"Adapter: {config_module._adapter_of(name)}")
-        elif role == "decider" and _catalog_decider_entry(name) is not None:
-            parts.append("Calibrated decider")
+        elif role == "decider":
+            is_calibrated = (
+                name in decider_names or name.removesuffix(":latest") in decider_names
+                if decider_names is not None
+                else _catalog_decider_entry(name) is not None
+            )
+            if is_calibrated:
+                parts.append("Calibrated decider")
         return " · ".join(parts)
 
     def _add_model_item(
@@ -1557,6 +1589,8 @@ class ModelSettingsDialog(QDialog):
         size_bytes: int | None,
         *,
         role: str = "",
+        vision_lookup: dict[str, bool] | None = None,
+        decider_names: set[str] | None = None,
     ) -> None:
         combo.addItem(name)
         index = combo.count() - 1
@@ -1565,7 +1599,13 @@ class ModelSettingsDialog(QDialog):
         combo.setItemData(index, _format_model_size(size_bytes), _MODEL_META_ROLE)
         combo.setItemData(
             index,
-            self._model_item_tooltip(role, name, size_bytes),
+            self._model_item_tooltip(
+                role,
+                name,
+                size_bytes,
+                vision_lookup=vision_lookup,
+                decider_names=decider_names,
+            ),
             Qt.ItemDataRole.ToolTipRole,
         )
 
@@ -1580,6 +1620,16 @@ class ModelSettingsDialog(QDialog):
         combo = self.models[role]
         installed = self._runtime_models(runtime)
         recommended = self._recommended_models(role, runtime)
+        vision_lookup = _catalog_vision_lookup()
+        decider_names: set[str] | None = None
+        if role == "decider":
+            decider_names = set()
+            for key, entry in config_module.available_deciders().items():
+                decider_names.add(key)
+                entry_model = str(entry.get("model", ""))
+                if entry_model:
+                    decider_names.add(entry_model)
+                    decider_names.add(entry_model.removesuffix(":latest"))
 
         rec_installed: list[str] = []
         rec_missing: list[str] = []
@@ -1614,7 +1664,14 @@ class ModelSettingsDialog(QDialog):
                     strings.text(self._locale, "settings_group_recommended_installed"),
                 )
                 for name in rec_installed:
-                    self._add_model_item(combo, name, self._model_size(runtime, name), role=role)
+                    self._add_model_item(
+                        combo,
+                        name,
+                        self._model_size(runtime, name),
+                        role=role,
+                        vision_lookup=vision_lookup,
+                        decider_names=decider_names,
+                    )
 
             if other_installed:
                 self._add_section_header(
@@ -1622,7 +1679,14 @@ class ModelSettingsDialog(QDialog):
                     strings.format_text(self._locale, "settings_group_installed", runtime=runtime),
                 )
                 for name in other_installed:
-                    self._add_model_item(combo, name, self._model_size(runtime, name), role=role)
+                    self._add_model_item(
+                        combo,
+                        name,
+                        self._model_size(runtime, name),
+                        role=role,
+                        vision_lookup=vision_lookup,
+                        decider_names=decider_names,
+                    )
 
             if rec_missing:
                 self._add_section_header(
@@ -1630,7 +1694,14 @@ class ModelSettingsDialog(QDialog):
                     strings.text(self._locale, "settings_group_recommended_missing"),
                 )
                 for name in rec_missing:
-                    self._add_model_item(combo, name, None, role=role)
+                    self._add_model_item(
+                        combo,
+                        name,
+                        None,
+                        role=role,
+                        vision_lookup=vision_lookup,
+                        decider_names=decider_names,
+                    )
 
             if role == "decider" and is_reuse:
                 combo.setCurrentIndex(0)

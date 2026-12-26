@@ -352,8 +352,8 @@ def settings_tab_stylesheet(palette: theme.Palette) -> str:
     """
 
 
-def settings_dialog_stylesheet(palette: theme.Palette) -> str:
-    """High-contrast dark/light stylesheet for the tabbed Settings dialog and audio panel."""
+def settings_panel_stylesheet(palette: theme.Palette) -> str:
+    """Rules specific to the Audio and General settings panels."""
     bg = palette.panel_opaque.name()
     if palette.is_dark:
         card = "#1C2029"
@@ -361,37 +361,45 @@ def settings_dialog_stylesheet(palette: theme.Palette) -> str:
         text = "#F4F6F9"
         text_dim = "#B3BAC5"
         border = "#323947"
-        button_bg = "#252B36"
-        button_hover = "#313947"
         accent = "#4D8DFF"
         meter_bg = "#0E1117"
         meter_chunk = "#42C68A"
+        vad_idle_bg = "#232833"
+        vad_idle_fg = "#B3BAC5"
+        vad_idle_border = "#363F4F"
+        vad_speech_bg = "#1D4D38"
+        vad_speech_fg = "#7CE8B5"
+        vad_speech_border = "#42C68A"
     else:
         card = "#F1F4F9"
         field = "#FFFFFF"
         text = "#171A1F"
         text_dim = "#4A5360"
         border = "#C9D2DF"
-        button_bg = "#E6ECF5"
-        button_hover = "#D6E0EE"
         accent = "#1D5FBF"
         meter_bg = "#E2E8F0"
         meter_chunk = "#18794E"
+        vad_idle_bg = "#E8EDF5"
+        vad_idle_fg = "#4A5360"
+        vad_idle_border = "#C9D2DF"
+        vad_speech_bg = "#D6F5E5"
+        vad_speech_fg = "#0F5132"
+        vad_speech_border = "#18794E"
+    ok = palette.listening.name()
+    warn = palette.acting.name()
+    error = palette.error.name()
+    dim = palette.text_dim.name()
 
     return f"""
-    QDialog, QWidget#audioSettingsPanel {{
+    QWidget#audioSettingsPanel,
+    QWidget#generalSettingsPanel {{
         background-color: {bg};
         color: {text};
     }}
-    {settings_tab_stylesheet(palette)}
     QFrame#audioSectionCard {{
         background-color: {card};
         border: 1px solid {border};
         border-radius: 8px;
-    }}
-    QLabel {{
-        color: {text};
-        background-color: transparent;
     }}
     QLabel#audioSectionTitle {{
         color: {text};
@@ -407,87 +415,62 @@ def settings_dialog_stylesheet(palette: theme.Palette) -> str:
         color: {text_dim};
         font-size: 11px;
     }}
-    QComboBox, QDoubleSpinBox, QSpinBox, QLineEdit {{
+    QLabel#audioErrorText {{
+        color: {error};
+        font-size: 11px;
+        font-weight: 600;
+    }}
+    QLabel#audioVadIndicator {{
+        background-color: {vad_idle_bg};
+        color: {vad_idle_fg};
+        border: 1px solid {vad_idle_border};
+        border-radius: 10px;
+        padding: 4px 10px;
+        font-weight: 600;
+        font-size: 11px;
+    }}
+    QLabel#audioVadIndicator[speech="true"] {{
+        background-color: {vad_speech_bg};
+        color: {vad_speech_fg};
+        border: 1px solid {vad_speech_border};
+    }}
+    QLabel#audioTestStatus {{
+        color: {dim};
+        font-size: 12px;
+        font-weight: 600;
+    }}
+    QLabel#audioTestStatus[tone="ok"] {{
+        color: {ok};
+    }}
+    QLabel#audioTestStatus[tone="warn"] {{
+        color: {warn};
+    }}
+    QLabel#audioTestStatus[tone="error"] {{
+        color: {error};
+    }}
+    QDoubleSpinBox, QSpinBox {{
         background-color: {field};
         color: {text};
         border: 1px solid {border};
         border-radius: 6px;
-    }}
-    QLineEdit {{
         padding: 4px 8px;
     }}
-    QLineEdit:focus {{
+    QDoubleSpinBox:focus, QSpinBox:focus {{
         border-color: {accent};
-    }}
-    QComboBox {{
-        padding: 4px 28px 4px 10px;
-    }}
-    QComboBox[rtl="true"] {{
-        padding: 4px 10px 4px 28px;
-    }}
-    QDoubleSpinBox, QSpinBox {{
-        padding: 4px 8px;
-    }}
-    QAbstractSpinBox QLineEdit, QComboBox QLineEdit {{
-        background-color: transparent;
-        border: none;
-        padding: 0px;
-    }}
-    QComboBox::drop-down {{
-        subcontrol-origin: padding;
-        subcontrol-position: top right;
-        width: 24px;
-        border: none;
-    }}
-    QComboBox[rtl="true"]::drop-down {{
-        subcontrol-position: top left;
-    }}
-    QComboBox::down-arrow {{
-        image: none;
-        width: 0px;
-        height: 0px;
-    }}
-    QComboBox QAbstractItemView {{
-        background-color: {field};
-        color: {text};
-        selection-background-color: {accent};
-        selection-color: #FFFFFF;
     }}
     QCheckBox {{
         color: {text};
         spacing: 8px;
         font-weight: 600;
     }}
-    QPushButton {{
-        background-color: {button_bg};
-        color: {text};
-        border: 1px solid {border};
+    QWidget#audioSettingsPanel QPushButton,
+    QWidget#generalSettingsPanel QPushButton {{
         border-radius: 6px;
         padding: 6px 12px;
         font-weight: 600;
     }}
-    QPushButton:hover {{
-        background-color: {button_hover};
-    }}
     QPushButton:checked {{
         border-color: {accent};
-    }}
-    QScrollBar:vertical {{
-        background: {bg};
-        width: 10px;
-        margin: 0px;
-        border: none;
-    }}
-    QScrollBar::handle:vertical {{
-        background: {border};
-        min-height: 24px;
-        border-radius: 5px;
-    }}
-    QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
-        height: 0px;
-    }}
-    QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
-        background: {bg};
     }}
     QProgressBar#audioLevelMeter {{
         background-color: {meter_bg};
@@ -518,6 +501,109 @@ def settings_dialog_stylesheet(palette: theme.Palette) -> str:
     """
 
 
+def settings_dialog_stylesheet(palette: theme.Palette) -> str:
+    """High-contrast dark/light stylesheet for standalone audio and general settings panels."""
+    bg = palette.panel_opaque.name()
+    if palette.is_dark:
+        field = "#101319"
+        text = "#F4F6F9"
+        border = "#323947"
+        button_bg = "#252B36"
+        button_hover = "#313947"
+        accent = "#4D8DFF"
+    else:
+        field = "#FFFFFF"
+        text = "#171A1F"
+        border = "#C9D2DF"
+        button_bg = "#E6ECF5"
+        button_hover = "#D6E0EE"
+        accent = "#1D5FBF"
+
+    return f"""
+    QDialog {{
+        background-color: {bg};
+        color: {text};
+    }}
+    {settings_tab_stylesheet(palette)}
+    QLabel {{
+        color: {text};
+        background-color: transparent;
+    }}
+    QComboBox, QLineEdit {{
+        background-color: {field};
+        color: {text};
+        border: 1px solid {border};
+        border-radius: 6px;
+    }}
+    QLineEdit {{
+        padding: 4px 8px;
+    }}
+    QLineEdit:focus {{
+        border-color: {accent};
+    }}
+    QComboBox {{
+        padding: 4px 28px 4px 10px;
+    }}
+    QComboBox[rtl="true"] {{
+        padding: 4px 10px 4px 28px;
+    }}
+    QAbstractSpinBox QLineEdit, QComboBox QLineEdit {{
+        background-color: transparent;
+        border: none;
+        padding: 0px;
+    }}
+    QComboBox::drop-down {{
+        subcontrol-origin: padding;
+        subcontrol-position: top right;
+        width: 24px;
+        border: none;
+    }}
+    QComboBox[rtl="true"]::drop-down {{
+        subcontrol-position: top left;
+    }}
+    QComboBox::down-arrow {{
+        image: none;
+        width: 0px;
+        height: 0px;
+    }}
+    QComboBox QAbstractItemView {{
+        background-color: {field};
+        color: {text};
+        selection-background-color: {accent};
+        selection-color: #FFFFFF;
+    }}
+    QPushButton {{
+        background-color: {button_bg};
+        color: {text};
+        border: 1px solid {border};
+        border-radius: 6px;
+        padding: 6px 12px;
+        font-weight: 600;
+    }}
+    QPushButton:hover {{
+        background-color: {button_hover};
+    }}
+    QScrollBar:vertical {{
+        background: {bg};
+        width: 10px;
+        margin: 0px;
+        border: none;
+    }}
+    QScrollBar::handle:vertical {{
+        background: {border};
+        min-height: 24px;
+        border-radius: 5px;
+    }}
+    QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+        height: 0px;
+    }}
+    QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
+        background: {bg};
+    }}
+    {settings_panel_stylesheet(palette)}
+    """
+
+
 def apply_high_contrast_palette(widget: QWidget, palette: theme.Palette) -> None:
     """Apply explicit QPalette text/background colors to prevent unreadable native defaults."""
     qt_palette = widget.palette()
@@ -545,6 +631,7 @@ class AudioSettingsPanel(QWidget):
         device_refresher: DeviceRefresher | None = None,
         mic_tester: MicTester | None = None,
         speaker_tester: SpeakerTester | None = None,
+        apply_stylesheet: bool = True,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("audioSettingsPanel")
@@ -558,7 +645,10 @@ class AudioSettingsPanel(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.setMinimumWidth(560)
         apply_high_contrast_palette(self, self._palette)
-        self.setStyleSheet(settings_dialog_stylesheet(self._palette))
+        if apply_stylesheet:
+            self.setStyleSheet(settings_dialog_stylesheet(self._palette))
+        self._vad_active: bool | None = None
+        self._status_tone: str | None = None
 
         listen = config.get("listen") or {}
         reply = config.get("reply") or {}
@@ -687,6 +777,7 @@ class AudioSettingsPanel(QWidget):
         self.level_bar.setTextVisible(False)
         self.level_bar.setAccessibleName(self._t("audio_mic_level"))
         self.vad_indicator = QLabel(card)
+        self.vad_indicator.setObjectName("audioVadIndicator")
         self.vad_indicator.setAlignment(Qt.AlignmentFlag.AlignCenter)
         meter_row.addWidget(self.test_button)
         meter_row.addWidget(self.level_bar, 1)
@@ -694,6 +785,7 @@ class AudioSettingsPanel(QWidget):
         meter_group.addLayout(meter_row)
 
         self.test_status = QLabel(card)
+        self.test_status.setObjectName("audioTestStatus")
         self.test_status.setWordWrap(True)
         meter_group.addWidget(self.test_status)
         layout.addLayout(meter_group)
@@ -850,10 +942,8 @@ class AudioSettingsPanel(QWidget):
         ptt_group.addWidget(self.ptt_hotkey_row)
         ptt_group.addWidget(self._helper_label("audio_ptt_hotkey_desc", card))
         self.ptt_hotkey_error = ContentHeightLabel(self._t("audio_ptt_invalid"), card)
+        self.ptt_hotkey_error.setObjectName("audioErrorText")
         self.ptt_hotkey_error.setWordWrap(True)
-        self.ptt_hotkey_error.setStyleSheet(
-            f"color: {self._palette.error.name()}; font-size: 11px; font-weight: 600;"
-        )
         self.ptt_hotkey_error.setVisible(False)
         ptt_group.addWidget(self.ptt_hotkey_error)
         layout.addLayout(ptt_group)
@@ -1220,29 +1310,24 @@ class AudioSettingsPanel(QWidget):
         self.vad_indicator.setText(
             self._t("audio_vad_speech") if active else self._t("audio_vad_idle")
         )
-        if active:
-            bg = "#1D4D38" if self._palette.is_dark else "#D6F5E5"
-            fg = "#7CE8B5" if self._palette.is_dark else "#0F5132"
-            border = "#42C68A" if self._palette.is_dark else "#18794E"
-        else:
-            bg = "#232833" if self._palette.is_dark else "#E8EDF5"
-            fg = "#B3BAC5" if self._palette.is_dark else "#4A5360"
-            border = "#363F4F" if self._palette.is_dark else "#C9D2DF"
-        self.vad_indicator.setStyleSheet(
-            f"background-color: {bg}; color: {fg}; border: 1px solid {border}; "
-            "border-radius: 10px; padding: 4px 10px; font-weight: 600; font-size: 11px;"
-        )
+        previous = self._vad_active
+        self._vad_active = bool(active)
+        self.vad_indicator.setProperty("speech", "true" if active else "false")
+        if previous is not None and previous != self._vad_active:
+            style = self.vad_indicator.style()
+            style.unpolish(self.vad_indicator)
+            style.polish(self.vad_indicator)
 
     def _set_status_message(self, text: str, tone: str) -> None:
         self.test_status.setText(text)
-        colors = {
-            "ok": self._palette.listening.name(),
-            "warn": self._palette.acting.name(),
-            "error": self._palette.error.name(),
-            "neutral": self._palette.text_dim.name(),
-        }
-        color = colors.get(tone, self._palette.text_dim.name())
-        self.test_status.setStyleSheet(f"color: {color}; font-size: 12px; font-weight: 600;")
+        normalized = tone if tone in {"ok", "warn", "error", "neutral"} else "neutral"
+        previous = self._status_tone
+        self._status_tone = normalized
+        self.test_status.setProperty("tone", normalized)
+        if previous is not None and previous != normalized:
+            style = self.test_status.style()
+            style.unpolish(self.test_status)
+            style.polish(self.test_status)
 
     def values(self) -> dict[str, dict[str, Any]]:
         """Return normalized listen, reply, and hotkey settings currently selected in the panel."""

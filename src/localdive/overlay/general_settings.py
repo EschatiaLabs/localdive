@@ -48,6 +48,7 @@ class GeneralSettingsPanel(QWidget):
         parent: QWidget | None = None,
         *,
         palette: theme.Palette | None = None,
+        apply_stylesheet: bool = True,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("generalSettingsPanel")
@@ -58,12 +59,8 @@ class GeneralSettingsPanel(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.setMinimumWidth(560)
         apply_high_contrast_palette(self, self._palette)
-        self.setStyleSheet(
-            settings_dialog_stylesheet(self._palette).replace(
-                "QWidget#audioSettingsPanel",
-                "QWidget#generalSettingsPanel",
-            )
-        )
+        if apply_stylesheet:
+            self.setStyleSheet(settings_dialog_stylesheet(self._palette))
 
         root = QVBoxLayout(self)
         root.setContentsMargins(8, 4, 8, 4)
@@ -181,10 +178,8 @@ class GeneralSettingsPanel(QWidget):
         bar_group.addWidget(self.textbox_hotkey_row)
         bar_group.addWidget(self._helper_label("general_textbox_hotkey_desc", card))
         self.textbox_hotkey_error = ContentHeightLabel(self._t("audio_ptt_invalid"), card)
+        self.textbox_hotkey_error.setObjectName("audioErrorText")
         self.textbox_hotkey_error.setWordWrap(True)
-        self.textbox_hotkey_error.setStyleSheet(
-            f"color: {self._palette.error.name()}; font-size: 11px; font-weight: 600;"
-        )
         self.textbox_hotkey_error.setVisible(False)
         bar_group.addWidget(self.textbox_hotkey_error)
         layout.addLayout(bar_group)
