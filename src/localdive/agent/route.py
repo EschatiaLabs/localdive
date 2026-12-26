@@ -2,6 +2,7 @@
 
 from localdive import ledger
 from localdive.agent.commands import parse
+from localdive.agent.followup import follow_up
 from localdive.decide.log import DecisionLog
 from localdive.decide.types import Decider, Question
 from localdive.events import EventBus
@@ -36,7 +37,7 @@ def _route(
     can_answer: bool,
     decision_log: DecisionLog | None,
 ) -> str:
-    if steps := parse(request):
+    if steps := follow_up(request) or parse(request):
         return "show" if all(step.action == "point" for step in steps) else "act"
     intents = {
         name: text for name, text in INTENTS.items() if can_answer or name != "answer"

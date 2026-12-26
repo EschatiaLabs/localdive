@@ -707,6 +707,7 @@ def run_task(
     except Exception as exc:
         return _failed(exc)
     from localdive.agent.commands import parse
+    from localdive.agent.followup import follow_up, remember
     from localdive.agent.instant import carry_out
     from localdive.agent.result import failure
     from localdive.agent.scope import ScopedWindows, scoped
@@ -726,19 +727,29 @@ def run_task(
             if isinstance(windows, ScopedWindows):
                 # Before any model starts: an app without a window ends the task at once.
                 windows.bring_forward()
-            commands = parse(goal)
+            commands = follow_up(goal)
+            if commands is None:
+                commands = parse(goal)
             hand_over = runtime.config.get("planner", "decision") == "llm" and mode == "do"
+            rememberable = False
             if commands:
-                trace: list[tuple[Command, StepResult]] = []
-                result = carry_out(
-                    commands,
-                    _executor(windows),
-                    show=mode == "show",
-                    model_fallback=hand_over,
-                    trace=trace,
-                )
-                missed = not result.ok and result.code in {"not_found", "unverified"}
-                found_by_eyes = result.ok and any(step.how == "eyes" for _, step in trace)
+                if hand_over:
+                    trace: list[tuple[Command, StepResult]] = []
+                    result = carry_out(
+                        commands,
+                        _executor(windows),
+                        show=mode == "show",
+                        model_fallback=True,
+                        trace=trace,
+                    )
+                    missed = not result.ok and result.code in {"not_found", "unverified"}
+                    found_by_eyes = result.ok and any(step.how == "eyes" for _, step in trace)
+                    rememberable = result.ok and not found_by_eyes
+                else:
+                    trace = []
+                    result = carry_out(commands, _executor(windows), show=mode == "show")
+                    missed = found_by_eyes = False
+                    rememberable = result.ok
                 if hand_over and (missed or found_by_eyes):
                     from localdive.agent.loop import AgentLoop as RuntimeAgentLoop
 
@@ -762,6 +773,8 @@ def run_task(
                 result = _loop(runtime, mode, windows).run(
                     goal, mode, max_steps, context, max_seconds
                 )
+            if commands and rememberable:
+                remember(commands)
         except Exception as exc:
             # The loops report how they end. This one could not start.
             result = failure(exc)
