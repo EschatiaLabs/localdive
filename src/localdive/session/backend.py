@@ -67,17 +67,55 @@ class LocalBackend:
         bus = self.runtime.bus
         running: dict[tuple[str, int], str] = {}
         numbers = itertools.count(1)
+        plan_steps: list[str] = []
+        latest_detail = ""
 
-        def on_step(**_: object) -> None:
+        def on_step(step: int = 0, **_: object) -> None:
+            nonlocal latest_detail
             # A task clears the stop switch when it starts. Set it again if the user was faster.
             if cancelled.is_set():
                 self.runtime.stop.stop()
+            if step > 0:
+                latest_detail = plan_steps[step - 1] if 0 < step <= len(plan_steps) else ""
+
+        def on_plan(commands: Sequence[object] = (), **_: object) -> None:
+            nonlocal plan_steps, latest_detail
+            plan_steps = [str(command).strip() for command in commands if str(command).strip()]
+            if plan_steps and not latest_detail:
+                latest_detail = plan_steps[0]
+
+        def on_decision(
+            question: str = "",
+            options: Sequence[dict[str, Any]] = (),
+            chosen: str = "",
+            confidence: float = 0.0,
+            **_: object,
+        ) -> None:
+            nonlocal latest_detail
+            if question in {"route", "goal_complete"}:
+                return
+            summary = _decision_detail(options, chosen, confidence)
+            if summary:
+                latest_detail = summary
+
+        def on_thought(text: str = "", **_: object) -> None:
+            nonlocal latest_detail
+            cleaned = " ".join(str(text).split())
+            if cleaned:
+                latest_detail = cleaned
 
         def on_point(**data: object) -> None:
             point = data.get("point")
             if isinstance(point, Point) and point.found:
-                label = str(data.get("target") or data.get("note") or "")
-                emit("pointer", {"x": point.x, "y": point.y, "label": label})
+                label = _pointer_label(
+                    str(data.get("target") or ""),
+                    str(data.get("note") or ""),
+                )
+                detail = _pointer_detail(label, latest_detail)
+                payload: dict[str, Any] = {"x": point.x, "y": point.y, "label": label}
+                if detail:
+                    payload["detail"] = detail
+                emit("pointer", payload)
 
         def on_action(
             status: str,
@@ -97,12 +135,21 @@ class LocalBackend:
                 failed = {} if ok else {"error": error or status}
                 emit("result", {"id": running.pop(key), "ok": ok, **failed})
 
+        show_thoughts = bool(self.runtime.config.get("show_thoughts", False))
         unsubscribers = [
             bus.on("step", on_step),
+            bus.on("plan", on_plan),
+            bus.on("decision", on_decision),
             bus.on("point", on_point),
             bus.on("action", on_action),
             bus.on("say", lambda text, **_: emit("say", {"text": text})),
+            bus.on(
+                "takeover",
+                lambda active=False, **_: emit("takeover", {"active": bool(active)}),
+            ),
         ]
+        if show_thoughts:
+            unsubscribers.append(bus.on("thought", on_thought))
 
         def task() -> dict[str, Any]:
             return api.run_task(
@@ -190,6 +237,50 @@ def context_text(turns: Sequence[Turn]) -> str:
 
 def _clip(text: str) -> str:
     return text if len(text) <= _CLIP else text[: _CLIP - 3].rstrip() + "..."
+
+
+_CALLOUT_DETAIL_CLIP = 100
+
+
+def _pointer_label(target: str, note: str) -> str:
+    """Combine action verb/note and control target without dropping or repeating either."""
+    clean_target = " ".join(target.split())
+    clean_note = " ".join(note.split())
+    if not clean_note:
+        return clean_target
+    if not clean_target:
+        return clean_note
+    if clean_note.casefold() in clean_target.casefold():
+        return clean_target
+    if clean_target.casefold() in clean_note.casefold():
+        return clean_note
+    return f"{clean_note}: {clean_target}"
+
+
+def _decision_detail(
+    options: Sequence[dict[str, Any]], chosen: str, confidence: float
+) -> str:
+    """Format the chosen decision option and confidence for the pointer callout."""
+    chosen_text = ""
+    for option in options:
+        if str(option.get("value", "")) == str(chosen):
+            chosen_text = " ".join(str(option.get("text") or "").split())
+            break
+    if not chosen_text:
+        return ""
+    if confidence > 0:
+        return f"{chosen_text} ({confidence:.0%})"
+    return chosen_text
+
+
+def _pointer_detail(label: str, detail: str) -> str:
+    """Trim thinking/decision context for the callout and omit duplicates of ``label``."""
+    cleaned = " ".join(detail.split())
+    if not cleaned or cleaned.casefold() == label.casefold():
+        return ""
+    if len(cleaned) <= _CALLOUT_DETAIL_CLIP:
+        return cleaned
+    return cleaned[: _CALLOUT_DETAIL_CLIP - 3].rstrip() + "..."
 
 
 def _command(command_id: str, action: str, arguments: dict[str, Any]) -> dict[str, Any]:

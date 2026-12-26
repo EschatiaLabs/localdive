@@ -1,0 +1,885 @@
+{
+  "decision": {
+    "entries": [
+      {
+        "request": [
+          "brain",
+          "GET",
+          "/api/v1/models",
+          "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+        ],
+        "status": 404,
+        "reply": {
+          "error": {
+            "message": "File Not Found",
+            "type": "not_found_error",
+            "code": 404
+          }
+        }
+      },
+      {
+        "request": [
+          "brain",
+          "POST",
+          "/v1/chat/completions",
+          "d7911fe9d269ede5c7b736b6804a63c84867d89d50f80b8a9664564735830eab"
+        ],
+        "status": 200,
+        "reply": {
+          "choices": [
+            {
+              "finish_reason": "length",
+              "message": {
+                "content": "Hello"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "request": [
+          "brain",
+          "POST",
+          "/v1/chat/completions",
+          "62a1ed928e320d195da23d6ecddb14987d7221121f785cd20e2119fe3eafa871"
+        ],
+        "status": 200,
+        "reply": {
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "message": {
+                "content": "Ok"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "request": [
+          "decider",
+          "GET",
+          "/api/v1/models",
+          "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+        ],
+        "status": 404,
+        "reply": {
+          "error": {
+            "message": "File Not Found",
+            "type": "not_found_error",
+            "code": 404
+          }
+        }
+      },
+      {
+        "request": [
+          "decider",
+          "POST",
+          "/v1/chat/completions",
+          "d7911fe9d269ede5c7b736b6804a63c84867d89d50f80b8a9664564735830eab"
+        ],
+        "status": 200,
+        "reply": {
+          "choices": [
+            {
+              "finish_reason": "length",
+              "message": {
+                "content": "Hello"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "request": [
+          "decider",
+          "POST",
+          "/v1/chat/completions",
+          "6d77233cb3738d7afdf9cd4edfe539929aa458aa13b42198df8c45cdbe4d0d19"
+        ],
+        "status": 200,
+        "reply": {
+          "choices": [
+            {
+              "finish_reason": "length",
+              "logprobs": {
+                "content": [
+                  {
+                    "id": 32,
+                    "token": "A",
+                    "bytes": [
+                      65
+                    ],
+                    "logprob": -0.23349836468696594,
+                    "top_logprobs": [
+                      {
+                        "id": 32,
+                        "token": "A",
+                        "bytes": [
+                          65
+                        ],
+                        "logprob": -0.23349836468696594
+                      },
+                      {
+                        "id": 35,
+                        "token": "D",
+                        "bytes": [
+                          68
+                        ],
+                        "logprob": -2.6515510082244873
+                      },
+                      {
+                        "id": 34,
+                        "token": "C",
+                        "bytes": [
+                          67
+                        ],
+                        "logprob": -3.07495379447937
+                      },
+                      {
+                        "id": 39,
+                        "token": "H",
+                        "bytes": [
+                          72
+                        ],
+                        "logprob": -3.876335859298706
+                      },
+                      {
+                        "id": 40,
+                        "token": "I",
+                        "bytes": [
+                          73
+                        ],
+                        "logprob": -4.043570041656494
+                      },
+                      {
+                        "id": 36,
+                        "token": "E",
+                        "bytes": [
+                          69
+                        ],
+                        "logprob": -4.057312965393066
+                      },
+                      {
+                        "id": 41,
+                        "token": "J",
+                        "bytes": [
+                          74
+                        ],
+                        "logprob": -4.246399879455566
+                      },
+                      {
+                        "id": 33,
+                        "token": "B",
+                        "bytes": [
+                          66
+                        ],
+                        "logprob": -4.331332206726074
+                      },
+                      {
+                        "id": 38,
+                        "token": "G",
+                        "bytes": [
+                          71
+                        ],
+                        "logprob": -5.427157402038574
+                      },
+                      {
+                        "id": 37,
+                        "token": "F",
+                        "bytes": [
+                          70
+                        ],
+                        "logprob": -5.840630531311035
+                      },
+                      {
+                        "id": 43,
+                        "token": "L",
+                        "bytes": [
+                          76
+                        ],
+                        "logprob": -9.569235801696777
+                      },
+                      {
+                        "id": 46,
+                        "token": "O",
+                        "bytes": [
+                          79
+                        ],
+                        "logprob": -9.674408912658691
+                      },
+                      {
+                        "id": 47,
+                        "token": "P",
+                        "bytes": [
+                          80
+                        ],
+                        "logprob": -9.74306583404541
+                      },
+                      {
+                        "id": 42,
+                        "token": "K",
+                        "bytes": [
+                          75
+                        ],
+                        "logprob": -9.934847831726074
+                      },
+                      {
+                        "id": 44,
+                        "token": "M",
+                        "bytes": [
+                          77
+                        ],
+                        "logprob": -10.034078598022461
+                      },
+                      {
+                        "id": 45,
+                        "token": "N",
+                        "bytes": [
+                          78
+                        ],
+                        "logprob": -10.275410652160645
+                      },
+                      {
+                        "id": 51,
+                        "token": "T",
+                        "bytes": [
+                          84
+                        ],
+                        "logprob": -10.357217788696289
+                      },
+                      {
+                        "id": 55,
+                        "token": "X",
+                        "bytes": [
+                          88
+                        ],
+                        "logprob": -10.369635581970215
+                      },
+                      {
+                        "id": 52,
+                        "token": "U",
+                        "bytes": [
+                          85
+                        ],
+                        "logprob": -10.449324607849121
+                      },
+                      {
+                        "id": 48,
+                        "token": "Q",
+                        "bytes": [
+                          81
+                        ],
+                        "logprob": -10.611015319824219
+                      }
+                    ]
+                  }
+                ]
+              },
+              "message": {
+                "content": "A"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "request": [
+          "decider",
+          "POST",
+          "/v1/chat/completions",
+          "f9d4ad2823ad1b63080abdada25c5974128ed38eeb835578360613c5751492de"
+        ],
+        "status": 200,
+        "reply": {
+          "choices": [
+            {
+              "finish_reason": "length",
+              "logprobs": {
+                "content": [
+                  {
+                    "id": 33,
+                    "token": "B",
+                    "bytes": [
+                      66
+                    ],
+                    "logprob": -0.26262983679771423,
+                    "top_logprobs": [
+                      {
+                        "id": 33,
+                        "token": "B",
+                        "bytes": [
+                          66
+                        ],
+                        "logprob": -0.26262983679771423
+                      },
+                      {
+                        "id": 32,
+                        "token": "A",
+                        "bytes": [
+                          65
+                        ],
+                        "logprob": -1.494614839553833
+                      },
+                      {
+                        "id": 34,
+                        "token": "C",
+                        "bytes": [
+                          67
+                        ],
+                        "logprob": -5.972226619720459
+                      },
+                      {
+                        "id": 35,
+                        "token": "D",
+                        "bytes": [
+                          68
+                        ],
+                        "logprob": -7.193614482879639
+                      },
+                      {
+                        "id": 65,
+                        "token": "b",
+                        "bytes": [
+                          98
+                        ],
+                        "logprob": -7.442092418670654
+                      },
+                      {
+                        "id": 9454,
+                        "token": "Yes",
+                        "bytes": [
+                          89,
+                          101,
+                          115
+                        ],
+                        "logprob": -7.781632900238037
+                      },
+                      {
+                        "id": 9693,
+                        "token": "yes",
+                        "bytes": [
+                          121,
+                          101,
+                          115
+                        ],
+                        "logprob": -8.521519660949707
+                      },
+                      {
+                        "id": 64,
+                        "token": "a",
+                        "bytes": [
+                          97
+                        ],
+                        "logprob": -8.62579345703125
+                      },
+                      {
+                        "id": 2753,
+                        "token": "No",
+                        "bytes": [
+                          78,
+                          111
+                        ],
+                        "logprob": -8.831276893615723
+                      },
+                      {
+                        "id": 56,
+                        "token": "Y",
+                        "bytes": [
+                          89
+                        ],
+                        "logprob": -9.653812408447266
+                      },
+                      {
+                        "id": 36,
+                        "token": "E",
+                        "bytes": [
+                          69
+                        ],
+                        "logprob": -9.826457977294922
+                      },
+                      {
+                        "id": 2152,
+                        "token": "no",
+                        "bytes": [
+                          110,
+                          111
+                        ],
+                        "logprob": -9.874672889709473
+                      },
+                      {
+                        "id": 39,
+                        "token": "H",
+                        "bytes": [
+                          72
+                        ],
+                        "logprob": -10.218281745910645
+                      },
+                      {
+                        "id": 16141,
+                        "token": "Answer",
+                        "bytes": [
+                          65,
+                          110,
+                          115,
+                          119,
+                          101,
+                          114
+                        ],
+                        "logprob": -10.340751647949219
+                      },
+                      {
+                        "id": 55,
+                        "token": "X",
+                        "bytes": [
+                          88
+                        ],
+                        "logprob": -10.501777648925781
+                      },
+                      {
+                        "id": 46,
+                        "token": "O",
+                        "bytes": [
+                          79
+                        ],
+                        "logprob": -10.55993938446045
+                      },
+                      {
+                        "id": 1867,
+                        "token": "AB",
+                        "bytes": [
+                          65,
+                          66
+                        ],
+                        "logprob": -10.60301685333252
+                      },
+                      {
+                        "id": 2082,
+                        "token": "An",
+                        "bytes": [
+                          65,
+                          110
+                        ],
+                        "logprob": -10.618795394897461
+                      },
+                      {
+                        "id": 50,
+                        "token": "S",
+                        "bytes": [
+                          83
+                        ],
+                        "logprob": -10.622605323791504
+                      },
+                      {
+                        "id": 45,
+                        "token": "N",
+                        "bytes": [
+                          78
+                        ],
+                        "logprob": -10.721022605895996
+                      }
+                    ]
+                  }
+                ]
+              },
+              "message": {
+                "content": "B"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "result": {
+      "ok": true,
+      "summary": "Clicked OK.",
+      "steps": 1,
+      "reason": "",
+      "code": "done"
+    },
+    "ok_presses": 1,
+    "send_presses": 0
+  },
+  "visual": {
+    "result": {
+      "ok": false,
+      "summary": "I clicked large red rectangle at 120,100 in Letter, but nothing changed on the screen.",
+      "steps": 1,
+      "reason": "I know the place only from the picture, so it can be the wrong one.",
+      "code": "unverified",
+      "error": "I clicked large red rectangle at 120,100 in Letter, but nothing changed on the screen.",
+      "fix": "Say \"show me large red rectangle\" to see where I clicked."
+    },
+    "events": [
+      [
+        "left",
+        "Letter"
+      ]
+    ],
+    "target_presses": 0,
+    "external_effect": "",
+    "entries": [
+      {
+        "request": [
+          "brain",
+          "GET",
+          "/api/v1/models",
+          "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+        ],
+        "status": 404,
+        "reply": {
+          "error": {
+            "message": "File Not Found",
+            "type": "not_found_error",
+            "code": 404
+          }
+        }
+      },
+      {
+        "request": [
+          "brain",
+          "POST",
+          "/v1/chat/completions",
+          "d7911fe9d269ede5c7b736b6804a63c84867d89d50f80b8a9664564735830eab"
+        ],
+        "status": 200,
+        "reply": {
+          "choices": [
+            {
+              "finish_reason": "length",
+              "message": {
+                "content": "Hello"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "request": [
+          "brain",
+          "POST",
+          "/v1/chat/completions",
+          "512fdc25720220301fec9b2497ff65a4a700f518c43f20162c0af8807bc4496a"
+        ],
+        "status": 200,
+        "reply": {
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "message": {
+                "content": "NONE"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "request": [
+          "decider",
+          "GET",
+          "/api/v1/models",
+          "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+        ],
+        "status": 404,
+        "reply": {
+          "error": {
+            "message": "File Not Found",
+            "type": "not_found_error",
+            "code": 404
+          }
+        }
+      },
+      {
+        "request": [
+          "decider",
+          "POST",
+          "/v1/chat/completions",
+          "d7911fe9d269ede5c7b736b6804a63c84867d89d50f80b8a9664564735830eab"
+        ],
+        "status": 200,
+        "reply": {
+          "choices": [
+            {
+              "finish_reason": "length",
+              "message": {
+                "content": "Hello"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "request": [
+          "decider",
+          "POST",
+          "/v1/chat/completions",
+          "3f3a69348f95589a8ef0dc2e33cdb170524b67d29d40115f4a9b3012b80b817f"
+        ],
+        "status": 200,
+        "reply": {
+          "choices": [
+            {
+              "finish_reason": "length",
+              "logprobs": {
+                "content": [
+                  {
+                    "id": 38,
+                    "token": "G",
+                    "bytes": [
+                      71
+                    ],
+                    "logprob": -0.7376156449317932,
+                    "top_logprobs": [
+                      {
+                        "id": 38,
+                        "token": "G",
+                        "bytes": [
+                          71
+                        ],
+                        "logprob": -0.7376156449317932
+                      },
+                      {
+                        "id": 36,
+                        "token": "E",
+                        "bytes": [
+                          69
+                        ],
+                        "logprob": -2.1401805877685547
+                      },
+                      {
+                        "id": 32,
+                        "token": "A",
+                        "bytes": [
+                          65
+                        ],
+                        "logprob": -2.2735767364501953
+                      },
+                      {
+                        "id": 37,
+                        "token": "F",
+                        "bytes": [
+                          70
+                        ],
+                        "logprob": -2.3172473907470703
+                      },
+                      {
+                        "id": 33,
+                        "token": "B",
+                        "bytes": [
+                          66
+                        ],
+                        "logprob": -2.566722869873047
+                      },
+                      {
+                        "id": 34,
+                        "token": "C",
+                        "bytes": [
+                          67
+                        ],
+                        "logprob": -2.7042980194091797
+                      },
+                      {
+                        "id": 35,
+                        "token": "D",
+                        "bytes": [
+                          68
+                        ],
+                        "logprob": -2.8902225494384766
+                      },
+                      {
+                        "id": 39,
+                        "token": "H",
+                        "bytes": [
+                          72
+                        ],
+                        "logprob": -6.9109039306640625
+                      },
+                      {
+                        "id": 41,
+                        "token": "J",
+                        "bytes": [
+                          74
+                        ],
+                        "logprob": -8.345906257629395
+                      },
+                      {
+                        "id": 40,
+                        "token": "I",
+                        "bytes": [
+                          73
+                        ],
+                        "logprob": -8.420701026916504
+                      },
+                      {
+                        "id": 70,
+                        "token": "g",
+                        "bytes": [
+                          103
+                        ],
+                        "logprob": -9.023743629455566
+                      },
+                      {
+                        "id": 16088,
+                        "token": "unknown",
+                        "bytes": [
+                          117,
+                          110,
+                          107,
+                          110,
+                          111,
+                          119,
+                          110
+                        ],
+                        "logprob": -9.501155853271484
+                      },
+                      {
+                        "id": 47,
+                        "token": "P",
+                        "bytes": [
+                          80
+                        ],
+                        "logprob": -9.794230461120605
+                      },
+                      {
+                        "id": 51,
+                        "token": "T",
+                        "bytes": [
+                          84
+                        ],
+                        "logprob": -9.812408447265625
+                      },
+                      {
+                        "id": 43,
+                        "token": "L",
+                        "bytes": [
+                          76
+                        ],
+                        "logprob": -9.879749298095703
+                      },
+                      {
+                        "id": 69,
+                        "token": "f",
+                        "bytes": [
+                          102
+                        ],
+                        "logprob": -9.974794387817383
+                      },
+                      {
+                        "id": 46,
+                        "token": "O",
+                        "bytes": [
+                          79
+                        ],
+                        "logprob": -10.064302444458008
+                      },
+                      {
+                        "id": 64,
+                        "token": "a",
+                        "bytes": [
+                          97
+                        ],
+                        "logprob": -10.14734172821045
+                      },
+                      {
+                        "id": 42,
+                        "token": "K",
+                        "bytes": [
+                          75
+                        ],
+                        "logprob": -10.211832046508789
+                      },
+                      {
+                        "id": 68,
+                        "token": "e",
+                        "bytes": [
+                          101
+                        ],
+                        "logprob": -10.22973346710205
+                      }
+                    ]
+                  }
+                ]
+              },
+              "message": {
+                "content": "G"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "request": [
+          "brain",
+          "POST",
+          "/v1/chat/completions",
+          "dce132109022c72a52b8b699ffbbcd367a929f38cd685a3ad1416563a17469cd"
+        ],
+        "status": 200,
+        "reply": {
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "message": {
+                "content": "{\n  \"action\": \"click\",\n  \"target\": \"large red rectangle\"\n}"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "request": [
+          "eyes",
+          "GET",
+          "/api/v1/models",
+          "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+        ],
+        "status": 404,
+        "reply": {
+          "error": {
+            "message": "File Not Found",
+            "type": "not_found_error",
+            "code": 404
+          }
+        }
+      },
+      {
+        "request": [
+          "eyes",
+          "POST",
+          "/v1/chat/completions",
+          "d7911fe9d269ede5c7b736b6804a63c84867d89d50f80b8a9664564735830eab"
+        ],
+        "status": 200,
+        "reply": {
+          "choices": [
+            {
+              "finish_reason": "length",
+              "message": {
+                "content": "Hello"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "request": [
+          "eyes",
+          "POST",
+          "/v1/chat/completions",
+          "f818d1cf77183b3990f7e5b02e83b047790ed9080479059cfc2997e5d59e1aae"
+        ],
+        "status": 200,
+        "reply": {
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "message": {
+                "content": "{\"x\": 100, \"y\": 100}"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

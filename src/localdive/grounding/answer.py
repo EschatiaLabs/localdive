@@ -12,7 +12,8 @@ NOT_FOUND = "The vision model does not see it on the screen."
 _NUMBER = r"-?\d+(?:\.\d+)?"
 _NUMBERS = rf"{_NUMBER}(?:\s*[,\s]\s*{_NUMBER}){{1,3}}"
 _X_AND_Y = re.compile(
-    rf"\bx[\"']?\s*[:=]\s*[\"']?({_NUMBER})[\"']?[\s,;]*(?:and\s+)?[\"']?\by[\"']?\s*[:=]\s*[\"']?({_NUMBER})",
+    rf"\bx[\"']?\s*[:=]\s*[\"']?({_NUMBER})[\"']?[\s,;]*(?:and\s+)?[\"']?\by[\"']?\s*[:=]\s*[\"']?({_NUMBER})"
+    r"(?!\d|\.\d|e[+-]?\d)",  # Do not read just the mantissa of an overflowing exponent.
     re.IGNORECASE,
 )
 _GROUP = re.compile(rf"[\[(>]\s*({_NUMBERS})\s*[\])<]")
@@ -89,7 +90,10 @@ def _number(value: Any) -> float | None:
     elif isinstance(value, bool) or not isinstance(value, int | float):
         return None
     else:
-        parsed = float(value)
+        try:
+            parsed = float(value)
+        except OverflowError:  # JSON integers can be larger than the float range.
+            return None
     return parsed if math.isfinite(parsed) else None
 
 

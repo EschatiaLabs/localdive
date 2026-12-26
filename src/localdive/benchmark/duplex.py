@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from importlib import metadata
 from typing import Any
 
+from localdive import ledger
 from localdive.session.events import Event
 
 METRICS = (
@@ -194,9 +195,13 @@ def summary(attempts: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def report(
-    mode: str, warmup: list[dict[str, Any]], measured: list[dict[str, Any]]
+    mode: str,
+    warmup: list[dict[str, Any]],
+    measured: list[dict[str, Any]],
+    spans: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    return {
+    """spans are the ledger spans of the run. Their clock starts where the speech ends."""
+    data: dict[str, Any] = {
         "schema_version": 1,
         "mode": mode,
         "clock": "monotonic_seconds",
@@ -212,6 +217,9 @@ def report(
             "phase_status": phase_status(measured),
         },
     }
+    if spans is not None:
+        data["latency_ledger"] = ledger.summarize(spans)
+    return data
 
 
 def phase_status(attempts: list[dict[str, Any]]) -> dict[str, dict[str, int]]:

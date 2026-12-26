@@ -100,6 +100,32 @@ def test_setup_yes_downloads_saves_and_proves(pulled: list[str]) -> None:
     assert result.stdout.index("Saved balanced") < result.stdout.index("OK Everything: Fine")
 
 
+@pytest.mark.parametrize(
+    ("listen", "wanted"),
+    [
+        ({}, False),
+        ({"wake_word": "hey computer"}, True),
+        ({"wake_word": "hey computer", "mode": "push_to_talk"}, False),
+    ],
+)
+def test_setup_yes_gets_the_speech_models_for_a_wake_word(
+    pulled: list[str], monkeypatch: pytest.MonkeyPatch, listen: dict[str, str], wanted: bool
+) -> None:
+    mine = profile_config("tiny")
+    mine["listen"].update(listen)
+    save_config(mine)
+    asked: list[str] = []
+    monkeypatch.setattr(
+        cli, "_pull_voice", lambda config: asked.append(config["listen"]["wake_word"])
+    )
+
+    result = runner.invoke(cli.app, ["setup", "--yes"])
+
+    assert result.exit_code == 0, result.output
+    assert asked == (["hey computer"] if wanted else [])
+    assert load_config()["listen"]["wake_word"] == listen.get("wake_word", "")
+
+
 def test_only_what_is_missing_is_downloaded(
     pulled: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -210,6 +236,12 @@ def test_a_profile_that_does_not_fit_gets_a_warning(pulled: list[str]) -> None:
 
     assert "Warning: max needs more memory than this computer has (16 GB" in result.stdout
     assert "localdive models pull balanced" in result.stdout
+    lmstudio = install.too_large("lmstudio-max", 16.0, 0.0, False)
+    mlx = install.too_large("mlx-max", 16.0, 0.0, True)
+    assert "lmstudio-max needs more memory" in lmstudio
+    assert "localdive models pull lmstudio-balanced" in lmstudio
+    assert "mlx-max needs more memory" in mlx
+    assert "localdive models pull mlx-balanced" in mlx
 
 
 def test_an_unknown_profile_names_the_known_ones(pulled: list[str]) -> None:
@@ -316,3 +348,65 @@ def test_models_that_localdive_cannot_download_are_named(
     assert "Download and load them in LM Studio: qwen3.5-4b, deixis-4b" in result.output
     assert pulled == []
     assert not config.config_path().exists()
+
+
+def test_a_profile_for_another_runtime_never_pulls_from_ollama(
+    pulled: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli, "detect_runtimes", lambda: [ollama(), lmstudio()])
+
+    result = runner.invoke(cli.app, ["models", "pull", "lmstudio-balanced"])
+
+    assert result.exit_code == 1
+    assert "lmstudio does not have every model of lmstudio-balanced" in result.output
+    assert "Download and load them in LM Studio: qwen/qwen3.5-4b, mertkayaai/deixis-4b" in (
+        result.output
+    )
+    assert pulled == []
+    assert not config.config_path().exists()
+
+
+def test_a_profile_for_another_runtime_is_saved_on_its_server(
+    pulled: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    names = ["qwen/qwen3.5-4b", "mertkayaai/deixis-4b"]
+    monkeypatch.setattr(cli, "detect_runtimes", lambda: [ollama(), lmstudio(*names)])
+
+    result = runner.invoke(cli.app, ["models", "pull", "lmstudio-balanced"])
+
+    assert result.exit_code == 0, result.output
+    assert "Saved lmstudio-balanced on lmstudio" in result.stdout
+    assert pulled == []
+    now = load_config()
+    assert [now[role]["model"] for role in ("brain", "eyes")] == names
+    assert {now[role]["runtime"] for role in ("brain", "eyes")} == {"lmstudio"}
+
+
+def test_the_mlx_fix_names_the_whole_repo_ids(
+    pulled: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stem drops mlx-community/, and mlx-vlm takes only a whole repo id."""
+    server = RuntimeInfo("mlx-vlm", "http://127.0.0.1:8080/v1", [])
+    monkeypatch.setattr(cli, "detect_runtimes", lambda: [ollama(), server])
+
+    result = runner.invoke(cli.app, ["models", "pull", "mlx-balanced"])
+
+    assert result.exit_code == 1
+    assert (
+        "Start mlx_vlm.server with them: mlx-community/Qwen3.5-4B-MLX-4bit, "
+        "mlx-community/Holo-3.1-4B-4bit. Then run this command again."
+    ) in result.output
+    assert pulled == []
+
+
+def test_a_profile_whose_server_is_not_running_says_so(
+    pulled: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli, "detect_runtimes", lambda: [ollama("qwen3.5:4b")])
+
+    result = runner.invoke(cli.app, ["models", "pull", "mlx-balanced"])
+
+    assert result.exit_code == 1
+    assert "No mlx-vlm server is running, and the mlx-balanced profile needs it." in result.output
+    assert "Start mlx_vlm.server with them: mlx-community/Qwen3.5-4B-MLX-4bit" in result.output
+    assert pulled == []

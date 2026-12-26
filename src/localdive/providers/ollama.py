@@ -6,13 +6,17 @@ from typing import Any
 
 import httpx
 
+from localdive import ledger
 from localdive.interfaces import BrainReply
 from localdive.providers.openai_compat import (
     CONNECT_TIMEOUT,
     ModelEvent,
     ProviderError,
     error_text,
+    forwards_elsewhere,
     model_error,
+    ollama_entry,
+    on_loopback,
     parse_tool_call,
     request_errors,
     strip_reasoning,
@@ -78,6 +82,18 @@ class OllamaBrain:
             timeout=httpx.Timeout(timeout, connect=CONNECT_TIMEOUT), transport=transport
         )
 
+    def runs_here(self) -> bool:
+        """Whether what this model is sent stays on this machine. Unsure counts as no."""
+        if not on_loopback(self.base_url, self.model):
+            return False
+        try:
+            response = self._client.get(f"{self.base_url}/api/tags")
+            response.raise_for_status()
+            entry = ollama_entry(response.json(), self.model)
+        except (httpx.HTTPError, ValueError, TypeError):
+            return False
+        return entry is not None and not forwards_elsewhere(entry)
+
     def load(self) -> float:
         """Load the model if it is not in memory with this context. Returns the seconds it took."""
         name = self.model if ":" in self.model else f"{self.model}:latest"
@@ -119,6 +135,7 @@ class OllamaBrain:
             response = self._client.post(f"{self.base_url}/api/chat", json=payload)
             response.raise_for_status()
             data = response.json()
+            ledger.note_ollama(data)
             message = data["message"]
             content = strip_reasoning(message.get("content") or "")
             if schema is not None:
@@ -143,7 +160,9 @@ class OllamaBrain:
         with self._errors(f"waiting for {self.model} to answer", self.timeout):
             response = self._client.post(f"{self.base_url}/api/{path}", json=payload)
             response.raise_for_status()
-            table = token_table(response.json().get("logprobs"))
+            data = response.json()
+            ledger.note_ollama(data)
+            table = token_table(data.get("logprobs"))
         self._emit("call", time.monotonic() - started)
         return table
 

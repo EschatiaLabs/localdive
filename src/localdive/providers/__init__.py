@@ -20,6 +20,7 @@ RUNTIME_URLS = {
     "llama.cpp": "http://127.0.0.1:8080/v1",
     "mlx-vlm": "http://127.0.0.1:8080/v1",
     "vllm": "http://127.0.0.1:8000/v1",
+    "rapid-mlx": "http://127.0.0.1:8000/v1",
 }
 _LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 

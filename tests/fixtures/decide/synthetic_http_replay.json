@@ -1,0 +1,103 @@
+[
+  {
+    "reply": {
+      "models": [
+        {
+          "context_length": 8192,
+          "name": "test:1b"
+        }
+      ]
+    },
+    "request": [
+      "GET",
+      "/api/ps",
+      "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    ],
+    "status": 200
+  },
+  {
+    "reply": {
+      "choices": [
+        {
+          "message": {
+            "content": "Done."
+          }
+        }
+      ],
+      "message": {
+        "content": "Done."
+      }
+    },
+    "request": [
+      "POST",
+      "/api/chat",
+      "cb40ae1c277c4fc3341fea4595a3d45c6f60d95cb3a6bbdba30c912cf2fca7a5"
+    ],
+    "status": 200
+  },
+  {
+    "reply": {
+      "models": [
+        {
+          "context_length": 8192,
+          "name": "test:1b"
+        }
+      ]
+    },
+    "request": [
+      "GET",
+      "/api/ps",
+      "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    ],
+    "status": 200
+  },
+  {
+    "reply": {
+      "choices": [
+        {
+          "logprobs": {
+            "content": [
+              {
+                "token": "A",
+                "top_logprobs": [
+                  {
+                    "logprob": -0.1,
+                    "token": "A"
+                  },
+                  {
+                    "logprob": -2.0,
+                    "token": "B"
+                  }
+                ]
+              }
+            ]
+          },
+          "message": {
+            "content": ""
+          }
+        }
+      ],
+      "logprobs": [
+        {
+          "token": "A",
+          "top_logprobs": [
+            {
+              "logprob": -0.1,
+              "token": "A"
+            },
+            {
+              "logprob": -2.0,
+              "token": "B"
+            }
+          ]
+        }
+      ]
+    },
+    "request": [
+      "POST",
+      "/api/chat",
+      "795e0c37b513d33cb3374bbf9eb92778ecc0d76dcc2a87c51a37d3cc82b50d42"
+    ],
+    "status": 200
+  }
+]

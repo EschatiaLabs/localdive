@@ -1,0 +1,40 @@
+{
+  "targets": [
+    {
+      "target": "Dark mode checkbox",
+      "box": [
+        116,
+        150,
+        150,
+        26
+      ]
+    },
+    {
+      "target": "Reset defaults button",
+      "box": [
+        112,
+        384,
+        170,
+        42
+      ]
+    },
+    {
+      "target": "Cancel button",
+      "box": [
+        452,
+        384,
+        108,
+        42
+      ]
+    },
+    {
+      "target": "Save button",
+      "box": [
+        576,
+        384,
+        112,
+        42
+      ]
+    }
+  ]
+}

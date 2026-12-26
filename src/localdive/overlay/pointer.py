@@ -18,6 +18,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import (
     QColor,
     QCursor,
+    QFontMetrics,
     QGuiApplication,
     QImage,
     QPainter,
@@ -78,13 +79,15 @@ class PointerLayer(QWidget):
             self._dpr = max(1.0, float(screen.devicePixelRatio()))
         except (AttributeError, TypeError):
             self._dpr = 1.0
-        self._physical_geometry = QRect(
+        # macOS places points in the unit Qt uses. Windows and X11 use physical pixels.
+        self._scale = 1.0 if QGuiApplication.platformName() == "cocoa" else self._dpr
+        self._global_geometry = QRect(
             geometry.x(),
             geometry.y(),
-            round(geometry.width() * self._dpr),
-            round(geometry.height() * self._dpr),
+            round(geometry.width() * self._scale),
+            round(geometry.height() * self._scale),
         )
-        self._origin = self._physical_geometry.topLeft()
+        self._origin = self._global_geometry.topLeft()
         self._screen_name = screen.name()
         if parent is None:
             flags = (
@@ -111,8 +114,10 @@ class PointerLayer(QWidget):
             self.setGeometry(QRect(geometry.topLeft(), geometry.size()))
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setFont(font(theme.FONT_SMALL_PX, theme.FONT_WEIGHT))
+        self._detail_font = font(max(10, theme.FONT_SMALL_PX - 1), theme.FONT_WEIGHT)
         self._ring: QPoint | None = None
         self._label = ""
+        self._detail = ""
         self._box: QRect | None = None
         self._ghost: QPointF | None = None
         self._ghost_poly: QPolygonF | None = None
@@ -142,13 +147,14 @@ class PointerLayer(QWidget):
         return self._dpr
 
     @property
-    def physical_geometry(self) -> QRect:
-        return QRect(self._physical_geometry)
+    def global_geometry(self) -> QRect:
+        """The screen in the unit of the points passed in."""
+        return QRect(self._global_geometry)
 
     def to_local(self, x: int, y: int) -> QPoint:
         return QPoint(
-            round((int(x) - self._origin.x()) / self._dpr),
-            round((int(y) - self._origin.y()) / self._dpr),
+            round((int(x) - self._origin.x()) / self._scale),
+            round((int(y) - self._origin.y()) / self._scale),
         )
 
     def to_local_rect(self, box: tuple[int, int, int, int]) -> QRect:
@@ -156,19 +162,21 @@ class PointerLayer(QWidget):
         return QRect(self.to_local(x1, y1), self.to_local(x2, y2)).normalized()
 
     def contains(self, x: int, y: int) -> bool:
-        return self._physical_geometry.contains(x, y)
+        return self._global_geometry.contains(x, y)
 
     # ---------------------------------------------------------------- drawing commands
 
-    def show_point(self, x: int, y: int, label: str = "") -> None:
+    def show_point(self, x: int, y: int, label: str = "", detail: str = "") -> None:
         self._ring = self.to_local(x, y)
         self._label = label
+        self._detail = detail
         self._update_mask()
         self._start_pulse()
         self._appear()
 
     def show_box(self, box: tuple[int, int, int, int], label: str = "") -> None:
-        self._box = self.to_local_rect(box)
+        x, y, width, height = box
+        self._box = self.to_local_rect((x, y, x + width, y + height))
         if label:
             self._label = label
         self._update_mask()
@@ -206,6 +214,7 @@ class PointerLayer(QWidget):
     def clear(self) -> None:
         self._ring = None
         self._label = ""
+        self._detail = ""
         self._box = None
         self._move_ghost(None)
         self._ghost_alpha = 0.0
@@ -335,7 +344,7 @@ class PointerLayer(QWidget):
             self._draw_box(painter)
         if self._ring is not None:
             self._draw_ring(painter)
-            if self._label:
+            if self._label or self._detail:
                 self._draw_callout(painter, self._ring)
         if self._ghost is not None and self._ghost_alpha > 0.0:
             self._draw_ghost(painter)
@@ -401,8 +410,8 @@ class PointerLayer(QWidget):
                 ),
                 self._draw_ring,
             )
-            if self._label:
-                callout_box = self._callout_geometry(self._ring, self._label)[0]
+            if self._label or self._detail:
+                callout_box = self._callout_layout(self._ring, self._label, self._detail)[0]
                 bounds = callout_box.toAlignedRect().adjusted(-1, -1, 1, 1)
                 region += self._mask_region(
                     (
@@ -412,6 +421,7 @@ class PointerLayer(QWidget):
                         bounds.width(),
                         bounds.height(),
                         self._label,
+                        self._detail,
                         self.layoutDirection(),
                     ),
                     bounds,
@@ -464,32 +474,88 @@ class PointerLayer(QWidget):
         return region
 
     def _draw_callout(self, painter: QPainter, anchor: QPoint) -> None:
-        box, label = self._callout_geometry(anchor, self._label)
+        box, label, detail = self._callout_layout(anchor, self._label, self._detail)
         painter.setPen(Qt.PenStyle.NoPen)
         background = QColor(self._p.callout_bg)
         if self._shaped:
             background.setAlpha(255)
         painter.setBrush(background)
         painter.drawRoundedRect(box, LABEL_RADIUS, LABEL_RADIUS)
+        if not detail:
+            painter.setFont(self.font())
+            painter.setPen(self._p.text)
+            painter.drawText(box, Qt.AlignmentFlag.AlignCenter, label)
+            return
+
+        pad_x, pad_y, line_gap = 10.0, 6.0, 2.0
+        primary_metrics = self.fontMetrics()
+        detail_metrics = QFontMetrics(self._detail_font)
+        primary_h = float(primary_metrics.height())
+        detail_h = float(detail_metrics.height())
+        text_width = max(box.width() - 2 * pad_x, 1.0)
+        align = Qt.AlignmentFlag.AlignLeading | Qt.AlignmentFlag.AlignVCenter
+
+        painter.setFont(self.font())
         painter.setPen(self._p.text)
-        painter.drawText(box, Qt.AlignmentFlag.AlignCenter, label)
+        painter.drawText(
+            QRectF(box.left() + pad_x, box.top() + pad_y, text_width, primary_h),
+            align,
+            label,
+        )
+        painter.setFont(self._detail_font)
+        painter.setPen(self._p.text_dim)
+        painter.drawText(
+            QRectF(
+                box.left() + pad_x,
+                box.top() + pad_y + primary_h + line_gap,
+                text_width,
+                detail_h,
+            ),
+            align,
+            detail,
+        )
 
     def _callout_geometry(self, anchor: QPoint, label: str) -> tuple[QRectF, str]:
+        box, primary, _ = self._callout_layout(anchor, label)
+        return box, primary
+
+    def _callout_layout(
+        self, anchor: QPoint, label: str, detail: str = ""
+    ) -> tuple[QRectF, str, str]:
+        primary = " ".join(label.split())
+        secondary = " ".join(detail.split())
+        if not primary and secondary:
+            primary, secondary = secondary, ""
+
         metrics = self.fontMetrics()
         margin = 8
         available = max(self.width() - 2 * margin, 1)
-        text_rect = metrics.boundingRect(label)
-        if text_rect.width() + 20 > available:
-            # The label does not fit even with the margins; elide it to the measured space.
-            elide = (
-                Qt.TextElideMode.ElideLeft
-                if self.layoutDirection() is Qt.LayoutDirection.RightToLeft
-                else Qt.TextElideMode.ElideRight
-            )
-            label = metrics.elidedText(label, elide, available - 20)
-            text_rect = metrics.boundingRect(label)
-        width = text_rect.width() + 20
-        height = text_rect.height() + 12
+        elide = (
+            Qt.TextElideMode.ElideLeft
+            if self.layoutDirection() is Qt.LayoutDirection.RightToLeft
+            else Qt.TextElideMode.ElideRight
+        )
+        max_box_width = min(available, 360) if secondary else available
+        max_text_width = max(max_box_width - 20, 1)
+
+        text_rect = metrics.boundingRect(primary)
+        if text_rect.width() > max_text_width:
+            primary = metrics.elidedText(primary, elide, max_text_width)
+            text_rect = metrics.boundingRect(primary)
+
+        content_width = text_rect.width()
+        if secondary:
+            detail_metrics = QFontMetrics(self._detail_font)
+            detail_rect = detail_metrics.boundingRect(secondary)
+            if detail_rect.width() > max_text_width:
+                secondary = detail_metrics.elidedText(secondary, elide, max_text_width)
+                detail_rect = detail_metrics.boundingRect(secondary)
+            content_width = max(content_width, detail_rect.width())
+            height = metrics.height() + detail_metrics.height() + 14
+        else:
+            height = text_rect.height() + 12
+
+        width = content_width + 20
         right = anchor.x() + RING_RADIUS + 10
         left = anchor.x() - RING_RADIUS - 10 - width
         candidates = (
@@ -506,9 +572,10 @@ class PointerLayer(QWidget):
             min(max(candidates[0], margin), self.width() - margin - width),
         )
         y = anchor.y() - height - 8
-        if y < 8:
+        if y < margin:
             y = anchor.y() + RING_RADIUS + 8
-        return QRectF(x, y, width, height), label
+        y = min(max(y, margin), max(margin, self.height() - margin - height))
+        return QRectF(x, y, width, height), primary, secondary
 
 
 _GHOST_ARROW = [
@@ -634,17 +701,20 @@ class PointerOverlay:
                 return layer
         return None
 
-    def show_point(self, x: int, y: int, label: str = "") -> PointerLayer | None:
+    def show_point(
+        self, x: int, y: int, label: str = "", detail: str = ""
+    ) -> PointerLayer | None:
         layer = self.layer_for(x, y)
         if layer is not None:
             for other in self._layers:
                 if other is not layer:
                     other.clear()
-            layer.show_point(x, y, label)
+            layer.show_point(x, y, label, detail)
         return layer
 
     def show_box(self, box: tuple[int, int, int, int], label: str = "") -> PointerLayer | None:
-        layer = self.layer_for((box[0] + box[2]) // 2, (box[1] + box[3]) // 2)
+        x, y, width, height = box
+        layer = self.layer_for(x + width // 2, y + height // 2)
         if layer is not None:
             layer.show_box(box, label)
         return layer

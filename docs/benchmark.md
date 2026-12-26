@@ -24,7 +24,7 @@ uv run python tests/desktop/run.py `
   --out benchmarks/windows10-x5670-24gb-gtx1080-8gb/balanced
 ```
 
-The runner warms up by default. Keep that behavior, the task selection, `--via`, `--planner`, run count and timeout the same across comparisons. Use a distinct hardware label and preset folder for each result set. It records the OS build, CPU, RAM, GPU name and memory, localdive version, exact model tags and model digests beside each judged result. Check the `results.jsonl` before sharing it; rows include model output and action summaries, but not screenshots or audio.
+The runner warms up by default. Keep that behavior, the task selection, `--via`, `--planner`, run count and timeout the same across comparisons. Use a distinct hardware label and preset folder for each result set. It records the OS build, CPU, RAM, GPU name and memory, localdive version, exact model tags and model digests beside each judged result. On Apple Silicon, the GPU name is the chip model and `ram_gb` is the unified memory pool shared by the CPU and GPU (`gpu_memory_type` is `"shared"` and `gpu_memory_gb` is `null`). Check the `results.jsonl` before sharing it; rows include model output and action summaries, but not screenshots or audio.
 
 On a shared desktop, avoid changing unrelated apps by skipping the Calculator, editor and browser tasks. The comparison below uses the `core` task set with those three excluded; these are environment-specific omissions, not passes:
 
@@ -77,6 +77,20 @@ For a pull request, add the `results.jsonl` under a folder named for the hardwar
 
 The summary reports task success, false claims, needless questions, median and slowest task time, and invalid runs. Read per-task results and failure notes with the aggregate; a high average can hide a broken workflow or unsafe false claim. One run is a smoke test, not a stable performance claim.
 
+## Fit decider temperatures
+
+With the decision planner, the runner also writes `decisions.jsonl` next to `results.jsonl`. Each line holds one decision: the question and its kind, the decider's model and language, the probability of each option before calibration, the chosen option, the step, and the run it belongs to. Options appear as IDs such as `e3`. The goal, typed text and option texts are not stored.
+
+`fit_temperatures.py` joins these decisions with the judged results and writes a calibration file with one temperature per question kind and language:
+
+```powershell
+uv run python tests/desktop/fit_temperatures.py benchmarks/my-pc/balanced --out my-decider.json
+```
+
+Set `calibration` in the profile's [decider table](configuration.md#decider-keys) to the path of that file to use it.
+
+The runner judges whole tasks, so every decision of a passed task counts as right and every decision of a failed task as wrong. This makes a decider look less reliable than it is when one wrong step fails a long task. Runs without failures cannot be used alone, because they would push every probability to 100%. A kind and language needs at least 100 decisions, with right and wrong ones among them; `--minimum` changes that number. Invalid runs, abstentions and answers from a server without token probabilities are left out.
+
 ## Visual text track
 
 The `visual` tasks render original, self-authored SVG pictures with text embedded in the artwork. They are marked `SPDX-License-Identifier: Apache-2.0`, bundled locally, and have no external image/font references. They test both reading text in a picture and clicking the corresponding visual target; the target text is not exposed as an accessibility control.
@@ -125,6 +139,61 @@ The native Calculator, editor and browser tasks exercise real applications. Skip
 Keep desktop task completion separate from visual grounding and game strategy. Deixis Games models are designed for locating board elements and were evaluated on Fourfall, Stickrows, Threefold and Minefield with separate pointing, box, refusal and move-choice measures. A useful comparison must hold the game state, prompt, screenshot and target labels fixed; include absent targets; and report grounding and move selection separately. A Steam game run is not reproducible unless the save, seed, objective and success check are controlled. See [the game model notes](models.md#game-screen-grounding).
 
 For broader computer-use comparisons, [OSWorld](https://osworld-v1.xlang.ai/) provides reproducible real desktop and web tasks across operating systems. [Windows Agent Arena](https://github.com/microsoft/WindowsAgentArena) focuses on Windows workflows in a prepared Windows VM. These suites are useful external references, but their environments and agents are not directly comparable to a local run on a user's desktop. Only compare with Skydive when the task set, environment, settings and scoring are the same; do not infer a speed or success-rate advantage from unlike tests.
+
+## Records, job sets and the reaction test
+
+These tools produce numbers that anyone can check. They measure and record. Runs on real hardware are done separately, and a record shows only what its fields say.
+
+### What each tool measures
+
+- **`localdive bench reaction`** opens a window that paints a target at a random position and logs the time of the paint and of the first click inside it, from `time.perf_counter`, then paints the next. The default is 200 trials. The seed, the target size and the hit and miss counts go into the record. The time runs from the end of the paint call to the click. That is an end-to-end click reaction of a person and a machine together: compositor and display latency, human reaction time, pointer travel and the input stack. The machine's share cannot be separated out of it, and no model is involved. The first target appears together with the window, so it is a warm-up: it must be hit but is not recorded.
+- **`localdive bench reaction --variant spoken`** shows a command as a label. It does not listen or measure speech yet. The person presses Space to mark the end of the command, and the next click or other key press counts as the change in the window. The record calls the value `space_to_input_ms` and sets `speech_end_source` to `space_key` in the settings flags, so it is the time between two inputs of the same person until the ledger clock supplies the end of speech.
+- **Job sets** (`src/localdive/benchmark/jobs.py`) describe jobs as data: the spoken instruction, the start state, a machine-checkable done condition and a split. No runner for job sets exists yet: a job set is the data a runner would read, and `bench` has no command that runs one.
+- **Records** (`src/localdive/benchmark/records.py`) are what `bench reaction` writes and what a job set runner would write. Each is one JSON file sealed with a sha256.
+
+```powershell
+uv run localdive bench reaction --gpu "GPU NAME" --vram-gb 8 --refresh-hz 60 --output reaction.json
+uv run localdive bench verify reaction.json
+uv run localdive bench summarize reaction.json
+```
+
+`bench reaction` detects the operating system, CPU, system memory and display. The display fields come from the primary screen, so keep the reaction window on that screen. Pass `--gpu`, `--vram-gb`, `--ram-gb` and `--refresh-hz` for anything it cannot read. Use `--gpu none` on a machine without a graphics card. It refuses to write a record with a missing field.
+
+### Job sets and the held-out rule
+
+A job set is one `jobs.json` file under `benchmarks/jobsets/<name>/`. Each job has an `id`, a `title`, the `spoken` text, `tags`, a `start` description, a list of `done` conditions and a `split`. A done condition is one of `window_title_contains`, `control_value`, `file_exists` or `state`. Optional fields are `requires` (what the job needs that this repository does not provide), `followups` and `asks_first`.
+
+The `split` is `practice` or `heldout`, and it is fixed inside the file. **Held-out jobs must not be used for prompt tuning or model selection.** Practice jobs are for building and tuning. Held-out jobs are for reporting only. Nothing in the tools can detect tuning on held-out jobs: the rule rests on the people who run them.
+
+A record also states the split of each of its jobs. `localdive bench verify --jobset benchmarks/jobsets/terppilot-48` checks that the record's `jobset_sha256` is the sha256 of that job set and that every job in the record is in the set with the same split. `bench summarize` takes the same `--jobset` option. Without it, the splits are what the record says.
+
+A record with jobs carries the sha256 of the job file as `benchmark.jobset_sha256`. Moving a job between splits, or editing a held-out job, changes that checksum. `localdive bench summarize --allow-mixed` is needed to add up records from different benchmark versions or job sets; without it, `bench summarize` refuses them. A job set edited after a record was made no longer matches that record under `--jobset`. If a held-out job has been used for tuning, retire it and publish a new set version.
+
+The set `terppilot-48` is the public 48-job benchmark of [OnlyTerp/TerpPilot](https://github.com/OnlyTerp/TerpPilot) (Apache-2.0), rewritten into this format with the source commit and date recorded in `jobs.json` and `NOTICE`. The `NOTICE` repeats the applicable lines of the TerpPilot NOTICE word for word and lists every change the import made. Every job runs in practice windows that exist only in that repository, so every job carries `requires: ["terppilot-practice-windows"]`. The public 48 are all marked `practice`, because they are public and were used to repair that project. The project keeps a separate sealed second set for held-out use, which is not part of this import, so `terppilot-48` has no held-out jobs.
+
+### Read a record
+
+A record holds, in this order: the schema version, the benchmark name and version with the job set checksum, the job id list, the per-job results, tool-level measurements and counts, the hardware, software and run settings blocks, the start and end timestamps, and the `sha256`.
+
+- **Outcomes** are `pass`, `fail` and `claimed_done_but_wrong`. The last one is a false "done" claim: the agent said it finished and the state check disagrees.
+- **Timings** are in milliseconds. `bench summarize` prints p50 and p90 per timing, separately for held-out and practice jobs, using linear interpolation between ranks. It refuses the same record given twice, by path or as a copy.
+- **The checksum** is the sha256 of the canonical JSON (sorted keys, no spaces) of every field above it. `bench verify` recomputes it and fails on a mismatch. That catches an edit made without recomputing the checksum, such as a hand-edited outcome. Anyone can recompute it, so it is not a signature: a record that was edited and then resealed passes. It does not prove that the run happened either, so share the record and the exact command with any number.
+
+### Publish the checksum
+
+To let readers check that a record is the one you made, publish its sha256 next to the number, in a place you control (the release notes, the pull request or a signed commit). A reader then runs:
+
+```powershell
+uv run localdive bench verify --expect SHA256 reaction.json
+```
+
+`localdive bench verify --expect` fails when the record's sha256 differs from the published one, which catches a record that was edited and resealed after you published it.
+
+### Required hardware fields
+
+Every record needs these fields: `os`, `cpu`, `ram_gb`, `gpu`, `vram_gb`, `display_width`, `display_height`, `display_scale` and `refresh_hz`. Only `gpu` and `vram_gb` may be null, for a machine without a graphics card. The software block needs the localdive version and commit, every model with its quantization, the runtime name and version, and the brain provider. The settings block needs the seed, the planner mode and the flags.
+
+Published numbers must name the model, its quantization, the runtime and its version, and the display refresh rate.
 
 ## Current hardware reports
 

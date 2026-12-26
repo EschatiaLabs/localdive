@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import QProcess, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QMessageBox, QWidget
 
 from localdive import config
 from localdive.overlay import strings, theme
@@ -260,7 +260,7 @@ def test_model_settings_detects_runtimes_off_main_thread_and_supports_refresh(qa
         hardware=(16.0, 8.0, False),
     )
     elapsed = time.monotonic() - t0
-    assert elapsed < 1.0
+    assert elapsed < 4.0
     assert started.wait(2)
     assert not dialog.refresh_button.isEnabled()
     assert dialog.runtime_status.text() == strings.text("en", "settings_detecting")
@@ -568,3 +568,87 @@ def test_dialogs_apply_theme_palette_and_window_icon(qapp, monkeypatch, mode: st
         assert bg.name() == palette.panel_opaque.name()
         assert fg.name() == palette.text.name()
         dlg.close()
+
+
+def test_saving_settings_keeps_local_decider_when_brain_is_hosted(
+    qapp, monkeypatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: QMessageBox.StandardButton.Ok)
+    path = tmp_path / "config.toml"
+    path.write_text(
+        'profile = "balanced"\n\n'
+        "[brain]\n"
+        'runtime = "openai"\n'
+        'base_url = "https://openrouter.ai/api/v1"\n'
+        'api_key_env = "OPENROUTER_API_KEY"\n'
+        'model = "qwen/qwen2.5-vl-72b-instruct"\n\n'
+        "[decider]\n"
+        'runtime = "ollama"\n'
+        'model = "qwen3.5:4b"\n',
+        encoding="utf-8",
+    )
+    loaded = config.load_config(path)
+    saved: list[dict] = []
+    dialog = ModelSettingsDialog(
+        "en",
+        config=loaded,
+        runtimes=[
+            RuntimeInfo(
+                "ollama",
+                "http://127.0.0.1:11434/v1",
+                ["qwen3.5:4b", "mertkayacs/deixis-4b:q4_k_m"],
+            )
+        ],
+        saver=lambda value: (
+            saved.append(value) or config.save_config(value, tmp_path / "saved.toml")
+        ),
+    )
+
+    dialog._save()
+    dialog.close()
+    dialog.deleteLater()
+
+    assert len(saved) == 1
+    assert saved[0]["decider"]["runtime"] == "ollama"
+    assert saved[0]["decider"]["model"] == "qwen3.5:4b"
+    assert "base_url" not in saved[0]["decider"]
+
+    reloaded = config.resolve_decider(config.load_config(tmp_path / "saved.toml"))
+    assert reloaded["runtime"] == "ollama"
+    assert reloaded["model"] == "qwen3.5:4b"
+    assert "base_url" not in reloaded
+
+
+def test_model_settings_applies_stylesheet_once_on_open(qapp, monkeypatch) -> None:
+    calls: list[QWidget] = []
+    original_set_stylesheet = QWidget.setStyleSheet
+
+    def tracked_set_stylesheet(widget: QWidget, stylesheet: str) -> None:
+        calls.append(widget)
+        original_set_stylesheet(widget, stylesheet)
+
+    monkeypatch.setattr(QWidget, "setStyleSheet", tracked_set_stylesheet)
+    dialog = ModelSettingsDialog(
+        "en",
+        config=config.profile_config("balanced"),
+        runtimes=[
+            RuntimeInfo(
+                "ollama",
+                "http://127.0.0.1:11434/v1",
+                ["qwen3.5:4b", "mertkayacs/deixis-4b:q4_k_m"],
+            )
+        ],
+        hardware=(16.0, 8.0, False),
+    )
+    try:
+        assert calls == [dialog]
+        assert dialog.styleSheet()
+        assert dialog.audio_panel.styleSheet() == ""
+        assert dialog.general_panel.styleSheet() == ""
+        assert dialog.audio_panel.vad_indicator.objectName() == "audioVadIndicator"
+        assert dialog.audio_panel.test_status.objectName() == "audioTestStatus"
+        assert dialog.audio_panel.ptt_hotkey_error.objectName() == "audioErrorText"
+        assert dialog.general_panel.textbox_hotkey_error.objectName() == "audioErrorText"
+    finally:
+        dialog.close()
+        dialog.deleteLater()

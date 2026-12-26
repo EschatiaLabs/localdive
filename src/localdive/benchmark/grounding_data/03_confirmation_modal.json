@@ -1,0 +1,31 @@
+{
+  "targets": [
+    {
+      "target": "Show details button",
+      "box": [
+        172,
+        316,
+        152,
+        42
+      ]
+    },
+    {
+      "target": "Decline button",
+      "box": [
+        392,
+        316,
+        108,
+        42
+      ]
+    },
+    {
+      "target": "Allow button",
+      "box": [
+        516,
+        316,
+        112,
+        42
+      ]
+    }
+  ]
+}

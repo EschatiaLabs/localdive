@@ -270,3 +270,16 @@ def test_live_run_reports_resolved_multilingual_voice_models(
         "tts": models.MODELS[expected_tts].sha256,
         "vad": models.MODELS[models.DEFAULT_VAD].sha256,
     }
+
+
+def test_report_carries_the_ledger_only_when_spans_are_given():
+    from localdive.benchmark.duplex import report
+
+    spans = [
+        {"kind": "span", "task": "a", "name": "capture", "t": 0.0, "dur": 0.2, "n": 1},
+        {"kind": "span", "task": "a", "name": "task_total", "t": 0.0, "dur": 1.0, "n": 1},
+    ]
+    assert "latency_ledger" not in report("fake", [], [])
+    ledger = report("fake", [], [], spans)["latency_ledger"]
+    assert ledger["tasks"][0]["stages"]["capture"]["count"] == 1
+    assert json.dumps(ledger)

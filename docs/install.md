@@ -19,6 +19,19 @@ npm install -g localdive
 brew install eschatialabs/tap/localdive
 ```
 
+### Arch Linux (PKGBUILD)
+
+Install the build tools and clone the repository:
+
+```sh
+sudo pacman -S --needed base-devel git
+git clone https://github.com/EschatiaLabs/localdive.git
+cd localdive/packaging/aur
+makepkg -si
+```
+
+The package installs the pinned GitHub release wheel and runs it through uv with the `all` extra. The first run downloads the Python dependencies and requires an internet connection.
+
 ### Windows
 
 ```powershell
@@ -69,6 +82,16 @@ brew update
 brew upgrade localdive
 ```
 
+### Arch Linux (PKGBUILD)
+
+From the root of your existing localdive repository checkout:
+
+```sh
+git pull
+cd packaging/aur
+makepkg -si
+```
+
 ### Windows with Scoop
 
 ```powershell
@@ -107,6 +130,12 @@ npm uninstall -g localdive
 
 ```sh
 brew uninstall localdive
+```
+
+### Arch Linux (PKGBUILD)
+
+```sh
+sudo pacman -R localdive
 ```
 
 ### Windows with Scoop
@@ -177,7 +206,7 @@ Quit and reopen that app after a change. Then run `localdive doctor`, and `local
 
 Use a standard PowerShell window for ordinary work. Windows blocks input to an elevated app from a process with standard permissions. If the target app runs as administrator, start localdive from an elevated PowerShell window too.
 
-`localdive doctor` shows a `Windows input` note when localdive runs with standard permissions. Run it elevated only when the target app needs it.
+`localdive doctor` shows a `Windows input` note when localdive runs with standard permissions. Run it elevated only when the target app needs it. To record DPI, multi-monitor, audio or privilege results on Windows, see [Windows field reports](windows-field-reports.md).
 
 ## Linux display sessions
 

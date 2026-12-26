@@ -280,11 +280,12 @@ class MSSScreen:
             raise ValueError(f"Monitor must be between 1 and {len(monitors) - 1}")
         area = monitors[selected]
         captured = backend.grab(area)
-        image = Image.frombytes(
-            "RGB",
-            (captured.width, captured.height),
-            captured.rgb,
-        )
+        size = (captured.width, captured.height)
+        bgra = getattr(captured, "bgra", None)
+        if bgra is not None:
+            image = Image.frombytes("RGB", size, bgra, "raw", "BGRX")
+        else:
+            image = Image.frombytes("RGB", size, captured.rgb)
         scale = captured.width / area["width"]
         origin = (round(area["left"] * scale), round(area["top"] * scale))
         display_scale = self._resolve_display_scale(area, scale)

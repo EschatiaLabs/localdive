@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import platform
+import re
 import sys
 import tempfile
 import threading
@@ -12,6 +14,7 @@ from contextlib import suppress
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from PySide6.QtCore import (
     QModelIndex,
@@ -40,13 +43,16 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QStyle,
     QStyledItemDelegate,
     QStyleOptionViewItem,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -55,10 +61,121 @@ from localdive import config as config_module
 from localdive import gpu as gpu_module
 from localdive import install as install_module
 from localdive.overlay import strings, theme
+from localdive.overlay.audio_settings import (
+    AudioSettingsPanel,
+    settings_panel_stylesheet,
+    settings_tab_stylesheet,
+)
+from localdive.overlay.general_settings import GeneralSettingsPanel
+from localdive.overlay.settings_controls import (
+    ChevronComboBox,
+    ContentHeightFrame,
+    ContentHeightLabel,
+    InfoBadge,
+)
 from localdive.providers.detect import RuntimeInfo, detect_runtimes
 
 _ADAPTERS = ("deixis", "holo", "uitars", "qwen2.5-vl", "os-atlas", "generic-json")
+_ADAPTER_TOOLTIPS: dict[str, str] = {
+    "deixis": "Normalized 0-1000 coordinates used by Deixis grounding models.",
+    "holo": "Click coordinate syntax used by Holo grounding models.",
+    "uitars": "Coordinate format used by UI-TARS models.",
+    "qwen2.5-vl": "Bounding-box/point format used by Qwen2.5-VL models.",
+    "os-atlas": "Coordinate format used by OS-Atlas grounding models.",
+    "generic-json": "Standard JSON {x, y} format for general vision language models.",
+}
 _ROLES = ("brain", "eyes", "decider")
+_ENV_VAR_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_UPPER_ENV_VAR_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+_SECRET_KEY_PREFIXES = (
+    "hf_",
+    "gsk_",
+    "sk_",
+    "sk-",
+    "pk_",
+    "pk-",
+    "rk_",
+    "ghp_",
+    "gho_",
+    "ghu_",
+    "ghs_",
+    "ghr_",
+    "github_pat_",
+    "AIza",
+    "xai-",
+    "nvapi-",
+    "glpat-",
+    "csk-",
+    "pplx-",
+)
+_LOOPBACK_HOSTS = frozenset({"", "127.0.0.1", "localhost", "::1"})
+
+
+def _is_valid_api_key_env(name: str) -> bool:
+    """Accept only env-var names, refusing pasted tokens like ``hf_...`` or ``gsk_...``."""
+    if not name or not _ENV_VAR_RE.match(name):
+        return False
+    if name.startswith(_SECRET_KEY_PREFIXES):
+        return False
+    return bool(_UPPER_ENV_VAR_RE.match(name)) or name in os.environ
+
+
+def _parse_api_url_host(url: str) -> tuple[str, bool]:
+    """Extract lowercase hostname safely, returning ``(host, is_invalid)``.
+
+    Handles schemeless addresses such as ``api.example.com/v1`` so remote warnings still
+    trigger, and catches ``ValueError`` on malformed input such as ``http://[``.
+    """
+    raw = url.strip()
+    if not raw:
+        return "", False
+    candidate = raw if "://" in raw else f"https://{raw}"
+    try:
+        parsed = urlsplit(candidate)
+        _ = parsed.port
+        host = (parsed.hostname or "").strip().lower()
+    except ValueError:
+        return "", True
+    if not host:
+        return "", True
+    return host, False
+
+
+_API_PRESETS: tuple[tuple[str, str, str, str, str], ...] = (
+    # (preset_id, label_or_key, runtime, default_base_url, default_api_key_env)
+    ("", "settings_api_provider_local", "", "", ""),
+    ("ollama", "Ollama (http://127.0.0.1:11434/v1)", "ollama", "http://127.0.0.1:11434/v1", ""),
+    (
+        "lmstudio",
+        "LM Studio (http://127.0.0.1:1234/v1)",
+        "lmstudio",
+        "http://127.0.0.1:1234/v1",
+        "",
+    ),
+    (
+        "llama.cpp",
+        "llama.cpp (http://127.0.0.1:8080/v1)",
+        "llama.cpp",
+        "http://127.0.0.1:8080/v1",
+        "",
+    ),
+    ("vllm", "vLLM (http://127.0.0.1:8000/v1)", "vllm", "http://127.0.0.1:8000/v1", ""),
+    (
+        "hosted:ollama",
+        "Ollama Cloud (https://ollama.com/v1)",
+        "openai",
+        "https://ollama.com/v1",
+        "OLLAMA_API_KEY",
+    ),
+    (
+        "hosted:hf",
+        "Hugging Face (https://router.huggingface.co/v1)",
+        "openai",
+        "https://router.huggingface.co/v1",
+        "HF_TOKEN",
+    ),
+    ("openai", "settings_api_provider_custom", "openai", "", "OPENAI_API_KEY"),
+)
 
 _MODEL_NAME_ROLE = int(Qt.ItemDataRole.UserRole)
 _ITEM_KIND_ROLE = _MODEL_NAME_ROLE + 1
@@ -153,7 +270,12 @@ def _dialog_icon(palette: theme.Palette) -> QIcon:
     return icon
 
 
-def _apply_dialog_theme(dialog: QDialog, palette: theme.Palette) -> None:
+def _apply_dialog_theme(
+    dialog: QDialog,
+    palette: theme.Palette,
+    *,
+    extra_stylesheet: str = "",
+) -> None:
     """Apply an explicit high-contrast palette and stylesheet matching the overlay theme."""
     if palette.is_dark:
         bg = palette.panel_opaque.name()
@@ -207,13 +329,20 @@ def _apply_dialog_theme(dialog: QDialog, palette: theme.Palette) -> None:
     qt_palette.setColor(QPalette.ColorRole.ToolTipText, QColor(text))
     qt_palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(dim))
     dialog.setAutoFillBackground(True)
-    dialog.setFont(theme.font(theme.FONT_PX))
-
     dialog.setStyleSheet(
         f"""
         QDialog, QMessageBox {{
             background-color: {bg};
             color: {text};
+        }}
+        QScrollArea#settingsScrollArea,
+        QWidget#settingsScrollViewport,
+        QWidget#modelsSettingsPanel,
+        QWidget#audioSettingsPanel,
+        QWidget#generalSettingsPanel {{
+            background-color: {bg};
+            color: {text};
+            border: none;
         }}
         QFrame#settingsCard {{
             background-color: {surface};
@@ -232,6 +361,14 @@ def _apply_dialog_theme(dialog: QDialog, palette: theme.Palette) -> None:
         QLabel#description {{
             color: {dim};
             font-size: 12px;
+        }}
+        QLabel#infoBadge {{
+            color: {dim};
+            background-color: {button_bg};
+            border: 1px solid {border};
+            border-radius: 9px;
+            font-size: 11px;
+            font-weight: 700;
         }}
         QLabel#runtimeBadge {{
             color: {dim};
@@ -265,13 +402,31 @@ def _apply_dialog_theme(dialog: QDialog, palette: theme.Palette) -> None:
         QLabel#statusLabel[state="dim"] {{
             color: {dim};
         }}
+        QLineEdit {{
+            background-color: {field_bg};
+            color: {text};
+            border: 1px solid {border};
+            border-radius: 7px;
+            padding: 4px 10px;
+        }}
+        QLineEdit:focus {{
+            border-color: {accent};
+        }}
+        QAbstractSpinBox QLineEdit,
+        QComboBox QLineEdit {{
+            background-color: transparent;
+            border: none;
+            padding: 0px;
+        }}
         QComboBox {{
             background-color: {field_bg};
             color: {text};
             border: 1px solid {border};
             border-radius: 7px;
             padding: 4px 28px 4px 10px;
-            min-height: 24px;
+        }}
+        QComboBox[rtl="true"] {{
+            padding: 4px 10px 4px 28px;
         }}
         QComboBox:focus {{
             border-color: {accent};
@@ -281,6 +436,9 @@ def _apply_dialog_theme(dialog: QDialog, palette: theme.Palette) -> None:
             subcontrol-position: top right;
             width: 24px;
             border: none;
+        }}
+        QComboBox[rtl="true"]::drop-down {{
+            subcontrol-position: top left;
         }}
         QComboBox::down-arrow {{
             image: none;
@@ -296,9 +454,10 @@ def _apply_dialog_theme(dialog: QDialog, palette: theme.Palette) -> None:
             outline: 0;
         }}
         QScrollBar:vertical {{
-            background: {popup_bg};
+            background: {bg};
             width: 10px;
             margin: 0px;
+            border: none;
         }}
         QScrollBar::handle:vertical {{
             background: {border};
@@ -307,6 +466,9 @@ def _apply_dialog_theme(dialog: QDialog, palette: theme.Palette) -> None:
         }}
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
             height: 0px;
+        }}
+        QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
+            background: {bg};
         }}
         QPlainTextEdit {{
             background-color: {field_bg};
@@ -324,6 +486,18 @@ def _apply_dialog_theme(dialog: QDialog, palette: theme.Palette) -> None:
             border-radius: 7px;
             padding: 6px 14px;
             min-height: 22px;
+        }}
+        QPushButton#apiToggleButton {{
+            background-color: transparent;
+            border: none;
+            padding: 4px 0px;
+            font-weight: 600;
+            font-size: 13px;
+            text-align: left;
+        }}
+        QPushButton#apiToggleButton:hover {{
+            background-color: transparent;
+            color: {accent};
         }}
         QPushButton:hover {{
             background-color: {button_hover};
@@ -353,10 +527,57 @@ def _apply_dialog_theme(dialog: QDialog, palette: theme.Palette) -> None:
             border: 1px solid {border};
             padding: 4px 6px;
         }}
+        {extra_stylesheet}
         """
     )
     dialog.setPalette(qt_palette)
     dialog.ensurePolished()
+
+
+def _settings_scroll_area(
+    content: QWidget,
+    palette: theme.Palette,
+    parent: QWidget,
+) -> QScrollArea:
+    scroll = QScrollArea(parent)
+    scroll.setObjectName("settingsScrollArea")
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QFrame.Shape.NoFrame)
+    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    scroll.setWidget(content)
+
+    background = palette.panel_opaque
+    viewport = scroll.viewport()
+    viewport.setObjectName("settingsScrollViewport")
+    for widget in (scroll, viewport, content):
+        widget_palette = widget.palette()
+        widget_palette.setColor(QPalette.ColorRole.Window, background)
+        widget_palette.setColor(QPalette.ColorRole.Base, background)
+        widget.setPalette(widget_palette)
+        widget.setAutoFillBackground(True)
+    return scroll
+
+
+def _inherit_stays_on_top(dialog: QDialog, parent: QWidget | None) -> None:
+    """Keep modal dialogs above an always-on-top overlay parent so buttons are never covered."""
+    if parent is not None and bool(parent.windowFlags() & Qt.WindowType.WindowStaysOnTopHint):
+        dialog.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
+
+
+def _position_clear_of_parent(dialog: QDialog, parent: QWidget | None) -> None:
+    """Center the dialog on the parent's screen and lift it above a bottom overlay bar."""
+    if parent is None or not parent.isWindow() or not parent.isVisible():
+        return
+    screen = parent.screen()
+    if screen is None:
+        return
+    area = screen.availableGeometry()
+    x = area.left() + max(0, (area.width() - dialog.width()) // 2)
+    y = area.top() + max(0, (area.height() - dialog.height()) // 2)
+    parent_top = parent.frameGeometry().top()
+    if y + dialog.height() > parent_top - 12 and parent_top > area.top() + area.height() // 2:
+        y = max(area.top() + 8, parent_top - dialog.height() - 12)
+    dialog.move(x, y)
 
 
 def _format_model_size(size_bytes: int | None) -> str:
@@ -395,11 +616,15 @@ def _catalog_vision_lookup() -> dict[str, bool]:
     return lookup
 
 
-def _infer_vision(model: str) -> bool | None:
+def _infer_vision(
+    model: str,
+    *,
+    vision_lookup: dict[str, bool] | None = None,
+) -> bool | None:
     cleaned = model.strip()
     if not cleaned:
         return None
-    lookup = _catalog_vision_lookup()
+    lookup = _catalog_vision_lookup() if vision_lookup is None else vision_lookup
     lowered = cleaned.casefold()
     if lowered in lookup:
         return lookup[lowered]
@@ -439,33 +664,6 @@ def _detect_hardware(*, allow_subprocess: bool = True) -> tuple[float, float, bo
     if gpu_gb <= 0.0 and allow_subprocess and sys.platform != "win32":
         gpu_gb = cli_module.gpu_memory_gb()
     return ram_gb, gpu_gb, apple_silicon
-
-
-class _ChevronComboBox(QComboBox):
-    """QComboBox with a crisp theme-matched dropdown chevron."""
-
-    def __init__(self, chevron_color: QColor, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self._chevron_color = QColor(chevron_color)
-
-    def paintEvent(self, event) -> None:  # noqa: N802
-        super().paintEvent(event)
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        pen = QPen(
-            self._chevron_color,
-            1.6,
-            Qt.PenStyle.SolidLine,
-            Qt.PenCapStyle.RoundCap,
-            Qt.PenJoinStyle.RoundJoin,
-        )
-        painter.setPen(pen)
-        rtl = self.layoutDirection() == Qt.LayoutDirection.RightToLeft
-        cx = 13.0 if rtl else self.width() - 13.0
-        cy = self.height() / 2.0
-        painter.drawLine(QPointF(cx - 3.5, cy - 1.5), QPointF(cx, cy + 2.0))
-        painter.drawLine(QPointF(cx, cy + 2.0), QPointF(cx + 3.5, cy - 1.5))
-        painter.end()
 
 
 class _ModelItemDelegate(QStyledItemDelegate):
@@ -633,14 +831,18 @@ class ModelSettingsDialog(QDialog):
             else (_detect_hardware(allow_subprocess=False) if runtimes is not None else None)
         )
         self._populating = False
+        self._api_modified = False
+        self._restart_available = False
         self._scan_state = _ScanState()
         self._check_dialog: ModelCheckDialog | None = None
         self.saved_path: Path | None = None
         self.quick_check_requested = False
+        self.restart_requested = False
 
         self.setLayoutDirection(strings.layout_direction(self._locale))
         self.setWindowTitle(strings.text(self._locale, "settings_models"))
         self.setWindowIcon(_dialog_icon(self._palette))
+        _inherit_stays_on_top(self, parent)
         self.setModal(True)
         self.setMinimumWidth(620)
 
@@ -652,34 +854,49 @@ class ModelSettingsDialog(QDialog):
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(10)
 
-        self.hint = QLabel(strings.text(self._locale, "settings_hint"), self)
+        self.tabs = QTabWidget(self)
+        models_tab = QWidget(self)
+        models_tab.setObjectName("modelsSettingsPanel")
+        models_tab.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        models_tab_layout = QVBoxLayout(models_tab)
+        models_tab_layout.setContentsMargins(8, 0, 8, 0)
+        models_tab_layout.setSpacing(10)
+
+        self.hint = QLabel(strings.text(self._locale, "settings_hint"), models_tab)
         self.hint.setObjectName("description")
         self.hint.setWordWrap(True)
-        layout.addWidget(self.hint)
+        models_tab_layout.addWidget(self.hint)
 
         runtime_bar = QHBoxLayout()
         runtime_bar.setContentsMargins(0, 0, 0, 0)
         runtime_bar.setSpacing(8)
-        self.runtime_status = QLabel("", self)
+        self.runtime_status = QLabel("", models_tab)
         self.runtime_status.setObjectName("description")
         self.runtime_status.setWordWrap(True)
         runtime_bar.addWidget(self.runtime_status, 1)
-        self.refresh_button = QPushButton(strings.text(self._locale, "settings_refresh"), self)
+        self.refresh_button = QPushButton(
+            strings.text(self._locale, "settings_refresh"), models_tab
+        )
         self.refresh_button.clicked.connect(self.refresh_runtimes)
         runtime_bar.addWidget(self.refresh_button)
-        layout.addLayout(runtime_bar)
+        models_tab_layout.addLayout(runtime_bar)
 
-        profile_card = QFrame(self)
+        profile_card = ContentHeightFrame(models_tab)
         profile_card.setObjectName("settingsCard")
+        profile_card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         profile_layout = QVBoxLayout(profile_card)
         profile_layout.setContentsMargins(14, 10, 14, 10)
         profile_layout.setSpacing(6)
 
         profile_row = QHBoxLayout()
-        profile_row.setSpacing(10)
+        profile_row.setSpacing(8)
         profile_title = QLabel(strings.text(self._locale, "settings_profile"), profile_card)
         profile_title.setObjectName("sectionTitle")
-        self.profile = _ChevronComboBox(self._palette.text_dim, profile_card)
+        profile_tooltip = strings.text(self._locale, "settings_profile_tooltip")
+        profile_title.setToolTip(profile_tooltip)
+        profile_info = InfoBadge(profile_tooltip, profile_card)
+        self.profile = ChevronComboBox(self._palette.text_dim, profile_card)
+        self.profile.setToolTip(profile_tooltip)
         self._profiles = config_module.available_profiles()
         for name in self._profiles:
             self.profile.addItem(name, name)
@@ -692,6 +909,7 @@ class ModelSettingsDialog(QDialog):
             max(0, self.profile.findData(str(self._config.get("profile", "balanced"))))
         )
         profile_row.addWidget(profile_title)
+        profile_row.addWidget(profile_info)
         profile_row.addWidget(self.profile, 1)
         profile_layout.addLayout(profile_row)
 
@@ -707,10 +925,11 @@ class ModelSettingsDialog(QDialog):
         self.hardware_hint.setWordWrap(True)
         self.hardware_hint.setVisible(False)
         profile_layout.addWidget(self.hardware_hint)
-        layout.addWidget(profile_card)
+        models_tab_layout.addWidget(profile_card)
 
-        models_card = QFrame(self)
+        models_card = ContentHeightFrame(models_tab)
         models_card.setObjectName("settingsCard")
+        models_card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         models_layout = QVBoxLayout(models_card)
         models_layout.setContentsMargins(14, 12, 14, 14)
         models_layout.setSpacing(14)
@@ -724,20 +943,27 @@ class ModelSettingsDialog(QDialog):
         self.adapter_desc: QLabel | None = None
 
         for role in _ROLES:
-            role_widget = QWidget(models_card)
+            role_widget = ContentHeightFrame(models_card)
+            role_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             role_box = QVBoxLayout(role_widget)
             role_box.setContentsMargins(0, 0, 0, 0)
             role_box.setSpacing(5)
 
             header_row = QHBoxLayout()
             header_row.setContentsMargins(0, 0, 0, 0)
-            header_row.setSpacing(8)
+            header_row.setSpacing(6)
             role_title = QLabel(strings.text(self._locale, f"settings_{role}"), role_widget)
             role_title.setObjectName("sectionTitle")
+            role_tooltip = strings.text(self._locale, f"settings_{role}_tooltip")
+            role_title.setToolTip(role_tooltip)
+            role_info = InfoBadge(role_tooltip, role_widget)
             runtime_label = QLabel(role_widget)
             runtime_label.setObjectName("runtimeBadge")
+            runtime_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            runtime_label.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
             self.runtime_labels[role] = runtime_label
             header_row.addWidget(role_title)
+            header_row.addWidget(role_info)
             header_row.addStretch(1)
             header_row.addWidget(runtime_label)
             role_box.addLayout(header_row)
@@ -748,13 +974,12 @@ class ModelSettingsDialog(QDialog):
             self.descriptions[role] = desc
             role_box.addWidget(desc)
 
-            model = _ChevronComboBox(self._palette.text_dim, role_widget)
+            model = ChevronComboBox(self._palette.text_dim, role_widget)
             model.setEditable(True)
             model.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
             model.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            model.setMinimumHeight(32)
             model.setItemDelegate(_ModelItemDelegate(self._palette, model))
-            model.setToolTip(strings.text(self._locale, f"settings_{role}_desc"))
+            model.setToolTip(role_tooltip)
             self.models[role] = model
             role_box.addWidget(model)
 
@@ -762,15 +987,23 @@ class ModelSettingsDialog(QDialog):
                 adapter_container = QWidget(role_widget)
                 adapter_row = QHBoxLayout(adapter_container)
                 adapter_row.setContentsMargins(0, 4, 0, 0)
-                adapter_row.setSpacing(10)
+                adapter_row.setSpacing(8)
+                adapter_tooltip = strings.text(self._locale, "settings_adapter_tooltip")
                 adapter_label = QLabel(
                     strings.text(self._locale, "settings_adapter"), adapter_container
                 )
-                adapter = _ChevronComboBox(self._palette.text_dim, adapter_container)
-                adapter.addItems(_ADAPTERS)
-                adapter.setMinimumHeight(30)
+                adapter_label.setToolTip(adapter_tooltip)
+                adapter_info = InfoBadge(adapter_tooltip, adapter_container)
+                adapter = ChevronComboBox(self._palette.text_dim, adapter_container)
+                for adapter_name in _ADAPTERS:
+                    adapter.addItem(adapter_name)
+                    adapter.setItemData(
+                        adapter.count() - 1,
+                        _ADAPTER_TOOLTIPS.get(adapter_name, ""),
+                        Qt.ItemDataRole.ToolTipRole,
+                    )
                 adapter.setMinimumWidth(140)
-                adapter.setToolTip(strings.text(self._locale, "settings_adapter_desc"))
+                adapter.setToolTip(adapter_tooltip)
                 self.adapters[role] = adapter
                 self.adapter_desc = QLabel(
                     strings.text(self._locale, "settings_adapter_desc"), adapter_container
@@ -778,6 +1011,7 @@ class ModelSettingsDialog(QDialog):
                 self.adapter_desc.setObjectName("description")
                 self.adapter_desc.setWordWrap(True)
                 adapter_row.addWidget(adapter_label)
+                adapter_row.addWidget(adapter_info)
                 adapter_row.addWidget(adapter)
                 adapter_row.addWidget(self.adapter_desc, 1)
                 role_box.addWidget(adapter_container)
@@ -791,21 +1025,52 @@ class ModelSettingsDialog(QDialog):
 
             models_layout.addWidget(role_widget)
 
-            model.currentTextChanged.connect(
-                lambda _text, selected=role: self._on_model_text_changed(selected)
-            )
-            model.currentIndexChanged.connect(
-                lambda index, selected=role: self._guard_header_selection(selected, index)
-            )
+            model.setProperty("model_role", role)
+            model.currentTextChanged.connect(self._on_sender_model_text_changed)
+            model.currentIndexChanged.connect(self._on_sender_model_index_changed)
             if role == "eyes":
                 model.currentTextChanged.connect(self._match_eyes_adapter)
 
-        layout.addWidget(models_card, 1)
+        models_layout.addStretch(1)
 
-        self.check_hint = QLabel(strings.text(self._locale, "settings_check_hint"), self)
+        models_tab_layout.addWidget(models_card)
+        models_tab_layout.addWidget(self._build_api_section(models_tab))
+
+        self.check_hint = QLabel(strings.text(self._locale, "settings_check_hint"), models_tab)
         self.check_hint.setObjectName("description")
         self.check_hint.setWordWrap(True)
-        layout.addWidget(self.check_hint)
+        models_tab_layout.addWidget(self.check_hint)
+
+        self.audio_panel = AudioSettingsPanel(
+            self._locale,
+            self._config,
+            self,
+            palette=self._palette,
+            apply_stylesheet=False,
+        )
+        self.general_panel = GeneralSettingsPanel(
+            self._locale,
+            self._config,
+            self,
+            palette=self._palette,
+            apply_stylesheet=False,
+        )
+        self.models_scroll = _settings_scroll_area(models_tab, self._palette, self)
+        self.audio_scroll = _settings_scroll_area(self.audio_panel, self._palette, self)
+        self.general_scroll = _settings_scroll_area(self.general_panel, self._palette, self)
+        self.tabs.addTab(
+            self.models_scroll,
+            strings.text(self._locale, "settings_tab_models").replace("&", "&&"),
+        )
+        self.tabs.addTab(
+            self.audio_scroll,
+            strings.text(self._locale, "settings_tab_audio").replace("&", "&&"),
+        )
+        self.tabs.addTab(
+            self.general_scroll,
+            strings.text(self._locale, "settings_tab_general").replace("&", "&&"),
+        )
+        layout.addWidget(self.tabs, 1)
 
         button_row = QHBoxLayout()
         button_row.setContentsMargins(0, 4, 0, 0)
@@ -830,17 +1095,268 @@ class ModelSettingsDialog(QDialog):
         button_row.addWidget(self.save_button)
         layout.addLayout(button_row)
 
-        _apply_dialog_theme(self, self._palette)
+        _apply_dialog_theme(
+            self,
+            self._palette,
+            extra_stylesheet=(
+                settings_tab_stylesheet(self._palette) + settings_panel_stylesheet(self._palette)
+            ),
+        )
 
         self.profile.currentIndexChanged.connect(self._load_profile)
         self._populate(self._config)
         self._update_profile_details()
         self._update_runtime_status()
+        self.setMaximumHeight(720)
         self.adjustSize()
-        self.resize(max(680, self.sizeHint().width()), max(640, self.sizeHint().height() + 12))
+        self.resize(
+            max(680, self.sizeHint().width()),
+            min(720, max(640, self.sizeHint().height() + 12)),
+        )
+        _position_clear_of_parent(self, parent)
 
         if runtimes is None:
             self.refresh_runtimes()
+
+    def set_restart_available(self, available: bool) -> None:
+        """Enable the 'Restart now' prompt after saving when launched from OverlayApp."""
+        self._restart_available = bool(available)
+
+    def _build_api_section(self, parent: QWidget) -> ContentHeightFrame:
+        card = ContentHeightFrame(parent)
+        card.setObjectName("settingsCard")
+        card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(14, 10, 14, 10)
+        card_layout.setSpacing(8)
+
+        header = QHBoxLayout()
+        header.setContentsMargins(0, 0, 0, 0)
+        header.setSpacing(8)
+        self.api_toggle = QPushButton("", card)
+        self.api_toggle.setObjectName("apiToggleButton")
+        self.api_toggle.setCheckable(True)
+        self.api_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.api_toggle.toggled.connect(self._on_api_toggled)
+        self.api_summary = QLabel("", card)
+        self.api_summary.setObjectName("runtimeBadge")
+        self.api_summary.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.api_summary.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        header.addWidget(self.api_toggle, 1)
+        header.addWidget(self.api_summary)
+        card_layout.addLayout(header)
+
+        self.api_body = QWidget(card)
+        body_layout = QVBoxLayout(self.api_body)
+        body_layout.setContentsMargins(0, 4, 0, 0)
+        body_layout.setSpacing(8)
+
+        provider_row = QVBoxLayout()
+        provider_row.setSpacing(4)
+        provider_label = QLabel(strings.text(self._locale, "settings_api_provider"), self.api_body)
+        provider_label.setObjectName("sectionTitle")
+        self.provider_preset = ChevronComboBox(self._palette.text_dim, self.api_body)
+        for preset_id, label_or_key, _rt, _url, _env in _API_PRESETS:
+            label = (
+                strings.text(self._locale, label_or_key)
+                if label_or_key in strings.STRING_KEYS
+                else label_or_key
+            )
+            self.provider_preset.addItem(label, preset_id)
+        self.provider_preset.align_items_to_layout()
+        provider_row.addWidget(provider_label)
+        provider_row.addWidget(self.provider_preset)
+        body_layout.addLayout(provider_row)
+
+        url_row = QVBoxLayout()
+        url_row.setSpacing(4)
+        url_label = QLabel(strings.text(self._locale, "settings_api_base_url"), self.api_body)
+        url_label.setObjectName("sectionTitle")
+        self.api_base_url = QLineEdit(self.api_body)
+        self.api_base_url.setPlaceholderText(
+            strings.text(self._locale, "settings_api_base_url_placeholder")
+        )
+        url_row.addWidget(url_label)
+        url_row.addWidget(self.api_base_url)
+        body_layout.addLayout(url_row)
+
+        key_row = QVBoxLayout()
+        key_row.setSpacing(4)
+        key_header = QHBoxLayout()
+        key_header.setContentsMargins(0, 0, 0, 0)
+        key_header.setSpacing(8)
+        key_label = QLabel(strings.text(self._locale, "settings_api_key_env"), self.api_body)
+        key_label.setObjectName("sectionTitle")
+        self.api_key_status = QLabel("", self.api_body)
+        self.api_key_status.setObjectName("hardwareOk")
+        self.api_key_status.setVisible(False)
+        key_header.addWidget(key_label)
+        key_header.addStretch(1)
+        key_header.addWidget(self.api_key_status)
+        key_row.addLayout(key_header)
+
+        self.api_key_env = QLineEdit(self.api_body)
+        self.api_key_env.setPlaceholderText(
+            strings.text(self._locale, "settings_api_key_env_placeholder")
+        )
+        key_row.addWidget(self.api_key_env)
+        key_desc = ContentHeightLabel(
+            strings.text(self._locale, "settings_api_key_env_desc"), self.api_body
+        )
+        key_desc.setObjectName("description")
+        key_desc.setWordWrap(True)
+        key_row.addWidget(key_desc)
+
+        self.api_key_literal_warning = ContentHeightLabel(
+            strings.text(self._locale, "settings_api_key_literal_warning"), self.api_body
+        )
+        self.api_key_literal_warning.setObjectName("warningLabel")
+        self.api_key_literal_warning.setWordWrap(True)
+        self.api_key_literal_warning.setVisible(False)
+        key_row.addWidget(self.api_key_literal_warning)
+        body_layout.addLayout(key_row)
+
+        self.api_remote_warning = ContentHeightLabel("", self.api_body)
+        self.api_remote_warning.setObjectName("warningLabel")
+        self.api_remote_warning.setWordWrap(True)
+        self.api_remote_warning.setVisible(False)
+        body_layout.addWidget(self.api_remote_warning)
+
+        card_layout.addWidget(self.api_body)
+
+        brain = self._role_config(self._config, "brain")
+        initial_runtime = str(brain.get("runtime", "ollama") or "ollama").strip()
+        initial_url = str(brain.get("base_url") or "").strip()
+        initial_key_env = str(brain.get("api_key_env") or "").strip()
+        hosted = str(self._config.get("hosted") or "").strip()
+
+        preset_id = ""
+        if hosted in {"ollama", "hf"}:
+            preset_id = f"hosted:{hosted}"
+        elif initial_runtime == "openai" or initial_url or initial_key_env:
+            for pid, _lbl, _rt, url, _env in _API_PRESETS:
+                if pid and url and url == initial_url:
+                    preset_id = pid
+                    break
+            else:
+                preset_id = "openai" if initial_runtime == "openai" else initial_runtime
+
+        self._populating = True
+        try:
+            preset_idx = self.provider_preset.findData(preset_id)
+            self.provider_preset.setCurrentIndex(max(0, preset_idx))
+            self.api_base_url.setText(initial_url)
+            self.api_key_env.setText(initial_key_env)
+        finally:
+            self._populating = False
+
+        self.provider_preset.currentIndexChanged.connect(self._on_api_preset_changed)
+        self.api_base_url.textChanged.connect(self._on_api_field_edited)
+        self.api_key_env.textChanged.connect(self._on_api_field_edited)
+
+        has_custom_api = bool(
+            hosted or initial_url or initial_key_env or initial_runtime == "openai"
+        )
+        self.api_toggle.setChecked(has_custom_api)
+        self._on_api_toggled(has_custom_api)
+        self._refresh_api_indicators()
+        self.api_card = card
+        return card
+
+    def _on_api_toggled(self, expanded: bool) -> None:
+        arrow = "▾" if expanded else "▸"
+        title = strings.text(self._locale, "settings_api_section").replace("&", "&&")
+        self.api_toggle.setText(f"{arrow}  {title}")
+        self.api_body.setVisible(bool(expanded))
+        api_card = getattr(self, "api_card", None)
+        if api_card is not None:
+            api_card._fit_height_to_width(invalidate=True)
+
+    def _selected_profile_runtime(self, role: str) -> str:
+        profile = str(self.profile.currentData() or self._config.get("profile") or "balanced")
+        try:
+            defaults = config_module.profile_config(profile)
+        except ValueError:
+            return "ollama"
+        if role == "decider":
+            return str(config_module.resolve_decider(defaults).get("runtime") or "ollama")
+        return str(self._role_config(defaults, role).get("runtime") or "ollama")
+
+    def _on_api_preset_changed(self, _index: int) -> None:
+        if self._populating:
+            return
+        preset_id = str(self.provider_preset.currentData() or "")
+        self._api_modified = True
+        chosen_runtime = ""
+        self._populating = True
+        try:
+            for pid, _lbl, rt, default_url, default_env in _API_PRESETS:
+                if pid == preset_id:
+                    chosen_runtime = rt
+                    if preset_id != "openai":
+                        self.api_base_url.setText(default_url)
+                        self.api_key_env.setText(default_env)
+                    elif not self.api_key_env.text().strip():
+                        self.api_key_env.setText(default_env)
+                    break
+        finally:
+            self._populating = False
+        for role in _ROLES:
+            restored = chosen_runtime or self._selected_profile_runtime(role)
+            self.model_runtimes[role] = restored
+            if role in self.runtime_labels:
+                self.runtime_labels[role].setText(restored)
+            self._update_warning(role)
+        self._refresh_api_indicators()
+
+    def _on_api_field_edited(self, _text: str) -> None:
+        if not self._populating:
+            self._api_modified = True
+        self._refresh_api_indicators()
+
+    def _refresh_api_indicators(self) -> None:
+        url = self.api_base_url.text().strip()
+        key_env = self.api_key_env.text().strip()
+        preset_id = str(self.provider_preset.currentData() or "")
+        preset_runtime = next(
+            (rt for pid, _lbl, rt, _u, _e in _API_PRESETS if pid == preset_id), ""
+        )
+        fallback_runtime = preset_runtime or (
+            self._selected_profile_runtime("brain")
+            if self._api_modified and not url
+            else str(self._role_config(self._config, "brain").get("runtime", "ollama"))
+        )
+        host, url_invalid = _parse_api_url_host(url)
+
+        self.api_summary.setText(host or fallback_runtime)
+
+        if not key_env:
+            self.api_key_status.setVisible(False)
+            self.api_key_literal_warning.setVisible(False)
+        elif not _is_valid_api_key_env(key_env):
+            self.api_key_status.setVisible(False)
+            self.api_key_literal_warning.setVisible(True)
+        else:
+            self.api_key_literal_warning.setVisible(False)
+            is_set = bool(os.environ.get(key_env, "").strip())
+            self.api_key_status.setObjectName("hardwareOk" if is_set else "warningLabel")
+            self.api_key_status.setText(
+                strings.text(
+                    self._locale,
+                    "settings_api_key_set" if is_set else "settings_api_key_missing",
+                )
+            )
+            self.api_key_status.style().unpolish(self.api_key_status)
+            self.api_key_status.style().polish(self.api_key_status)
+            self.api_key_status.setVisible(True)
+
+        if not url_invalid and host and host not in _LOOPBACK_HOSTS:
+            self.api_remote_warning.setText(
+                strings.format_text(self._locale, "settings_api_remote_warning", host=host)
+            )
+            self.api_remote_warning.setVisible(True)
+        else:
+            self.api_remote_warning.setVisible(False)
 
     def _profile_description(self, name: str) -> str:
         key = f"settings_profile_{name}_desc"
@@ -1036,12 +1552,62 @@ class ModelSettingsDialog(QDialog):
             if item is not None:
                 item.setFlags(Qt.ItemFlag.NoItemFlags)
 
-    def _add_model_item(self, combo: QComboBox, name: str, size_bytes: int | None) -> None:
+    def _model_item_tooltip(
+        self,
+        role: str,
+        name: str,
+        size_bytes: int | None,
+        *,
+        vision_lookup: dict[str, bool] | None = None,
+        decider_names: set[str] | None = None,
+    ) -> str:
+        parts = [name]
+        size_label = _format_model_size(size_bytes)
+        if size_label:
+            parts.append(size_label)
+        vision = _infer_vision(name, vision_lookup=vision_lookup)
+        if vision is True:
+            parts.append("Vision")
+        elif vision is False:
+            parts.append("Text-only")
+        if role == "eyes":
+            parts.append(f"Adapter: {config_module._adapter_of(name)}")
+        elif role == "decider":
+            is_calibrated = (
+                name in decider_names or name.removesuffix(":latest") in decider_names
+                if decider_names is not None
+                else _catalog_decider_entry(name) is not None
+            )
+            if is_calibrated:
+                parts.append("Calibrated decider")
+        return " · ".join(parts)
+
+    def _add_model_item(
+        self,
+        combo: QComboBox,
+        name: str,
+        size_bytes: int | None,
+        *,
+        role: str = "",
+        vision_lookup: dict[str, bool] | None = None,
+        decider_names: set[str] | None = None,
+    ) -> None:
         combo.addItem(name)
         index = combo.count() - 1
         combo.setItemData(index, name, _MODEL_NAME_ROLE)
         combo.setItemData(index, "model", _ITEM_KIND_ROLE)
         combo.setItemData(index, _format_model_size(size_bytes), _MODEL_META_ROLE)
+        combo.setItemData(
+            index,
+            self._model_item_tooltip(
+                role,
+                name,
+                size_bytes,
+                vision_lookup=vision_lookup,
+                decider_names=decider_names,
+            ),
+            Qt.ItemDataRole.ToolTipRole,
+        )
 
     def _populate_role_combo(
         self,
@@ -1054,6 +1620,16 @@ class ModelSettingsDialog(QDialog):
         combo = self.models[role]
         installed = self._runtime_models(runtime)
         recommended = self._recommended_models(role, runtime)
+        vision_lookup = _catalog_vision_lookup()
+        decider_names: set[str] | None = None
+        if role == "decider":
+            decider_names = set()
+            for key, entry in config_module.available_deciders().items():
+                decider_names.add(key)
+                entry_model = str(entry.get("model", ""))
+                if entry_model:
+                    decider_names.add(entry_model)
+                    decider_names.add(entry_model.removesuffix(":latest"))
 
         rec_installed: list[str] = []
         rec_missing: list[str] = []
@@ -1088,7 +1664,14 @@ class ModelSettingsDialog(QDialog):
                     strings.text(self._locale, "settings_group_recommended_installed"),
                 )
                 for name in rec_installed:
-                    self._add_model_item(combo, name, self._model_size(runtime, name))
+                    self._add_model_item(
+                        combo,
+                        name,
+                        self._model_size(runtime, name),
+                        role=role,
+                        vision_lookup=vision_lookup,
+                        decider_names=decider_names,
+                    )
 
             if other_installed:
                 self._add_section_header(
@@ -1096,7 +1679,14 @@ class ModelSettingsDialog(QDialog):
                     strings.format_text(self._locale, "settings_group_installed", runtime=runtime),
                 )
                 for name in other_installed:
-                    self._add_model_item(combo, name, self._model_size(runtime, name))
+                    self._add_model_item(
+                        combo,
+                        name,
+                        self._model_size(runtime, name),
+                        role=role,
+                        vision_lookup=vision_lookup,
+                        decider_names=decider_names,
+                    )
 
             if rec_missing:
                 self._add_section_header(
@@ -1104,7 +1694,14 @@ class ModelSettingsDialog(QDialog):
                     strings.text(self._locale, "settings_group_recommended_missing"),
                 )
                 for name in rec_missing:
-                    self._add_model_item(combo, name, None)
+                    self._add_model_item(
+                        combo,
+                        name,
+                        None,
+                        role=role,
+                        vision_lookup=vision_lookup,
+                        decider_names=decider_names,
+                    )
 
             if role == "decider" and is_reuse:
                 combo.setCurrentIndex(0)
@@ -1132,6 +1729,23 @@ class ModelSettingsDialog(QDialog):
             if fallback < 0 and item_model.removesuffix(":latest") == stripped:
                 fallback = idx
         return fallback
+
+    def _sender_role(self) -> str | None:
+        sender = self.sender()
+        if sender is None:
+            return None
+        role = sender.property("model_role")
+        return role if isinstance(role, str) else None
+
+    def _on_sender_model_text_changed(self, _text: str) -> None:
+        role = self._sender_role()
+        if role is not None:
+            self._on_model_text_changed(role)
+
+    def _on_sender_model_index_changed(self, index: int) -> None:
+        role = self._sender_role()
+        if role is not None:
+            self._guard_header_selection(role, index)
 
     def _guard_header_selection(self, role: str, index: int) -> None:
         if self._populating or index < 0:
@@ -1235,8 +1849,13 @@ class ModelSettingsDialog(QDialog):
     def _load_profile(self, *_: object) -> None:
         profile = self.profile.currentData()
         if isinstance(profile, str):
-            self._populate(self._profile_defaults(profile))
+            preset_id = str(self.provider_preset.currentData() or "")
+            if self._api_modified and not preset_id and not self.api_base_url.text().strip():
+                self._populate(config_module.profile_config(profile))
+            else:
+                self._populate(self._profile_defaults(profile))
             self._update_profile_details()
+            self._refresh_api_indicators()
 
     def _on_model_text_changed(self, role: str) -> None:
         self._update_warning(role)
@@ -1304,7 +1923,11 @@ class ModelSettingsDialog(QDialog):
         for key, value in current_decider.items():
             if key in model_specific_keys:
                 continue
-            if key not in previous_decider or value != previous_decider[key]:
+            if (
+                key not in previous_decider
+                or value != previous_decider[key]
+                or (key == "runtime" and value != decider.get("runtime"))
+            ):
                 decider[key] = value
 
         if not selected_decider:
@@ -1333,16 +1956,108 @@ class ModelSettingsDialog(QDialog):
                     decider.pop("vision", None)
             decider["model"] = selected_decider
             baseline_decider = config_module.resolve_decider(defaults)
-            if decider == baseline_decider:
+            decider_matches_brain = (
+                decider.get("runtime") == config["brain"].get("runtime")
+                and decider.get("model") == config["brain"].get("model")
+                and not decider.get("calibration")
+                and not decider.get("prompt")
+            )
+            if (
+                decider == baseline_decider
+                and not config_module._brain_is_hosted(config)
+                and ("decider" in defaults or decider_matches_brain)
+            ):
                 config.pop("decider", None)
             else:
                 config["decider"] = decider
+        self.audio_panel.apply_to_config(config)
+        self.general_panel.apply_to_config(config)
+        if self._api_modified:
+            self._apply_api_settings(config)
         return config
+
+    def _apply_api_settings(self, config: dict[str, Any]) -> None:
+        preset_id = str(self.provider_preset.currentData() or "")
+        url = self.api_base_url.text().strip()
+        key_env = self.api_key_env.text().strip()
+
+        chosen_runtime = ""
+        for pid, _lbl, rt, _default_url, _default_env in _API_PRESETS:
+            if pid == preset_id:
+                chosen_runtime = rt
+                break
+
+        if preset_id.startswith("hosted:"):
+            config["hosted"] = preset_id.split(":", 1)[1]
+            config["hosted_consent"] = True
+        else:
+            config.pop("hosted", None)
+            config.pop("hosted_consent", None)
+
+        targets: list[tuple[str, dict[str, Any]]] = [
+            ("brain", config["brain"]),
+            ("eyes", config["eyes"]),
+        ]
+        if isinstance(config.get("decider"), dict):
+            targets.append(("decider", config["decider"]))
+        for role, section in targets:
+            if chosen_runtime:
+                section["runtime"] = chosen_runtime
+            elif not url:
+                # Returning to local default restores the selected profile's runtime.
+                section["runtime"] = self._selected_profile_runtime(role)
+            if url:
+                section["base_url"] = url
+            else:
+                section.pop("base_url", None)
+            if key_env and _is_valid_api_key_env(key_env):
+                section["api_key_env"] = key_env
+            else:
+                section.pop("api_key_env", None)
 
     def _validate_models(self) -> bool:
         if not all(self._selected_model(role) for role in ("brain", "eyes")):
+            self.tabs.setCurrentIndex(0)
             QMessageBox.warning(
                 self, self.windowTitle(), strings.text(self._locale, "settings_hint")
+            )
+            return False
+        if self._api_modified:
+            preset_id = str(self.provider_preset.currentData() or "")
+            preset_runtime = next(
+                (rt for pid, _lbl, rt, _u, _e in _API_PRESETS if pid == preset_id), ""
+            )
+            url = self.api_base_url.text().strip()
+            _, url_invalid = _parse_api_url_host(url)
+            if (url and url_invalid) or (preset_runtime == "openai" and not url):
+                self.tabs.setCurrentIndex(0)
+                self.api_toggle.setChecked(True)
+                QMessageBox.warning(
+                    self,
+                    self.windowTitle(),
+                    f"{strings.text(self._locale, 'settings_api_base_url')}: {url or '(empty)'}",
+                )
+                return False
+            key_env = self.api_key_env.text().strip()
+            if key_env and not _is_valid_api_key_env(key_env):
+                self.tabs.setCurrentIndex(0)
+                self.api_toggle.setChecked(True)
+                QMessageBox.warning(
+                    self,
+                    self.windowTitle(),
+                    strings.text(self._locale, "settings_api_key_literal_warning"),
+                )
+                return False
+        if not self.audio_panel.validate():
+            self.tabs.setCurrentIndex(1)
+            QMessageBox.warning(
+                self, self.windowTitle(), strings.text(self._locale, "audio_ptt_invalid")
+            )
+            return False
+        if not self.general_panel.validate():
+            self.tabs.setCurrentIndex(2)
+            QMessageBox.warning(
+                self, self.windowTitle(), strings.text(self._locale, "audio_ptt_invalid")
             )
             return False
         return True
@@ -1361,11 +2076,33 @@ class ModelSettingsDialog(QDialog):
     def _save(self) -> None:
         if not self._save_config():
             return
-        QMessageBox.information(
-            self,
-            self.windowTitle(),
-            f"{strings.text(self._locale, 'settings_saved')}\n{self.saved_path}",
-        )
+        if self._restart_available:
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Icon.Question)
+            box.setWindowTitle(self.windowTitle())
+            box.setText(
+                f"{strings.text(self._locale, 'settings_saved_restart_prompt')}\n{self.saved_path}"
+            )
+            restart_btn = box.addButton(
+                strings.text(self._locale, "settings_restart_now"),
+                QMessageBox.ButtonRole.AcceptRole,
+            )
+            later_btn = box.addButton(
+                strings.text(self._locale, "settings_restart_later"),
+                QMessageBox.ButtonRole.RejectRole,
+            )
+            box.setDefaultButton(restart_btn)
+            _inherit_stays_on_top(box, self)
+            box.exec()
+            self.restart_requested = (
+                box.clickedButton() is restart_btn and restart_btn is not later_btn
+            )
+        else:
+            QMessageBox.information(
+                self,
+                self.windowTitle(),
+                f"{strings.text(self._locale, 'settings_saved')}\n{self.saved_path}",
+            )
         self.accept()
 
     def _test_models(self) -> None:
@@ -1388,6 +2125,8 @@ class ModelSettingsDialog(QDialog):
         self.accept()
 
     def _teardown(self) -> None:
+        self.audio_panel.stop_mic_test()
+        self.general_panel.stop_recording()
         self._scan_timer.stop()
         self._scan_state.close()
         if self._check_dialog is not None:
@@ -1427,9 +2166,11 @@ class ModelCheckDialog(QDialog):
         self.setLayoutDirection(strings.layout_direction(self._locale))
         self.setWindowTitle(strings.text(self._locale, "settings_check_title"))
         self.setWindowIcon(_dialog_icon(self._palette))
+        _inherit_stays_on_top(self, parent)
         self.setModal(True)
         self.resize(680, 460)
         self.setMinimumSize(480, 320)
+        _position_clear_of_parent(self, parent)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 16, 18, 16)

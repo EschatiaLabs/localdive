@@ -34,9 +34,7 @@ _FRESH_S = 1.0
 @cache
 def _xlib() -> ctypes.CDLL:
     """Return libX11 with the functions of XKB typed, as ctypes would otherwise guess them."""
-    library = ctypes.util.find_library("X11")
-    if library is None:
-        raise OSError("libX11 is not installed")
+    library = ctypes.util.find_library("X11") or "libX11.so.6"
     x11 = ctypes.CDLL(library)
     x11.XOpenDisplay.restype = ctypes.c_void_p
     x11.XOpenDisplay.argtypes = [ctypes.c_char_p]

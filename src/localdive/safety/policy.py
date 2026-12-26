@@ -127,6 +127,15 @@ _RISKS = [
     for reason, words in _VERBS.items()
     for latin in [re.sub(r"\s*\n\s*", "", words)]
 ]
+#: Money and credentials ask for a yes even when risky actions are allowed: a mistaken
+#: payment or a leaked password costs more than any later undo.
+_ALWAYS = frozenset(
+    {
+        _PAY,
+        "This types into a field for a password or a payment.",
+        "The text contains the number of a payment card.",
+    }
+)
 #: Pressing one of these chooses something. Only buttons, links and menus do what they say.
 _CHOICES = {
     "checkbox", "radio", "switch", "tab", "textbox", "combobox", "slider", "listitem", "treeitem"
@@ -295,7 +304,10 @@ def _truthy(value: object) -> bool:
 
 @dataclass(frozen=True)
 class PolicyDecision:
-    """forbidden means that only the user may do it, also when risky actions are allowed."""
+    """forbidden means that only the user may do it, also when risky actions are allowed.
+
+    confirmation_required stays set for money and credentials even under yolo.
+    """
 
     risky: bool
     confirmation_required: bool
@@ -355,7 +367,9 @@ class SafetyPolicy:
         reason = getattr(self, f"_{deed}")(
             name, role, text, normalized_keys, window, closes_window
         )
-        return PolicyDecision(bool(reason), bool(reason) and not self.yolo, reason)
+        return PolicyDecision(
+            bool(reason), (bool(reason) and not self.yolo) or reason in _ALWAYS, reason
+        )
 
     def _press(
         self,

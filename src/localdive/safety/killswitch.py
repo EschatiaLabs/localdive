@@ -1,3 +1,4 @@
+import contextvars
 import time
 from collections.abc import Callable
 from contextlib import suppress
@@ -81,7 +82,9 @@ class KillSwitch:
                 answers.put((None, exc))
 
         self.check()
-        Thread(target=work, name="localdive-call", daemon=True).start()
+        # The call runs in a copy of this context, so the latency ledger finds the open span.
+        context = contextvars.copy_context()
+        Thread(target=context.run, args=(work,), name="localdive-call", daemon=True).start()
         while True:
             with suppress(Empty):
                 answer, error = answers.get(timeout=0.05)

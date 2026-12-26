@@ -19,7 +19,7 @@ class _RuntimeSpec:
     path: str
 
 
-# llama.cpp and MLX-VLM share their default port.
+# llama.cpp and MLX-VLM share their default port, and so do vLLM and Rapid-MLX.
 _RUNTIMES = (
     _RuntimeSpec("ollama", 11434, "/api/tags"),
     _RuntimeSpec("lmstudio", 1234, "/v1/models"),
@@ -61,6 +61,9 @@ def _ask(client: httpx.Client, spec: _RuntimeSpec) -> RuntimeInfo | None:
     # llama.cpp always lists its model. MLX-VLM marks what is loaded and can have an empty list.
     if spec.name == "llama.cpp" and (not entries or "loaded" in entries[0]):
         server = replace(server, runtime="mlx-vlm")
+    # Rapid-MLX names itself as the owner of every model it lists.
+    if spec.name == "vllm" and any(entry.get("owned_by") == "rapid-mlx" for entry in entries):
+        server = replace(server, runtime="rapid-mlx")
     names = [entry[name_key] for entry in entries if isinstance(entry.get(name_key), str)]
     sizes = (
         {

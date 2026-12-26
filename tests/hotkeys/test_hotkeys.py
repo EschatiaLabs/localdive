@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import socket
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -249,3 +250,39 @@ def test_a_missing_display_is_explained(monkeypatch: pytest.MonkeyPatch) -> None
     assert problem.code == "hotkeys_unavailable"
     assert ":987" in problem.values["reason"]
     assert time.monotonic() - started < 5
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the backend loads user32.dll")
+@pytest.mark.parametrize(
+    ("text", "scan", "modifiers", "code"),
+    [
+        ("ctrl+plus", 0x1BB, 2 | 4, 0xBB),  # US keyboards type + with Shift
+        ("ctrl+shift+plus", 0x1BB, 2 | 4, 0xBB),
+        ("ctrl+plus", 0x0BB, 2, 0xBB),  # German keyboards have a key for it
+        ("ctrl+,", 0x0BC, 2, 0xBC),
+        ("ctrl+@", 0x651, 2 | 1, 0x51),  # AltGr+Q on German keyboards
+    ],
+)
+def test_windows_registers_the_modifiers_that_punctuation_needs(
+    monkeypatch: pytest.MonkeyPatch, text: str, scan: int, modifiers: int, code: int
+) -> None:
+    from localdive.hotkeys import windows
+
+    registered: list[tuple[int, int]] = []
+
+    def register(window: None, number: int, flags: int, key: int) -> bool:
+        registered.append((flags & ~windows._NO_REPEAT, key))
+        return True
+
+    user32 = SimpleNamespace(
+        VkKeyScanW=lambda key: scan,
+        GetKeyboardLayoutList=lambda size, layouts: 0,
+        PeekMessageW=lambda *args: 0,
+        GetMessageW=lambda *args: 0,
+        PostThreadMessageW=lambda *args: 1,
+        RegisterHotKey=register,
+        UnregisterHotKey=lambda *args: 1,
+    )
+    monkeypatch.setattr(windows, "_user32", user32)
+    windows.Registration(parse_hotkey(text), print).close()
+    assert registered == [(modifiers, code)]
