@@ -842,3 +842,17 @@ def test_time_budget_stops_the_language_model_loop(monkeypatch: pytest.MonkeyPat
     assert (result.ok, result.code, result.steps) == (False, "limit", 3)
     assert result.summary == "Reached the 10-second limit"
     assert "max_seconds" in result.fix
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments"),
+    [
+        ("scroll", {"direction": "down", "amount": [5]}),
+        ("wait", {"seconds": {"value": 1}}),
+        ("press_keys", {"keys": 5}),
+    ],
+)
+def test_malformed_arguments_still_get_a_fingerprint(name: str, arguments: dict) -> None:
+    from localdive.agent.loop import _fingerprint
+
+    assert _fingerprint(name, arguments) in {_fingerprint(name, dict(arguments))}

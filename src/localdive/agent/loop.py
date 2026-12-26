@@ -93,14 +93,11 @@ def _fingerprint(name: str, arguments: dict[str, Any]) -> tuple[Any, ...]:
             return (
                 "scroll",
                 _words(arguments, "direction"),
-                arguments.get("amount", 5),
+                str(arguments.get("amount", 5)),
                 _words(arguments, "target"),
             )
         case "press_keys":
-            return (
-                "press_keys",
-                tuple(" ".join(str(key).split()).lower() for key in arguments.get("keys") or ()),
-            )
+            return ("press_keys", _words(arguments, "keys"))
         case "drag":
             return ("drag", _words(arguments, "from_target"), _words(arguments, "to_target"))
         case "open":
@@ -108,7 +105,7 @@ def _fingerprint(name: str, arguments: dict[str, Any]) -> tuple[Any, ...]:
         case "point":
             return ("point", _words(arguments, "target"))
         case "wait":
-            return ("wait", arguments.get("seconds"))
+            return ("wait", str(arguments.get("seconds")))
         case _:
             return (name, json.dumps(arguments, sort_keys=True))
 
