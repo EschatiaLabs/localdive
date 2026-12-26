@@ -138,7 +138,14 @@ def test_high_contrast_palette_is_opaque_and_reaches_seven_to_one(dark: bool) ->
     palette = Palette.for_mode("dark" if dark else "light", high_contrast=True)
 
     assert palette.high_contrast
-    for surface in (palette.panel, palette.panel_alt, palette.panel_opaque, palette.callout_bg, palette.field):
+    surfaces = (
+        palette.panel,
+        palette.panel_alt,
+        palette.panel_opaque,
+        palette.callout_bg,
+        palette.field,
+    )
+    for surface in surfaces:
         assert surface.alpha() == 255, "high contrast panels must be opaque"
     for panel in (palette.panel, palette.panel_alt):
         assert _contrast(palette.text, panel) >= 7
