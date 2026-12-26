@@ -19,12 +19,32 @@ npm install -g localdive
 brew install eschatialabs/tap/localdive
 ```
 
-### Windows
+### Windows with Scoop
 
 ```powershell
 scoop bucket add eschatialabs https://github.com/EschatiaLabs/scoop-bucket
 scoop install localdive
 ```
+
+### Windows with winget
+
+Once the package is published to winget:
+
+```powershell
+winget install --id EschatiaLabs.LocalDive --exact
+```
+
+### Arch Linux with AUR
+
+The PKGBUILD is available in the source repository. Until the package is published to the AUR, build it as a regular user with `base-devel` and `git` installed:
+
+```sh
+git clone https://github.com/EschatiaLabs/localdive
+cd localdive/packaging/aur
+makepkg -si
+```
+
+The package uses uv to run the release wheel with the `all` extra.
 
 ### Any OS with uv
 
@@ -75,6 +95,25 @@ brew upgrade localdive
 scoop update localdive
 ```
 
+### Windows with winget
+
+Once the package is published:
+
+```powershell
+winget upgrade --id EschatiaLabs.LocalDive --exact
+```
+
+### Arch Linux with AUR
+
+From the previously cloned repository:
+
+```sh
+cd localdive
+git pull
+cd packaging/aur
+makepkg -si
+```
+
 ### Any OS with uv
 
 ```sh
@@ -113,6 +152,19 @@ brew uninstall localdive
 
 ```powershell
 scoop uninstall localdive
+```
+
+### Windows with winget
+Once the package is published:
+
+```powershell
+winget uninstall --id EschatiaLabs.LocalDive --exact
+```
+
+### Arch Linux with AUR
+
+```sh
+sudo pacman -R localdive
 ```
 
 ### Any OS with uv
