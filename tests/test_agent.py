@@ -688,6 +688,85 @@ def test_a_repeated_action_in_a_new_shape_waits_and_looks_again() -> None:
     assert screen.captures == 3
 
 
+@pytest.mark.parametrize("code", ["not_found", "unverified", "error"])
+def test_an_executor_miss_goes_back_to_the_model(code: str) -> None:
+    class MissOnce(FakeExecutor):
+        def click_on(
+            self, target: str, button: str = "left", double: bool = False
+        ) -> StepResult:
+            self.calls.append(("click", target, button, double))
+            if len(self.calls) == 1:
+                return StepResult(
+                    False,
+                    "The first action missed.",
+                    error="The first action missed.",
+                    code=code,
+                    reason="The target was not ready.",
+                )
+            return StepResult(True, f"Clicked {target}.", changed=True)
+
+    brain = FakeBrain(
+        [
+            native("click", {"target": "Missing"}),
+            native("click", {"target": "OK"}),
+            native("done", {"summary": "Recovered"}),
+        ]
+    )
+    brain.vision = False
+    executor = MissOnce()
+    loop, _, _ = make_loop(brain, executor=executor)
+
+    result = loop.run("Finish the task")
+
+    assert result.ok
+    assert [call[1] for call in executor.calls] == ["Missing", "OK"]
+    assert "FAILED: click" in brain.calls[1][0][-1]["content"]
+    assert "The target was not ready" in brain.calls[1][0][-1]["content"]
+
+
+def test_an_executor_decline_still_ends_the_task() -> None:
+    class Declining(FakeExecutor):
+        def click_on(
+            self, target: str, button: str = "left", double: bool = False
+        ) -> StepResult:
+            self.calls.append(("click", target, button, double))
+            return StepResult(False, "Declined.", error="Declined.", code="declined")
+
+    brain = FakeBrain(
+        [
+            native("click", {"target": "Send"}),
+            native("click", {"target": "Send again"}),
+        ]
+    )
+    executor = Declining()
+    loop, _, _ = make_loop(brain, executor=executor)
+
+    result = loop.run("Send the message")
+
+    assert (result.ok, result.code) == (False, "declined")
+    assert len(brain.calls) == 1
+    assert len(executor.calls) == 1
+
+
+def test_executor_misses_have_a_fixed_task_cap() -> None:
+    class Missing(FakeExecutor):
+        def click_on(
+            self, target: str, button: str = "left", double: bool = False
+        ) -> StepResult:
+            self.calls.append(("click", target, button, double))
+            return StepResult(False, "Missing.", error="Missing.", code="not_found")
+
+    brain = FakeBrain([native("click", {"target": f"Missing {number}"}) for number in range(6)])
+    executor = Missing()
+    loop, _, _ = make_loop(brain, executor=executor)
+
+    result = loop.run("Find a control")
+
+    assert (result.ok, result.code) == (False, "not_found")
+    assert len(executor.calls) == 5
+    assert len(brain.calls) == 5
+
+
 def test_typing_failure_reobserves_before_another_planned_attempt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

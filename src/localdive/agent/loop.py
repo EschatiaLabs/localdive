@@ -50,6 +50,8 @@ class TargetNotFound(RuntimeError):
     pass
 
 
+_MAX_MISSES = 4
+_RECOVERABLE = {"error", "not_found", "unverified"}
 _EXECUTOR_TOOLS = {
     "click",
     "type_text",
@@ -251,6 +253,7 @@ class AgentLoop:
         self._history = []
         self._grounding_notes = []
         failures = 0
+        misses = 0
         proven = 0
         repeats = 0
         executed: set[tuple[Any, ...]] = set()
@@ -362,6 +365,20 @@ class AgentLoop:
                         self.executor.step = step
                         result = self._execute_proven(call)
                         if not result.ok:
+                            misses += 1
+                            if result.code in _RECOVERABLE and misses <= _MAX_MISSES:
+                                details = " ".join(
+                                    part
+                                    for part in (result.error, result.reason, result.fix)
+                                    if part
+                                )
+                                self._record_failure(
+                                    f"FAILED: {call.name} "
+                                    f"{json.dumps(call.arguments, sort_keys=True)}: {details} "
+                                    "Try another way.",
+                                    step,
+                                )
+                                break
                             return self._end(
                                 AgentResult(
                                     False,
