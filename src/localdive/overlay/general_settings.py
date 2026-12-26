@@ -8,14 +8,11 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QCheckBox,
-    QDoubleSpinBox,
     QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QSizePolicy,
-    QSlider,
-    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -31,6 +28,9 @@ from localdive.overlay.settings_controls import (
     ContentHeightFrame,
     ContentHeightLabel,
     HotkeyRecorderRow,
+    NoWheelDoubleSpinBox,
+    NoWheelSlider,
+    NoWheelSpinBox,
     PaletteCheckBox,
 )
 
@@ -198,14 +198,14 @@ class GeneralSettingsPanel(QWidget):
         initial_conf = max(0.0, min(1.0, float(config.get("act_min_confidence", 0.6))))
         conf_min = min(0.10, initial_conf)
         conf_max = max(0.99, initial_conf)
-        self.confidence_slider = QSlider(Qt.Orientation.Horizontal, card)
+        self.confidence_slider = NoWheelSlider(Qt.Orientation.Horizontal, card)
         self.confidence_slider.setRange(
             int(round(conf_min * _CONFIDENCE_SCALE)),
             int(round(conf_max * _CONFIDENCE_SCALE)),
         )
         self.confidence_slider.setSingleStep(5)
         self.confidence_slider.setValue(int(round(initial_conf * _CONFIDENCE_SCALE)))
-        self.confidence_spin = QDoubleSpinBox(card)
+        self.confidence_spin = NoWheelDoubleSpinBox(card)
         self.confidence_spin.setRange(conf_min, conf_max)
         self.confidence_spin.setDecimals(2)
         self.confidence_spin.setSingleStep(0.05)
@@ -231,11 +231,11 @@ class GeneralSettingsPanel(QWidget):
         speed_row.setSpacing(10)
         initial_speed = max(0.0, float(config.get("cursor_speed", 0.2)))
         speed_max = max(1.5, initial_speed)
-        self.cursor_speed_slider = QSlider(Qt.Orientation.Horizontal, card)
+        self.cursor_speed_slider = NoWheelSlider(Qt.Orientation.Horizontal, card)
         self.cursor_speed_slider.setRange(0, int(round(speed_max * _CURSOR_SPEED_SCALE)))
         self.cursor_speed_slider.setSingleStep(5)
         self.cursor_speed_slider.setValue(int(round(initial_speed * _CURSOR_SPEED_SCALE)))
-        self.cursor_speed_spin = QDoubleSpinBox(card)
+        self.cursor_speed_spin = NoWheelDoubleSpinBox(card)
         self.cursor_speed_spin.setRange(0.0, speed_max)
         self.cursor_speed_spin.setDecimals(2)
         self.cursor_speed_spin.setSingleStep(0.05)
@@ -262,7 +262,7 @@ class GeneralSettingsPanel(QWidget):
         steps_col.setSpacing(4)
         steps_col.addWidget(self._field_label("general_max_steps", card))
         initial_steps = max(1, int(config.get("max_steps", 25)))
-        self.max_steps_spin = QSpinBox(card)
+        self.max_steps_spin = NoWheelSpinBox(card)
         self.max_steps_spin.setRange(1, max(200, initial_steps))
         self.max_steps_spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
         self.max_steps_spin.setAlignment(
@@ -276,7 +276,7 @@ class GeneralSettingsPanel(QWidget):
         actions_col.setSpacing(4)
         actions_col.addWidget(self._field_label("general_max_actions", card))
         initial_actions = max(0, int(config.get("max_actions", 0)))
-        self.max_actions_spin = QSpinBox(card)
+        self.max_actions_spin = NoWheelSpinBox(card)
         self.max_actions_spin.setRange(0, max(500, initial_actions))
         self.max_actions_spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
         self.max_actions_spin.setAlignment(

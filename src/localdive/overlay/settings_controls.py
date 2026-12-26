@@ -7,12 +7,15 @@ from PySide6.QtGui import QColor, QKeyEvent, QPainter, QPen
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDoubleSpinBox,
     QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
     QSizePolicy,
+    QSlider,
+    QSpinBox,
     QStyle,
     QStyleOptionButton,
     QWidget,
@@ -169,14 +172,22 @@ class ContentHeightLabel(QLabel):
 
 
 class ChevronComboBox(QComboBox):
-    """QComboBox with a crisp theme-matched dropdown chevron."""
+    """QComboBox with a crisp theme-matched dropdown chevron.
+
+    Ignores mouse-wheel events so scrolling a parent ``QScrollArea`` never changes the
+    selected option unexpectedly; scrolling inside the open dropdown popup still works.
+    """
 
     def __init__(self, chevron_color: QColor, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._chevron_color = QColor(chevron_color)
         self._fitting_minimum_height = False
         self._update_direction_property()
         self._fit_minimum_height()
+
+    def wheelEvent(self, event) -> None:  # noqa: N802
+        event.ignore()
 
     def _update_direction_property(self) -> None:
         self.setProperty("rtl", self.layoutDirection() == Qt.LayoutDirection.RightToLeft)
@@ -234,6 +245,43 @@ class ChevronComboBox(QComboBox):
         painter.drawLine(QPointF(cx - 3.5, cy - 1.5), QPointF(cx, cy + 2.0))
         painter.drawLine(QPointF(cx, cy + 2.0), QPointF(cx + 3.5, cy - 1.5))
         painter.end()
+
+
+class NoWheelSlider(QSlider):
+    """QSlider that ignores wheel events so parent scroll areas scroll smoothly."""
+
+    def __init__(
+        self,
+        orientation: Qt.Orientation,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(orientation, parent)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+    def wheelEvent(self, event) -> None:  # noqa: N802
+        event.ignore()
+
+
+class NoWheelSpinBox(QSpinBox):
+    """QSpinBox that ignores wheel events so parent scroll areas scroll smoothly."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+    def wheelEvent(self, event) -> None:  # noqa: N802
+        event.ignore()
+
+
+class NoWheelDoubleSpinBox(QDoubleSpinBox):
+    """QDoubleSpinBox that ignores wheel events so parent scroll areas scroll smoothly."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+    def wheelEvent(self, event) -> None:  # noqa: N802
+        event.ignore()
 
 
 class PaletteCheckBox(QCheckBox):
