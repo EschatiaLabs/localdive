@@ -670,6 +670,76 @@ def test_a_confirmation_can_be_typed(said: str, choice: str) -> None:
         assert len(backend.calls) == 1
 
 
+def test_a_question_does_not_answer_a_confirmation() -> None:
+    backend = FakeBackend(route="act")
+    backend.question = ("Delete the file?", ["Allow", "Deny"])
+    with live(backend) as (session, log, _):
+        session.submit_text("Delete it")
+        assert wait_for(lambda: bool(log.of("confirm.request")))
+        session.submit_text("you sure?")
+        session.submit_text("yes?")
+        time.sleep(0.2)
+        assert log.statuses() == []
+        assert log.of("confirm.closed") == []
+        assert backend.choices == []
+        assert len(backend.calls) == 1
+        session.submit_text("yes")
+        assert wait_for(lambda: log.statuses() == ["completed"])
+        assert backend.choices == ["Allow"]
+        assert len(backend.calls) == 1
+
+
+def test_a_spoken_question_does_not_answer_a_confirmation() -> None:
+    backend = FakeBackend(route="act")
+    backend.question = ("Delete the file?", ["Allow", "Deny"])
+    voice = FakeVoice()
+    with live(backend, voice, reply_voice=False) as (session, log, _):
+        assert ready(log)
+        assert voice.listener_made is not None
+        session.submit_text("Delete it")
+        assert wait_for(lambda: bool(log.of("confirm.request")))
+        voice.listener_made.on_event("start", 0.1)
+        voice.listener_made.on_event("final", "you sure?")
+        assert wait_for(lambda: bool(log.of("transcript.final")))
+        time.sleep(0.2)
+        assert log.statuses() == []
+        assert backend.choices == []
+        voice.listener_made.on_event("start", 0.1)
+        voice.listener_made.on_event("final", "yes")
+        assert wait_for(lambda: log.statuses() == ["completed"])
+        assert backend.choices == ["Allow"]
+
+
+@pytest.mark.parametrize("said", ["really, yes", "yes please?"])
+def test_a_question_during_a_confirmation_is_told_to_answer_yes_or_no(said: str) -> None:
+    backend = FakeBackend(route="act")
+    backend.question = ("Delete the file?", ["Allow", "Deny"])
+    with live(backend) as (session, log, _):
+        session.submit_text("Delete it")
+        assert wait_for(lambda: bool(log.of("confirm.request")))
+        session.submit_text(said)
+
+        assert wait_for(lambda: bool(log.of("notice")))
+        assert [(n["code"], n["message"]) for n in log.of("notice")] == [
+            ("answer_yes_or_no", "Please answer yes or no.")
+        ]
+        assert backend.choices == [] and log.of("confirm.closed") == []
+        session.submit_text("yes")
+        assert wait_for(lambda: log.statuses() == ["completed"])
+        assert backend.choices == ["Allow"]
+
+
+def test_a_confirmation_nobody_answers_ends_as_a_no() -> None:
+    backend = FakeBackend(route="act")
+    backend.question = ("Delete the file?", ["Allow", "Deny"])
+    with live(backend, question_timeout=0.3) as (session, log, _):
+        session.submit_text("Delete it")
+        assert wait_for(lambda: bool(log.of("confirm.request")))
+
+        assert wait_for(lambda: backend.choices == [""])
+        assert wait_for(lambda: [d["choice"] for d in log.of("confirm.closed")] == [""])
+
+
 def test_a_confirmation_can_be_clicked_and_a_cancel_closes_it() -> None:
     backend = FakeBackend(route="act")
     backend.question = ("Delete the file?", ["Allow", "Deny"])
@@ -969,4 +1039,136 @@ def test_stop_closes_the_microphone_and_ends_quickly() -> None:
         assert time.monotonic() - started < 1.5
         assert voice.listener_made is not None
         assert voice.listener_made.closed
+        backend.block.set()
+
+
+@pytest.mark.parametrize("source", ["partial", "hotkey"])
+def test_stop_discards_the_current_utterance_and_queued_work(source: str) -> None:
+    backend = FakeBackend(route="act")
+    backend.block.clear()
+    backend.ignore_cancel = True
+    voice = FakeVoice()
+    with live(backend, voice, reply_voice=False) as (session, log, _):
+        assert ready(log)
+        session.submit_text("Open the mail")
+        assert backend.run_started.wait(1)
+        session.submit_text("Then open the first message")
+        listener = voice.listener_made
+        assert listener is not None
+        listener.on_event("start", 0.1)
+        if source == "partial":
+            listener.on_event("partial", "stop")
+        else:
+            session.cancel()
+        listener.on_event("final", "Delete the mail")
+        assert wait_for(lambda: log.statuses() == ["cancelled"])
+        assert wait_for(lambda: log.state()["stopping"])
+        backend.block.set()
+        assert wait_for(lambda: not log.state()["stopping"])
+        listener.say("Open the calendar")
+        assert wait_for(lambda: log.statuses() == ["cancelled", "completed"])
+        assert [call[1] for call in backend.calls] == ["Open the mail", "Open the calendar"]
+        assert len(log.of("input_audio.speech_stopped")) == 2
+        assert backend.cancels == 1
+
+
+def test_speaker_stop_error_does_not_swallow_a_stop_word(monkeypatch: pytest.MonkeyPatch) -> None:
+    def failed() -> None:
+        raise OSError("output device detached")
+
+    with speaking("A long reply about the weather.") as (_, log, backend, voice, listener):
+        monkeypatch.setattr(voice.speaker_made, "stop", failed)
+        listener.say("Delete the mail", partials=["stop"])
+        assert wait_for(lambda: bool(log.of("notice")))
+        assert wait_for(lambda: log.state()["stopping"])
+        assert not log.of("response.audio.stopped")
+        voice.speaker_made.finish.set()
+        assert wait_for(lambda: not log.state()["stopping"])
+        assert log.of("response.audio.stopped")[0]["reason"] == "interrupted"
+        assert len(backend.calls) == 1
+
+
+def test_silent_microphone_emits_deduplicated_event_and_notice_and_clears_on_audio() -> None:
+    voice = FakeVoice()
+    with live(voice=voice, reply_voice=False) as (session, log, _):
+        assert ready(log)
+        assert voice.listener_made is not None
+        voice.listener_made.on_event("mic.silent", True)
+        voice.listener_made.on_event("mic.silent", True)
+        assert wait_for(lambda: log.of("mic.silent") == [{"silent": True}])
+        assert session.silent_mic is True
+        notices = [data for data in log.of("notice") if data["code"] == "microphone_silent"]
+        assert len(notices) == 1
+        assert "silence" in notices[0]["message"].lower()
+
+        voice.listener_made.on_event("mic.silent", False)
+        voice.listener_made.on_event("mic.silent", False)
+        assert wait_for(lambda: log.of("mic.silent") == [{"silent": True}, {"silent": False}])
+        assert session.silent_mic is False
+
+
+def test_silent_microphone_is_cleared_and_suppressed_while_muted() -> None:
+    voice = FakeVoice()
+    with live(voice=voice, reply_voice=False) as (session, log, _):
+        assert ready(log)
+        assert voice.listener_made is not None
+        voice.listener_made.on_event("mic.silent", True)
+        assert wait_for(lambda: session.silent_mic is True)
+
+        session.set_mic_muted(True)
+        assert wait_for(lambda: log.of("mic.silent") == [{"silent": True}, {"silent": False}])
+        assert session.silent_mic is False
+
+        voice.listener_made.on_event("mic.silent", True)
+        time.sleep(0.05)
+        assert session.silent_mic is False
+        assert log.of("mic.silent") == [{"silent": True}, {"silent": False}]
+
+
+def test_takeover_publishes_state_and_clears_when_cancelled_mid_pause() -> None:
+    class TakeoverBackend(FakeBackend):
+        def __init__(self) -> None:
+            super().__init__(route="act")
+            self.emit_fn: Callable[[str, dict[str, Any]], None] | None = None
+
+        def run(
+            self,
+            text: str,
+            route: str,
+            turns: tuple[dict[str, str], ...],
+            emit: Callable[[str, dict[str, Any]], None],
+            confirm: Callable[[str, list[str]], str] | None,
+            cancelled: threading.Event,
+        ) -> dict[str, Any]:
+            self.emit_fn = emit
+            return super().run(text, route, turns, emit, confirm, cancelled)
+
+    backend = TakeoverBackend()
+    backend.block.clear()
+    with live(backend) as (session, log, _):
+        session.submit_text("Click Save")
+        assert backend.run_started.wait(1)
+        assert backend.emit_fn is not None
+
+        backend.emit_fn("takeover", {"active": True})
+        backend.emit_fn("takeover", {"active": True})  # deduplicated
+        assert wait_for(lambda: log.state()["paused"] is True)
+        assert log.of("takeover") == [{"active": True}]
+
+        backend.emit_fn("takeover", {"active": False})
+        assert wait_for(lambda: log.state()["paused"] is False)
+        assert log.of("takeover") == [{"active": True}, {"active": False}]
+
+        # Re-enter takeover, then cancel before takeover(False) arrives.
+        backend.emit_fn("takeover", {"active": True})
+        assert wait_for(lambda: log.state()["paused"] is True)
+        session.cancel()
+        assert wait_for(lambda: log.statuses() == ["cancelled"])
+        assert log.state()["paused"] is False
+        assert log.of("takeover") == [
+            {"active": True},
+            {"active": False},
+            {"active": True},
+            {"active": False},
+        ]
         backend.block.set()

@@ -1,4 +1,4 @@
-"""The words of the instant commands in seven languages.
+"""The words of the instant commands in nine languages.
 
 Every value is a regular expression for text without accents in lower case, because commands.fold
 prepares the request like that. commands.py puts the words into its sentence patterns.
@@ -53,6 +53,10 @@ ENGLISH = {
     "select_all": r"select (?:all|everything|all (?:the )?text|the (?:whole|entire) text)",
     "new_tab": r"(?:open )?(?:a |another )?new tab|open another tab",
     "close_tab": r"close (?:the |this )?(?:current )?tab",
+    "next_tab": r"(?:(?:go|move|switch|change|jump) to )?(?:the )?next tab",
+    "previous_tab": (
+        r"(?:(?:go|move|switch|change|jump) (?:back )?to )?(?:the )?(?:previous|prior) tab"
+    ),
     "reload": r"(?:refresh|reload)(?: (?:the |this )?(?:page|site|website|tab))?",
     "back": (
         r"(?:go |navigate |move )?back(?: (?:one|a) (?:page|screen|step))?"
@@ -118,8 +122,13 @@ ENGLISH = {
     "find": "find",
     "web": "(?:on |in )?(?:the (?:web|internet)|online)",
     "search_web": "search (?:the web|the internet|online|the net) for|web search for|look up",
-    # "Google aç" and "Google starten" open the app.
-    "google": "google(?: for)?(?! (?:ac|kapat|offnen|starten|schliessen)[ .!]*$)",
+    # "Google aç", "Google Chrome'u aç" and "Google Kalender öffnen" open the app.
+    "google": (
+        "google(?: for)?(?! (?:(?:assistant|calendar|chat|chrome|docs|drive|dokumanlar|earth"
+        "|fotograflar|fotos|gemini|haritalar|kalender|keep|maps|meet|notizen|photos|play|sheets"
+        "|slides|takvim|tasks|translate|ubersetzer)(?:'\\w{1,3})? )?"
+        "(?:ac|kapat|gec|offnen|starten|schliessen)[ .!]*$)"
+    ),
     "here": "(?:on|in) (?:this|the) (?:page|site|website|app|window|document|list)",
     "search_at": "on|in|with|using",
     # Apps, pages and windows.
@@ -249,6 +258,13 @@ GERMAN = {
     "close_tab": (
         r"(?:den |diesen )?tab schliessen|(?:den )?tab schließen|schlie(?:ss|ß)(?:e"
         r"|en sie) (?:den|diesen) tab"
+    ),
+    "next_tab": (
+        r"(?:(?:geh|gehe|gehen sie|wechsle|wechseln sie) )?(?:zum )?nachste[nr]? tab(?: wechseln)?"
+    ),
+    "previous_tab": (
+        r"(?:(?:geh|gehe|gehen sie|wechsle|wechseln sie) )?"
+        r"(?:zum )?vorherige[nr]? tab(?: wechseln)?"
     ),
     "reload": (
         r"(?:die )?seite (?:neu laden|aktualisieren)|lad(?:e|en sie) die seite neu"
@@ -411,6 +427,14 @@ SPANISH = {
     "select_all": r"selecciona(?:r|lo)? todo(?: el texto)?",
     "new_tab": r"(?:abr(?:e|ir) )?(?:una )?nueva pestana|abr(?:e|ir) una pestana nueva",
     "close_tab": r"(?:cierra|cerrar) (?:la|esta) pestana",
+    "next_tab": (
+        r"(?:(?:ve|ir|cambia|cambiar|pasa|pasar) a )?"
+        r"(?:la )?(?:siguiente pestana|pestana siguiente)"
+    ),
+    "previous_tab": (
+        r"(?:(?:ve|ir|cambia|cambiar|vuelve|volver) a )?"
+        r"(?:la )?(?:pestana anterior|anterior pestana)"
+    ),
     "reload": r"(?:recarga|recargar|actualiza|actualizar|refresca) (?:la|esta) pagina",
     "back": (
         r"atras|(?:ve|ir|vuelve|volver|regresa|regresar)(?: hacia)? atras|vuelve|volver|regresa"
@@ -564,6 +588,10 @@ FRENCH = {
     "select_all": r"(?:selectionn(?:e|er|ez) tout|tout selectionner)(?: le texte)?",
     "new_tab": r"(?:ouvr(?:e|ir|ez) )?(?:un )?nouvel onglet",
     "close_tab": r"ferm(?:e|er|ez) (?:l'|cet )onglet",
+    "next_tab": r"(?:(?:va|aller|allez|passe|passer|passez) a )?(?:l')?onglet suivant",
+    "previous_tab": (
+        r"(?:(?:va|aller|allez|passe|passer|passez|reviens|revenir) a )?(?:l')?onglet precedent"
+    ),
     "reload": r"(?:actualis|recharg|rafraichi)(?:e|er|ez|s|r|ssez) la page",
     "back": (
         r"retour(?: en arriere)?|(?:reviens|revenir|revenez|retourne|retourner|retournez|va)"
@@ -728,6 +756,8 @@ ITALIAN = {
     "select_all": r"seleziona(?:re)? tutto(?: il testo)?",
     "new_tab": r"(?:apr(?:i|ire) )?(?:una )?nuova scheda",
     "close_tab": r"chiud(?:i|ere) (?:la|questa) scheda",
+    "next_tab": r"(?:(?:vai|andare|passa|passare) alla )?(?:scheda successiva|prossima scheda)",
+    "previous_tab": r"(?:(?:vai|andare|passa|passare|torna|tornare) alla )?scheda precedente",
     "reload": r"(?:ricarica|ricaricare|aggiorna|aggiornare) la pagina",
     "back": (
         r"indietro|(?:torna|tornare|vai|andare) indietro|(?:torna|tornare) alla pagina precedente"
@@ -888,6 +918,12 @@ PORTUGUESE = {
     "select_all": r"selecion(?:e|ar|a) tudo|selecion(?:e|ar|a) todo o texto",
     "new_tab": r"(?:abr(?:a|ir|e) )?(?:uma )?nova (?:aba|guia)",
     "close_tab": r"fech(?:e|ar|a) (?:a|esta|essa) (?:aba|guia)",
+    "next_tab": (
+        r"(?:(?:va|vai|ir|mude|mudar) para )?(?:a )?(?:proxima (?:aba|guia)|(?:aba|guia) seguinte)"
+    ),
+    "previous_tab": (
+        r"(?:(?:va|vai|ir|mude|mudar|volte|voltar) para )?(?:a )?(?:aba|guia) anterior"
+    ),
     "reload": r"(?:recarregu|atualiz)(?:e|ar|a) a pagina|recarrega(?:r)? a pagina",
     "back": (
         r"volt(?:e|ar|a)(?: (?:para tras|uma pagina))?|(?:volt(?:e|ar|a)|va"
@@ -1059,6 +1095,8 @@ TURKISH = {
     "select_all": r"(?:tumunu|hepsini|her seyi|butun metni|tum metni|metnin tamamini) sec@do",
     "new_tab": r"yeni (?:bir )?sekme(?:yi)? ac@do|yeni sekme",
     "close_tab": r"(?:bu |acik )?sekmeyi kapat@do",
+    "next_tab": r"(?:bir )?sonraki sekme(?:ye (?:gec|gi[td])@do)?",
+    "previous_tab": r"(?:bir )?onceki sekme(?:ye (?:gec|gi[td]|don)@do)?",
     "reload": r"sayfayi yenile@do",
     "back": (
         r"geri(?: (?:gi[td]|don|gel)@do)?|(?:bir )?(?:onceki|bir onceki) (?:sayfaya|ekrana)"
@@ -1086,6 +1124,8 @@ TURKISH = {
     "kapat": r"kapat@do",
     "toggles": (
         r".*(?:\bmod(?:u|unu)?|\btema(?:yi|si|sini)?|bluetooth\S*|wi-?fi\S*|kablosuz(?: ag)?\S*"
+        # The sound, the microphone and the internet. "Ses'i aç" names something called Ses.
+        r"|\bsesi(?:ni)?|\bmikrofon(?:u|unu)|\binternet(?:i|ini)"
         r"|bildirimler\S*|konum\S*|ucak modu\S*|gece isigi\S*|duzen(?:i|ini)?)"
     ),
     "flip": r"tersine cevir@do",
@@ -1167,6 +1207,196 @@ TURKISH_STEMS = (
     "|temizle|degistir"
 )
 
+# Japanese puts the verb last and marks roles with explicit particles (を, に, へ, で, と, は).
+JAPANESE = {
+    "the": "(?!)",
+    "please": r"すみません(?:が)?|まず(?:は)?|最初に|今すぐ|ねえ|あの|localdive",
+    "thanks": r"お願いします|ありがとう(?:ございます)?",
+    "then": r"それから|次に|そのあと(?:に)?|その後(?:に)?|続いて|そして|最後に|あとで",
+    "and": "と|&",
+    "at": "(?!)",
+    "req": r"(?:ください|下さい|くれますか|もらえますか|くれる|ほしい|ね)?",
+    "suru": r"(?:し(?:て@req|ます|ろ|せよ)?|する|をお願い(?:します)?)?",
+    "never": (
+        r"(?:し|開か|開け|押さ|打た|書か|閉じ|消さ|戻ら|進ま)ないで|しないでください"
+        r"|(?:し|開き|押し)ません|するな|やめて"
+    ),
+    "pronoun": (
+        r"これ|それ|あれ|ここ|そこ|あそこ|こちら|そちら|あちら|私|わたし|僕|ぼく|あなた"
+        r"|彼|彼女|みんな|何か|なんでも|全部|すべて|全て"
+    ),
+    "in_it": r"(?:そこに|ここに|その中に|中へ|中に)",
+    "by_it": r"(?:(?:その|この|あの)?(?:隣|横|上|下|中|後ろ|前)の)",
+    "over_there": r"(?:そこ|ここ|あそこ)に?",
+    "unsure": (
+        r"もし|けれど|けど|でも|しかし|または|あるいは|以外|代わり|すべて|全て|全部|どの|どれ"
+        r"|どちら|何|なに|誰|だれ|どう|なぜ|いつ|昨日|さっき|最近の|最新の|私の|自分の|別の"
+        r"|他の|全部の"
+    ),
+    "no_name": (
+        r"ボタン|リンク|タブ|メニュー|チェックボックス|スイッチ|入力欄|テキストボックス"
+        r"|ボックス|アイコン|ファイル|フォルダ|ウィンドウ|アプリ|項目|ページ|画面|リスト"
+        r"|スライダー|ダイアログ|ポップアップ|キー"
+    ),
+    "no_text": (
+        r"(?:これ|それ|あれ|何か|全部|すべて|全て|自分の.+|私の.+|パスワード|ユーザー名"
+        r"|ユーザ名|名前|住所|日付|時間|コード|答え|結果|メッセージ|メール|件名|タイトル)"
+    ),
+    "no_note": r".*(?:メール|手紙|詩|小説|記事|コード|プログラム|レポート|文章)",
+    "copy": r"(?:(?:これ|それ|テキスト|選択範囲)を)?コピー@suru",
+    "paste": (
+        r"(?:(?:これ|それ|ここに|テキスト)を?)?"
+        r"(?:ペースト@suru|貼り付(?:けて@req|ける|けます|け))"
+    ),
+    "cut": r"(?:(?:これ|それ|選択範囲)を)?(?:カット@suru|切り取(?:って@req|る|ります|れ))",
+    "undo": (
+        r"(?:(?:これ|さっきの操作|直前の操作)を)?(?:元に戻(?:して@req|す|します|せ)"
+        r"|アンドゥ@suru|取り消(?:して@req|す|します|せ))"
+    ),
+    "redo": r"やり直(?:して@req|す|します|せ)|リドゥ@suru",
+    "save": r"(?:(?:これ|ファイル|ドキュメント|変更|ページ)を)?保存@suru",
+    "select_all": r"(?:すべて|全て|全部|全テキスト)を?選択@suru|全選択@suru",
+    "new_tab": r"新しいタブを?@open|新規タブ(?:を?@open)?",
+    "close_tab": r"(?:この|現在の)?タブを@close",
+    "next_tab": r"次のタブ(?:[にへ](?:移動@suru|切り替えて@req))?",
+    "previous_tab": r"前のタブ(?:[にへ](?:移動@suru|切り替えて@req))?",
+    "reload": r"(?:(?:この)?ページを)?(?:再読み込み|リロード|更新)@suru",
+    "go_back": r"戻(?:って@req|る|ります|れ)",
+    "back": r"(?:前の(?:ページ|画面)に)?@go_back",
+    "go_forward": r"進(?:んで@req|む|みます|め)",
+    "forward": r"(?:次の(?:ページ|画面)に)?@go_forward",
+    "click": r"(?:左)?(?:クリック|タップ)@suru",
+    "double": r"ダブル(?:クリック|タップ)@suru",
+    "right": r"右(?:クリック|タップ)@suru",
+    "pick": r"選択@suru|選(?:んで@req|ぶ|びます|べ)",
+    "press": r"押(?:して@req|す|します|せ)",
+    "key": r"キー",
+    "turn_on": r"(?:オン|有効)にし(?:て@req|ます)|(?:オン|有効)にする",
+    "turn_off": r"(?:オフ|無効)にし(?:て@req|ます)|(?:オフ|無効)にする",
+    "type": r"入力@suru|打(?:って@req|つ|ちます|て)",
+    "note": r"書(?:いて@req|く|きます|け)",
+    "enter": r"入力@suru",
+    "put": r"入れ(?:て@req|る|ます|ろ)",
+    "field": (
+        r"(?:入力欄|検索欄|テキストボックス|検索ボックス|メッセージ欄|金額欄|名前欄|欄|ボックス"
+        r"|フィールド|バー|エディタ|フォーム|チャット|ターミナル|メモ帳)"
+    ),
+    "control": (
+        r"(?:ボタン|リンク|タブ|メニュー|チェックボックス|スイッチ|入力欄|検索欄|テキストボックス"
+        r"|ボックス|フィールド|アイコン|リスト|スライダー|欄)"
+    ),
+    "word": r"(?:文字|単語|テキスト)",
+    "search": r"検索@suru|探(?:して@req|す|します|せ)",
+    "web": r"(?:ネット|ウェブ|web|インターネット)",
+    "here": r"(?:この|現在の)?(?:ページ|サイト|画面|ウィンドウ|リスト|ドキュメント)(?:内)?",
+    "open": r"開(?:いて@req|く|きます|け(?:て@req|る|ます|ろ)?)|起動@suru",
+    "goto": r"移動@suru|行(?:って@req|く|きます|け)",
+    "switch": r"切り替(?:えて@req|える|えます|えろ)",
+    "close": r"閉(?:じて@req|じる|じます|じろ)|終了@suru",
+    "minimize": r"最小化@suru",
+    "window": r"(?:この|現在の|アクティブな)?ウィンドウ",
+    "popup": r"(?:メニュー|ポップアップ|ダイアログ)",
+    "scroll": r"スクロール@suru",
+    "scroll_move": (
+        r"スクロール@suru|移動@suru|行(?:って@req|く|きます|け)|戻(?:って@req|る|ります|れ)"
+    ),
+    "scroll_area": r"(?:この)?(?:ページ|画面|リスト|ウィンドウ)",
+    "bottom": r"一番下|最下部|最後|末尾",
+    "top": r"一番上|最上部|先頭|最初",
+    "some": r"少し|ちょっと|もう少し",
+    "many": r"大きく|たくさん|ぐっと|ずっと",
+    "wait": r"待(?:って@req|つ|ちます|て)|待機@suru",
+    "moment": r"(?:少し|ちょっと|しばらく)?@wait|ページの読み込みを@wait",
+    "show": r"見せ(?:て@req|る|ます|ろ)",
+    "tell": r"教え(?:て@req|る|ます|ろ)",
+    "point_verb": r"指し示(?:して@req|す|します|せ)|指(?:して@req|す|します|せ)|ハイライト@suru",
+    "not": "(?!)",
+}
+
+# Te-form verb endings that can end a clause in a multi-step Japanese request.
+JAPANESE_TE = (
+    "して|開いて|開けて|押して|打って|書いて|閉じて|戻って|進んで|行って|選んで|切り替えて"
+    "|待って|探して|見せて|教えて|指して|消して|入れて|貼り付けて|切り取って"
+)
+
+# Simplified Chinese puts the verb first like English, but writes no spaces between words.
+CHINESE = {
+    "the": "(?!)",
+    "please": r"请|麻烦你?|帮我|先|首先|现在|localdive",
+    "thanks": r"谢谢|多谢",
+    # A bare 后 does not split: "打开设置后点击隐私" stays with the model.
+    "then": r"然后|接着|之后|随后|再(?!次)|最后",
+    "and": "和|跟|与|加|&",
+    "at": "(?!)",
+    # Only at the start: 类别 and 请勿打扰 are names.
+    "never": (
+        r"^[\s，,]*(?:(?:请|麻烦你?|先|首先|现在)[\s，,]*)*(?:别|不要|不用|不必|勿)"
+        r"|按住|按着|长按"
+    ),
+    "pronoun": (
+        r"它们?|这个|那个|这些|那些|这里|那里|这儿|那儿|某个|东西|我|你|他|她|大家|一切|全部"
+    ),
+    "in_it": r"在?(?:那里|这里|里面|其中)",
+    "by_it": r"(?:它|这个|那个)?(?:旁边|下面|上面|左边|右边|里面|后面|前面)的",
+    "over_there": r"这里|那里",
+    "unsure": (
+        r"如果|要是|假如|除非|只要|一旦|的话|万一|直到|等到|还是|或者|或是|哪个|哪些|哪里"
+        r"|什么|怎么|为什么|所有|每个|任何|其他|别的|另一个|昨天|最近|最新|我的|自己的|但是"
+        r"|可是|否则|除了"
+    ),
+    "no_name": (
+        r"按钮|链接|标签页?|菜单|复选框|开关|输入框|文本框|图标|文件夹?|窗口|应用|页面|列表"
+        r"|选项|对话框"
+    ),
+    "no_text": (
+        r"它|这个|那个|什么|我的.+|你的.+|密码|用户名|名字|地址|日期|时间|验证码|代码|答案"
+        r"|结果|消息|邮件|标题"
+    ),
+    "copy": r"复制",
+    "paste": r"粘贴",
+    "cut": r"剪切",
+    "undo": r"撤销|撤消|撤回",
+    "redo": r"重做",
+    "save": r"保存(?:文件|一下)?",
+    "select_all": r"全选|选择全部|全部选中",
+    "new_tab": r"(?:打开|新建)?新标签页",
+    "close_tab": r"关闭(?:当前|这个)?标签页",
+    "next_tab": r"(?:切换到|转到)?下一个(?:标签页|选项卡)",
+    "previous_tab": r"(?:切换到|转到|返回)?上一个(?:标签页|选项卡)",
+    "reload": r"刷新(?:页面|一下)?|重新加载(?:页面)?",
+    "back": r"返回(?:上一页)?|后退",
+    "go_back": r"返回|后退",
+    "forward": r"前进",
+    "click": r"(?:左键)?(?:单击|点击|点一下|轻点)",
+    "double": r"双击",
+    "right": r"右键(?:单击|点击)?|右击",
+    "pick": r"选择|选中",
+    # "按下箭头" is the down arrow and "按下一步" the Next button, not "press down" and a name.
+    "press": r"按(?:下(?![箭方一]))?|敲",
+    "key": r"按?键",
+    "turn_on": r"开启|启用|激活",
+    "turn_off": r"禁用|停用",
+    "type": r"输入|键入",
+    "note": r"写下?",
+    "field": r"输入框|搜索框|文本框|搜索栏|地址栏|消息框|聊天框|编辑器|终端|记事本|框|栏",
+    "open": r"打开|启动|运行|点开",
+    "goto": r"转到|跳转到|前往|访问|进入",
+    "switch": r"切换到|切换至|切到",
+    "close": r"关闭|关掉|关上|退出",
+    "popup": r"菜单|弹窗|对话框",
+    "window": r"(?:这个|当前)?窗口",
+    "scroll": r"滚动|滚",
+    "scroll_move": r"滚动|滚|跳",
+    "scroll_area": r"(?:这个)?(?:页面|列表|窗口)",
+    "bottom": r"底部|最底部|最底下|最下面|末尾",
+    "top": r"顶部|最上面|开头",
+    "some": r"稍微|一点儿?|一些|一下",
+    "many": r"很多|大幅|一大段",
+    "wait": r"等待?|稍等",
+    "moment": r"稍等|等一下|等一会儿?",
+    "not": "(?!)",
+}
+
 LANGUAGES = {
     "en": ENGLISH,
     "tr": TURKISH,
@@ -1175,21 +1405,23 @@ LANGUAGES = {
     "fr": FRENCH,
     "it": ITALIAN,
     "pt": PORTUGUESE,
+    "ja": JAPANESE,
+    "zh": CHINESE,
 }
 
 NUMBERS = {
     word: value
     for value, words in {
-        1: "one a an bir ein eine einen uno una un une um uma",
-        2: "two iki zwei dos deux due dois duas",
-        3: "three uc drei tres trois tre",
-        4: "four dort vier cuatro quatre quattro quatro",
-        5: "five bes funf cinco cinq cinque",
-        6: "six alti sechs seis sei",
-        7: "seven yedi sieben siete sept sette sete",
-        8: "eight sekiz acht ocho huit otto oito",
-        9: "nine dokuz neun nueve neuf nove",
-        10: "ten on zehn diez dix dieci dez",
+        1: "one a an bir ein eine einen uno una un une um uma 一",
+        2: "two iki zwei dos deux due dois duas 二 两",
+        3: "three uc drei tres trois tre 三",
+        4: "four dort vier cuatro quatre quattro quatro 四",
+        5: "five bes funf cinco cinq cinque 五",
+        6: "six alti sechs seis sei 六",
+        7: "seven yedi sieben siete sept sette sete 七",
+        8: "eight sekiz acht ocho huit otto oito 八",
+        9: "nine dokuz neun nueve neuf nove 九",
+        10: "ten on zehn diez dix dieci dez 十",
         15: "fifteen fifteen funfzehn quince quinze quindici",
         20: "twenty yirmi zwanzig veinte vingt venti vinte",
         30: "thirty otuz dreissig dreißig treinta trente trenta trinta",
@@ -1197,31 +1429,36 @@ NUMBERS = {
     for word in words.split()
 }
 
-# Names of keys in the seven languages. The values are the names that the input layer knows.
+# Names of keys in the nine languages. The values are the names that the input layer knows.
 KEYS = {
     word: key
     for key, words in {
-        "ctrl": "ctrl control strg steuerung kontrol",
-        "shift": "shift umschalt umschalttaste mayus maiusc",
-        "alt": "alt option opt",
-        "cmd": "cmd command kommando comando commande",
-        "win": "win windows super meta",
+        "ctrl": "ctrl control strg steuerung kontrol コントロール",
+        "shift": "shift umschalt umschalttaste mayus maiusc シフト",
+        "alt": "alt option opt オルト",
+        "cmd": "cmd command kommando comando commande コマンド",
+        "win": "win windows super meta ウィンドウズ",
         "mod": "mod",
-        "enter": "enter return eingabe eingabetaste entertaste intro entree invio giris",
-        "esc": "esc escape echap kacis",
-        "tab": "tab tabulator tabulatortaste tabulador tabulation",
-        "space": "space spacebar leertaste leerzeichen espacio espace spazio espaco bosluk",
-        "backspace": "backspace rucktaste retroceso",
-        "delete": "delete del entf entfernen suprimir supr suppr canc",
+        "enter": (
+            "enter return eingabe eingabetaste entertaste intro entree invio giris"
+            " エンター リターン 改行 回车"
+        ),
+        "esc": "esc escape echap kacis エスケープ",
+        "tab": "tab tabulator tabulatortaste tabulador tabulation タブ",
+        "space": (
+            "space spacebar leertaste leerzeichen espacio espace spazio espaco bosluk スペース 空格"
+        ),
+        "backspace": "backspace rucktaste retroceso バックスペース 退格",
+        "delete": "delete del entf entfernen suprimir supr suppr canc デリート",
         "insert": "insert ins einfg",
-        "home": "home pos1",
-        "end": "end ende fin fine",
-        "page_up": "pageup pgup",
-        "page_down": "pagedown pgdn",
-        "up": "up arrowup uparrow",
-        "down": "down arrowdown downarrow",
-        "left": "left arrowleft leftarrow",
-        "right": "right arrowright rightarrow",
+        "home": "home pos1 ホーム",
+        "end": "end ende fin fine エンド",
+        "page_up": "pageup pgup ページアップ",
+        "page_down": "pagedown pgdn ページダウン",
+        "up": "up arrowup uparrow 上 上矢印",
+        "down": "down arrowdown downarrow 下 下矢印",
+        "left": "left arrowleft leftarrow 左 左矢印",
+        "right": "right arrowright rightarrow 右 右矢印",
         "caps_lock": "capslock",
         "print_screen": "printscreen prtsc",
         "+": "plus arti",
@@ -1235,21 +1472,25 @@ KEYS = {
 
 # Key names of more than one word, replaced before the keys are read.
 LONG_KEYS = {
-    r"page up|bild nach oben|page haut": "pageup",
-    r"page down|bild nach unten|page bas": "pagedown",
+    r"page up|bild nach oben|page haut|ページ ?アップ": "pageup",
+    r"page down|bild nach unten|page bas|ページ ?ダウン": "pagedown",
     r"caps lock": "capslock",
     r"print screen": "printscreen",
-    r"space ?bar|barra espaciadora|barre d'espace|barra spaziatrice|barra de espaco": "space",
-    r"retour arriere": "backspace",
+    r"space ?bar|barra espaciadora|barre d'espace|barra spaziatrice|barra de espaco"
+    r"|スペース ?(?:バー|キー)": "space",
+    r"retour arriere|バック ?スペース": "backspace",
     r"(?:arrow up|up arrow|pfeil (?:nach )?oben|pfeiltaste (?:nach )?oben|flecha (?:hacia )?arriba"
-    r"|fleche (?:du |vers le )?haut|freccia (?:in )?su|seta para cima|yukari ok)": "up",
+    r"|fleche (?:du |vers le )?haut|freccia (?:in )?su|seta para cima|yukari ok"
+    r"|上(?:矢印|カーソル)(?:キー)?|向?上箭头|上方向)": "up",
     r"(?:arrow down|down arrow|pfeil (?:nach )?unten|pfeiltaste (?:nach )?unten"
     r"|flecha (?:hacia )?abajo|fleche (?:du |vers le )?bas|freccia (?:in )?giu|seta para baixo"
-    r"|asagi ok)": "down",
+    r"|asagi ok|下(?:矢印|カーソル)(?:キー)?|向?下箭头|下方向)": "down",
     r"(?:arrow left|left arrow|pfeil (?:nach )?links|flecha izquierda|fleche gauche"
-    r"|freccia (?:a )?sinistra|seta para a esquerda|sol ok)": "left",
+    r"|freccia (?:a )?sinistra|seta para a esquerda|sol ok|左(?:矢印|カーソル)(?:キー)?"
+    r"|向?左箭头|左方向)": "left",
     r"(?:arrow right|right arrow|pfeil (?:nach )?rechts|flecha derecha|fleche droite"
-    r"|freccia (?:a )?destra|seta para a direita|sag ok)": "right",
+    r"|freccia (?:a )?destra|seta para a direita|sag ok|右(?:矢印|カーソル)(?:キー)?"
+    r"|向?右箭头|右方向)": "right",
 }
 
 MODIFIERS = {"ctrl", "shift", "alt", "cmd", "win", "mod"}

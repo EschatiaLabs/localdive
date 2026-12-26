@@ -44,7 +44,7 @@ localdive can listen while it answers and acts. A session accepts speech and typ
 5. An answer streams text as the language model produces it. TTS receives complete sentences while the remaining text continues to stream.
 6. Every response ends with `response.text.done` and `response.done`.
 
-The screen sampler starts paused and captures at most once per second during speech or a task. It stores one frame and a changed flag, so the decider and Deixis can use recent screen context without waiting for a new capture. Sampling pauses again after 30 seconds without activity. Quiet idle listening runs VAD only.
+There is no background screen sampler. A frame is captured each time localdive looks at the screen for a request, and the decider and Deixis use that frame. Quiet idle listening runs VAD only.
 
 ## Long-lived sessions
 
@@ -54,7 +54,7 @@ Run `localdive stop` to end the current instance. Instance commands use an authe
 
 ## Interruptions and corrections
 
-Speech can interrupt TTS while the microphone stays open. `barge_in = "auto"` applies a higher audio threshold during playback. `barge_in = "always"` interrupts on any VAD speech start. `barge_in = "off"` ignores speech during playback.
+Speech can interrupt TTS while the microphone stays open. `barge_in = "auto"` checks recognized speech for echo. During native macOS playback it also ignores very quiet speech onsets. `barge_in = "always"` interrupts on any VAD speech start. `barge_in = "off"` ignores speech during playback.
 
 The following complete utterances cancel the active task:
 
@@ -66,11 +66,13 @@ Any other utterance during a task cancels that task and starts a correction with
 Previous request: <old request>; correction: <new request>
 ```
 
+A partial stop or the cancel shortcut discards the rest of that utterance, including a revised final transcript. Speak again to start a new request. While a cancelled worker or interrupted playback is still returning, `session.state.stopping` is true.
+
 The actuator checks cancellation between actions. A blocking operating-system call can delay cancellation until that call returns.
 
 ## Echo handling
 
-localdive does not include acoustic echo cancellation. During TTS playback it raises the VAD gate in automatic mode and compares the final transcript with the sentence being spoken. A transcript with token overlap of 0.6 or more is treated as speaker echo and dropped.
+localdive uses [software echo cancellation or optional macOS voice processing](voice.md#interruption-and-echo-handling). In automatic mode, localdive compares partial and final transcripts with the reply and removes a matching prefix. With native macOS playback, a detected speech block must also reach −50 dBFS RMS to start a hands-free interruption. The listener keeps the preceding half-second of audio so the first word is preserved. Push-to-talk bypasses this level check.
 
 Use headphones for reliable hands-free interruption. Speakers, room acoustics and microphone placement can still cause false interruptions or missed speech.
 
@@ -80,7 +82,9 @@ Use headphones for reliable hands-free interruption. Speakers, room acoustics an
 
 | Event | Data |
 |---|---|
-| `session.state` | `listening`, `speaking`, `acting`, `mic_muted`, `reply_voice` booleans |
+| `session.state` | `listening`, `speaking`, `stopping`, `thinking`, `acting`, `paused`, `mic_muted`, `reply_voice` booleans, and `voice`, a state name (`off`, `loading`, `ready` or `unavailable`) |
+| `shortcuts` | One field per action with a working shortcut (`push_to_talk`, `text_box`, `stop`), set to its key combination |
+| `model` | `role`, `model`, `phase`, and optionally `seconds`, `done` and `total` |
 | `input_audio.level` | `rms`, from 0 to 1 |
 | `input_audio.speech_started` | `item_id` |
 | `input_audio.speech_stopped` | `item_id` |
@@ -96,13 +100,19 @@ Use headphones for reliable hands-free interruption. Speakers, room acoustics an
 | `computer.command.results` | `response_id`, `results` |
 | `pointer.show` | `x`, `y`, `label` in global screen pixels |
 | `pointer.hide` | Empty data object |
+| `drawings.clear` | Empty data object |
 | `confirm.request` | `response_id`, `prompt`, `options` |
+| `confirm.closed` | `response_id`, `choice` (empty when nobody answered) |
+| `takeover` | `active` boolean (true while human mouse takeover pauses an acting task) |
 | `response.done` | `response_id`, `status` (`completed`, `cancelled`, `failed` or `asked`) |
+| `notice` | `code`, `message`, `values` (an object; model errors add `kind`) |
 | `error` | `message` |
 
 Each item in `computer.commands.commands` has `id`, `kind` and `label`. Optional fields are `x`, `y`, `text` and `confidence`. Command kinds are `click`, `double_click`, `right_click`, `type`, `key`, `scroll`, `wait`, `eyes`, `done` and `ask`.
 
 Each item in `computer.command.results.results` has `id` and `ok`. Failed commands can add `error`.
+
+`model` reports model downloads, loading and calls. `phase` is `loading`, then `ready` with the load time in `seconds`. Language and vision models set `role` to `brain`, `eyes` or `decider` and also send `call` with the call time in `seconds`. A language model that fails to load sends a `notice` instead of a `model` event. Voice models set `role` to `listen` or `reply`. A download sends `download` with `done` and `total` bytes (`total` is null when the size is unknown), then `unpacking`. A voice model whose download or loading fails sends `failed`.
 
 ## Headless event stream
 

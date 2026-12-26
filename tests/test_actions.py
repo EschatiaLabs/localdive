@@ -286,6 +286,15 @@ def test_open_target_per_os(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     ]
 
 
+def test_open_target_macos_unknown_app_raises() -> None:
+    def fake_launcher(command: list[str]) -> int | None:
+        # `open -a` exits 1 when macOS cannot find the app.
+        return 1 if command[-1] == "Unknown App" else None
+
+    with pytest.raises(FileNotFoundError):
+        open_target("Unknown App", platform="darwin", launcher=fake_launcher)
+
+
 def test_open_target_windows(monkeypatch: pytest.MonkeyPatch) -> None:
     opened: list[str] = []
     monkeypatch.setattr(os, "startfile", opened.append, raising=False)
@@ -293,3 +302,27 @@ def test_open_target_windows(monkeypatch: pytest.MonkeyPatch) -> None:
     open_target("example", platform="win32")
 
     assert opened == ["example"]
+
+
+def test_a_refused_press_sends_nothing_and_lets_go_of_what_was_held() -> None:
+    from contextlib import contextmanager
+
+    backend = RecordingBackend()
+    allow = iter([True, False])
+
+    @contextmanager
+    def allowed() -> Any:
+        if not next(allow, False):
+            raise RuntimeError("refused")
+        yield
+
+    actuator = make_actuator(backend, allowed=allowed)
+    with pytest.raises(RuntimeError):
+        actuator.press_keys(["ctrl", "enter"])
+
+    assert backend.events == [("key_down", "ctrl"), ("key_up", "ctrl")]
+    with pytest.raises(RuntimeError):
+        actuator.type_text("a")
+    with pytest.raises(RuntimeError):
+        actuator.scroll("down", amount=1)
+    assert backend.events == [("key_down", "ctrl"), ("key_up", "ctrl")]

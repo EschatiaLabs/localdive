@@ -416,3 +416,360 @@ def test_resolve_device_does_not_guess_between_different_devices(pa: FakePortAud
     assert audio.resolve_device(7, kind="input") == 7
     assert audio.resolve_device(None, kind="input") is None
     assert audio.resolve_device("   ", kind="input") is None
+
+
+def test_resolve_device_falls_back_from_wasapi_to_directsound_on_input_rate_error(
+    pa: FakePortAudio,
+) -> None:
+    pa.devices = [
+        {
+            "name": "USB Conference Mic",
+            "hostapi": 0,
+            "max_input_channels": 2,
+            "max_output_channels": 0,
+            "default_samplerate": 44_100.0,
+        },
+        {
+            "name": "USB Conference Mic",
+            "hostapi": 1,
+            "max_input_channels": 2,
+            "max_output_channels": 0,
+            "default_samplerate": 44_100.0,
+        },
+        {
+            "name": "USB Conference Mic",
+            "hostapi": 2,
+            "max_input_channels": 2,
+            "max_output_channels": 0,
+            "default_samplerate": 48_000.0,
+        },
+        {
+            "name": "USB Conference Mic Wave",
+            "hostapi": 3,
+            "max_input_channels": 2,
+            "max_output_channels": 0,
+            "default_samplerate": 48_000.0,
+        },
+    ]
+    pa.query_hostapis = lambda: [  # type: ignore[method-assign]
+        {"name": "MME"},
+        {"name": "Windows DirectSound"},
+        {"name": "Windows WASAPI"},
+        {"name": "Windows WDM-KS"},
+    ]
+
+    def check_input_settings(*, device: int, channels: int, samplerate: float) -> None:
+        if device in {2, 3} and samplerate == 16_000:
+            raise ValueError("Invalid sample rate [PaErrorCode -9997]")
+
+    pa.check_input_settings = check_input_settings  # type: ignore[attr-defined]
+
+    # Without samplerate, existing host-API priority (WASAPI) is preserved.
+    assert audio.resolve_device("USB Conference Mic", kind="input") == 2
+    # With 16 kHz probe, incompatible WASAPI (-9997) falls back to DirectSound.
+    assert audio.resolve_device("USB Conference Mic", "input", samplerate=16_000) == 1
+    assert audio.resolve_device("USB Conference Mic", "input", samplerate=48_000) == 2
+
+    mic = Microphone(lambda block: None, device="USB Conference Mic")
+    mic.open()
+    assert pa.inputs[0].kwargs["device"] == 1
+    assert pa.inputs[0].kwargs["samplerate"] == 16_000
+    assert pa.inputs[0].kwargs["channels"] == 1
+    mic.close()
+
+    recorded: list[object] = []
+    pa.rec = lambda frames, **kwargs: (  # type: ignore[attr-defined]
+        recorded.append(kwargs["device"]) or np.ones((frames, 1), dtype=np.float32)
+    )
+    pa.wait = lambda: None  # type: ignore[attr-defined]
+    audio.measure_latency("USB Conference Mic")
+    assert recorded == [1]
+
+
+def test_resolve_device_falls_back_to_mme_when_wasapi_and_directsound_reject_rate(
+    pa: FakePortAudio,
+) -> None:
+    full_name = "Microphone (Long Virtual Audio Device)"
+    mme_name = full_name[:31]
+    assert len(mme_name) == 31
+    pa.devices = [
+        {
+            "name": mme_name,
+            "hostapi": 0,
+            "max_input_channels": 2,
+            "max_output_channels": 0,
+            "default_samplerate": 44_100.0,
+        },
+        {
+            "name": full_name,
+            "hostapi": 1,
+            "max_input_channels": 2,
+            "max_output_channels": 0,
+            "default_samplerate": 44_100.0,
+        },
+        {
+            "name": full_name,
+            "hostapi": 2,
+            "max_input_channels": 2,
+            "max_output_channels": 0,
+            "default_samplerate": 48_000.0,
+        },
+    ]
+    pa.query_hostapis = lambda: [  # type: ignore[method-assign]
+        {"name": "MME"},
+        {"name": "Windows DirectSound"},
+        {"name": "Windows WASAPI"},
+    ]
+
+    def check_input_settings(*, device: int, channels: int, samplerate: float) -> None:
+        if device in {1, 2} and samplerate == 16_000:
+            raise ValueError("Invalid sample rate [PaErrorCode -9997]")
+
+    pa.check_input_settings = check_input_settings  # type: ignore[attr-defined]
+
+    assert audio.resolve_device(full_name, "input", samplerate=16_000) == 0
+
+
+def test_resolve_device_falls_back_from_wasapi_to_directsound_on_output_rate_error(
+    pa: FakePortAudio,
+) -> None:
+    pa.devices = [
+        {
+            "name": "Studio Speakers",
+            "hostapi": 0,
+            "max_input_channels": 0,
+            "max_output_channels": 2,
+            "default_samplerate": 44_100.0,
+        },
+        {
+            "name": "Studio Speakers",
+            "hostapi": 1,
+            "max_input_channels": 0,
+            "max_output_channels": 2,
+            "default_samplerate": 44_100.0,
+        },
+        {
+            "name": "Studio Speakers",
+            "hostapi": 2,
+            "max_input_channels": 0,
+            "max_output_channels": 2,
+            "default_samplerate": 48_000.0,
+        },
+    ]
+    pa.query_hostapis = lambda: [  # type: ignore[method-assign]
+        {"name": "MME"},
+        {"name": "Windows DirectSound"},
+        {"name": "Windows WASAPI"},
+    ]
+
+    def check_output_settings(*, device: int, channels: int, samplerate: float) -> None:
+        if device == 2 and samplerate == 24_000:
+            raise ValueError("Invalid sample rate [PaErrorCode -9997]")
+
+    pa.check_output_settings = check_output_settings  # type: ignore[attr-defined]
+
+    assert audio.resolve_device("Studio Speakers", "output", samplerate=24_000) == 1
+    assert audio.resolve_device("Studio Speakers", "output", samplerate=48_000) == 2
+
+    player = AudioPlayer(device="Studio Speakers")
+    player.begin()
+    player.enqueue(np.ones(64, dtype=np.float32), 24_000)
+    assert pa.outputs[0].kwargs["device"] == 1
+    assert pa.outputs[0].kwargs["samplerate"] == 24_000
+    player.close()
+
+
+def test_resolve_device_system_default_and_index_fallback_when_wasapi_rejects_rate(
+    pa: FakePortAudio,
+) -> None:
+    pa.devices = [
+        {
+            "name": "Desktop Mic",
+            "hostapi": 0,
+            "max_input_channels": 1,
+            "max_output_channels": 0,
+            "default_samplerate": 44_100.0,
+        },
+        {
+            "name": "Desktop Mic",
+            "hostapi": 1,
+            "max_input_channels": 1,
+            "max_output_channels": 0,
+            "default_samplerate": 44_100.0,
+        },
+        {
+            "name": "Desktop Mic",
+            "hostapi": 2,
+            "max_input_channels": 1,
+            "max_output_channels": 0,
+            "default_samplerate": 48_000.0,
+        },
+        {
+            "name": "Desktop Speakers",
+            "hostapi": 1,
+            "max_input_channels": 0,
+            "max_output_channels": 2,
+            "default_samplerate": 44_100.0,
+        },
+        {
+            "name": "Desktop Speakers",
+            "hostapi": 2,
+            "max_input_channels": 0,
+            "max_output_channels": 2,
+            "default_samplerate": 48_000.0,
+        },
+    ]
+    pa.query_hostapis = lambda: [  # type: ignore[method-assign]
+        {"name": "MME"},
+        {"name": "Windows DirectSound"},
+        {"name": "Windows WASAPI"},
+    ]
+    pa.default = type("Default", (), {"device": (2, 4)})()
+
+    def check_input(*, device: int, channels: int, samplerate: float) -> None:
+        if device == 2 and samplerate == 16_000:
+            raise ValueError("Invalid sample rate [PaErrorCode -9997]")
+
+    def check_output(*, device: int, channels: int, samplerate: float) -> None:
+        if device == 4 and samplerate == 24_000:
+            raise ValueError("Invalid sample rate [PaErrorCode -9997]")
+
+    pa.check_input_settings = check_input  # type: ignore[attr-defined]
+    pa.check_output_settings = check_output  # type: ignore[attr-defined]
+
+    assert audio.resolve_device(None, "input", samplerate=16_000) == 1
+    assert audio.resolve_device("", "input", samplerate=16_000) == 1
+    assert audio.resolve_device(2, "input", samplerate=16_000) == 1
+    assert audio.resolve_device(None, "output", samplerate=24_000) == 3
+    # When default supports the requested rate, keep None untouched.
+    assert audio.resolve_device(None, "input", samplerate=48_000) is None
+    assert audio.resolve_device(None, "output", samplerate=48_000) is None
+
+
+def test_resolve_device_deduplicates_wdm_ks_wave_suffix_and_mme_truncation(
+    pa: FakePortAudio,
+) -> None:
+    full_name = "Microphone (Long Virtual Audio Device)"
+    pa.devices = [
+        {
+            "name": "Headset Bridge Mic",
+            "hostapi": 1,
+            "max_input_channels": 1,
+            "max_output_channels": 0,
+            "default_samplerate": 44_100.0,
+        },
+        {
+            "name": "Headset Bridge Mic",
+            "hostapi": 2,
+            "max_input_channels": 1,
+            "max_output_channels": 0,
+            "default_samplerate": 48_000.0,
+        },
+        {
+            "name": "Headset Bridge Mic Wave",
+            "hostapi": 3,
+            "max_input_channels": 1,
+            "max_output_channels": 0,
+            "default_samplerate": 48_000.0,
+        },
+        {
+            "name": full_name[:31],
+            "hostapi": 0,
+            "max_input_channels": 2,
+            "max_output_channels": 0,
+            "default_samplerate": 44_100.0,
+        },
+        {
+            "name": full_name,
+            "hostapi": 1,
+            "max_input_channels": 2,
+            "max_output_channels": 0,
+            "default_samplerate": 44_100.0,
+        },
+        {
+            "name": full_name,
+            "hostapi": 2,
+            "max_input_channels": 2,
+            "max_output_channels": 0,
+            "default_samplerate": 48_000.0,
+        },
+        {
+            "name": "Microphone (Long Virtual Audio Device Wave)",
+            "hostapi": 3,
+            "max_input_channels": 2,
+            "max_output_channels": 0,
+            "default_samplerate": 48_000.0,
+        },
+        {
+            "name": "Studio",
+            "hostapi": 2,
+            "max_input_channels": 1,
+            "max_output_channels": 0,
+            "default_samplerate": 48_000.0,
+        },
+        {
+            "name": "Studio Wave",
+            "hostapi": 2,
+            "max_input_channels": 1,
+            "max_output_channels": 0,
+            "default_samplerate": 48_000.0,
+        },
+    ]
+    pa.query_hostapis = lambda: [  # type: ignore[method-assign]
+        {"name": "MME"},
+        {"name": "Windows DirectSound"},
+        {"name": "Windows WASAPI"},
+        {"name": "Windows WDM-KS"},
+    ]
+
+    def check_input(*, device: int, channels: int, samplerate: float) -> None:
+        if device in {1, 2, 5, 6} and samplerate == 16_000:
+            raise ValueError("Invalid sample rate [PaErrorCode -9997]")
+
+    pa.check_input_settings = check_input  # type: ignore[attr-defined]
+
+    # Partial & exact matches across DirectSound, WASAPI, and WDM-KS "... Wave" resolve cleanly.
+    assert audio.resolve_device("Headset Bridge", "input", samplerate=16_000) == 0
+    assert audio.resolve_device("Headset Bridge Mic", "input", samplerate=16_000) == 0
+    assert audio.resolve_device("Headset Bridge Mic Wave", "input", samplerate=16_000) == 0
+    # Partial match across MME 31-char truncation + DirectSound + WASAPI + WDM-KS "... Wave)".
+    assert audio.resolve_device("Long Virtual Audio", "input", samplerate=16_000) == 4
+    # Distinct non-WDM-KS devices named "Studio" and "Studio Wave" stay ambiguous on partial match.
+    assert audio.resolve_device("Studio", "input", samplerate=16_000) == 7
+    assert audio.resolve_device("Studio Wave", "input", samplerate=16_000) == 8
+    assert audio.resolve_device("Stud", "input", samplerate=16_000) == "Stud"
+
+
+def test_check_device_rate_and_list_devices_kind_and_rate_metadata(pa: FakePortAudio) -> None:
+    # Mock without check_*_settings gracefully treats rates as supported.
+    assert audio.check_device_rate(0, "input", 16_000) is True
+    assert audio.check_device_rate(1, "output", 24_000) is True
+
+    inputs = list_devices("input")
+    outputs = list_devices("output")
+    assert [d.name for d in inputs] == ["Mic"]
+    assert [d.name for d in outputs] == ["Speakers"]
+    assert inputs[0].rate_supported is None
+    assert outputs[0].default_output is True
+
+    def check_input(*, device: int, channels: int, samplerate: float) -> None:
+        if samplerate == 16_000:
+            raise ValueError("Invalid sample rate [PaErrorCode -9997]")
+
+    pa.check_input_settings = check_input  # type: ignore[attr-defined]
+    assert audio.check_device_rate(0, "input", 16_000) is False
+    assert audio.check_device_rate(0, "input", 48_000) is True
+    probed = list_devices("input", samplerate=16_000)
+    assert probed[0].rate_supported is False
+
+
+@pytest.mark.parametrize(("platform", "blocksize"), [("darwin", 480), ("win32", 0), ("linux", 0)])
+def test_only_macos_gets_a_fixed_output_block(
+    pa: FakePortAudio, monkeypatch: pytest.MonkeyPatch, platform: str, blocksize: int
+) -> None:
+    monkeypatch.setattr(audio.sys, "platform", platform)
+    player = AudioPlayer()
+    player.begin()
+    player.enqueue(np.ones(10, dtype=np.float32), 24_000)
+    assert pa.outputs[0].kwargs["blocksize"] == blocksize
+    player.close()

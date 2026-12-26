@@ -29,6 +29,9 @@ The last line sums it up. The exit code is `1` when there is something to fix.
 |---|---|
 | `System` | Your system, Python and localdive version. Put this line in a bug report. |
 | `Display` | Linux only. Use an X11 session. Wayland lets localdive see and control only a part of the desktop. |
+| `X11 compositor` | Linux/X11 only. Install and start a compositing manager such as `picom` or `xcompmgr` for translucent overlay windows. |
+| `Model of the brain`, `Model of the eyes`, `Model of the decider` | With `--quick`, a missing model is not installed. Run `localdive models pull <profile>` to install the configured profile. |
+| `Voice` | Only checked with `--voice`. Run `localdive doctor --voice` to check voice models and microphone. |
 | `Windows input` | Windows only. Apps that run as administrator ignore localdive unless it runs as administrator too. |
 | `Overlay` | Qt starts. The fix names the missing package or system library. |
 | `Configuration` | The config file cannot be read. Correct the line it names, or run `localdive setup --yes`. Your old file is kept next to the new one. |
@@ -41,7 +44,7 @@ The last line sums it up. The exit code is `1` when there is something to fix.
 | `Decision model` | The model gave probabilities and chose the right one of two actions. |
 | `Vision model` | The model found a button in a test picture. A `FIX` here with a model of your own often means that `eyes.adapter` does not fit it. |
 | `Memory` | Ollama keeps all models loaded together. A `NOTE` explains why each step is slow on your computer. |
-| `Speech models`, `Microphone`, `Audio latency`, `Audio devices` | Only with `--voice`. |
+| `Speech models`, `Reply voice`, `Microphone`, `Speaker`, `Echo cancellation`, `Audio devices` | Use `--voice` to check without recording. Add `--audio-latency` to record 50 ms for the `Audio latency` check. `Reply voice` names the language and TTS model used for spoken replies; a `NOTE` means a non-English language falls back to the English voice. |
 
 "Loaded in" is the time a model needs once, "answered in" the time of every answer after that.
 
@@ -76,7 +79,7 @@ Check the expected loopback endpoint:
 - Ollama: port `11434`.
 - LM Studio: port `1234`.
 - llama.cpp or mlx-vlm: port `8080`.
-- vLLM: port `8000`.
+- vLLM or Rapid-MLX: port `8000`.
 
 Only one runtime can be detected at a shared port. For a server on another port, set `brain.base_url` and `eyes.base_url` in the configuration. Confirm that each model identifier matches the server exactly.
 
@@ -88,11 +91,15 @@ Without the permission for screen recording, macOS still gives localdive a pictu
 
 ## Windows input fails for one app
 
-Check whether that app runs as administrator. A standard localdive process cannot control an elevated target. Use an elevated PowerShell window for localdive only when the target requires it.
+Check whether that app runs as administrator. A standard localdive process cannot control an elevated target. When a click in such an app changes nothing, localdive says that the app runs with administrator rights. Use an elevated PowerShell window for localdive only when the target requires it.
 
 ## Linux display problems
 
 For X11, confirm that `DISPLAY` is set inside the desktop session. For Wayland, use an X11 session or XWayland. A headless SSH session has no screen or input desktop by default. Native Wayland backends remain on the roadmap.
+
+### NixOS
+
+NixOS does not ship `/etc/ld.so.cache` or FHS paths like `/usr/bin/python3`. Enable AT-SPI2 in your system configuration (`services.gnome.at-spi2-core.enable = true;`), and if you install localdive outside Nixpkgs (for example with `uv` or `pip`), expose `libX11` (and `libGL` / `libEGL` for the Qt overlay) via `programs.nix-ld.libraries` or `LD_LIBRARY_PATH` so XKB key mapping and X11 compositor detection can load `libX11.so.6`.
 
 ## Overlay or voice dependencies are missing
 
@@ -148,4 +155,19 @@ A risky action needs an overlay confirmation, MCP elicitation or an explicit ris
 
 ## Get more help
 
-Use [GitHub Discussions](https://github.com/EschatiaLabs/localdive/discussions) for setup questions. Open a bug report with reproduction steps and redacted diagnostics. Use private vulnerability reporting for security issues, following [SECURITY.md](../SECURITY.md).
+Use [GitHub Discussions](https://github.com/EschatiaLabs/localdive/discussions) for setup questions. Open a bug report with reproduction steps and redacted diagnostics (`localdive logs --redact`), or submit a [Windows field report](windows-field-reports.md) to record scaling, multi-monitor, audio and privilege checks. Use private vulnerability reporting for security issues, following [SECURITY.md](../SECURITY.md).
+
+### Check a native Wayland session from a source checkout
+
+On a disposable single-monitor GNOME or KDE session, close private windows, release all keys and run
+`/usr/bin/python3 scripts/wayland_probe.py` with the desktop's Python 3.11+, PyGObject, GTK 3,
+GStreamer 1.0 introspection, video converters and the PipeWire source plugin installed.
+Share only the test monitor and allow pointer and keyboard access in the desktop prompt.
+Do not switch windows or type during the test. If the test window loses focus, end the test.
+The portal grants control of the desktop during the check. Deny the prompt to cancel.
+
+The probe checks a fullscreen test field, clicks it and types eight random hexadecimal characters
+through RemoteDesktop. Only an exact match changes the colour checked in a fresh PipeWire frame.
+No frames are saved. There is no automatic retry. Report the desktop, input and capture results
+without sharing a screenshot. A pass applies only to this probe. Normal tasks still use the default
+backends shown by `localdive doctor`.

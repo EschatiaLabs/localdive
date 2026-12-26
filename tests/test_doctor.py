@@ -1,3 +1,5 @@
+import json
+import re
 import sys
 from types import SimpleNamespace
 from typing import Any
@@ -50,6 +52,18 @@ class Brain:
 
     def step(self, messages: list[dict], tools: list[dict], **_: Any) -> BrainReply:
         assert "click" in {tool["function"]["name"] for tool in tools}
+        if isinstance(self.reply, Exception):
+            raise self.reply
+        return self.reply
+
+
+class PingBrain:
+    """A brain for ping_models: it answers anything, or fails like a provider does."""
+
+    def __init__(self, reply: BrainReply | Exception) -> None:
+        self.reply = reply
+
+    def step(self, messages: list[dict], tools: list[dict], **_: Any) -> BrainReply:
         if isinstance(self.reply, Exception):
             raise self.reply
         return self.reply
@@ -238,6 +252,8 @@ def test_memory_is_what_the_server_kept(
 
     assert [check.status for check in checks] == [status]
     assert text in checks[0].detail
+    if status == "note":
+        assert "reuse it to reduce memory and reloads" in checks[0].fix
 
 
 def run_doctor(monkeypatch: pytest.MonkeyPatch, *options: str, **parts: Any) -> Any:
@@ -276,6 +292,41 @@ def test_quick_names_missing_models_without_asking_one(monkeypatch: pytest.Monke
     assert "NOT CHECKED Language model" in result.output
 
 
+def test_models_only_checks_models_without_desktop_interaction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    used = runtime()
+    monkeypatch.setattr(cli, "load_config", lambda: profile_config("balanced"))
+    monkeypatch.setattr(api, "Runtime", lambda _config: used)
+    monkeypatch.setattr(
+        cli,
+        "prove_models",
+        lambda _runtime: iter(
+            [
+                doctor.Check("Language model", "ok", "answered in 0.8 s"),
+                doctor.Check("Memory", "note", "Models do not fit together", "Choose tiny."),
+            ]
+        ),
+    )
+    monkeypatch.setattr(
+        cli, "_system_checks", lambda: pytest.fail("models-only ran system checks")
+    )
+    monkeypatch.setattr(
+        cli, "_overlay_check", lambda: pytest.fail("models-only checked the overlay")
+    )
+    monkeypatch.setattr(
+        cli, "_runtime_checks", lambda *_args: pytest.fail("models-only checked desktop runtime")
+    )
+
+    result = CliRunner().invoke(cli.app, ["doctor", "--models-only"])
+
+    assert result.exit_code == 0
+    assert "OK Language model: answered in 0.8 s" in result.output
+    assert "NOTE Memory: Models do not fit together" in result.output
+    assert "Fix: Choose tiny." in result.output
+    assert "Mouse" not in result.output
+
+
 def test_doctor_names_a_qt_problem(monkeypatch: pytest.MonkeyPatch) -> None:
     def fail() -> None:
         raise ImportError("libEGL.so.1: cannot open shared object file")
@@ -299,11 +350,156 @@ def test_doctor_names_an_audio_problem(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(VoiceSetup, "missing", lambda self: [])
     monkeypatch.setattr(audio, "list_devices", fail)
 
-    models, devices = cli._voice_checks({})
+    models, reply_voice, echo, devices = cli._voice_checks({})
+    assert echo.name == "Echo cancellation"
 
     assert models.status == "ok"
+    assert reply_voice.name == "Reply voice"
     assert devices.status == "fix"
     assert "PulseAudio_Initialize failed" in devices.detail and "audio service" in devices.fix
+
+
+@pytest.mark.parametrize(
+    ("config", "status", "detail", "fix"),
+    [
+        ({"language": "zh"}, "note", "zh", "reply.voice = false"),
+        ({"language": "de"}, "ok", "tts-supertonic-3", ""),
+        ({}, "ok", "tts-kokoro-en", ""),
+        ({"language": "zh", "tts": {"engine": "voxcpm"}}, "ok", "VoxCPM", ""),
+    ],
+)
+def test_doctor_names_the_reply_voice(
+    config: dict[str, Any], status: str, detail: str, fix: str
+) -> None:
+    check = cli._reply_voice_check(config)
+
+    assert check.name == "Reply voice"
+    assert check.status == status
+    assert detail in check.detail
+    assert fix in check.fix
+    if config.get("language") == "zh" and status == "note":
+        assert "tts-kokoro-en" in check.detail
+
+
+def test_ping_asks_each_distinct_model_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[tuple[str, str]] = []
+
+    def fake(settings: dict[str, Any], *, role: str = "brain", **_: Any) -> PingBrain:
+        asked.append((str(settings["model"]), role))
+        return PingBrain(BrainReply(content="pong"))
+
+    monkeypatch.setattr(doctor, "make_brain", fake)
+
+    checks = list(doctor.ping_models(runtime()))
+
+    # The decider is the brain here, so its model is asked once.
+    assert [check.name for check in checks] == [
+        "Ping qwen3.5:4b",
+        "Ping mertkayacs/deixis-4b:q4_k_m",
+    ]
+    assert all(check.status == "ok" and "answered in" in check.detail for check in checks)
+    assert asked == [("qwen3.5:4b", "brain"), ("mertkayacs/deixis-4b:q4_k_m", "eyes")]
+
+
+def test_ping_reports_the_exact_error_of_a_failing_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    problem = ModelError("Invalid API key", "auth", "Check the key at the provider.")
+    monkeypatch.setattr(doctor, "make_brain", lambda settings, **_: PingBrain(problem))
+
+    checks = [check for check in doctor.ping_models(runtime()) if check.status == "fix"]
+
+    assert [check.name for check in checks] == [
+        "Ping qwen3.5:4b",
+        "Ping mertkayacs/deixis-4b:q4_k_m",
+    ]
+    assert "Invalid API key" in checks[0].detail and "Check the key" in checks[0].fix
+
+
+def test_doctor_ping_warns_first_then_asks_each_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        doctor, "make_brain", lambda settings, **_: PingBrain(BrainReply(content="pong"))
+    )
+
+    result = run_doctor(monkeypatch, "--ping")
+
+    lines = result.output.splitlines()
+    assert result.exit_code == 0
+    warned = next(index for index, line in enumerate(lines) if line.startswith("NOTE Ping:"))
+    first = next(index for index, line in enumerate(lines) if line.startswith("OK Ping qwen"))
+    assert warned < first
+    assert "can incur charges" in lines[warned]
+
+
+def test_doctor_json_is_machine_readable(monkeypatch: pytest.MonkeyPatch) -> None:
+    result = run_doctor(monkeypatch, "--json")
+    payload = json.loads(result.output)
+    by_name = {check["name"]: check for check in payload["checks"]}
+
+    assert result.exit_code == 0
+    assert payload["ready"] is True and payload["to_fix"] == []
+    assert {"name", "status", "detail", "fix"} <= set(by_name["Key of qwen3.5:4b"])
+    assert by_name["Mouse"]["status"] == "ok"
+
+
+@pytest.mark.parametrize("option", ["--voice", "--audio-latency"])
+def test_doctor_json_records_only_for_audio_latency(
+    monkeypatch: pytest.MonkeyPatch, option: str
+) -> None:
+    from localdive.voice import audio
+    from localdive.voice.setup import VoiceSetup
+
+    monkeypatch.setattr(VoiceSetup, "missing", lambda self: [])
+    monkeypatch.setattr(audio, "list_devices", lambda: [audio.Device(0, "Mic", 1, 1, 48_000)])
+    measured: list[int] = []
+    monkeypatch.setattr(audio, "measure_latency", lambda device: measured.append(device) or 4.0)
+
+    result = run_doctor(monkeypatch, "--json", option)
+
+    assert result.exit_code == 0
+    names = {check["name"] for check in json.loads(result.stdout)["checks"]}
+    assert "Echo cancellation" in names
+    assert ("Audio latency" in names) == (option == "--audio-latency")
+    assert measured == ([0] if option == "--audio-latency" else [])
+
+
+def test_doctor_json_says_what_is_broken(monkeypatch: pytest.MonkeyPatch) -> None:
+    result = run_doctor(monkeypatch, "--json", actuator=Mouse(stuck=True))
+    payload = json.loads(result.output)
+
+    assert result.exit_code == 1
+    assert payload["ready"] is False and payload["to_fix"] == ["Mouse"]
+
+
+def test_doctor_ping_and_quick_do_not_fit(monkeypatch: pytest.MonkeyPatch) -> None:
+    result = run_doctor(monkeypatch, "--ping", "--quick")
+
+    assert result.exit_code == 2
+    # The error panel wraps at narrow terminal widths, so compare the message
+    # with styling and box borders removed.
+    text = re.sub(r"\x1b\[[0-9;]*m", "", result.output)
+    text = re.sub(r"[┌┐└┘─│╭╮╰╯]", "", text)
+    assert "does not fit with --quick" in " ".join(text.split())
+
+
+def test_key_checks_name_the_environment_variable_but_never_the_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LOCALDIVE_DOCTOR_TEST_KEY", "a-secret-value")
+    config = profile_config("balanced")
+    config["brain"] = {**config["brain"], "api_key_env": "LOCALDIVE_DOCTOR_TEST_KEY"}
+
+    found = list(cli._key_checks(config))
+
+    assert found[0].name == "Key of qwen3.5:4b"
+    assert found[0].status == "ok" and "LOCALDIVE_DOCTOR_TEST_KEY" in found[0].detail
+    assert "a-secret-value" not in str(found)
+
+    config["brain"]["api_key_env"] = "LOCALDIVE_DOCTOR_TEST_UNSET"
+    monkeypatch.delenv("LOCALDIVE_DOCTOR_TEST_UNSET", raising=False)
+    missing = [check for check in cli._key_checks(config) if check.status == "fix"]
+
+    assert missing and "LOCALDIVE_DOCTOR_TEST_UNSET" in missing[0].detail
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="needs macOS")

@@ -12,6 +12,7 @@ TOP_LEVEL = {
     "up",
     "stop",
     "autostart",
+    "bench",
     "benchmark",
     "do",
     "run",
@@ -20,13 +21,15 @@ TOP_LEVEL = {
     "setup",
     "doctor",
     "logs",
+    "report",
     "models",
     "config",
     "version",
 }
 SUBCOMMANDS = {
     "autostart": {"enable", "disable", "status"},
-    "benchmark": {"duplex"},
+    "bench": {"verify", "summarize", "reaction"},
+    "benchmark": {"duplex", "grounding"},
     "models": {"list", "pull"},
     "config": {"path", "show", "edit"},
 }
@@ -39,7 +42,7 @@ Command = tuple[tuple[str, ...], tuple[str, ...], str]
 def markdown_files() -> list[Path]:
     roots = [ROOT / "README.md", ROOT / "CHANGELOG.md", ROOT / "ROADMAP.md"]
     roots.extend(sorted((ROOT / "docs").glob("*.md")))
-    roots.extend(sorted((ROOT / "docs" / "i18n").glob("*.md")))
+    roots.extend(sorted((ROOT / "docs" / "i18n").rglob("*.md")))
     roots.extend(sorted((ROOT / "docs" / "integrations").glob("*.md")))
     roots.extend(sorted((ROOT / "integrations" / "mcp-clients").glob("*.md")))
     roots.extend(sorted((ROOT / "integrations" / "presets").glob("*.md")))

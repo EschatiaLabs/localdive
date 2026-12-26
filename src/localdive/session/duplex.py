@@ -18,16 +18,26 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from localdive import ledger
 from localdive.interfaces import ModelError
 from localdive.report import describe_error
 from localdive.session.events import Event, EventBus
-from localdive.voice.commands import fixed_request, is_follow_up, without_echo, yes_or_no
+from localdive.voice.commands import (
+    fixed_request,
+    is_follow_up,
+    is_plain_no,
+    is_question,
+    without_echo,
+    yes_or_no,
+)
 from localdive.voice.models import format_size
-from localdive.voice.setup import Part, VoiceSetup, microphone_unavailable
+from localdive.voice.setup import Part, VoiceSetup, microphone_silent, microphone_unavailable
 
 LISTEN_MODES = {"always", "push_to_talk", "off"}
 BARGE_IN_MODES = {"auto", "always", "off"}
 HISTORY_TURNS = 6
+#: Seconds a confirmation waits for an answer before it counts as a no.
+QUESTION_TIMEOUT = 60.0
 """Earlier requests that a new one can refer to."""
 DOWNLOAD, NOT_NOW = "Download", "Not now"
 _LEVEL_SECONDS = 0.05
@@ -62,7 +72,7 @@ class Backend(Protocol):
         confirm: Confirm | None,
         cancelled: threading.Event,
     ) -> dict[str, Any]:
-        """Act or show. emit reports command, result, pointer and say."""
+        """Act or show. emit reports command, result, pointer, say and takeover."""
 
     def answer(
         self, text: str, route: str, turns: Sequence[Turn], cancelled: threading.Event
@@ -105,6 +115,7 @@ class _Request:
     item_id: str
     text: str
     turns: tuple[Turn, ...] = ()
+    origin: ledger.Origin | None = None
     route: str = ""
     response: str = ""
     unspoken: str = ""
@@ -152,6 +163,7 @@ class DuplexSession:
         reply_voice: bool = True,
         partial_transcripts: bool = True,
         can_ask: bool = True,
+        question_timeout: float = QUESTION_TIMEOUT,
         bus: EventBus | None = None,
     ) -> None:
         if listen_mode not in LISTEN_MODES:
@@ -165,6 +177,7 @@ class DuplexSession:
         self.reply_voice = reply_voice and voice is not None
         self.partial_transcripts = partial_transcripts
         self.can_ask = can_ask
+        self.question_timeout = question_timeout
         self.bus = bus or EventBus()
 
         self._inbox: queue.SimpleQueue[Callable[[], None] | None] = queue.SimpleQueue()
@@ -181,11 +194,13 @@ class DuplexSession:
         self._speaker: Any = None
         self._muted = False
         self._microphone_lost = False
+        self._silent_mic = False
         self._key_down = False
         self._level_at = 0.0
         self._speech: _Speech | None = None
 
         self._active: _Request | None = None
+        self._takeover = False
         self._waiting: deque[_Request] = deque()
         self._turns: deque[Turn] = deque(maxlen=HISTORY_TURNS)
         self._questions: list[_Question] = []
@@ -197,6 +212,11 @@ class DuplexSession:
         self._silent_since = 0.0
 
     # Called from any thread.
+
+    @property
+    def silent_mic(self) -> bool:
+        """Whether the active microphone is currently flagged as delivering digital silence."""
+        return self._silent_mic
 
     def start(self) -> None:
         if self._thread is not None:
@@ -276,8 +296,13 @@ class DuplexSession:
         state = {
             "listening": listening,
             "speaking": self._speaking is not None,
+            "stopping": (
+                (self._active is not None and self._active.cancelled.is_set())
+                or (self._voice_busy and (self._speaking is None or self._speaking.stopped))
+            ),
             "thinking": request is not None and not acting and not request.response,
             "acting": acting,
+            "paused": self._takeover,
             "mic_muted": self._muted,
             "reply_voice": self.reply_voice,
             "voice": self._voice_state,
@@ -403,6 +428,7 @@ class DuplexSession:
     def _mute(self, muted: bool) -> None:
         self._muted = muted
         self._speech = None
+        self._set_silent_mic(False)
         if self._listener is not None:
             self._listener.mute(muted)
         self._start_voice()
@@ -430,14 +456,25 @@ class DuplexSession:
 
     # What the microphone hears.
 
+    def _set_silent_mic(self, silent: bool) -> None:
+        if silent == self._silent_mic:
+            return
+        self._silent_mic = silent
+        self._publish("mic.silent", silent=silent)
+        if silent:
+            self._notice(microphone_silent(), "microphone_silent")
+
     def _heard(self, kind: str, value: Any) -> None:
         if kind == "microphone":
             self._microphone_lost = bool(value)
             if value:
                 self._speech = None
+                self._set_silent_mic(False)
                 self._notice(microphone_unavailable(value), "microphone")
             self._publish_state()
             self._speak_next()
+        elif kind == "mic.silent":
+            self._set_silent_mic(bool(value) and not self._muted)
         elif self._muted:
             return
         elif kind == "level":
@@ -493,9 +530,10 @@ class DuplexSession:
     def _typed(self, text: str) -> None:
         item_id = f"item-{next(self._item_ids)}"
         self._publish("input_text", item_id=item_id, text=text)
-        self._accept(item_id, text, next(self._order))
+        ledger.default.take_heard()
+        self._accept(item_id, text, next(self._order), typed=True)
 
-    def _accept(self, item_id: str, text: str, began: int) -> None:
+    def _accept(self, item_id: str, text: str, began: int, *, typed: bool = False) -> None:
         """Decide what new text does to what is going on."""
         meaning = fixed_request(text)
         if meaning == "clear":
@@ -514,25 +552,48 @@ class DuplexSession:
             if named or answer is not None:
                 self._answer(question, named[0] if named else question.options[not answer])
                 return
+            if is_question(text):
+                # A question to the assistant leaves the confirmation open, and says how to end it.
+                self._publish(
+                    "notice",
+                    code="answer_yes_or_no",
+                    message="Please answer yes or no.",
+                    values={},
+                )
+                return
         runs = self._active is not None and not self._active.done
         if (runs or self._waiting) and not is_follow_up(text):
-            self._cancel()
-            if answer is False:
+            self._cancel(discard_speech=False)
+            if is_plain_no(text):
                 return  # A plain "no" means that this was not wanted.
         self._hush()
-        self._waiting.append(_Request(f"response-{next(self._response_ids)}", item_id, text))
+        origin = ledger.default.take_heard() or ledger.Origin(
+            ledger.default.now(), "typed" if typed else "api"
+        )
+        self._waiting.append(
+            _Request(f"response-{next(self._response_ids)}", item_id, text, origin=origin)
+        )
         self._next_request()
 
     def _next_request(self) -> None:
         # A cancelled task may still hold the mouse, so the next one waits until it has ended.
         if self._active is None and self._waiting and not self._closing.is_set():
+            self._set_takeover(False)
             self._active = self._waiting.popleft()
             self._active.turns = tuple(self._turns)
+            reset_stop = getattr(self.backend, "reset_stop", None)
+            if reset_stop is not None:
+                reset_stop()
             self._in_background(self._work, self._active)
         self._publish_state()
 
-    def _cancel(self) -> None:
+    def _cancel(self, *, discard_speech: bool = True) -> None:
         """End what runs and drop what waits. Both stay in the conversation."""
+        # A late recognition correction must not turn a stopped utterance into a new task.
+        if discard_speech and self._speech is not None:
+            speech, self._speech = self._speech, None
+            if speech.is_user:
+                self._publish("input_audio.speech_stopped", item_id=speech.item_id)
         self._hush()
         dropped = list(self._waiting)
         self._waiting.clear()
@@ -563,19 +624,21 @@ class DuplexSession:
 
         text, turns, cancelled = request.text, request.turns, request.cancelled
         try:
-            route = self.backend.route(text, turns)
-            report(self._routed, route)
-            if cancelled.is_set():
-                pass
-            elif route in {"act", "show"}:
-                ask = confirm if self.can_ask else None
-                report(self._ran, self.backend.run(text, route, turns, emit, ask, cancelled))
-            else:
-                for chunk in self.backend.answer(text, route, turns, cancelled):
-                    if cancelled.is_set():
-                        break
-                    report(self._wrote, chunk)
-                report(self._answered)
+            # One task for the route and the run, so that clock zero is where the request began.
+            with ledger.task(request.origin):
+                route = self.backend.route(text, turns)
+                report(self._routed, route)
+                if cancelled.is_set():
+                    pass
+                elif route in {"act", "show"}:
+                    ask = confirm if self.can_ask else None
+                    report(self._ran, self.backend.run(text, route, turns, emit, ask, cancelled))
+                else:
+                    for chunk in self.backend.answer(text, route, turns, cancelled):
+                        if cancelled.is_set():
+                            break
+                        report(self._wrote, chunk)
+                    report(self._answered)
         except Exception as error:
             log.warning("the request failed", exc_info=error)
             report(self._failed, error)
@@ -583,6 +646,7 @@ class DuplexSession:
 
     def _ended(self) -> None:
         self._active = None
+        self._set_takeover(False)
         self._next_request()
 
     def _routed(self, request: _Request, route: str) -> None:
@@ -608,6 +672,16 @@ class DuplexSession:
             self._show(request, f"{data['text']}\n")
             self._say(request, data["text"])
             self._end_reply(request)
+        elif kind == "takeover":
+            self._set_takeover(bool(data.get("active", False)))
+
+    def _set_takeover(self, active: bool) -> None:
+        active = bool(active)
+        if active == self._takeover:
+            return
+        self._takeover = active
+        self._publish("takeover", active=active)
+        self._publish_state()
 
     def _ran(self, request: _Request, result: dict[str, Any]) -> None:
         ok, code = result.get("ok"), result.get("code")
@@ -658,6 +732,7 @@ class DuplexSession:
 
     def _finish(self, request: _Request, status: str) -> None:
         request.done = True
+        self._set_takeover(False)
         self._publish("response.done", response_id=request.response_id, status=status)
         self._publish_state()
 
@@ -683,8 +758,10 @@ class DuplexSession:
             hints,
         )
         self._post(self._show_question, question)
+        # Nobody answering is a no, and it frees the input that waits for the question.
+        deadline = time.monotonic() + self.question_timeout
         while not question.answered.wait(0.2):
-            if self._closing.is_set():
+            if self._closing.is_set() or time.monotonic() >= deadline:
                 break
         self._post(self._drop_question, question)
         return question.choice
@@ -764,7 +841,8 @@ class DuplexSession:
             self.reply_voice = False
             self._notice(error, "speaker")
         if self._speaking is reply:
-            self._silent("done")
+            self._silent("interrupted" if reply.stopped else "done")
+        self._publish_state()
         self._speak_next()
 
     def _hush(self) -> None:
@@ -772,10 +850,16 @@ class DuplexSession:
         for reply in self._replies:
             reply.stop()
         self._replies.clear()
-        if self._speaking is not None:
+        if self._speaking is not None and not self._speaking.stopped:
             self._speaking.stop()
-            self._speaker.stop()
-            self._silent("interrupted")
+            try:
+                self._speaker.stop()
+            except Exception as error:
+                # Still cancel work. Only the playback thread can confirm silence now.
+                self._notice(error, "speaker")
+                self._publish_state()
+            else:
+                self._silent("interrupted")
 
     def _silent(self, reason: str) -> None:
         assert self._speaking is not None

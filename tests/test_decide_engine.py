@@ -8,13 +8,14 @@ import httpx
 import pytest
 from PIL import Image
 
-from localdive.config import profile_config, resolve_decider, resolve_model
-from localdive.decide import JevDecider, make_decider
+from localdive.config import available_deciders, profile_config, resolve_decider, resolve_model
+from localdive.decide import DecisionLog, JevDecider, make_decider
 from localdive.decide.calibrate import rescale
 from localdive.decide.readout import softmax
 from localdive.decide.types import Question
 from localdive.interfaces import ModelError
 from localdive.providers import make_brain
+from localdive.providers.openai_compat import ProviderError
 
 FIXTURES = Path(__file__).parent / "fixtures" / "decide"
 OLLAMA_RESPONSE = json.loads((FIXTURES / "ollama_generate.json").read_text(encoding="utf-8"))
@@ -198,6 +199,69 @@ def test_real_response_formats_are_read(runtime: str, recorded: dict[str, Any]) 
     assert decider.decide({}, CHOICE).fields["action"].value == "left"
 
 
+@pytest.mark.parametrize(
+    ("catalog_name", "fixture"),
+    [
+        ("gemma4-e4b", "ollama_handwritten_gemma4_e4b.json"),
+        ("qwen3.5-9b", "ollama_handwritten_qwen3_5_9b.json"),
+    ],
+)
+def test_new_decider_entries_read_a_handwritten_response(catalog_name: str, fixture: str) -> None:
+    entry = available_deciders()[catalog_name]
+    recorded = json.loads((FIXTURES / fixture).read_text(encoding="utf-8"))
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/ps":
+            loaded = {"name": entry["model"], "context_length": 8192}
+            return httpx.Response(200, json={"models": [loaded]})
+        return httpx.Response(200, json=recorded)
+
+    decider = make_decider(
+        {"runtime": "ollama", "model": entry["model"], "prompt": "jev"},
+        transport=httpx.MockTransport(handler),
+    )
+
+    assert recorded["model"] == entry["model"]
+    assert decider.decide({}, CHOICE).fields["action"].value == "left"
+
+
+NEW_DECIDERS = ["gemma4-e4b", "qwen3.5-9b"]
+
+
+@pytest.mark.parametrize("catalog_name", NEW_DECIDERS)
+def test_new_deciders_fall_back_when_the_first_token_is_not_an_option(catalog_name: str) -> None:
+    # Hand-written, not recorded: the model starts with a word instead of a letter.
+    model = available_deciders()[catalog_name]["model"]
+    server = FakeServer({"The": -0.1, "I": -2.0}, '{"answer": "A"}', '{"answer": "C"}')
+
+    field = server.decider(model=model).decide({}, CHOICE).fields["action"]
+
+    assert field.value == "left"
+    assert field.confidence == pytest.approx((2 + 1 / 3) / 3)
+
+
+@pytest.mark.parametrize("catalog_name", NEW_DECIDERS)
+def test_new_deciders_get_no_confidence_from_an_illegal_answer(catalog_name: str) -> None:
+    # Hand-written, not recorded: valid JSON whose answer is not one of the letters.
+    model = available_deciders()[catalog_name]["model"]
+    server = FakeServer("no table", *['{"answer": "Z"}'] * 3)
+
+    field = server.decider(model=model).decide({}, CHOICE).fields["action"]
+
+    assert list(field.probs.values()) == pytest.approx([1 / 3] * 3)
+
+
+@pytest.mark.parametrize("catalog_name", NEW_DECIDERS)
+def test_new_deciders_report_a_text_refusal_as_an_unusable_answer(catalog_name: str) -> None:
+    # Hand-written, not recorded: plain text where the schema answer should be.
+    # Nothing here treats a refusal specially, so this pins what happens today.
+    model = available_deciders()[catalog_name]["model"]
+    server = FakeServer("no table", "I can't help with that.")
+
+    with pytest.raises(ProviderError, match="unusable answer"):
+        server.decider(model=model).decide({}, CHOICE)
+
+
 def test_without_probabilities_two_equal_schema_answers_decide() -> None:
     server = FakeServer("no table", '{"answer": "A"}', '{"answer": "C"}')
 
@@ -280,6 +344,45 @@ def test_engine_applies_language_calibration(language: str, temperature: float) 
 
     assert decision.calibrated is True
     assert list(decision.fields["action"].probs.values()) == pytest.approx(expected)
+    raw = decision.fields["action"].raw_probs
+    assert raw is not None
+    assert list(raw.values()) == pytest.approx(softmax([-0.1, -1.5, -2.5]))
+    assert decision.language == language
+
+
+def test_the_log_holds_the_probabilities_before_calibration(tmp_path: Path) -> None:
+    server = FakeServer({"A": -0.1, "B": -1.5, "C": -2.5})
+    decider = server.decider(prompt="jev", calibration="builtin:deem-4b", language="tr")
+    log = DecisionLog(tmp_path / "new" / "decisions.jsonl")
+
+    log.write("action", "choice", decider.decide({"goal": "Secret"}, CHOICE), 3)
+
+    row = json.loads(log.path.read_text(encoding="utf-8"))
+    assert row.pop("time")
+    probs = dict(zip(["left", "right", "unknown"], softmax([-0.1, -1.5, -2.5]), strict=True))
+    assert row.pop("probs") == pytest.approx(probs)
+    assert row == {
+        "question": "action",
+        "kind": "choice",
+        "language": "tr",
+        "model": "test:1b",
+        "source": "tokens",
+        "chosen": "left",
+        "step": 3,
+    }
+
+
+def test_the_log_marks_answers_without_token_probabilities(tmp_path: Path) -> None:
+    server = FakeServer("A", '{"answer": "A"}', '{"answer": "C"}', '{"answer": "A"}')
+    log = DecisionLog(tmp_path / "decisions.jsonl")
+
+    decision = server.decider().decide({}, CHOICE)
+    log.write("action", "choice", decision, 1)
+
+    row = json.loads(log.path.read_text(encoding="utf-8"))
+    assert decision.fields["action"].raw_probs is None
+    assert row["source"] == "answers"
+    assert row["probs"] == decision.fields["action"].probs
 
 
 def test_make_decider_rejects_settings_that_cannot_work() -> None:
@@ -289,3 +392,26 @@ def test_make_decider_rejects_settings_that_cannot_work() -> None:
         make_decider({"runtime": "ollama", "model": None})
     with pytest.raises(ValueError, match="language must be"):
         make_decider({"runtime": "ollama", "model": "m", "language": "fr"})
+
+
+def test_real_brain_and_decider_replay_with_no_server() -> None:
+    from model_http_fixture import ReplayFixture
+
+    brain_config = {
+        "runtime": "ollama",
+        "model": "test:1b",
+        "base_url": "http://synthetic.invalid",
+    }
+
+    def exercise(transport: httpx.BaseTransport) -> tuple[str, str]:
+        brain = make_brain(brain_config, transport=transport)
+        decider = make_decider(brain_config, transport=transport)
+        assert isinstance(decider, JevDecider)
+        reply = brain.step([{"role": "user", "content": "Synthetic task"}], [])
+        decision = decider.decide({"window": "Synthetic Editor"}, CHOICE)
+        return reply.content, decision.fields["action"].value
+
+    cassette = (FIXTURES / "synthetic_http_replay.json").read_text(encoding="utf-8")
+    replay = ReplayFixture(cassette)
+    assert exercise(replay) == ("Done.", "left")
+    replay.verify_consumed()

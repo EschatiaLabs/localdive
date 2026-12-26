@@ -1,6 +1,8 @@
 """Decide what kind of help a request wants, before anything on the screen is read."""
 
+from localdive import ledger
 from localdive.agent.commands import parse
+from localdive.decide.log import DecisionLog
 from localdive.decide.types import Decider, Question
 from localdive.events import EventBus
 
@@ -13,9 +15,27 @@ INTENTS = {
 
 
 def route(
-    request: str, context: str, decider: Decider, bus: EventBus, *, can_answer: bool = True
+    request: str,
+    context: str,
+    decider: Decider,
+    bus: EventBus,
+    *,
+    can_answer: bool = True,
+    decision_log: DecisionLog | None = None,
 ) -> str:
     """Return act, show, answer or ask. The instant parser decides alone when it can."""
+    with ledger.span("route"):
+        return _route(request, context, decider, bus, can_answer, decision_log)
+
+
+def _route(
+    request: str,
+    context: str,
+    decider: Decider,
+    bus: EventBus,
+    can_answer: bool,
+    decision_log: DecisionLog | None,
+) -> str:
     if steps := parse(request):
         return "show" if all(step.action == "point" for step in steps) else "act"
     intents = {
@@ -25,7 +45,10 @@ def route(
     if context:
         state["conversation"] = context
     question = Question(type="choice", criteria=intents, abstain=False)
-    decision = decider.decide(state, {"intent": question})
+    with ledger.span("decide", tag="route"):
+        decision = decider.decide(state, {"intent": question})
+    if decision_log is not None:
+        decision_log.write("intent", "choice", decision, 0)
     field = decision.fields["intent"]
     bus.emit(
         "decision",

@@ -1,12 +1,13 @@
 import time
-from collections.abc import Callable
 
 import pytest
 import shiboken6
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, Qt
+from PySide6.QtGui import QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QLabel, QStyle, QWidget
 
+from conftest import wait_for  # same directory, placed on sys.path by pytest
 from localdive.overlay import strings, theme
 from localdive.overlay.pill import (
     BOTTOM_GAP,
@@ -28,15 +29,6 @@ class FakeScreen:
         return self._geometry.adjusted(0, 0, 0, -40)
 
 
-def wait_for(condition: Callable[[], bool], message: str) -> None:
-    deadline = time.monotonic() + 1
-    while not condition():
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            pytest.fail(message)
-        QTest.qWait(min(10, max(1, int(remaining * 1000))))
-
-
 @pytest.fixture
 def pill(qapp) -> Pill:
     theme.set_reduced_motion(True)
@@ -52,11 +44,57 @@ def pill(qapp) -> Pill:
 def test_bar_has_the_duplex_controls_and_accessible_names(pill: Pill) -> None:
     assert pill._mic.accessibleName() == "Mute microphone"
     assert pill._voice.accessibleName() == "Reply voice"
+    assert pill._settings.accessibleName() == strings.text(pill._locale, "settings_models")
+    assert pill._settings.toolTip() == strings.text(pill._locale, "settings_title")
+    assert not pill._settings.icon().isNull()
     assert pill._field.accessibleName() == "Message localdive"
     assert pill._close.accessibleName() == "Close localdive"
+    assert pill._stop.accessibleName() == "Stop task"
+    assert not pill._stop.icon().isNull()
     assert pill._field.placeholderText() == "Type a request"
     assert pill.bar_radius == 28
     assert pill._voice.size() == pill._close.size()
+    opened: list[bool] = []
+    pill.settings_requested.connect(lambda: opened.append(True))
+    pill._settings.click()
+    assert opened == [True]
+
+
+def test_settings_button_paints_custom_gear_instead_of_qt_logo(qapp) -> None:
+    for mode in ("dark", "light"):
+        widget = Pill(palette=theme.Palette.for_mode(mode))
+        qt_logo = (
+            widget.style()
+            .standardIcon(QStyle.StandardPixmap.SP_TitleBarMenuButton)
+            .pixmap(18, 18)
+            .toImage()
+        )
+        gear = widget._settings.icon().pixmap(18, 18).toImage()
+        assert not gear.isNull()
+        assert gear != qt_logo
+        widget.set_locale("de")
+        assert widget._settings.toolTip() == strings.text("de", "settings_title")
+        widget.deleteLater()
+
+
+def test_open_modal_dialog_keeps_pill_in_use_and_blocks_collapse(pill: Pill) -> None:
+    pill.set_dialog_open(True)
+    assert pill.in_use is True
+    pill.collapse_to_orb()
+    assert pill.is_collapsed is False
+
+    pill.set_dialog_open(False)
+    pill.collapse_to_orb()
+    assert pill.is_collapsed is True
+
+
+def test_compact_bar_keeps_settings_and_hides_transcript(qapp) -> None:
+    widget = Pill()
+    widget.place(FakeScreen(width=380))
+
+    assert not widget._settings.isHidden()
+    assert widget._transcript.isHidden()
+    widget.deleteLater()
 
 
 def test_window_is_frameless_translucent_and_always_on_top(qapp) -> None:
@@ -88,6 +126,32 @@ def test_session_state_selects_the_highest_priority_state(pill: Pill) -> None:
     assert pill.state == "speaking"
     assert pill._voice.isChecked()
     assert not pill._mic.isChecked()
+
+
+def test_stop_button_shows_while_a_task_runs_and_emits_stop(pill: Pill) -> None:
+    pill.set_session_state(
+        listening=True, speaking=False, acting=False, mic_muted=False, reply_voice=True
+    )
+    assert pill._stop.isHidden()
+
+    stopped: list[bool] = []
+    pill.stop_requested.connect(lambda: stopped.append(True))
+    pill.set_session_state(
+        listening=False, speaking=False, acting=True, mic_muted=False, reply_voice=True
+    )
+    assert not pill._stop.isHidden()
+    pill._stop.click()
+    assert stopped == [True]
+
+    pill.set_session_state(
+        listening=True, speaking=True, acting=False, mic_muted=False, reply_voice=True
+    )
+    assert not pill._stop.isHidden()
+
+    pill.set_session_state(
+        listening=True, speaking=False, acting=False, mic_muted=False, reply_voice=True
+    )
+    assert pill._stop.isHidden()
 
 
 def test_partial_transcript_is_muted_and_final_is_full_strength(pill: Pill) -> None:
@@ -287,7 +351,7 @@ def wanted_height(card: QWidget) -> int:
 @pytest.mark.parametrize("motion", [True, False])
 @pytest.mark.parametrize("screen", [FakeScreen(), FakeScreen(800, 560), FakeScreen(390, 844)])
 def test_every_state_paints_the_bar_at_the_same_place(
-    qapp, screen: FakeScreen, motion: bool
+    qapp, screen: FakeScreen, motion: bool, pump
 ) -> None:
     theme.set_reduced_motion(not motion)
     widget = Pill()
@@ -315,6 +379,7 @@ def test_every_state_paints_the_bar_at_the_same_place(
             lambda: all(
                 part._fade is None for part in (widget.reply, widget._bar, widget._orb)
             ),
+            pump,
             "overlay transition did not finish",
         )
         QTest.qWait(30)
@@ -324,6 +389,7 @@ def test_every_state_paints_the_bar_at_the_same_place(
         lambda: all(part._fade is None for part in (widget.reply, widget._bar, widget._orb))
         and widget._orb.isVisible()
         and widget._orb in watch.painted,
+        pump,
         "collapsed orb did not paint",
     )
     widget.expand_from_orb()
@@ -332,6 +398,7 @@ def test_every_state_paints_the_bar_at_the_same_place(
         and widget._bar.isVisible()
         and not widget._orb.isVisible()
         and widget._bar in watch.painted,
+        pump,
         "expanded bar did not paint",
     )
     QTest.qWait(250)
@@ -508,6 +575,7 @@ def test_longest_locale_keeps_every_visible_control_and_label_in_bounds(qapp) ->
         "status_listening",
         "status_thinking",
         "status_acting",
+        "status_paused",
         "status_speaking",
         "status_error",
         "input_placeholder",
@@ -580,3 +648,269 @@ def test_the_focus_callback_of_the_expanding_bar_ends_with_the_bar(qapp, capfd) 
     QTest.qWait(20)
 
     assert "already deleted" not in capfd.readouterr().err
+
+
+def test_bar_drags_the_window_by_its_background(pill: Pill) -> None:
+    start = pill.pos()
+    local = QPointF(5, pill._bar_top + pill._bar.height() / 2)
+    global_start = QPointF(pill.mapToGlobal(local.toPoint()))
+    press = QMouseEvent(
+        QEvent.Type.MouseButtonPress,
+        local,
+        global_start,
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    pill.mousePressEvent(press)
+    global_moved = global_start + QPointF(40, -25)
+    move = QMouseEvent(
+        QEvent.Type.MouseMove,
+        local,
+        global_moved,
+        Qt.MouseButton.NoButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    pill.mouseMoveEvent(move)
+    release = QMouseEvent(
+        QEvent.Type.MouseButtonRelease,
+        local,
+        global_moved,
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    pill.mouseReleaseEvent(release)
+
+    assert pill.pos() == start + QPoint(40, -25)
+    assert pill._drag_offset is None
+
+
+def test_press_outside_the_bar_does_not_drag(pill: Pill) -> None:
+    start = pill.pos()
+    local = QPointF(5, 0)
+    global_start = QPointF(pill.mapToGlobal(local.toPoint()))
+    press = QMouseEvent(
+        QEvent.Type.MouseButtonPress,
+        local,
+        global_start,
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    pill.mousePressEvent(press)
+    move = QMouseEvent(
+        QEvent.Type.MouseMove,
+        local,
+        global_start + QPointF(40, 25),
+        Qt.MouseButton.NoButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    pill.mouseMoveEvent(move)
+
+    assert pill.pos() == start
+
+
+def test_the_orb_can_be_dragged_after_the_bar_folds(pill: Pill) -> None:
+    pill.collapse_to_orb()
+    QTest.qWait(20)
+    assert pill._orb.isVisibleTo(pill)
+    start = pill.pos()
+    local = QPointF(pill._orb.mapTo(pill, pill._orb.rect().center()))
+    global_start = QPointF(pill.mapToGlobal(local.toPoint()))
+    press = QMouseEvent(
+        QEvent.Type.MouseButtonPress,
+        local,
+        global_start,
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    pill.mousePressEvent(press)
+    global_moved = global_start + QPointF(30, -20)
+    pill.mouseMoveEvent(
+        QMouseEvent(
+            QEvent.Type.MouseMove,
+            local,
+            global_moved,
+            Qt.MouseButton.NoButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+    )
+    pill.mouseReleaseEvent(
+        QMouseEvent(
+            QEvent.Type.MouseButtonRelease,
+            local,
+            global_moved,
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+    )
+
+    assert pill.pos() == start + QPoint(30, -20)
+
+
+def test_the_places_of_the_bar_leave_out_its_empty_part(pill: Pill, pump) -> None:
+    pill.show_pill()
+    pump(0.3)
+
+    window, parts = pill.places.window, pill.places.parts
+
+    assert window == (pill.x(), pill.y(), pill.width(), pill.height())
+    assert parts
+    assert sum(width * height for _, _, width, height in parts) < window[2] * window[3] / 2
+
+    pill.move(pill.x() + 30, pill.y() - 20)
+    assert pill.places.window[:2] == (window[0] + 30, window[1] - 20)
+    assert pill.places.parts[0][:2] == (parts[0][0] + 30, parts[0][1] - 20)
+
+
+def test_takeover_pill_shows_distinct_paused_state_and_restores_previous_state(
+    pill: Pill, pump
+) -> None:
+    pill.set_state("acting")
+    assert not pill.takeover_active
+    assert not pill.takeover_pill.isVisible()
+
+    pill.set_takeover(True)
+    wait_for(pill.takeover_pill.isVisible, pump, "takeover pill did not appear")
+
+    assert pill.takeover_active is True
+    assert pill.in_use is True
+    assert pill.state == "paused"
+    assert pill._status_label.text() == "Paused"
+    assert pill._dot._color.name() == pill._p.paused.name()
+    assert pill._dot._color.name() != pill._p.acting.name()
+    assert pill.takeover_pill.isVisible()
+    assert pill.takeover_pill.text == "Paused (you are in control)"
+    assert pill.takeover_pill.accessibleName() == "Paused (you are in control)"
+    assert pill.takeover_pill.geometry().bottom() < pill._bar.geometry().top()
+    assert pill.mask().contains(pill.takeover_pill.geometry().center())
+
+    # Repeating set_takeover(True) is idempotent and keeps the saved resume state.
+    pill.set_takeover(True)
+    # Updating the underlying session state while paused does not flicker the visible state.
+    pill.set_session_state(
+        listening=True, speaking=False, acting=False, mic_muted=False, reply_voice=True
+    )
+    assert pill.state == "paused"
+    assert pill.takeover_pill.isVisible()
+
+    pill.set_takeover(False)
+    wait_for(
+        lambda: not pill.takeover_pill.isVisible()
+        and not pill.mask().contains(pill.takeover_pill.geometry().center()),
+        pump,
+        "takeover pill did not disappear",
+    )
+
+    assert pill.takeover_active is False
+    assert not pill.takeover_pill.isVisible()
+    assert pill.state == "listening"
+    assert pill._dot._color.name() == pill._p.listening.name()
+    assert not pill.mask().contains(pill.takeover_pill.geometry().center())
+
+
+def test_takeover_pill_anchors_above_reply_card_without_overlap(pill: Pill, pump) -> None:
+    pill.begin_response("r1", "act")
+    pill.append_response_text("I found Send and will click it now.")
+    pill.set_actions([{"id": "c1", "kind": "click", "label": "Click Send"}])
+    pill.set_takeover(True)
+    wait_for(pill.takeover_pill.isVisible, pump, "takeover pill did not appear")
+
+    assert pill.reply.isVisible()
+    assert pill.takeover_pill.isVisible()
+    assert pill.takeover_pill.geometry().bottom() < pill.reply.geometry().top()
+    assert pill.reply.geometry().bottom() < pill._bar.geometry().top()
+    assert pill.rect().contains(pill.takeover_pill.geometry())
+
+    # When the reply card closes, the takeover pill settles cleanly above the bar.
+    pill.reply.reset()
+    wait_for(
+        lambda: not pill.reply.isVisible()
+        and pill._bar.geometry().top() - pill.takeover_pill.geometry().bottom() <= 6,
+        pump,
+        "takeover pill did not settle after the reply card closed",
+    )
+    assert not pill.reply.isVisible()
+    assert pill.takeover_pill.isVisible()
+    assert pill.takeover_pill.geometry().bottom() < pill._bar.geometry().top()
+    assert pill._bar.geometry().top() - pill.takeover_pill.geometry().bottom() <= 6
+
+
+def test_takeover_pill_never_overlaps_a_tall_reply_card(qapp, pump) -> None:
+    theme.set_reduced_motion(True)
+    widget = Pill(palette=theme.Palette.for_mode("dark"))
+    widget.place(FakeScreen(800, 340))
+    widget.show()
+    try:
+        widget.begin_response("r1", "answer")
+        widget.finish_response_text("Long line of response text. " * 40)
+        widget.reply._toggle_expanded()
+        widget.show_confirm("r1", "Proceed with this risky action?", ["Allow", "Deny"])
+        widget.set_takeover(True)
+        wait_for(widget.takeover_pill.isVisible, pump, "takeover pill did not appear")
+
+        assert widget.reply.isVisible()
+        assert widget.takeover_pill.isVisible()
+        assert widget.takeover_pill.geometry().bottom() < widget.reply.geometry().top()
+        assert not widget.takeover_pill.geometry().intersects(widget.reply.geometry())
+        assert widget.rect().contains(widget.takeover_pill.geometry())
+
+        # Also verify downward opening (when bar is near the top of the window).
+        widget._opens_up = False
+        widget._bar_top = 0
+        widget._arrange()
+
+        assert widget.reply.geometry().bottom() < widget.takeover_pill.geometry().top()
+        assert not widget.takeover_pill.geometry().intersects(widget.reply.geometry())
+        assert widget.rect().contains(widget.takeover_pill.geometry())
+    finally:
+        widget.hide()
+        widget.deleteLater()
+        theme.set_reduced_motion(None)
+
+
+@pytest.mark.parametrize("locale", strings.SUPPORTED_LOCALES)
+def test_takeover_pill_localizes_and_fits_in_every_supported_locale(
+    qapp, locale: str, pump
+) -> None:
+    theme.set_reduced_motion(True)
+    widget = Pill(palette=theme.Palette.for_mode("dark"))
+    widget.set_locale(locale)
+    widget.place(FakeScreen())
+    widget.show()
+    widget.set_takeover(True)
+    wait_for(widget.takeover_pill.isVisible, pump, "takeover pill did not appear")
+
+    tp = widget.takeover_pill
+    expected_pill = strings.text(locale, "takeover_paused")
+    expected_status = strings.text(locale, "status_paused")
+    assert tp.isVisible()
+    assert tp.text == expected_pill
+    assert tp.accessibleName() == expected_pill
+    assert widget._status_label.text() == expected_status
+    assert widget.rect().contains(tp.geometry())
+
+    icon_box = tp.icon_rect()
+    text_box = tp.text_rect()
+    assert tp.body_rect.contains(icon_box)
+    assert tp.body_rect.contains(text_box)
+    assert not icon_box.intersects(text_box)
+    if tp.layoutDirection() is Qt.LayoutDirection.RightToLeft:
+        assert icon_box.left() > text_box.right()
+    else:
+        assert icon_box.right() < text_box.left()
+
+    # Compact screen still keeps the takeover pill inside the window width.
+    widget.place(FakeScreen(390, 844))
+    assert tp.geometry().left() >= 0
+    assert tp.geometry().right() <= widget.width()
+
+    widget.hide()
+    widget.deleteLater()
+    theme.set_reduced_motion(None)

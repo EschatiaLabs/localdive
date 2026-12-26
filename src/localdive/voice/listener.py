@@ -4,15 +4,20 @@ from __future__ import annotations
 
 import queue
 import threading
+import time
 from collections import deque
 from collections.abc import Callable
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import numpy as np
 
+from localdive import ledger
 from localdive.voice.audio import SAMPLE_RATE, AudioError, Microphone, refresh_devices
 from localdive.voice.echo import EchoFilter
-from localdive.voice.stt import Utterance
+
+if TYPE_CHECKING:
+    from localdive.voice.macos import MacVoicePlayer
+    from localdive.voice.stt import Utterance
 
 BEFORE = 0.5
 """Seconds from before the first detected sound that belong to a sentence."""
@@ -26,7 +31,13 @@ LONG_PAUSE = 0.8
 """Silence that ends every other sentence."""
 LONGEST = 30.0
 """A longer sentence is cut."""
+SILENT_RMS = 1e-6
+"""RMS at or below this level counts as digital silence (dead or idle virtual microphone)."""
+SILENT_SECONDS = 3.0
+"""Continuous seconds of digital silence before warning that the microphone is silent."""
 _DEVICE_TIMEOUT = 2.0
+_BARGE_IN_RMS = 10 ** (-50 / 20)
+"""Minimum level to start hands-free speech over native playback, in linear RMS."""
 
 OnEvent = Callable[[str, Any], None]
 
@@ -57,19 +68,24 @@ class Sentences:
         *,
         hands_free: bool = True,
         complete: Callable[[str], bool] = lambda text: False,
+        native_playing: Callable[[], bool] | None = None,
     ) -> None:
         self._recognizer = recognizer
         self._detector = detector
         self._on_event = on_event
         self._hands_free = hands_free
         self._complete = complete
+        self._native_playing = native_playing
         self._before: deque[np.ndarray] = deque()
         self._held = False
         self._utterance: Utterance | None = None
         self._partial = ""
         self._text: str | None = None
         self._quiet = 0.0
+        self._zero = 0.0
         self._length = 0.0
+        self._stt_began = 0.0
+        self._stt_seconds = 0.0
 
     def feed(self, block: np.ndarray) -> None:
         loudness = _rms(block)
@@ -78,8 +94,13 @@ class Sentences:
         if self._utterance is None:
             self._before.append(block)
             _keep(self._before, BEFORE)
-            if self._hands_free and speech:
-                self._begin()
+            if not self._hands_free or not speech:
+                return
+            # Silero can label a near-silent echo as speech. Keep the lead-in
+            # for recognition, but do not start an interruption on it alone.
+            if loudness < _BARGE_IN_RMS and self._native_playing and self._native_playing():
+                return
+            self._begin()
             return
         self._listen(block)
         seconds = block.size / SAMPLE_RATE
@@ -97,7 +118,8 @@ class Sentences:
         else:
             self._quiet += seconds
             if self._text is None and self._quiet >= PAUSE:
-                self._text = self._utterance.text()
+                self._zero = self._speech_end()
+                self._text = self._timed_text()
                 if self._complete(self._text):
                     self._end()
             elif self._quiet >= LONG_PAUSE:
@@ -134,9 +156,27 @@ class Sentences:
             self._partial = text
             self._on_event("partial", text)
 
+    def _speech_end(self) -> float:
+        # The quiet time is counted in audio, so the end of the speech is that long ago. It is
+        # taken before the recognizer runs, because that blocks this thread.
+        return time.monotonic() - self._quiet
+
+    def _timed_text(self) -> str:
+        assert self._utterance is not None
+        self._stt_began = time.monotonic()
+        text = self._utterance.text()
+        self._stt_seconds = time.monotonic() - self._stt_began
+        return text
+
     def _end(self) -> None:
         assert self._utterance is not None
-        text = self._utterance.text() if self._text is None else self._text
+        if self._text is None:
+            zero = self._speech_end()
+            text = self._timed_text()
+        else:
+            zero, text = self._zero, self._text
+        origin = ledger.Origin(zero, "spoken", self._quiet, self._stt_seconds, self._stt_began)
+        ledger.default.heard(origin)
         self._utterance = None
         self._on_event("final", text)
 
@@ -145,7 +185,8 @@ class Listener:
     """Runs Sentences on the microphone, on a thread of its own.
 
     ``on_event`` is called on that thread. Besides the events of Sentences it gets
-    ``microphone`` with the reason when the device stops, and with "" when it is back.
+    ``microphone`` with the reason when the device stops (and "" when it is back), and
+    ``mic.silent`` with True when active input stays digitally silent and False when audio resumes.
     """
 
     def __init__(
@@ -155,20 +196,31 @@ class Listener:
         echo: EchoFilter,
         *,
         device: int | str | None = None,
+        native: MacVoicePlayer | None = None,
     ) -> None:
         self._sentences = sentences
         self._on_event = on_event
         self._echo = echo
         self._inbox: queue.SimpleQueue[
-            Callable[[], None] | tuple[np.ndarray, np.ndarray] | None
+            Callable[[], None] | tuple[np.ndarray, np.ndarray | None] | None
         ] = queue.SimpleQueue()
+        self._native = native
+        self._closed = False
+        self._device_lock = threading.Lock()
         self._microphone = Microphone(self._on_block, device)
         self._muted = False
         self._waited = False
         self._lost = False
-        self._microphone.open()
+        self._silent_seconds = 0.0
+        self._silent_mic = False
+        self._open()
         self._thread = threading.Thread(target=self._run, name="localdive-listener", daemon=True)
         self._thread.start()
+
+    @property
+    def silent_mic(self) -> bool:
+        """Whether the active microphone stream is currently flagged as digitally silent."""
+        return self._silent_mic
 
     def hold(self, active: bool) -> None:
         """Push to talk: the key went down or up."""
@@ -179,18 +231,58 @@ class Listener:
         self._inbox.put(lambda: self._mute(muted))
 
     def close(self) -> None:
-        self._microphone.close()
+        with self._device_lock:
+            self._closed = True
+            self._close_input()
         self._inbox.put(None)
+
+    def _open(self, *, retry: bool = False) -> None:
+        # After a second timeout try PortAudio even if the engine claimed to start.
+        if (
+            self._native is not None
+            and not self._waited
+            and self._native.open_input(lambda block: self._inbox.put((block, None)))
+        ):
+            return
+        if retry:
+            refresh_devices()
+        self._microphone.open()
+
+    def _close_input(self) -> None:
+        if self._native is not None:
+            self._native.close_input()
+        self._microphone.close()
 
     def _on_block(self, block: np.ndarray) -> None:
         self._inbox.put((block, self._echo.reference(block.size)))
 
+    def _reset_silence(self, *, notify: bool = False) -> None:
+        self._silent_seconds = 0.0
+        if self._silent_mic:
+            self._silent_mic = False
+            if notify:
+                self._on_event("mic.silent", False)
+
+    def _track_silence(self, block: np.ndarray) -> None:
+        if block.size == 0:
+            return
+        if _rms(block) <= SILENT_RMS:
+            self._silent_seconds += block.size / SAMPLE_RATE
+            if self._silent_seconds >= SILENT_SECONDS and not self._silent_mic:
+                self._silent_mic = True
+                self._on_event("mic.silent", True)
+        else:
+            self._reset_silence(notify=True)
+
     def _mute(self, muted: bool) -> None:
         self._muted = muted
+        self._reset_silence(notify=True)
         self._sentences.reset()
         if muted:
-            self._microphone.close()
+            with self._device_lock:
+                self._close_input()
         else:
+            self._waited = False
             self._revive()
 
     def _run(self) -> None:
@@ -210,25 +302,35 @@ class Listener:
                 if self._lost:
                     self._lost = False
                     self._on_event("microphone", "")
-                for block in self._echo.clean(*item):
-                    self._sentences.feed(block)
+                heard, reference = item
+                self._track_silence(heard)
+                if reference is None:  # The native tap already removed the echo.
+                    self._sentences.feed(heard)
+                else:
+                    for block in self._echo.clean(heard, reference):
+                        self._sentences.feed(block)
 
     def _revive(self) -> None:
         """No sound arrives: the device was unplugged or the computer slept. Open it again."""
+        self._reset_silence(notify=True)
         reason = "it delivers no sound" if self._waited else ""
-        self._waited = True
-        self._microphone.close()
-        try:
-            refresh_devices()
-            self._microphone.open()
-        except AudioError as error:
-            reason = str(error)
+        with self._device_lock:
+            if self._closed:
+                return
+            self._close_input()
+            try:
+                self._open(retry=True)
+            except AudioError as error:
+                reason = str(error)
+            self._waited = True
         if reason and not self._lost:
             self._lost = True
             self._on_event("microphone", reason)
 
 
 def _rms(block: np.ndarray) -> float:
+    if block.size == 0:
+        return 0.0
     return float(np.sqrt(np.mean(np.square(block))))
 
 

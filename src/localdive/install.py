@@ -11,6 +11,7 @@ from typing import Any
 from localdive.config import (
     config_path,
     load_config,
+    model_stem,
     profile_config,
     resolve_decider,
 )
@@ -21,6 +22,7 @@ _LOAD = {
     "llama.cpp": "Start llama-server with them",
     "mlx-vlm": "Start mlx_vlm.server with them",
     "vllm": "Start vLLM with them",
+    "rapid-mlx": "Start rapid-mlx serve with them",
 }
 
 
@@ -60,19 +62,47 @@ class Plan:
 
 
 def plan(profile: str, servers: list[RuntimeInfo]) -> Plan:
-    """Use the server that has all models of the profile, else Ollama, else the first one."""
-    plans = [_plan(profile, server) for server in servers]
+    """Use the server that has all models of the profile, else Ollama, else the first one.
+
+    A profile that names one other runtime only goes to that server. Ollama cannot download
+    its models, so asking it to would fail every time.
+    """
+    wanted = _pinned(profile_config(profile))
+    plans = [_plan(profile, server) for server in servers if not wanted or server.runtime == wanted]
     if not plans:
-        raise no_runtime()
+        raise no_runtime() if not wanted or not servers else _not_running(profile, wanted)
     return min(plans, key=lambda item: (bool(item.missing), not item.pulls))
 
 
+def _pinned(settings: dict[str, Any]) -> str:
+    """The one runtime other than Ollama that the brain and the eyes name, or an empty text."""
+    runtimes = {
+        settings[role].get("runtime", "ollama") for role in ("brain", "eyes") if settings.get(role)
+    }
+    return next(iter(runtimes)) if len(runtimes) == 1 and "ollama" not in runtimes else ""
+
+
+def _not_running(profile: str, runtime: str) -> NoRuntime:
+    how = _LOAD.get(runtime, "Install them")
+    models = ", ".join(models_of(profile_config(profile)))
+    return NoRuntime(
+        f"No {runtime} server is running, and the {profile} profile needs it.",
+        f"{how}: {models}. Then run this command again.",
+    )
+
+
 def _plan(profile: str, server: RuntimeInfo) -> Plan:
+    settings = profile_config(profile)
     if server.runtime == "ollama":
-        config = profile_config(profile)
+        config = settings
     else:
         config = profile_config(profile, server.runtime, server.models)
     missing = [name for name in models_of(config) if not _has(server, name)]
+    if _pinned(settings) == server.runtime:
+        # The profile names the ids this server knows. A stem drops the owner, and mlx-vlm
+        # and LM Studio need the whole id.
+        tags = {model_stem(tag): tag for tag in models_of(settings)}
+        missing = [tags.get(name, name) for name in missing]
     return Plan(profile, server, config, missing)
 
 
@@ -114,9 +144,12 @@ def too_large(profile: str, ram_gb: float, gpu_gb: float, apple_silicon: bool) -
     """Why a profile does not fit this computer, or an empty text."""
     sizes = {"tiny": 0, "balanced": 1, "max": 2}
     fitting = recommend_profile(ram_gb, gpu_gb, apple_silicon)
-    tier = sizes.get(profile, sizes.get(profile.rsplit("-", 1)[-1], 1))
+    parts = profile.rsplit("-", 1)
+    tier = sizes.get(profile, sizes.get(parts[-1], 1))
     if not ram_gb or tier <= sizes[fitting]:
         return ""
+    if len(parts) == 2 and parts[-1] in sizes:
+        fitting = f"{parts[0]}-{fitting}"
     return (
         f"{profile} needs more memory than this computer has ({ram_gb:.0f} GB, and {gpu_gb:.0f} GB "
         f"on the graphics card), so it will be slow or fail. "

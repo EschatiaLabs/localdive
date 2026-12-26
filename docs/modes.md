@@ -8,7 +8,9 @@ Do mode captures the screen and reads the OS accessibility tree. UI Automation s
 
 At or above `act_min_confidence`, localdive applies the safety policy and performs the chosen action. Below that threshold, it asks you before acting. Accessible element boxes supply target coordinates. Deixis locates a target from the screenshot when the accessibility tree has nothing usable. After an action, localdive checks for a screen change before the next decision.
 
-A language model writes answers, unquoted text to type and spoken status lines. It does not choose actions in the default decision loop. The loop stops on `done`, `fail`, the step limit, a stop event or three consecutive failures.
+A language model writes answers, unquoted text to type and spoken status lines. It does not choose actions in the default decision loop. The loop stops on `done`, `fail`, the step limit, the time limit set by `max_seconds`, a stop event or three consecutive failures.
+
+Clear single-action and multi-step requests in English, Turkish, German, Spanish, French, Italian, Portuguese, Japanese and Simplified Chinese (for example `設定を開いて、外観をクリックして、ダークモードをオンにして` or `打开设置，然后点击隐私`) are parsed directly into desktop commands without a model call; ambiguous requests still fall through to the model. Traditional Chinese is not supported, though a request written the same way in both scripts, such as `按Enter` or `返回`, still parses.
 
 ```sh
 localdive do "Open https://github.com/EschatiaLabs/localdive in my browser"
@@ -23,6 +25,7 @@ Do mode can choose these actions:
 | `press_keys` | Press a key combination |
 | `scroll` | Scroll up, down, left or right |
 | `drag` | Drag one described element to another |
+| `drag_between` | Drag between two screenshot points on a 0-to-1000 grid |
 | `open` | Open an app, HTTP(S) URL, mailto URL or local path |
 | `point` | Draw a pointer without clicking |
 | `wait` | Wait before the next screenshot |
@@ -32,6 +35,18 @@ Do mode can choose these actions:
 | `fail` | Stop with a reason |
 
 The default limit is 25 steps. Change `max_steps` in the [configuration](configuration.md).
+
+## Keep a task in one app
+
+By default each step works in whichever window is in front. With `--app`, every step reads and acts in a window of that app only:
+
+```sh
+localdive do "Add milk to the list" --app Notes
+```
+
+The name is the one the system reports for the window, and case does not matter: the owner name on macOS (`TextEdit`), the file description on Windows (`Notepad`) and the window class on Linux (`gedit`). When another app comes to the front during the task, localdive brings the app back before the next step. When the app has no open window, or its window cannot be brought to the front, the task stops before its next action and names the app. If the name matches nothing, the fix lists the apps that have a window.
+
+Windows of other apps stay out of the scope, including system file pickers. `localdive logs` shows the scope next to the planner and profile.
 
 ## Route a request with `run`
 
@@ -81,9 +96,12 @@ The overlay must be running and able to draw on the target monitor.
 | Flag | Commands | Effect |
 |---|---|---|
 | `--show` | `do` | Use Show me mode |
+| `--max-steps N` | `do`, `run` | Override `max_steps` for this task only (1 to 200) |
+| `--max-seconds N` | `do`, `run` | Override `max_seconds` for this task only; `0` removes the time limit |
+| `--app NAME` | `do`, `run` | Keep every step in the windows of one app, as in [Keep a task in one app](#keep-a-task-in-one-app) |
 | `--dry-run` | `do`, `point` | Plan and draw actions without sending input |
 | `--yolo` | `do`, `point` | Skip risky-action confirmation for this invocation |
-| `--profile NAME` | `do`, `point` | Use `tiny`, `balanced`, `max` or `hermes` instead of the saved configuration |
+| `--profile NAME` | `do`, `point` | Use `tiny`, `balanced`, `max` or `hermes` instead of the saved configuration, or an `lmstudio-*` or `mlx-*` profile for that runtime. See [models](models.md#hardware-profiles) |
 | `--planner decision\|llm` | `do` | Use the decision loop or the older language-model tool-call loop |
 
 The default is `--planner decision`. The older loop remains available for existing setups:
@@ -95,7 +113,12 @@ localdive do "Click the Save button" --planner llm
 In the LLM planner, each typing attempt ends the current action batch. localdive
 captures a fresh screenshot and replans the remaining actions before continuing.
 This also applies after a typing error, since some text may already have reached
-the field.
+the field. A directly parsed command stays on the model-free path when accessibility
+proves it. If that command misses, or only the eyes locate its target, the LLM planner
+checks the resulting screen and continues without repeating actions that already ran.
+Recoverable action misses and ambiguous duplicate control names also return to the planner,
+up to four misses per task. The next prompt includes the failed calls and the suggested fix;
+a refusal, declined confirmation, stop or takeover still ends the task.
 
 Examples:
 
@@ -105,7 +128,7 @@ localdive do "Open the report" --profile tiny
 localdive do "Submit the form" --yolo
 ```
 
-`--yolo` removes a safety boundary. Use it only when you accept every action the agent may take. The MCP server has a separate `--allow-risky` flag described in [safety](safety.md).
+`--yolo` removes a safety boundary, except that money and credential actions still ask for a yes. Use it only when you accept every action the agent may take. The MCP server has a separate `--allow-risky` flag described in [safety](safety.md).
 
 ## Start the desktop interface
 
@@ -113,7 +136,7 @@ localdive do "Submit the form" --yolo
 localdive up
 ```
 
-The desktop interface combines the overlay, voice input and hotkeys. The pill shows status and transcripts, accepts typed tasks, switches modes and provides a Stop button. The pointer layer is hidden from captures where the OS supports exclusion, or hidden for the capture frame on Linux.
+The desktop interface combines the overlay, voice input and hotkeys. The bar shows status and transcripts, accepts typed tasks, switches modes and provides a Stop button. The pointer layer is hidden from captures where the OS supports exclusion, or hidden for the capture frame on Linux.
 
 ## Stop a task
 

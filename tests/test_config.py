@@ -63,6 +63,15 @@ def test_a_dict_decider_keeps_its_catalog_defaults() -> None:
     }
 
 
+def test_only_a_decider_table_sets_the_language() -> None:
+    table = resolve_decider({"decider": {"model": "mertkayacs/karar-4b", "language": "tr"}})
+
+    assert table["language"] == "tr"
+    assert table["calibration"] == "builtin:karar-4b"
+    by_name = resolve_decider({"language": "tr", "decider": "karar-4b"})
+    assert "language" not in by_name
+
+
 def test_a_new_catalog_default_reaches_users_who_never_changed_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -90,6 +99,23 @@ def test_saving_keeps_only_what_differs_from_the_profile(tmp_path: Path) -> None
         stored = tomllib.load(handle)
     assert stored == {"profile": "tiny", "max_side": 640, "eyes": {"model": "my-eyes"}}
     assert load_config(path) == config
+
+
+def test_saving_never_stores_a_literal_api_key(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = profile_config("tiny")
+    config["brain"]["api_key"] = "sk-super-secret"
+    config["brain"]["api_key_env"] = "TEST_KEY_VAR"
+
+    path = save_config(config, tmp_path / "config.toml")
+
+    with path.open("rb") as handle:
+        stored = tomllib.load(handle)
+    assert "api_key" not in stored.get("brain", {})
+    assert stored["brain"]["api_key_env"] == "TEST_KEY_VAR"
+    assert "sk-super-secret" not in path.read_text(encoding="utf-8")
+    assert "api_key_env" in capsys.readouterr().err
 
 
 def test_roles_with_the_same_model_share_the_context() -> None:

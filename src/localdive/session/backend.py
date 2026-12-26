@@ -45,6 +45,9 @@ class LocalBackend:
                 vars(error)["values"] = {"model": model.model, "url": model.base_url}
                 raise
 
+    def reset_stop(self) -> None:
+        self.runtime.stop.reset()
+
     def route(self, text: str, turns: Sequence[Turn]) -> str:
         from localdive import api
 
@@ -99,6 +102,10 @@ class LocalBackend:
             bus.on("point", on_point),
             bus.on("action", on_action),
             bus.on("say", lambda text, **_: emit("say", {"text": text})),
+            bus.on(
+                "takeover",
+                lambda active=False, **_: emit("takeover", {"active": bool(active)}),
+            ),
         ]
 
         def task() -> dict[str, Any]:

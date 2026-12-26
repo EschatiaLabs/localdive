@@ -4,10 +4,49 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Added
+
+- `localdive setup --hosted hf|ollama --yes` adds an explicitly labelled API-key test route while keeping credentials in environment variables.
+- Set `decision_log` in `config.toml` to a file path, and localdive records the probabilities of every decision there, without the goal, typed text or option texts. The desktop benchmark turns it on, and `tests/desktop/fit_temperatures.py` fits decider temperatures on the judged runs (#218, thanks @nexxucc).
+
+## [0.2.5] - 2026-12-19
+
+### Added
+
+- Set `language` in `config.toml`, for example `language = "de"`, and localdive uses matching local speech models: Parakeet TDT 0.6B v3, SenseVoice or Whisper to listen, and Supertonic 3 to reply in 31 languages. Run `localdive models pull voice` to download them. Empty or `en` keeps the English models, and `language = "auto"` keeps the English reply voice unless `reply.model = "multilingual"` (#128, thanks @Tretboot).
+- An OpenAI-compatible model can read its key from an environment variable with `api_key_env`. `localdive config show`, error messages and `localdive logs` mask the key (#133, thanks @Tretboot).
+- Grounding adapters for Qwen2.5-VL and OS-Atlas-Base. A grounding model whose name contains `qwen2.5-vl` or `os-atlas-base` uses the matching adapter, and `docs/models.md` lists both (#157, thanks @zt90nqm).
+
+### Changed
+
+- The LM Studio model probe now runs only for servers on the local machine (#133, thanks @Tretboot).
+- `docs/safety.md` explains the human takeover pause (#171, thanks @Tretboot).
+- The decision agent can use `open` or `switch` when the goal belongs to an app other than the one in front (#194, thanks @Tretboot).
+- The German README matches the English one again (#172, thanks @Tretboot).
+- The configuration guide shows the editor each platform falls back to and the real partial transcript default, and documents the top-level `instructions` setting (#186, thanks @rajvveer).
+
 ### Fixed
 
+- On Windows, an App Paths entry that points to a folder is skipped when opening an app, and new tests cover uninstaller shortcuts and App Paths lookups (#170, thanks @Tretboot).
+- `run_task` over MCP uses `max_steps` from the configuration when the client leaves it out. A value sent by the client still wins (#187, thanks @yyh9527J).
+- A click or typing step with an empty target fails at once instead of sending an empty target to the vision model, and the decision agent no longer offers to type the whole task into the window in front (#194, thanks @Tretboot).
+- When `config.toml` is invalid or names an unknown profile, `config show`, `up`, `do`, `run`, `point`, `models pull voice` and `benchmark duplex --real` print the file path, the error and the fix, and exit with status 1 (#183, thanks @loaff123).
+- The `screenshot` MCP tool rejects a monitor number below 1, and its schema says which monitor it uses when none is given (#191, thanks @A3GlS).
+- The Hermes Agent command in the MCP client guide installs localdive from GitHub with `--from` (#227, thanks @Song-d-s).
+
+## [0.2.4] - 2026-12-19
+
+### Changed
+
+- On a Wayland session, `localdive doctor` names the compositor and shows which capture and input paths a task uses. `scripts/wayland_probe.py` is an opt-in check of native portal input and capture on one monitor (#167, thanks @suirindo).
+- The Hindi README reads naturally and matches the English one (#166, thanks @RishiGoswami-code).
+
+### Fixed
+
+- Saying `stop` or pressing the cancel shortcut now discards the rest of that utterance, so a late final transcript cannot start a new task, and cancellation still finishes when the speaker fails to stop (#168, thanks @suirindo).
 - After a click through the vision model, the step summary says `Clicked where the vision model pointed for the goal.` Before, it named the whole request as the clicked control (#145, thanks @zt90nqm).
 - A click on a window's close button, such as a target named `close button` or `Close window` in any supported language, now asks first, the same way the close shortcut does (#148, thanks @zt90nqm).
+- A plain `Close` click asks first when the accessibility tree shows it is the window's own title-bar button, on Windows, Linux and macOS. A `Close` button inside a dialog still clicks without asking (#149, thanks @webinstudio-plugins).
 
 ## [0.2.3] - 2026-12-17
 
@@ -184,7 +223,9 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 - `point` and Show me tasks open a temporary pointer when `localdive up` is absent. Headless runs print the coordinates, target box and a hint about starting the overlay.
 - Qt import and startup failures print one warning with an install hint. `do` and `point` continue without the overlay, `up` exits cleanly, and `doctor` reports the failure.
 
-[Unreleased]: https://github.com/EschatiaLabs/localdive/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/EschatiaLabs/localdive/compare/v0.2.5...HEAD
+[0.2.5]: https://github.com/EschatiaLabs/localdive/compare/v0.2.4...v0.2.5
+[0.2.4]: https://github.com/EschatiaLabs/localdive/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/EschatiaLabs/localdive/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/EschatiaLabs/localdive/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/EschatiaLabs/localdive/compare/v0.2.0...v0.2.1

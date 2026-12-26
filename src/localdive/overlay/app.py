@@ -15,10 +15,10 @@ from typing import Any
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
 from localdive.hotkeys import DOUBLE_TAP_SECONDS, GlobalHotkeys
-from localdive.interfaces import Point
+from localdive.interfaces import Bar, Point
 from localdive.overlay import strings, theme
 from localdive.overlay.pill import Pill
 from localdive.overlay.pointer import PointerOverlay
@@ -131,6 +131,8 @@ class TrayController(QObject):
         *,
         locale: str,
         show_bar: Callable[[], None],
+        stop_task: Callable[[], None],
+        open_model_settings: Callable[[], None],
         set_mic_muted: Callable[[bool], None],
         set_reply_voice: Callable[[bool], None],
         set_autostart: Callable[[bool], None],
@@ -145,6 +147,11 @@ class TrayController(QObject):
         self.menu = QMenu()
         self.menu.setLayoutDirection(strings.layout_direction(self.locale))
         self.show_action = self.menu.addAction(strings.text(self.locale, "show_bar"))
+        self.stop_action = self.menu.addAction(strings.text(self.locale, "stop_task"))
+        self.stop_action.setEnabled(False)
+        self.settings_action = self.menu.addAction(
+            strings.text(self.locale, "settings_models")
+        )
         self.mute_action = self.menu.addAction(
             strings.text(self.locale, "mute_microphone")
         )
@@ -162,6 +169,8 @@ class TrayController(QObject):
         self.quit_action = self.menu.addAction(strings.text(self.locale, "quit"))
 
         self.show_action.triggered.connect(show_bar)
+        self.stop_action.triggered.connect(stop_task)
+        self.settings_action.triggered.connect(open_model_settings)
         self.mute_action.triggered.connect(set_mic_muted)
         self.voice_action.triggered.connect(set_reply_voice)
         self.autostart_action.triggered.connect(set_autostart)
@@ -197,9 +206,17 @@ class TrayController(QObject):
         self.menu.close()
         self.menu.deleteLater()
 
-    def sync(self, *, mic_muted: bool, reply_voice: bool) -> None:
+    def sync(
+        self,
+        *,
+        mic_muted: bool,
+        reply_voice: bool,
+        task_running: bool | None = None,
+    ) -> None:
         self.mute_action.setChecked(mic_muted)
         self.voice_action.setChecked(reply_voice)
+        if task_running is not None:
+            self.stop_action.setEnabled(task_running)
 
     def set_show_shortcut(self, shortcut: str) -> str:
         label = strings.text(self.locale, "show_localdive")
@@ -209,6 +226,36 @@ class TrayController(QObject):
         if self.icon is not None:
             self.icon.setToolTip(label)
         return label
+
+
+class _TakeoverSlot:
+    """Thread-safe latest-value takeover slot decoupled from QObject."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._closed = False
+        self._pending: bool | None = None
+
+    def open(self) -> None:
+        with self._lock:
+            self._closed = False
+            self._pending = None
+
+    def put(self, active: bool) -> None:
+        with self._lock:
+            if not self._closed:
+                self._pending = bool(active)
+
+    def take(self) -> bool | None:
+        with self._lock:
+            value = self._pending
+            self._pending = None
+            return value
+
+    def close(self) -> None:
+        with self._lock:
+            self._closed = True
+            self._pending = None
 
 
 class _GlideState:
@@ -244,9 +291,12 @@ class SessionOverlay(QObject):
     the latest after a bound.
     """
 
-    def __init__(self, pointer: PointerOverlay, parent: QObject) -> None:
+    def __init__(
+        self, pointer: PointerOverlay, parent: QObject, pill: Pill | None = None
+    ) -> None:
         super().__init__(parent)
         self._pointer = pointer
+        self._pill = pill
         self._state = _GlideState()
         self._active_layer: Any = None
         # Drain glide requests on the Qt thread via QTimer (matching OverlayApp._poll) so
@@ -276,6 +326,9 @@ class SessionOverlay(QObject):
     def ask_confirm(self, prompt: str) -> bool:
         """Questions travel by confirm.request session events. Never reached."""
         return False
+
+    def bar(self) -> Bar | None:
+        return None if self._pill is None else self._pill.places
 
     def glide_to(self, point: Point) -> None:
         arrived = threading.Event()
@@ -347,6 +400,39 @@ class SessionOverlay(QObject):
             active.set()
 
 
+class _ActionQueue:
+    """Thread-safe control request queue decoupled from OverlayApp's QObject lifetime."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.closed = False
+        self.pending: queue.SimpleQueue[str] = queue.SimpleQueue()
+
+    def post(self, action: str) -> None:
+        with self.lock:
+            if self.closed:
+                return
+            self.pending.put(action)
+
+    def drain(self) -> list[str]:
+        actions: list[str] = []
+        while True:
+            try:
+                actions.append(self.pending.get_nowait())
+            except queue.Empty:
+                return actions
+
+    def reopen(self) -> None:
+        with self.lock:
+            self.closed = False
+        self.drain()
+
+    def close(self) -> None:
+        with self.lock:
+            self.closed = True
+        self.drain()
+
+
 class OverlayApp(QObject):
     """Drive the overlay from DuplexSession events on the Qt main thread."""
 
@@ -390,8 +476,15 @@ class OverlayApp(QObject):
             queue.SimpleQueue()
         )
         self._events = session.bus.subscribe()
+        self._takeover_slot = _TakeoverSlot()
+        self._takeover = False
         self._started = False
         self._closing = False
+        self._settings_open = False
+        self._active_dialog: Any | None = None
+        self._actions = _ActionQueue()
+        actions = self._actions
+        self.destroyed.connect(lambda *_args: actions.close())
         self._session_state = {
             "listening": False,
             "speaking": False,
@@ -410,6 +503,8 @@ class OverlayApp(QObject):
             self.pill._p,
             locale=self.locale,
             show_bar=self.show_bar,
+            stop_task=self._stop_task,
+            open_model_settings=self._open_model_settings,
             set_mic_muted=self._set_mic_muted,
             set_reply_voice=self._set_reply_voice,
             set_autostart=self._set_autostart,
@@ -424,28 +519,97 @@ class OverlayApp(QObject):
         self._quit_requested.connect(self.quit)
         self._connect_controls()
 
+    def _open_model_settings(self) -> None:
+        if self._closing:
+            return
+        if self._settings_open:
+            active = self._active_dialog
+            if active is not None:
+                for method in ("raise_", "activateWindow"):
+                    action = getattr(active, method, None)
+                    if callable(action):
+                        action()
+            return
+        from localdive.overlay.model_settings import ModelCheckDialog, ModelSettingsDialog
+
+        self._settings_open = True
+        self._idle_timer.stop()
+        set_dialog_open = getattr(self.pill, "set_dialog_open", None)
+        if callable(set_dialog_open):
+            set_dialog_open(True)
+        try:
+            try:
+                dialog = ModelSettingsDialog(self.locale, self.pill)
+            except (OSError, ValueError) as error:
+                QMessageBox.warning(
+                    self.pill,
+                    strings.text(self.locale, "settings_models"),
+                    str(error),
+                )
+                return
+            quick_check = False
+            self._active_dialog = dialog
+            try:
+                dialog.exec()
+                quick_check = bool(getattr(dialog, "quick_check_requested", False))
+            finally:
+                if self._active_dialog is dialog:
+                    self._active_dialog = None
+                delete_later = getattr(dialog, "deleteLater", None)
+                if callable(delete_later):
+                    delete_later()
+            if quick_check and not self._closing:
+                check_dialog = ModelCheckDialog(self.locale, self.pill)
+                self._active_dialog = check_dialog
+                try:
+                    check_dialog.exec()
+                finally:
+                    if self._active_dialog is check_dialog:
+                        self._active_dialog = None
+                    delete_later = getattr(check_dialog, "deleteLater", None)
+                    if callable(delete_later):
+                        delete_later()
+        finally:
+            if callable(set_dialog_open):
+                set_dialog_open(False)
+            self._settings_open = False
+            if not self._closing:
+                self._schedule_idle()
+
     def _connect_controls(self) -> None:
         self.pill.text_submitted.connect(self._submit_text)
         self.pill.text_edited.connect(self._schedule_idle)
+        self.pill.settings_requested.connect(self._open_model_settings)
         self.pill.cancel_requested.connect(self.session.cancel)
         self.pill.mic_muted_changed.connect(self._set_mic_muted)
         self.pill.reply_voice_changed.connect(self._set_reply_voice)
         self.pill.confirm_answered.connect(self.session.answer_confirm)
         self.pill.close_requested.connect(self.hide_bar)
+        self.pill.stop_requested.connect(self.session.cancel)
+
+    def _stop_task(self) -> None:
+        """Stop the running task from the tray or menu bar."""
+        self._actions.post("cancel")
 
     def start(self) -> None:
         if self._started:
             return
         self._started = True
         self._closing = False
+        self._actions.reopen()
+        self._takeover_slot.open()
+        actions = self._actions
+        takeover_slot = self._takeover_slot
         if self._application_bus is not None:
             self._unsubscribers = [
+                self._application_bus.on("instance.show", lambda **_: actions.post("show")),
+                self._application_bus.on("instance.stop", lambda **_: actions.post("quit")),
                 self._application_bus.on(
-                    "instance.show", lambda **_: self._show_requested.emit()
+                    "takeover",
+                    lambda active=False, **_: takeover_slot.put(bool(active)),
                 ),
-                self._application_bus.on(
-                    "instance.stop", lambda **_: self._quit_requested.emit()
-                ),
+                self._application_bus.on("done", lambda **_: takeover_slot.put(False)),
+                self._application_bus.on("stop", lambda **_: takeover_slot.put(False)),
             ]
         if not self.pointer.layers:
             self.pointer.sync_screens()
@@ -463,11 +627,20 @@ class OverlayApp(QObject):
             return
         self._closing = True
         self._started = False
+        self._actions.close()
         self._poll.stop()
         self._idle_timer.stop()
+        self._takeover_slot.close()
+        active_dialog = self._active_dialog
+        if active_dialog is not None:
+            reject = getattr(active_dialog, "reject", None)
+            if callable(reject):
+                reject()
         for unsubscribe in self._unsubscribers:
             unsubscribe()
         self._unsubscribers.clear()
+        self._takeover = False
+        self.pill.set_takeover(False)
         for child in self.findChildren(SessionOverlay):
             child.close()
         self.pointer.hide()
@@ -542,11 +715,16 @@ class OverlayApp(QObject):
             self.tray.autostart_action.setChecked(not enabled)
 
     def _start_hotkeys(self) -> None:
+        actions = self._actions
+
+        def request_toggle() -> None:
+            actions.post("toggle")
+
+        def request_cancel() -> None:
+            actions.post("cancel")
+
         if self._hotkeys_factory is not None:
-            hotkeys = self._hotkeys_factory(
-                self._toggle_requested.emit,
-                self._cancel_requested.emit,
-            )
+            hotkeys = self._hotkeys_factory(request_toggle, request_cancel)
         else:
             defaults = GlobalHotkeys.defaults()
             stop_parts = str(
@@ -568,8 +746,8 @@ class OverlayApp(QObject):
                 / 1000.0,
                 on_ptt_press=getattr(self.session, "press", None),
                 on_ptt_release=getattr(self.session, "release", None),
-                on_textbox=self._toggle_requested.emit,
-                on_stop=self._cancel_requested.emit,
+                on_textbox=request_toggle,
+                on_stop=request_cancel,
             )
         self.hotkeys = hotkeys
         stop_requested = threading.Event()
@@ -608,13 +786,33 @@ class OverlayApp(QObject):
 
     @Slot()
     def _drain_events(self) -> None:
+        self._drain_actions()
+        if self._closing:
+            return
         self._drain_hotkey_results()
+        pending_takeover = self._takeover_slot.take()
+        if pending_takeover is not None:
+            self._set_takeover(pending_takeover)
         while True:
             try:
                 event = self._events.get_nowait()
             except queue.Empty:
                 return
             self._dispatch(str(event.type), dict(event.data))
+
+    def _drain_actions(self) -> None:
+        for action in self._actions.drain():
+            if self._closing:
+                return
+            if action == "toggle":
+                self.toggle_bar()
+            elif action == "cancel":
+                self.session.cancel()
+            elif action == "show":
+                self.show_bar()
+            elif action == "quit":
+                self.quit()
+                return
 
     def _drain_hotkey_results(self) -> None:
         while True:
@@ -638,11 +836,22 @@ class OverlayApp(QObject):
             self.tray.sync(
                 mic_muted=self._session_state["mic_muted"],
                 reply_voice=self._session_state["reply_voice"],
+                task_running=self._session_state["acting"]
+                or self._session_state["speaking"],
             )
-            if self._session_state["speaking"] or self._session_state["acting"]:
+            if "paused" in data:
+                self._set_takeover(bool(data["paused"]))
+            if self._session_state["speaking"] or self._session_state["acting"] or self._takeover:
                 self._wake()
             else:
                 self._schedule_idle()
+        elif event_type == "takeover":
+            self._set_takeover(bool(data.get("active", False)))
+        elif event_type == "notice":
+            message = str(data.get("message", ""))
+            if message:
+                self._wake()
+                self.pill.set_notice(message)
         elif event_type == "input_audio.level":
             self.pill.set_audio_level(float(data.get("rms", 0.0)))
         elif event_type == "shortcuts":
@@ -660,6 +869,7 @@ class OverlayApp(QObject):
             self._wake()
             self.pill.set_transcript(str(data.get("text", "")), final=True)
         elif event_type == "response.created":
+            self._set_takeover(False)
             self._wake()
             self.pill.begin_response(
                 str(data.get("response_id", "")),
@@ -695,13 +905,19 @@ class OverlayApp(QObject):
                 str(data.get("prompt", "")),
                 [str(option) for option in data.get("options") or []],
             )
+        elif event_type == "confirm.closed":
+            # Answered another way (for example by voice): drop the card so its
+            # buttons are not left on screen for a settled question.
+            self.pill.close_confirm(str(data.get("response_id", "")))
         elif event_type == "response.done":
             status = str(data.get("status", "completed"))
+            self._set_takeover(False)
             self.pill.finish_response(status)
             if status != "failed":
                 self._restore_state()
             self._schedule_idle()
         elif event_type == "error":
+            self._set_takeover(False)
             self._wake()
             self.pill.set_state("error")
             if not self.pill.reply.isVisible():
@@ -710,6 +926,20 @@ class OverlayApp(QObject):
                 str(data.get("message", strings.text(self.locale, "unknown_error")))
             )
             self.pill.finish_response("failed")
+
+    def _set_takeover(self, active: bool) -> None:
+        active = bool(active)
+        if active == self._takeover:
+            return
+        self._takeover = active
+        if active:
+            self._wake()
+            self.pill.set_takeover(True)
+        else:
+            self.pill.set_takeover(False)
+            self._restore_state()
+            if not (self._session_state["speaking"] or self._session_state["acting"]):
+                self._schedule_idle()
 
     def _restore_state(self) -> None:
         self.pill.set_session_state(**self._session_state)
@@ -745,7 +975,7 @@ def run_up(config: dict[str, Any]) -> int:
         hotkey_settings=dict(config.get("hotkeys") or {}),
         locale=str(config.get("language") or "").strip() or None,
     )
-    session_overlay = SessionOverlay(overlay.pointer, parent=overlay)
+    session_overlay = SessionOverlay(overlay.pointer, parent=overlay, pill=overlay.pill)
     api.attach_overlay(session_overlay)
     overlay.start()
     quit_requested = threading.Event()

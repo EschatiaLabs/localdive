@@ -7,6 +7,7 @@ questions are under way at the same time, which makes a window cost a few round 
 
 from __future__ import annotations
 
+import itertools
 import math
 import os
 import time
@@ -28,16 +29,24 @@ from localdive.a11y.base import (
     clean_name,
     clip,
     flatten,
+    is_title_bar_role,
     normalize_role,
 )
 from localdive.a11y.types import Element
 from localdive.perception.windows import Window
 
 _ACCESSIBLE = "org.a11y.atspi.Accessible"
+_ACTION = "org.a11y.atspi.Action"
 _COMPONENT = "org.a11y.atspi.Component"
+_EDITABLE_TEXT = "org.a11y.atspi.EditableText"
 _TEXT = "org.a11y.atspi.Text"
+_VALUE = "org.a11y.atspi.Value"
 _SCREEN, _WINDOW = 0, 1
 _LABELLED_BY = 2
+_HANDLE_LIMIT = 2048
+_CLICK_ACTIONS = ("click", "press", "activate", "toggle", "jump", "open", "select", "check")
+_TOGGLE_ACTIONS = ("toggle", "click", "press", "check", "activate")
+_FOCUS_ON_INVOKE = {"button", "checkbox", "radio", "switch", "tab"}
 
 # Numbers of AtspiStateType.
 _ACTIVE, _CHECKED, _EDITABLE, _ENABLED, _EXPANDABLE, _EXPANDED = 1, 4, 7, 8, 9, 10
@@ -83,16 +92,35 @@ class _Object(Node):
     def get(self, name: str, of: str = _ACCESSIBLE) -> Message:
         return self.ask("Get", "ss", of, name, of="org.freedesktop.DBus.Properties")
 
+    def set(self, name: str, signature: str, value: Any, of: str = _ACCESSIBLE) -> Message:
+        return self.ask(
+            "Set",
+            "ssv",
+            of,
+            name,
+            (signature, value),
+            of="org.freedesktop.DBus.Properties",
+        )
+
     def extents(self, coordinates: int) -> Message:
         return self.ask("GetExtents", "u", coordinates, of=_COMPONENT)
 
     def has(self, *states: int) -> bool:
         return any(self.states >> state & 1 for state in states)
 
-    def finish(self, place: Callable[[Box], Box]) -> None:
+    def finish(
+        self,
+        place: Callable[[Box], Box],
+        register: Callable[[str, str], str] | None = None,
+    ) -> None:
         """Put the answers together, with all places in the units of the mouse."""
         checkable = self.role in _CHECKED_ROLES or self.has(_CHECKABLE)
         checkable = checkable or self.kind == "toggle button"
+        ref = (
+            register(self.bus, self.path)
+            if register is not None and self.bus and self.path
+            else ""
+        )
         self.element = Element(
             id=0,
             role=self.role,
@@ -108,11 +136,12 @@ class _Object(Node):
             expanded=self.has(_EXPANDED) if self.has(_EXPANDABLE) else None,
             description=self.description,
             visible=self.has(_SHOWING),
+            ref=ref,
         )
         self.area = place(self.area)
         self.piece = self.kind == "static"
         for child in self.children:
-            child.finish(place)
+            child.finish(place, register)
 
 
 @dataclass
@@ -169,8 +198,11 @@ class _Bus:
             if found is None:
                 continue
             round_, index, is_property = found
-            if reply.header.message_type is MessageType.method_return and reply.body:
-                round_.answers[index] = reply.body[0][1] if is_property else reply.body[0]
+            if reply.header.message_type is MessageType.method_return:
+                if reply.body:
+                    round_.answers[index] = reply.body[0][1] if is_property else reply.body[0]
+                else:
+                    round_.answers[index] = True
             round_.open -= 1
             if not round_.open:
                 self._ready.append((round_.task, round_.answers))
@@ -196,8 +228,15 @@ class _Bus:
 class _Look:
     """One look at a window and at the menus it has open."""
 
-    def __init__(self, bus: _Bus, clock: Callable[[], float], deadline: float) -> None:
+    def __init__(
+        self,
+        bus: _Bus,
+        clock: Callable[[], float],
+        deadline: float,
+        register: Callable[[str, str], str] | None = None,
+    ) -> None:
         self._bus, self._clock, self._deadline = bus, clock, deadline
+        self._register = register
         self._seconds = f"{max(0.0, deadline - clock()):.1f}"
         self._coordinates = _SCREEN
         self._registry: list[_Object] | None = []
@@ -224,7 +263,7 @@ class _Look:
             complete = self._bus.run(self._deadline) and complete
         self._read_hidden()
         for root in roots:
-            root.finish(place)
+            root.finish(place, self._register)
         # A menu that is open lies on top, so it comes first.
         found = [element for root in (*roots[1:], roots[0]) for element in flatten(root)]
         if self._empty:
@@ -360,6 +399,7 @@ class _Look:
         page: bool = False,
         popup: bool = False,
         hidden: bool = False,
+        title_bar: bool = False,
     ) -> _Task:
         """Read one object and start a task for each child. area is where it can be seen."""
         if not node.states:
@@ -370,6 +410,7 @@ class _Look:
             node.get("ChildCount"),
         ]
         node.kind, node.box, node.area = kind or "", box or node.box, area
+        node.in_title_bar = title_bar
         if hidden and (min(node.box) < ANYWHERE[0] or clip(node.box, area) == node.box):
             # Closed menus have no place, and what is in sight but not shown is on another page.
             return
@@ -398,11 +439,19 @@ class _Look:
             node.children = _objects(addresses)
             yield from _states(node.children)
             shown = [index for index, child in enumerate(node.children) if child.has(_SHOWING)]
+            child_title_bar = title_bar or is_title_bar_role(kind)
             for index, child in enumerate(node.children):
                 if child.has(_SHOWING) or hidden:
                     popups = node.has(_HAS_POPUP)
                     self._bus.start(
-                        self._visit(child, area, page=page, popup=popups, hidden=hidden)
+                        self._visit(
+                            child,
+                            area,
+                            page=page,
+                            popup=popups,
+                            hidden=hidden,
+                            title_bar=child_title_bar,
+                        )
                     )
                 elif child.has(_VISIBLE):
                     far = min((abs(index - other) for other in shown), default=index)
@@ -480,8 +529,19 @@ def _bits(states: list[int] | None) -> int:
     return sum(part << 32 * index for index, part in enumerate(states or ()))
 
 
+def _choose_action(names: list[str], role: str) -> int | None:
+    """Pick the primary AT-SPI2 Action index for a control, avoiding secondary/menu actions."""
+    normalized = [name.strip().lower() for name in names]
+    preferred = _TOGGLE_ACTIONS if role in _CHECKED_ROLES else _CLICK_ACTIONS
+    for wanted in preferred:
+        for index, name in enumerate(normalized):
+            if name == wanted:
+                return index
+    return None
+
+
 class AtspiSource(TreeSource):
-    """Read a window and its open menus."""
+    """Read a window and its open menus, and invoke controls directly over AT-SPI2."""
 
     name = "atspi"
 
@@ -489,17 +549,158 @@ class AtspiSource(TreeSource):
         super().__init__(windows, clock=clock)
         self._lock = Lock()
         self._bus: _Bus | None = None
+        self._handles: dict[str, tuple[str, str]] = {}
+        self._by_address: dict[tuple[str, str], str] = {}
+        self._next_handle = itertools.count(1)
+
+    def _register(self, bus: str, path: str) -> str:
+        address = (bus, path)
+        existing = self._by_address.get(address)
+        if existing is not None:
+            return existing
+        ref = f"atspi:{next(self._next_handle)}"
+        self._handles[ref] = address
+        self._by_address[address] = ref
+        while len(self._handles) > _HANDLE_LIMIT:
+            oldest_ref, oldest_addr = next(iter(self._handles.items()))
+            self._handles.pop(oldest_ref, None)
+            self._by_address.pop(oldest_addr, None)
+        return ref
+
+    def _resolve(self, element: Element) -> _Object | None:
+        if not element.ref or not element.enabled:
+            return None
+        address = self._handles.get(element.ref)
+        if address is None:
+            return None
+        bus, path = address
+        return _Object(bus=bus, path=path)
+
+    def _connected(self) -> _Bus:
+        self._bus = self._bus or _Bus(_bus_address(), self._clock)
+        return self._bus
+
+    def _action_names(self, bus: _Bus, node: _Object, deadline: float) -> list[str]:
+        [actions] = bus.ask([node.ask("GetActions", of=_ACTION)], deadline)
+        if isinstance(actions, list) and actions:
+            return [str(entry[0]) for entry in actions if entry]
+        [count] = bus.ask([node.get("NActions", _ACTION)], deadline)
+        if not isinstance(count, int) or count <= 0:
+            return []
+        names = bus.ask(
+            [node.ask("GetName", "i", index, of=_ACTION) for index in range(min(count, 16))],
+            deadline,
+        )
+        return [str(name or "") for name in names]
 
     def read(self, window: Window, deadline: float) -> tuple[list[Element], str]:
         with self._lock:
             try:
-                self._bus = self._bus or _Bus(_bus_address(), self._clock)
-                look = _Look(self._bus, self._clock, deadline)
+                bus = self._connected()
+                look = _Look(bus, self._clock, deadline, self._register)
                 return look.read(window, self._windows.client_box(window))
             except Exception:
                 # The service may have been started again. The next look connects anew.
                 self._bus = None
                 raise
+
+    def invoke(self, element: Element, *, timeout_s: float = 1.0) -> bool:
+        """Invoke a control directly via org.a11y.atspi.Action.DoAction."""
+        with self._lock:
+            node = self._resolve(element)
+            if node is None:
+                return False
+            deadline = self._clock() + timeout_s
+            try:
+                bus = self._connected()
+                bus.late = False
+                names = self._action_names(bus, node, deadline)
+                index = _choose_action(names, element.role)
+                if index is None:
+                    return False
+                if element.role in _FOCUS_ON_INVOKE and not element.focused:
+                    # Match mouse clicks on focusable controls (e.g. GTK3 buttons) so visual focus
+                    # moves cleanly; non-focusable widgets return False and leave focus untouched.
+                    bus.ask([node.ask("GrabFocus", of=_COMPONENT)], deadline)
+                bus.late = False
+                # Give DoAction a dedicated slice even if GetActions used part of the budget.
+                action_deadline = max(deadline, self._clock() + min(timeout_s, 0.5))
+                [done] = bus.ask([node.ask("DoAction", "i", index, of=_ACTION)], action_deadline)
+                if done is True:
+                    return True
+                if bus.late:
+                    # A button that opens a modal dialog can block DoAction until the dialog closes.
+                    # Reset the bus so a late reply never confuses future reads, and let proof_wait
+                    # verify whether the modal or screen changed.
+                    self._bus = None
+                    return True
+                return False
+            except Exception:
+                self._bus = None
+                return False
+
+    def set_text(
+        self,
+        element: Element,
+        text: str,
+        *,
+        replace: bool = True,
+        timeout_s: float = 1.0,
+    ) -> bool:
+        """Write text directly via org.a11y.atspi.EditableText."""
+        with self._lock:
+            node = self._resolve(element)
+            if node is None:
+                return False
+            deadline = self._clock() + timeout_s
+            try:
+                bus = self._connected()
+                bus.late = False
+                if replace:
+                    [done] = bus.ask(
+                        [node.ask("SetTextContents", "s", text, of=_EDITABLE_TEXT)], deadline
+                    )
+                    return bool(done)
+                caret, count = bus.ask(
+                    [node.get("CaretOffset", _TEXT), node.get("CharacterCount", _TEXT)],
+                    deadline,
+                )
+                pos = (
+                    caret
+                    if isinstance(caret, int) and caret >= 0
+                    else (count if isinstance(count, int) and count >= 0 else 0)
+                )
+                [done] = bus.ask(
+                    [node.ask("InsertText", "isi", pos, text, len(text), of=_EDITABLE_TEXT)],
+                    deadline,
+                )
+                if done is True:
+                    return True
+                if count == 0:
+                    [done] = bus.ask(
+                        [node.ask("SetTextContents", "s", text, of=_EDITABLE_TEXT)], deadline
+                    )
+                    return bool(done)
+                return False
+            except Exception:
+                self._bus = None
+                return False
+
+    def set_value(self, element: Element, value: float, *, timeout_s: float = 1.0) -> bool:
+        """Set a slider or numeric control directly via org.a11y.atspi.Value.CurrentValue."""
+        with self._lock:
+            node = self._resolve(element)
+            if node is None:
+                return False
+            deadline = self._clock() + timeout_s
+            try:
+                bus = self._connected()
+                bus.late = False
+                [done] = bus.ask([node.set("CurrentValue", "d", float(value), of=_VALUE)], deadline)
+                return bool(done)
+            except Exception:
+                self._bus = None
+                return False
 
 
 def _bus_address() -> str:

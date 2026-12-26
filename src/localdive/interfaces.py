@@ -1,19 +1,37 @@
+from __future__ import annotations
+
+import math
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
-import numpy as np
-from PIL import Image
-
 if TYPE_CHECKING:
+    import numpy as np
+    from PIL import Image
+
     from localdive.perception.windows import Window
 
 
 @dataclass
 class Shot:
+    """One captured monitor frame.
+
+    scale is captured pixels per mouse unit (for example 2.0 on macOS Retina, 1.0 on DPI-aware
+    Windows and X11). display_scale is captured pixels per logical UI unit (the monitor's OS
+    display scaling on Windows and X11, and at least scale on macOS Retina).
+    """
+
     image: Image.Image
     monitor: int
     origin: tuple[int, int]
     scale: float
+    display_scale: float = 1.0
+
+    def __post_init__(self) -> None:
+        self.display_scale = float(self.display_scale)
+        if not math.isfinite(self.display_scale) or self.display_scale <= 0:
+            raise ValueError("display_scale must be a positive finite number.")
+        if self.display_scale < self.scale:
+            self.display_scale = float(self.scale)
 
 
 @dataclass
@@ -55,7 +73,7 @@ class Screen(Protocol):
 
 
 class Grounder(Protocol):
-    def locate(self, shot: Shot, target: str, window: "Window | None" = None) -> Point:
+    def locate(self, shot: Shot, target: str, window: Window | None = None) -> Point:
         """Find target on the screen. A control that is hard to see is looked for in window."""
         ...
 
@@ -105,6 +123,14 @@ class TTS(Protocol):
     def speak(self, text: str) -> None: ...
 
     def stop(self) -> None: ...
+
+
+@dataclass(frozen=True)
+class Bar:
+    """Where the bar is, in the units of the mouse. Its window is larger than what it shows."""
+
+    window: tuple[int, int, int, int]
+    parts: tuple[tuple[int, int, int, int], ...]
 
 
 class Overlay(Protocol):

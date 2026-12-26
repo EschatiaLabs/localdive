@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import json
 import threading
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from PIL import Image
@@ -11,8 +12,17 @@ from PIL import Image
 from fake_desktop import Clock, Desktop, Pane
 from localdive.a11y.types import Element, Snapshot
 from localdive.agent.commands import Command
-from localdive.agent.decision import DecisionLoop, build_options
+from localdive.agent.decision import (
+    ActionOption,
+    DecisionLoop,
+    _relevance,
+    build_options,
+    rank_elements,
+)
 from localdive.agent.executor import Executor, StepResult
+from localdive.agent.scope import ScopedWindows
+from localdive.decide.engine import MAX_OPTIONS
+from localdive.decide.log import DecisionLog
 from localdive.decide.types import Decision, FieldResult
 from localdive.events import EventBus
 from localdive.interfaces import BrainReply, Point, Shot
@@ -61,6 +71,9 @@ class FakeElements:
 
 
 class FakeScreen:
+    def monitor_at(self, place: tuple[int, int]) -> int:
+        return 1
+
     def capture(self, monitor: int | None = None) -> Shot:
         return Shot(Image.new("RGB", (100, 100), "white"), 1, (0, 0), 1.0)
 
@@ -80,6 +93,23 @@ class FakeGrounder:
 class FakeWindows:
     def target(self) -> Window | None:
         return Window(7, title="Editor", app="TestApp", box=(0, 0, 400, 300))
+
+
+class MonitorScreen(FakeScreen):
+    def __init__(self) -> None:
+        self.requested: list[int | None] = []
+
+    def monitor_at(self, place: tuple[int, int]) -> int:
+        return 2
+
+    def capture(self, monitor: int | None = None) -> Shot:
+        self.requested.append(monitor)
+        return Shot(Image.new("RGB", (100, 100), "white"), monitor or 1, (0, 0), 1.0)
+
+
+class MonitorWindows(FakeWindows):
+    def target(self) -> Window | None:
+        return Window(7, title="Editor", app="TestApp", box=(2000, 100, 400, 300))
 
 
 class RecordingActuator:
@@ -163,13 +193,16 @@ def make_loop(
     bus: EventBus | None = None,
     policy: SafetyPolicy | None = None,
     log_path: Path | None = None,
+    screen: FakeScreen | None = None,
+    windows: Any = None,
+    executor: Executor | None = None,
 ) -> tuple[DecisionLoop, RecordingActuator, FakeDecider]:
     decider = FakeDecider(choices, confidence)
     actuator = RecordingActuator()
     loop = DecisionLoop(
         decider=decider,
         elements=source,
-        screen=FakeScreen(),
+        screen=screen or FakeScreen(),
         grounder=grounder or FakeGrounder(),
         actuator=actuator,
         brain=brain,
@@ -180,7 +213,8 @@ def make_loop(
         policy=policy,
         sleep=lambda seconds: None,
         log_path=log_path,
-        windows=FakeWindows(),
+        windows=cast(Any, windows or FakeWindows()),
+        executor=executor,
     )
     return loop, actuator, decider
 
@@ -206,6 +240,20 @@ def test_dark_mode_switch_uses_accessibility_element() -> None:
     assert decider.images[0] is not None
 
 
+def test_decision_loop_captures_the_monitor_of_the_active_window() -> None:
+    button = Element(0, "button", "Compose", None, (10, 20, 30, 40))
+    source = FakeElements(snapshot_with(button))
+    screen = MonitorScreen()
+    loop, _, _ = make_loop(
+        source, ["e0", "done"], screen=screen, windows=MonitorWindows()
+    )
+
+    result = loop.run("Click Compose")
+
+    assert result.ok
+    assert screen.requested[0] == 2
+
+
 def test_accessibility_click_publishes_point_before_input() -> None:
     button = Element(0, "button", "Compose", None, (10, 20, 30, 40))
     source = FakeElements(snapshot_with(button))
@@ -225,6 +273,10 @@ def test_todo_text_is_typed_once_then_enter_then_done() -> None:
     field = Element(0, "textbox", "New task", "", (10, 10, 100, 20), focused=True)
     source = FakeElements(snapshot_with(field))
     brain = FakeBrain([])
+    events: list[tuple[str, dict[str, Any]]] = []
+    bus = EventBus()
+    bus.on("decision", lambda **data: events.append(("decision", data)))
+    bus.on("action", lambda **data: events.append(("action", data)))
 
     def choose(state: dict[str, object], options: dict[str, str]) -> str:
         for value, text in options.items():
@@ -238,6 +290,7 @@ def test_todo_text_is_typed_once_then_enter_then_done() -> None:
         source,
         choose,
         brain=brain,
+        bus=bus,
         policy=SafetyPolicy(yolo=True),
     )
 
@@ -256,7 +309,140 @@ def test_todo_text_is_typed_once_then_enter_then_done() -> None:
     assert decider.calls[0][1]["e0"] == 'type "Buy milk" into textbox "New task"'
     assert decider.calls[1][1]["e0"] == 'click into textbox "New task"'
     assert "type" not in decider.calls[1][1]
+    published = json.dumps(events)
+    assert "Buy milk" not in published
+    assert "[text omitted]" in published
     assert brain.calls == []
+
+
+class ChangingScreen(FakeScreen):
+    def __init__(self) -> None:
+        self.color = "white"
+
+    def capture(self, monitor: int | None = None) -> Shot:
+        return Shot(Image.new("RGB", (100, 100), self.color), 1, (0, 0), 1.0)
+
+
+def test_a_yes_for_a_low_confidence_click_does_not_survive_a_changed_screen() -> None:
+    source = FakeElements(snapshot_with(Element(0, "button", "Save", None, (0, 0, 10, 10))))
+    screen = ChangingScreen()
+    prompts: list[str] = []
+
+    def ask(prompt: str) -> bool:
+        prompts.append(prompt)
+        if len(prompts) == 1:
+            screen.color = "black"
+            return True
+        return False
+
+    loop, actuator, _ = make_loop(source, ["e0"], confidence=0.48, confirm=ask, screen=screen)
+    result = loop.run("Save the document")
+
+    assert (result.ok, result.code) == (False, "declined")
+    assert actuator.events == []
+    assert prompts == ['Should I click button "Save"?'] * 2
+
+
+def test_a_screen_that_keeps_changing_ends_the_low_confidence_question() -> None:
+    source = FakeElements(snapshot_with(Element(0, "button", "Save", None, (0, 0, 10, 10))))
+    screen = ChangingScreen()
+    colors = iter(["black", "red"])
+
+    def ask(prompt: str) -> bool:
+        screen.color = next(colors)
+        return True
+
+    loop, actuator, _ = make_loop(source, ["e0"], confidence=0.48, confirm=ask, screen=screen)
+    result = loop.run("Save the document")
+
+    assert (result.ok, result.code) == (False, "unverified")
+    assert actuator.events == []
+
+
+def test_executor_grounding_cannot_outlive_a_low_confidence_yes() -> None:
+    source = FakeElements(snapshot_with(Element(0, "button", "Save", None, (0, 0, 10, 10))))
+    screen = ChangingScreen()
+
+    class GroundingExecutor:
+        def __init__(self) -> None:
+            self.before_act: Callable[[tuple[int, int] | None], None] | None = None
+            self.events: list[Command] = []
+            self.step = 0
+
+        def run(self, command: Command) -> StepResult:
+            screen.color = "black"
+            if self.before_act is not None:
+                self.before_act((5, 5))
+            self.events.append(command)
+            return StepResult(True, "acted", changed=False)
+
+    executor = GroundingExecutor()
+    loop, _, _ = make_loop(
+        source,
+        ["e0"],
+        confidence=0.48,
+        confirm=lambda _: True,
+        screen=screen,
+        executor=cast(Any, executor),
+    )
+
+    result = loop.run("Save the document")
+
+    assert (result.ok, result.code) == (False, "unverified")
+    assert executor.events == []
+
+
+class PlayingScreen(FakeScreen):
+    """A video in a corner of the window, 5 percent of it, with another frame each time."""
+
+    def __init__(self) -> None:
+        self.frames = 0
+
+    def capture(self, monitor: int | None = None) -> Shot:
+        self.frames += 1
+        image = Image.new("RGB", (100, 100), "white")
+        image.paste((40 + self.frames * 37 % 200, 0, 0), (0, 0, 20, 25))
+        return Shot(image, 1, (0, 0), 1.0)
+
+
+def test_a_video_in_the_window_does_not_take_the_yes_away() -> None:
+    button = Element(0, "button", "Save", None, (50, 50, 10, 10))
+    source = FakeElements(snapshot_with(button))
+    prompts: list[str] = []
+    loop, actuator, _ = make_loop(
+        source,
+        ["e0", "done"],
+        confidence=0.48,
+        confirm=lambda prompt: prompts.append(prompt) or True,
+        screen=PlayingScreen(),
+    )
+    saved = snapshot_with(Element(0, "button", "Save", None, button.box, checked=True))
+    actuator.on_click = lambda: setattr(source, "current", saved)
+
+    loop.run("Save the document")
+
+    assert prompts[:1] == ['Should I click button "Save"?']
+    assert actuator.events[:1] == [("click", 55, 55, "left", False)]
+
+
+def test_a_yes_on_an_unchanged_screen_still_acts_once() -> None:
+    button = Element(0, "button", "Save", None, (0, 0, 10, 10))
+    source = FakeElements(snapshot_with(button))
+    prompts: list[str] = []
+    loop, actuator, _ = make_loop(
+        source,
+        ["e0", "done"],
+        confidence=0.48,
+        confirm=lambda prompt: prompts.append(prompt) or True,
+        screen=ChangingScreen(),
+    )
+    saved = snapshot_with(Element(0, "button", "Save", None, button.box, checked=True))
+    actuator.on_click = lambda: setattr(source, "current", saved)
+
+    loop.run("Save the document")
+
+    assert prompts[0] == 'Should I click button "Save"?'
+    assert actuator.events[:1] == [("click", 5, 5, "left", False)]
 
 
 def test_low_confidence_asks_and_no_stops() -> None:
@@ -348,6 +534,65 @@ def test_unsure_decider_shares_its_choices_with_the_language_model() -> None:
     )
 
 
+def test_menu_includes_a_control_ranked_below_the_first_nine() -> None:
+    goal = "browse without leaving any traces"
+    names = (
+        "New Window", "New Private Window", "New Tab", "New Empty Tab Group",
+        "Open File…", "Open Location…", "Close Window", "Close Tab",
+        "Share", "Add to Dock…", "Export as PDF…", "Print…",
+    )
+    items = tuple(
+        Element(i, "menuitem", name, None, (0, i * 20, 180, 20)) for i, name in enumerate(names)
+    )
+    snapshot = Snapshot("Safari", "File", items, "ax")
+
+    options = build_options(snapshot, goal, "")
+
+    assert items[1] not in rank_elements(items, goal)[:9]
+    assert items[1] in [option.element for option in options]
+
+
+@pytest.mark.parametrize(
+    "eyes_available, text, extra", [(False, "", []), (True, "hello", ["eyes", "type"])]
+)
+def test_busy_screen_fills_the_remaining_slots_in_rank_order(
+    eyes_available: bool, text: str, extra: list[str]
+) -> None:
+    pane = Pane(1, "Editor")
+    pane.focused = pane.button("Message", role="textbox")
+    for i in range(30):
+        pane.button(f"Tool {i}")
+    pane.button("Greeting templates")
+    snapshot = Desktop(pane).snapshot()
+    goal = "write a greeting"
+
+    options = build_options(snapshot, goal, text, eyes_available=eyes_available)
+
+    actions = [*extra, "enter", "scroll_down", "scroll_up", "wait", "done", "ask"]
+    slots = MAX_OPTIONS - len(actions)
+    ranked = rank_elements(snapshot.elements, goal, text)
+    assert len(options) == MAX_OPTIONS
+    assert [option.element for option in options[:slots]] == ranked[:slots]
+    assert [option.value for option in options[slots:]] == actions
+
+
+def test_first_executor_step_uses_the_slot_freed_by_omitting_done() -> None:
+    pane = Pane(1, "Settings")
+    for i in range(20):
+        pane.button(f"Option {i}")
+    desktop = Desktop(pane)
+    loop, _, decider = make_loop(FakeElements(desktop.snapshot()), ["ask"])
+    loop.executor = Executor(
+        desktop, desktop, desktop, desktop, lambda: desktop, ask=lambda _: True
+    )
+
+    loop.run("change preferences")
+
+    _, choices = decider.calls[0]
+    assert "done" not in choices
+    assert len(choices) == MAX_OPTIONS
+
+
 def test_vision_choice_when_only_the_window_buttons_are_accessible() -> None:
     """The M81 probe on macOS: a Tk window shows its three window buttons and nothing else.
 
@@ -430,6 +675,29 @@ def test_deixis_click_uses_goal_in_safety_policy() -> None:
     assert actuator.events == []
     assert len(prompts) == 1
     assert "Allow click?" in prompts[0]
+
+
+def test_a_screen_that_changes_while_the_eyes_look_after_a_yes_is_never_clicked() -> None:
+    """The eyes are a model call of seconds. The yes must hold after them, right before input."""
+    source = FakeElements(Snapshot("TestApp", "Canvas", (), "none"))
+    screen = ChangingScreen()
+
+    class SlowEyes(FakeGrounder):
+        def locate(self, shot: Shot, target: str, window: Window | None = None) -> Point:
+            screen.color = "black"
+            return super().locate(shot, target, window)
+
+    loop, actuator, _ = make_loop(
+        source,
+        ["eyes", "done"],
+        confirm=lambda prompt: True,
+        grounder=SlowEyes(Point(40, 50)),
+        screen=screen,
+    )
+    result = loop.run("Click Send")
+
+    assert (result.ok, result.code) == (False, "unverified")
+    assert actuator.events == []
 
 
 def test_missing_deixis_point_drops_eyes_on_the_next_step() -> None:
@@ -717,3 +985,344 @@ def test_vision_click_does_not_report_whole_request_as_control_name(
         "Clicked where the vision model pointed for the goal.",
     )
     assert pane.typed == "settings"
+
+
+def test_decision_loop_asks_before_clicking_marked_title_bar_close_button() -> None:
+    title_close = Element(1, "button", "Close", None, (760, 0, 40, 30), closes_window=True)
+    dialog_close = Element(2, "button", "Close", None, (360, 260, 80, 30))
+    snapshot = Snapshot("Notepad", "Untitled - Notepad", (title_close, dialog_close), "uia")
+    asked: list[str] = []
+    loop, _, _ = make_loop(
+        FakeElements(snapshot), ["close"], confirm=lambda q: asked.append(q) or False
+    )
+
+    title_option = ActionOption("close", "click button Close", "element", title_close, "Close")
+    dialog_option = ActionOption("close", "click button Close", "element", dialog_close, "Close")
+
+    assert not loop._authorized(title_option, snapshot, "")
+    assert asked == ["Allow click? This can close work that is not saved."]
+    assert loop._authorized(dialog_option, snapshot, "")
+    assert len(asked) == 1
+
+
+def test_text_to_type_ignores_verbatim_echo_of_multi_word_task_goal() -> None:
+    goal = "check whether Windows updates are available and install them"
+    field = Element(0, "textbox", "Search store", "", (10, 10, 200, 24), focused=True)
+    source = FakeElements(snapshot_with(field))
+    brain = FakeBrain([goal])
+    loop, _, _ = make_loop(source, ["done"], brain=brain)
+
+    assert loop._text_to_type(goal) == ""
+
+
+def test_propose_command_prompt_allows_open_or_switch_for_other_apps() -> None:
+    goal = "check for Windows updates"
+    snapshot = Snapshot(
+        "Steam", "Steam", (Element(0, "textbox", "Search", "", (0, 0, 100, 20)),), "uia"
+    )
+    brain = FakeBrain(['{"action": "open", "target": "Settings"}'])
+    loop, _, _ = make_loop(FakeElements(snapshot), ["eyes"], brain=brain)
+
+    command = loop._propose_command(
+        goal,
+        snapshot,
+        build_options(snapshot, goal, ""),
+        {"eyes": 0.36},
+    )
+
+    assert command == Command("open", "Settings")
+    system_prompt = brain.calls[0][0][0]["content"]
+    assert "open or switch" in system_prompt
+
+
+def test_decision_loop_forbids_system_dialog_even_when_confirm_approves() -> None:
+    allow = Element(1, "button", "Allow", None, (200, 200, 80, 30))
+    snapshot = Snapshot("SecurityAgent", "", (allow,), "ax")
+    asked: list[str] = []
+    loop, _, _ = make_loop(
+        FakeElements(snapshot),
+        ["e0"],
+        confirm=lambda q: asked.append(q) or True,
+    )
+    option = ActionOption("e0", "click button Allow", "element", allow, "Allow")
+
+    assert not loop._authorized(option, snapshot, "")
+    assert asked == []
+
+
+
+def scoped_notes() -> tuple[Desktop, Pane, Pane]:
+    """A browser in front of a notes window with a Save button."""
+    page = Pane(1, "Start Page", app="Browser")
+    page.button("Search")
+    notes = Pane(2, "Shopping list", app="Notes")
+    notes.button("Save")
+    return Desktop(page, notes), page, notes
+
+
+def scoped_loop(desktop: Desktop, app: str, decider: FakeDecider) -> DecisionLoop:
+    return DecisionLoop(
+        decider,
+        desktop,
+        desktop,
+        desktop,
+        desktop,
+        sleep=lambda seconds: None,
+        windows=ScopedWindows(desktop, app),
+    )
+
+
+def test_a_scoped_step_reads_the_controls_of_the_app_while_another_app_is_in_front() -> None:
+    desktop, _, _ = scoped_notes()
+    decider = FakeDecider(["done"])
+
+    result = scoped_loop(desktop, "Notes", decider).run("save the list")
+
+    assert result.ok
+    state, criteria = decider.calls[0]
+    assert (state["app"], state["window"]) == ("Notes", "Shopping list")
+    assert 'click button "Save"' in criteria.values()
+    assert 'click button "Search"' not in criteria.values()
+    assert desktop.events[0] == ("activate", "Shopping list")
+
+
+def test_a_scoped_task_raises_its_app_again_when_another_app_comes_forward() -> None:
+    desktop, page, notes = scoped_notes()
+    notes.controls[0].act = lambda: desktop.raise_(page)
+    decider = FakeDecider(["e0", "done"])
+
+    result = scoped_loop(desktop, "Notes", decider).run("save the list")
+
+    assert result.ok
+    assert [call[0]["app"] for call in decider.calls] == ["Notes", "Notes"]
+    assert desktop.events.count(("activate", "Shopping list")) == 2
+
+
+def test_a_scoped_task_without_a_window_of_the_app_ends_before_its_first_action() -> None:
+    desktop, _, _ = scoped_notes()
+    decider = FakeDecider(["done"])
+    bus = EventBus()
+    ended: list[dict[str, Any]] = []
+    bus.on("done", lambda **data: ended.append(data))
+    loop = scoped_loop(desktop, "Calculator", decider)
+    loop.bus = bus
+
+    result = loop.run("add 2 and 2")
+
+    assert (result.ok, result.steps, result.code) == (False, 0, "not_found")
+    assert "Calculator" in result.summary
+    assert "Browser, Notes" in result.fix
+    assert decider.calls == []
+    assert desktop.events == []
+    assert [data["code"] for data in ended] == ["not_found"]
+
+
+def test_a_scoped_task_stops_when_its_app_cannot_come_forward() -> None:
+    desktop, _, notes = scoped_notes()
+    desktop.stubborn.add(notes.id)
+    decider = FakeDecider(["done"])
+
+    result = scoped_loop(desktop, "Notes", decider).run("save the list")
+
+    assert (result.ok, result.code) == (False, "needs_user")
+    assert "Notes could not be brought to the front" in result.summary
+    assert decider.calls == []
+
+
+def switch_that_toggles(clock: Clock, seconds: float) -> tuple[FakeElements, RecordingActuator]:
+    """A switch that changes on every click, and every click takes seconds."""
+    switch = Element(0, "switch", "Dark mode", None, (10, 10, 10, 20), checked=False)
+    source = FakeElements(snapshot_with(switch))
+    actuator = RecordingActuator()
+
+    def clicked() -> None:
+        current = source.current.elements[0]
+        source.current = snapshot_with(
+            Element(0, "switch", "Dark mode", None, switch.box, checked=not current.checked)
+        )
+        clock.sleep(seconds)
+
+    actuator.on_click = clicked
+    return source, actuator
+
+
+def test_time_budget_stops_before_the_first_step_that_would_start_late(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = Clock(monkeypatch)
+    source, actuator = switch_that_toggles(clock, 4)
+    loop, _, _ = make_loop(source, lambda state, criteria: "e0")
+    loop.actuator = actuator
+
+    result = loop.run("Keep switching dark mode", max_seconds=10)
+
+    # Steps start at 0, 4 and 8 seconds. The fourth would start at 12.
+    assert len(actuator.events) == 3
+    assert (result.ok, result.code, result.steps) == (False, "limit", 3)
+    assert result.summary == "Reached the 10-second limit"
+    assert "max_seconds" in result.fix
+
+
+def test_no_time_budget_keeps_the_step_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = Clock(monkeypatch)
+    source, actuator = switch_that_toggles(clock, 4)
+    loop, _, _ = make_loop(source, lambda state, criteria: "e0")
+    loop.actuator = actuator
+
+    result = loop.run("Keep switching dark mode", max_steps=5, max_seconds=0)
+
+    assert len(actuator.events) == 5
+    assert (result.code, result.summary, result.fix) == ("limit", "Reached the 5-step limit", "")
+
+
+def test_negative_time_budget_is_refused() -> None:
+    button = Element(0, "button", "OK", None, (0, 0, 9, 9))
+    loop, _, _ = make_loop(FakeElements(snapshot_with(button)), [])
+
+    with pytest.raises(ValueError, match="max_seconds"):
+        loop.run("Press OK", max_seconds=-1)
+
+
+@pytest.mark.parametrize("intent", ["act", "answer"])
+def test_time_used_up_by_routing_starts_no_more_model_work(
+    monkeypatch: pytest.MonkeyPatch, intent: str
+) -> None:
+    clock = Clock(monkeypatch)
+    field = Element(0, "textbox", "New task", "", (10, 10, 100, 20), focused=True)
+    brain = FakeBrain(["Buy milk"])
+
+    def slow_router(state: dict[str, object], criteria: dict[str, str]) -> str:
+        clock.sleep(2)  # The routing decision takes longer than the whole budget.
+        return intent
+
+    loop, actuator, decider = make_loop(
+        FakeElements(snapshot_with(field)), slow_router, brain=brain
+    )
+
+    result = loop.run("Add Buy milk as a todo", mode="auto", max_seconds=1)
+
+    assert (result.ok, result.code, result.steps) == (False, "limit", 0)
+    assert "max_seconds" in result.fix
+    assert len(decider.calls) == 1
+    assert brain.calls == []
+    assert actuator.events == []
+
+
+def test_auto_mode_logs_the_routing_and_every_step(tmp_path: Path) -> None:
+    log = DecisionLog(tmp_path / "decisions.jsonl")
+    source = FakeElements(snapshot_with(Element(0, "button", "Save", None, (10, 10, 10, 20))))
+    loop, _, _ = make_loop(source, ["act", "e0", "done"])
+    loop._decision_log = log
+
+    assert loop.run("please put the letter away", mode="auto").ok
+
+    rows = [json.loads(line) for line in log.path.read_text(encoding="utf-8").splitlines()]
+    assert [(row["question"], row["chosen"], row["step"]) for row in rows] == [
+        ("intent", "act", 0),
+        ("action", "e0", 1),
+        ("action", "done", 2),
+    ]
+
+
+def test_rank_elements_and_build_options_match_reference_on_edge_cases() -> None:
+    import difflib
+    import re
+
+    from localdive.agent.targets import normal
+
+    words_re = re.compile(r"[a-z0-9]+")
+
+    def ref_relevance(element: Element, goal: str, text_to_type: str) -> float:
+        query = f"{goal} {text_to_type}".strip().lower()
+        label = f"{element.role} {element.name}".strip().lower()
+        q_toks = set(words_re.findall(query))
+        l_toks = set(words_re.findall(label))
+        overlap = len(q_toks & l_toks) / max(len(l_toks), 1)
+        ratio = difflib.SequenceMatcher(None, query, label).ratio()
+        return overlap * 2 + ratio + (0.05 if element.focused else 0.0)
+
+    def ref_rank(elements: tuple[Element, ...], goal: str, text_to_type: str) -> list[Element]:
+        enabled = [element for element in elements if element.enabled]
+        return sorted(
+            enabled,
+            key=lambda element: (
+                -ref_relevance(element, goal, text_to_type),
+                element.box[1],
+                element.box[0],
+                element.id,
+            ),
+        )
+
+    def ref_named(element: Element, goal: str, text_to_type: str) -> bool:
+        name = normal(element.name or "")
+        wanted = normal(f"{goal} {text_to_type}".strip())
+        return bool(name) and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", wanted) is not None
+
+    elements = (
+        Element(10, "button", "Save", None, (100, 50, 80, 24), enabled=True),
+        Element(11, "button", "Save", None, (20, 50, 80, 24), enabled=True),  # same y, smaller x
+        Element(12, "button", "Save", None, (20, 50, 80, 24), enabled=True),  # same x,y, higher id
+        Element(13, "button", "Save", None, (200, 90, 80, 24), enabled=True, focused=True),
+        Element(14, "button", "Save", None, (0, 0, 80, 24), enabled=False),  # disabled
+        Element(15, "button", "", None, (-10, 10, 40, 20), enabled=True),
+        Element(16, "button", "", None, (-20, 10, 40, 20), enabled=True),
+        Element(17, "textbox", "Search", "", (10, 20, 120, 24), enabled=True),
+        Element(18, "checkbox", "Dark mode", None, (10, 60, 20, 20), checked=False, enabled=True),
+        Element(19, "button", "Cancel", None, (10, 80, 80, 24), enabled=True),
+        Element(20, "button", "Apply", None, (10, 100, 80, 24), enabled=True),
+        Element(21, "button", "Settings", None, (10, 120, 80, 24), enabled=True),
+        Element(22, "button", "Open file", None, (10, 140, 80, 24), enabled=True),
+    )
+
+    scenarios = [
+        ("click save", "", "uia", True),
+        ("click save", "", "uia", False),
+        ("click save", "", "none", True),
+        ("type hello into search", "hello", "uia", True),
+        ("click settings", "", "uia", True),
+        ("", "", "uia", True),
+        ("unrelated zzz qqq", "", "uia", True),
+    ]
+    for goal, text_to_type, source, eyes_available in scenarios:
+        for element in elements:
+            assert _relevance(element, goal, text_to_type) == ref_relevance(
+                element, goal, text_to_type
+            )
+        expected_ranked = ref_rank(elements, goal, text_to_type)
+        assert rank_elements(elements, goal, text_to_type) == expected_ranked
+
+        snapshot = Snapshot("App", "Window", elements, source)
+        options = build_options(snapshot, goal, text_to_type, eyes_available=eyes_available)
+        expected_relevant = sum(
+            ref_relevance(element, goal, text_to_type) >= 0.45 for element in expected_ranked
+        )
+        expected_named = any(ref_named(element, goal, text_to_type) for element in expected_ranked)
+        expected_eyes = eyes_available and (
+            expected_relevant < 3 or not expected_named or source == "none"
+        )
+        element_options = [opt.element for opt in options if opt.element is not None]
+        expected_slots = MAX_OPTIONS - 6 - int(expected_eyes)
+        assert element_options == expected_ranked[:expected_slots]
+        assert ("eyes" in {opt.value for opt in options}) is expected_eyes
+
+
+def test_build_options_scores_each_unique_label_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    import localdive.agent.decision as decision_mod
+
+    calls = 0
+    original = decision_mod._label_relevance
+
+    def counting(label: str, query_tokens: set[str], matcher: Any) -> float:
+        nonlocal calls
+        calls += 1
+        return original(label, query_tokens, matcher)
+
+    monkeypatch.setattr(decision_mod, "_label_relevance", counting)
+    elements = tuple(
+        Element(i, "button", f"Action {i}", None, (0, i * 20, 80, 20)) for i in range(25)
+    )
+    snapshot = Snapshot("App", "Win", elements, "uia")
+
+    build_options(snapshot, "click action 12", "")
+
+    assert calls == 25

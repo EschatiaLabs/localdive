@@ -209,3 +209,77 @@ def test_cli_writes_report_and_table(tmp_path):
     assert report["measured"]["summary"][METRICS[0]]["count"] == 2
     assert "Median ms" in result.output
     assert "p90 ms" in result.output
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected_stt", "expected_tts"),
+    [
+        ({"language": "de", "profile": "balanced"}, "stt-parakeet-tdt-0.6b-v3", "tts-supertonic-3"),
+        (
+            {"language": "de", "profile": "balanced", "listen": {"model": "light"}},
+            "stt-whisper-tiny",
+            "tts-supertonic-3",
+        ),
+    ],
+)
+def test_live_run_reports_resolved_multilingual_voice_models(
+    monkeypatch, overrides, expected_stt, expected_tts
+):
+    from localdive import api
+    from localdive import config as config_mod
+    from localdive.benchmark import live as live_mod
+    from localdive.session import duplex as duplex_mod
+    from localdive.session.events import EventBus
+    from localdive.voice import models
+
+    class StubSession:
+        def __init__(self) -> None:
+            self.bus = EventBus()
+
+        def start(self) -> None:
+            pass
+
+        def stop(self) -> None:
+            pass
+
+        def set_mic_muted(self, muted: bool) -> None:
+            self.bus.publish(Event("session.state", {"mic_muted": muted}))
+
+        def cancel(self) -> None:
+            pass
+
+    cfg = config_mod.profile_config("balanced")
+    for key, value in overrides.items():
+        if isinstance(value, dict) and isinstance(cfg.get(key), dict):
+            cfg[key] = {**cfg[key], **value}
+        else:
+            cfg[key] = value
+
+    monkeypatch.setattr(config_mod, "load_config", lambda: cfg)
+    monkeypatch.setattr(api, "configure", lambda _cfg: None)
+    monkeypatch.setattr(duplex_mod, "create_local_session", lambda *_a, **_kw: StubSession())
+
+    data = live_mod.live_run(warmup=0, runs=0, timeout=0.1, notify=lambda _msg: None)
+    assert data["session_voice_models"] == {
+        "stt": expected_stt,
+        "tts": expected_tts,
+        "vad": models.DEFAULT_VAD,
+    }
+    assert data["voice_model_sha256"] == {
+        "stt": models.MODELS[expected_stt].sha256,
+        "tts": models.MODELS[expected_tts].sha256,
+        "vad": models.MODELS[models.DEFAULT_VAD].sha256,
+    }
+
+
+def test_report_carries_the_ledger_only_when_spans_are_given():
+    from localdive.benchmark.duplex import report
+
+    spans = [
+        {"kind": "span", "task": "a", "name": "capture", "t": 0.0, "dur": 0.2, "n": 1},
+        {"kind": "span", "task": "a", "name": "task_total", "t": 0.0, "dur": 1.0, "n": 1},
+    ]
+    assert "latency_ledger" not in report("fake", [], [])
+    ledger = report("fake", [], [], spans)["latency_ledger"]
+    assert ledger["tasks"][0]["stages"]["capture"]["count"] == 1
+    assert json.dumps(ledger)
