@@ -230,3 +230,47 @@ def test_audio_config_defaults_round_trip_and_clamping(tmp_path: Path) -> None:
     none_path = save_config(none_cfg, tmp_path / "none_devices.toml")
     assert load_config(none_path)["listen"]["input_device"] == ""
     assert load_config(none_path)["reply"]["output_device"] == ""
+
+
+def test_local_decider_matching_profile_default_stays_local_when_brain_is_hosted(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text(
+        'profile = "balanced"\n\n'
+        "[brain]\n"
+        'runtime = "openai"\n'
+        'base_url = "https://openrouter.ai/api/v1"\n'
+        'api_key_env = "OPENROUTER_API_KEY"\n'
+        'model = "qwen/qwen2.5-vl-72b-instruct"\n\n'
+        "[decider]\n"
+        'runtime = "ollama"\n'
+        'model = "qwen3.5:4b"\n',
+        encoding="utf-8",
+    )
+
+    loaded = load_config(path)
+    decider = resolve_decider(loaded)
+
+    assert decider["runtime"] == "ollama"
+    assert decider["model"] == "qwen3.5:4b"
+    assert "base_url" not in decider
+    assert "api_key_env" not in decider
+
+    # Also verify a hosted preset (such as hosted = "copilot") preserves an explicit local decider.
+    hosted_path = tmp_path / "hosted.toml"
+    hosted_path.write_text(
+        'profile = "balanced"\n'
+        'hosted = "copilot"\n'
+        "hosted_consent = true\n\n"
+        "[brain]\n"
+        'runtime = "copilot"\n'
+        'model = "gpt-4.1"\n\n'
+        "[decider]\n"
+        'runtime = "ollama"\n'
+        'model = "qwen3.5:4b"\n',
+        encoding="utf-8",
+    )
+    hosted_decider = resolve_decider(load_config(hosted_path))
+    assert hosted_decider["runtime"] == "ollama"
+    assert hosted_decider["model"] == "qwen3.5:4b"
