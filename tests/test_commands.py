@@ -1201,19 +1201,19 @@ def test_the_parser_takes_no_noticeable_time() -> None:
 
 def test_a_long_chinese_request_takes_no_noticeable_time() -> None:
     parse("点击确定")
-    started = time.perf_counter()
+    started = time.process_time()
     parse("点击确定，" * 40 + "嗯")
-    assert time.perf_counter() - started < 0.05
+    assert time.process_time() - started < 0.05
 
 
 def test_a_long_chinese_typing_request_takes_no_noticeable_time() -> None:
     parse("点击确定")
-    started = time.perf_counter()
+    started = time.process_time()
     assert parse("在搜索框中输入你好，" * 20 + "按住Shift") is None
-    assert time.perf_counter() - started < 0.05
-    started = time.perf_counter()
+    assert time.process_time() - started < 0.05
+    started = time.process_time()
     parse("在搜索框中输入你好，" * 20 + "嗯")
-    assert time.perf_counter() - started < 0.05
+    assert time.process_time() - started < 0.05
 
 
 def fastest(text: str) -> float:
