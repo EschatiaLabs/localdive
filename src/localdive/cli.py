@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import math
 import os
 import platform
 import queue
@@ -11,6 +12,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
+from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated, Any, TextIO
 
@@ -30,7 +32,7 @@ from localdive.config import (
     resolve_voice,
     save_config,
 )
-from localdive.doctor import Check, prove, prove_models
+from localdive.doctor import Check, ping_models, prove, prove_models
 from localdive.gpu import adapter_memory_gb
 from localdive.install import (
     NoRuntime,
@@ -289,6 +291,59 @@ def benchmark_duplex(
         or any(r["failed"] or r["timeouts"] for r in data["measured"]["summary"].values())
     ):
         raise typer.Exit(1)
+
+
+@benchmark_app.command("grounding")
+def benchmark_grounding(
+    dataset: Annotated[
+        Path | None,
+        typer.Option(
+            "--dataset",
+            "-d",
+            help="Folder of screenshots and <image>.json box labels.",
+        ),
+    ] = None,
+    output: Annotated[
+        Path,
+        typer.Option("--output", "-o", help="Destination JSON report."),
+    ] = Path("grounding-benchmark.json"),
+) -> None:
+    """Score the configured eyes model against a folder of labeled screenshots."""
+    from localdive.benchmark.grounding import default_dataset_dir, run_grounding_benchmark
+
+    config = _load_cli_config()
+    folder = dataset if dataset is not None else default_dataset_dir()
+    try:
+        data = run_grounding_benchmark(folder, config)
+    except (FileNotFoundError, ValueError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from None
+    except ProviderError as exc:
+        typer.echo(describe_error(exc), err=True)
+        raise typer.Exit(7) from None
+    except OSError as exc:
+        typer.echo(describe_error(exc), err=True)
+        raise typer.Exit(1) from None
+
+    try:
+        output.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    except OSError as exc:
+        typer.echo(f"Could not write the report: {exc}", err=True)
+        raise typer.Exit(1) from None
+
+    typer.echo(f"Model: {data['model'] or '(none)'} (adapter: {data['adapter']})")
+    typer.echo(f"{'Image':26} {'Target':24} {'Result':6} {'Time ms':>10}")
+    for row in data["rows"]:
+        status = "hit" if row["hit"] else "miss"
+        typer.echo(f"{row['image'][:26]:26} {row['target'][:24]:24} {status:6} {row['ms']:>10.2f}")
+
+    summary = data["summary"]
+    rate_pct = summary["hit_rate"] * 100
+    median = f"{summary['median_ms']:.2f} ms" if summary["median_ms"] is not None else "-"
+    typer.echo(
+        f"\nHits: {summary['hits']}/{summary['targets']} ({rate_pct:.1f}%)  Median time: {median}"
+    )
+    typer.echo(f"Report written to {output}")
 
 
 @app.command("up")
@@ -561,6 +616,12 @@ def _terminal_confirm(prompt: str) -> bool:
 _MAX_STEPS = typer.Option(
     None, "--max-steps", min=1, max=200, help="Override the configured step limit for this task."
 )
+_MAX_SECONDS = typer.Option(
+    None,
+    "--max-seconds",
+    min=0,
+    help="Override the configured time limit for this task, in seconds. 0 removes the limit.",
+)
 _APP = typer.Option(
     None,
     "--app",
@@ -583,6 +644,7 @@ def _run_task(
     verbose: bool,
     linger: bool,
     app: str | None = None,
+    max_seconds: float | None = None,
 ) -> bool:
     """Run one request with live output. Returns whether a pointer could be drawn."""
     api.configure(config)
@@ -599,7 +661,9 @@ def _run_task(
                 max_steps = int(config.get("max_steps", 25))
             # Only a scoped task names its app, so a plain task keeps the old call.
             scope = {"app": app} if app else {}
-            result = api.run_task(request, mode=mode, max_steps=max_steps, **scope)
+            # Left out when not given, so the configured max_seconds applies.
+            budget = {} if max_seconds is None else {"max_seconds": max_seconds}
+            result = api.run_task(request, mode=mode, max_steps=max_steps, **scope, **budget)
         _exit_with_error(result)
         summary = str(result.get("summary") or "Done")
         if summary not in said:
@@ -640,6 +704,7 @@ def do(
     planner: str | None = typer.Option(None, "--planner", help="Planner: decision or llm."),
     decider: str | None = typer.Option(None, "--decider", help="Catalog name or raw Ollama tag."),
     max_steps: int | None = _MAX_STEPS,
+    max_seconds: float | None = _MAX_SECONDS,
     app: str | None = _APP,
     verbose: bool = _VERBOSE,
 ) -> None:
@@ -657,6 +722,7 @@ def do(
         verbose=verbose,
         linger=show,
         app=_app_name(app),
+        max_seconds=max_seconds,
     )
     if show and not drawn:
         typer.echo(HEADLESS_POINTER_HINT)
@@ -670,6 +736,7 @@ def run(
     profile: str | None = typer.Option(None, "--profile", help="Use this model profile once."),
     decider: str | None = typer.Option(None, "--decider", help="Catalog name or raw Ollama tag."),
     max_steps: int | None = _MAX_STEPS,
+    max_seconds: float | None = _MAX_SECONDS,
     app: str | None = _APP,
     verbose: bool = _VERBOSE,
 ) -> None:
@@ -683,6 +750,7 @@ def run(
         verbose=verbose,
         linger=True,
         app=_app_name(app),
+        max_seconds=max_seconds,
     )
 
 
@@ -831,10 +899,19 @@ def gpu_memory_gb() -> float:
             timeout=2,
             check=False,
         )
-        values = [float(line.strip()) for line in result.stdout.splitlines() if line.strip()]
-        return max(values, default=0.0) / 1024
-    except (OSError, ValueError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired):
         return 0.0
+    if result.returncode != 0:
+        return 0.0
+    values: list[float] = []
+    for line in result.stdout.splitlines():
+        try:
+            value = float(line.strip())
+        except ValueError:
+            continue
+        if math.isfinite(value) and value > 0:
+            values.append(value)
+    return max(values, default=0.0) / 1024
 
 
 def _computer() -> tuple[float, float, bool]:
@@ -1143,10 +1220,55 @@ def _runtime_checks(config: dict[str, Any], quick: bool) -> Iterator[Check]:
             )
 
 
+def _key_state(settings: dict[str, Any]) -> tuple[str, str]:
+    """(state, env name) of one role's API key, never the key itself."""
+    if isinstance(settings.get("api_key"), str) and settings["api_key"].strip():
+        return "set", ""
+    env = str(settings.get("api_key_env") or "").strip()
+    if not env:
+        return "not needed", ""
+    return ("set", env) if os.environ.get(env, "").strip() else ("not set", env)
+
+
+def _key_checks(config: dict[str, Any]) -> Iterator[Check]:
+    """Say for every configured model whether its API key is available. Never the key."""
+    roles = (
+        ("brain", config.get("brain", {})),
+        ("eyes", config.get("eyes") or config.get("brain", {})),
+        ("decider", resolve_decider(config)),
+    )
+    seen: set[str] = set()
+    for _role, settings in roles:
+        if not settings or not settings.get("model"):
+            continue
+        model = str(settings["model"])
+        if model in seen:
+            continue
+        seen.add(model)
+        state, env = _key_state(settings)
+        name = f"Key of {model}"
+        if state == "set":
+            where = f" the environment variable {env}" if env else " the config file"
+            yield Check(name, "ok", f"API key is set in{where}")
+        elif state == "not needed":
+            yield Check(name, "ok", "No API key needed at this address")
+        else:
+            yield Check(
+                name,
+                "fix",
+                f"The config expects an API key in {env}, which is not set",
+                f"Set {env} in your environment, or remove api_key_env from the config.",
+            )
+
+
 def doctor_checks(
-    voice: bool = False, quick: bool = False, models_only: bool = False
+    voice: bool = False,
+    quick: bool = False,
+    models_only: bool = False,
+    ping: bool = False,
+    as_json: bool = False,
 ) -> Iterator[Check]:
-    if not models_only:
+    if not models_only and not ping:
         yield from _system_checks()
         yield _overlay_check()
     try:
@@ -1154,10 +1276,21 @@ def doctor_checks(
     except (OSError, ValueError) as error:
         yield _config_error(error)
         return
-    if not models_only:
+    if not models_only and not ping:
         yield from _runtime_checks(config, quick)
+    yield from _key_checks(config)
     runtime = api.Runtime(config)
-    print_events(runtime.bus, typer.echo)
+    # JSON on stdout must stay valid JSON, so events go to stderr in that mode.
+    events = (lambda text: typer.echo(text, err=True)) if as_json else typer.echo
+    print_events(runtime.bus, events)
+    if ping:
+        yield Check(
+            "Ping",
+            "note",
+            "A short text goes to each provider below, which can incur charges",
+        )
+        yield from ping_models(runtime)
+        return
     if models_only:
         yield from prove_models(runtime)
         return
@@ -1179,13 +1312,28 @@ def doctor(
         "--models-only",
         help="Check configured models without interacting with the desktop.",
     ),
+    ping: bool = typer.Option(
+        False,
+        "--ping",
+        help="Send one tiny request to each configured provider. Can incur charges.",
+    ),
+    as_json: bool = typer.Option(
+        False,
+        "--json",
+        help="Print the report as JSON for scripts and AI agents.",
+    ),
 ) -> None:
     """Use every part of localdive once and say what works and how to fix the rest."""
-    _report(doctor_checks(voice, quick, models_only))
+    if ping and quick:
+        raise typer.BadParameter("--ping asks the models, so it does not fit with --quick.")
+    _report(doctor_checks(voice, quick, models_only, ping, as_json), as_json)
 
 
-def _report(checks: Iterator[Check]) -> None:
+def _report(checks: Iterator[Check], as_json: bool = False) -> None:
     """Print each check as it ends, then what is left to do. Exit code 1 when something is."""
+    if as_json:
+        _report_json(checks)
+        return
     found: list[Check] = []
     fixes: set[str] = set()
     for check in checks:
@@ -1202,6 +1350,25 @@ def _report(checks: Iterator[Check]) -> None:
         typer.echo(f"To fix: {', '.join(broken)}")
         raise typer.Exit(1)
     typer.echo("Everything that was checked works.")
+
+
+def _report_json(checks: Iterator[Check]) -> None:
+    """The whole report as one JSON object, so scripts never parse prose. Never key values."""
+    found = list(checks)
+    broken = [check.name for check in found if check.status == "fix"]
+    typer.echo(
+        json.dumps(
+            {
+                "ready": not broken,
+                "checks": [asdict(check) for check in found],
+                "to_fix": broken,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    if broken:
+        raise typer.Exit(1)
 
 
 @models_app.command("list")

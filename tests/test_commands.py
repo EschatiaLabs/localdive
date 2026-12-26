@@ -33,6 +33,11 @@ Open example.com                                     => go to https://example.co
 go to example.com                                    => go to https://example.com
 Go to https://example.com/docs?a=1.                  => go to https://example.com/docs?a=1
 open localhost:8000                                  => go to http://localhost:8000
+open https://localhost:8443                          => go to https://localhost:8443
+open https://127.0.0.1/docs                          => go to https://127.0.0.1/docs
+open 127.0.0.1:8000                                  => go to http://127.0.0.1:8000
+open localhost.example.com                           => go to https://localhost.example.com
+open 123.example.com                                 => go to https://123.example.com
 go to wikipedia.org and search for cats              => go to https://wikipedia.org | search for "cats"
 Go to Privacy                                        => open Privacy
 open Settings, then Appearance, and turn on dark mode => open Settings | click Appearance | turn on dark mode
@@ -85,6 +90,15 @@ Press Ctrl+C                                         => press ctrl+c
 ctrl+c                                               => press ctrl+c
 press control and c                                  => press ctrl+c
 press Ctrl + Shift + T                               => press ctrl+shift+t
+press Cmd+,                                          => press cmd+,
+Press Ctrl + ,                                       => press ctrl+,
+press cmd-,                                          => press cmd+,
+Ctrl+.                                               => press ctrl+.
+press Ctrl++                                         => press ctrl++
+press ctrl +, then press enter                       => press ctrl++ | press enter
+open Notes, press Cmd+, and then press Escape        => open Notes | press cmd+, | press esc
+type ctrl+, into the search box                      => type "ctrl+," into search box
+press Ctrl+C.                                        => press ctrl+c
 press cmd c                                          => press cmd+c
 press command-shift-4                                => press cmd+shift+4
 press alt-tab                                        => press alt+tab
@@ -181,6 +195,21 @@ select everything and copy it                        => press mod+a | press mod+
 save it                                              => press Save or mod+s
 save the file                                        => press Save or mod+s
 Open a new tab                                       => press mod+t
+Next tab                                             => press ctrl+tab
+Go to the next tab                                   => press ctrl+tab
+Switch to the previous tab                           => press ctrl+shift+tab
+Wechsle zum nächsten Tab                             => press ctrl+tab
+Vorheriger Tab                                       => press ctrl+shift+tab
+Ve a la siguiente pestaña                            => press ctrl+tab
+Pestaña anterior                                     => press ctrl+shift+tab
+Va à l'onglet suivant                                => press ctrl+tab
+Onglet précédent                                     => press ctrl+shift+tab
+Vai alla scheda successiva                           => press ctrl+tab
+Scheda precedente                                    => press ctrl+shift+tab
+Vá para a próxima aba                                => press ctrl+tab
+Aba anterior                                         => press ctrl+shift+tab
+次のタブに移動して                                            => press ctrl+tab
+前のタブに切り替えて                                           => press ctrl+shift+tab
 close this tab                                       => press mod+w
 refresh the page                                     => press mod+r
 close the window                                     => close the window
@@ -336,6 +365,14 @@ hesap makinesini aç                                  => open hesap makinesi
 Hesap makinesini açabilir misin                      => open Hesap makinesi
 example.com'a git                                    => go to https://example.com
 example.com'u aç                                     => go to https://example.com
+Ayarlar’ı aç                                         => open Ayarlar
+chrome’u aç youtube.com’a git                        => open chrome | go to https://youtube.com
+YouTube’da kedi ara                                  => go to https://www.youtube.com/results?search_query=kedi
+Ctrl+S’ye bas                                        => press ctrl+s
+Spotify’dan çık                                      => close Spotify
+Open McDonald’s                                      => open McDonald’s
+Type don’t panic                                     => type "don’t panic"
+ouvre l’application Notes                            => open application Notes
 İndirilenler'e git                                   => open İndirilenler
 Ayarlar'ı aç, sonra Görünüm'e tıkla ve karanlık modu aç => open Ayarlar | click Görünüm | turn on karanlık mod
 Ayarları açıp Görünüm'e tıkla                        => open Ayarlar | click Görünüm
@@ -349,6 +386,8 @@ Geri düğmesine bas                                   => click Geri düğmesi
 Enter'a bas                                          => press enter
 enter tuşuna bas                                     => press enter
 Ctrl+C'ye bas                                        => press ctrl+c
+Ctrl+,'e bas                                         => press ctrl+,
+Ctrl++ tuşuna bas                                    => press ctrl++
 ctrl c'ye bas                                        => press ctrl+c
 Tab tuşuna 3 kez bas                                 => press tab 3 times
 rapor.txt dosyasına çift tıkla                       => double click rapor.txt dosyası
@@ -396,6 +435,8 @@ hepsini seç                                          => press mod+a
 tümünü seç ve kopyala                                => press mod+a | press mod+c
 kaydet                                               => press Save or mod+s
 yeni sekme aç                                        => press mod+t
+sonraki sekmeye geç                                  => press ctrl+tab
+önceki sekmeye dön                                   => press ctrl+shift+tab
 sekmeyi kapat                                        => press mod+w
 sayfayı yenile                                       => press mod+r
 pencereyi kapat                                      => close the window
@@ -415,9 +456,20 @@ hesap makinesini aç sonra 7'ye bas                   => open hesap makinesi | p
 chrome'u aç youtube.com'a git                        => open chrome | go to https://youtube.com
 wifi'yi kapat bluetooth'u aç                         => turn off wifi | turn on bluetooth
 wifi ve bluetooth'u kapat                            => turn off wifi | turn off bluetooth
+sesi kapat                                           => turn off ses
+Mikrofonu aç                                         => turn on Mikrofon
+İnterneti kapat                                      => turn off İnternet
+Ses'i aç                                             => open Ses
+Ses Kaydedici'yi aç                                  => open Ses Kaydedici
 oturum aç düğmesine tıkla                            => click oturum aç düğmesi
 youtube aç                                           => open youtube
 google aç                                            => open google
+Google Chrome'u aç                                   => open Google Chrome
+Google Drive'ı aç                                    => open Google Drive
+Google Chrome'a geç                                  => switch to Google Chrome
+google git                                           => go to https://www.google.com/search?q=git
+google hava durumu                                   => go to https://www.google.com/search?q=hava+durumu
+google chrome nasıl açılır                           => go to https://www.google.com/search?q=chrome+nas%C4%B1l+a%C3%A7%C4%B1l%C4%B1r
 Dosya menüsünden Kaydet'i seç                        => click Dosya menüsü | click Kaydet
 dili İngilizce olarak ayarla                         => set dil to "İngilizce"
 Süt al'ın işaretini kaldır                           => turn off Süt al
@@ -441,6 +493,13 @@ ona tıkla
 her şeyi sil
 Tamam'a tıklama
 Ayarlar'ı açma
+Spotify'da sonraki şarkıya geç
+youtube'da lofi aç
+Chrome'da Ayarlar'ı aç
+Ayarlar'da wifi'yi kapat
+Word'de Kaydet'e tıkla
+Chrome'daki Geri'ye tıkla
+WhatsApp'ta Ahmet'e merhaba yaz
 düğmeye tıkla
 5 dakikaya alarm kur
 yapılacaklara süt al ekle
@@ -448,6 +507,11 @@ açık olan uygulamalar neler
 dün çalıştığım belgeyi aç
 merhaba
 teşekkürler
+Drücke nicht Enter
+Drücke nicht Löschen
+Klicke nicht Löschen
+Scrolle nicht nach unten
+Drücke auf keinen Fall Enter
 hesap makinesini aç, 7 artı 5 yap
 hepsini işaretle
 diğer sekmeye geç
@@ -464,6 +528,8 @@ GERMAN = """
 Öffne die Einstellungen                              => open Einstellungen
 Öffne bitte die Einstellungen                        => open Einstellungen
 Bitte öffnen Sie Firefox                             => open Firefox
+Google Chrome öffnen                                 => open Google Chrome
+Google Kalender öffnen                               => open Google Kalender
 Kannst du Firefox öffnen?                            => open Firefox
 Starte den Taschenrechner                            => open Taschenrechner
 Firefox starten                                      => open Firefox
@@ -477,6 +543,7 @@ Auf Speichern klicken                                => click Speichern
 Drücke die Eingabetaste                              => press enter
 Drücke Enter                                         => press enter
 Drücke Strg+C                                        => press ctrl+c
+Drücke Strg+,                                        => press ctrl+,
 Drücke die Taste 7                                   => press 7
 Doppelklicke auf bericht.txt                         => double click bericht.txt
 Rechtsklick auf bericht.txt                          => right click bericht.txt
@@ -628,6 +695,7 @@ Clique sur Enregistrer                               => click Enregistrer
 Clique sur le bouton OK                              => click bouton OK
 Appuie sur Entrée                                    => press enter
 Appuie sur Ctrl+C                                    => press ctrl+c
+Appuie sur Ctrl+,                                    => press ctrl+,
 Double-clique sur rapport.txt                        => double click rapport.txt
 Fais un clic droit sur rapport.txt                   => right click rapport.txt
 Active le mode sombre                                => turn on mode sombre
@@ -808,6 +876,7 @@ Ctrl+Cを押して                                       => press ctrl+c
 コマンド＋Cを押して                                  => press cmd+c
 コントロールとCを押して                              => press ctrl+c
 Ctrl+Shift+Tを押して                                 => press ctrl+shift+t
+Ctrl+,を押して                                           => press ctrl+,
 Tabを3回押して                                       => press tab 3 times
 Tabを３回押して                                      => press tab 3 times
 下矢印を2回押して                                    => press down 2 times
@@ -962,6 +1031,12 @@ def test_a_shortcut_after_a_click_may_be_a_menu_item() -> None:
     edit, copy = parse("click Edit, then Copy") or []
     assert (edit.target, copy.target, copy.keys) == ("Edit", "Copy", ("mod", "c"))
     assert (parse("copy that") or [])[0].target == ""
+
+
+def test_private_characters_are_not_taken_for_hidden_text() -> None:
+    assert plain(parse("click the \uf8ff menu")) == "click \uf8ff menu"  # the Apple logo
+    assert parse("type \ue0b0 here") is None
+    assert parse("type a \uf02c here") is None
 
 
 def test_random_words_never_break_the_parser() -> None:

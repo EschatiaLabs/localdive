@@ -43,7 +43,7 @@ from localdive.agent.targets import (
 from localdive.events import EventBus
 from localdive.grounding.ensemble import EnsembleGrounder
 from localdive.grounding.grounder import VLMLocator
-from localdive.interfaces import Grounder, ModelError, Screen, Shot
+from localdive.interfaces import Bar, Grounder, ModelError, Screen, Shot
 from localdive.perception.change import difference, wait_until_still
 from localdive.perception.screen import capture_place
 from localdive.perception.windows import Window, WindowSource
@@ -87,6 +87,7 @@ class Finder:
         stop: KillSwitch,
         bus: EventBus,
         clear_ring: Callable[[], None],
+        bar: Callable[[], Bar | None] = lambda: None,
     ) -> None:
         self.screen = ledger.timed_screen(screen)
         self.elements = elements
@@ -95,6 +96,7 @@ class Finder:
         self.stop = stop
         self.bus = bus
         self.clear_ring = clear_ring
+        self.bar = bar
         self.capture: Callable[[], Shot] = screen.capture
         self._last_seen: tuple[str, Scene, Spot] | None = None
         self.recent_change: Box | None = None
@@ -206,9 +208,20 @@ class Finder:
         """The window that a click at this place would hit."""
         for window in self.windows.windows():
             ring = window.own and window.box[2] * window.box[3] > _RING_SIZE
-            if not ring and holds(window.box, place):
-                return window
+            if ring or not holds(window.box, place) or self._see_through(window, place):
+                continue
+            return window
         return None
+
+    def _see_through(self, window: Window, place: Place) -> bool:
+        """Whether this is the window of the bar at a place where it shows nothing.
+
+        The bar lets such a click through. Other windows of localdive take every click.
+        """
+        bar = self.bar() if window.own else None
+        if bar is None or any(holds(part, place) for part in bar.parts):
+            return False
+        return all(abs(a - b) <= 2 for a, b in zip(window.box, bar.window, strict=True))
 
     def _covered(self, window: Window) -> bool:
         """Whether a window of another program lies on top of this one."""
