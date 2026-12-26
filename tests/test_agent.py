@@ -748,6 +748,32 @@ def test_an_executor_decline_still_ends_the_task() -> None:
     assert len(executor.calls) == 1
 
 
+def test_drag_between_maps_the_screenshot_grid_through_the_executor() -> None:
+    class Dragging(FakeExecutor):
+        def drag_between(
+            self, start: tuple[int, int], end: tuple[int, int]
+        ) -> StepResult:
+            self.calls.append(("drag_between", start, end))
+            return StepResult(True, "Dragged between the points.", changed=True)
+
+    brain = FakeBrain(
+        [
+            native(
+                "drag_between",
+                {"from_x": 100, "from_y": 200, "to_x": 900, "to_y": 800},
+            ),
+            native("done", {"summary": "Drew the line"}),
+        ]
+    )
+    executor = Dragging()
+    loop, _, _ = make_loop(brain, executor=executor)
+
+    result = loop.run("Draw a line")
+
+    assert result.ok
+    assert executor.calls == [("drag_between", (10, 20), (90, 80))]
+
+
 def test_executor_misses_have_a_fixed_task_cap() -> None:
     class Missing(FakeExecutor):
         def click_on(

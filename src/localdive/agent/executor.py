@@ -212,6 +212,73 @@ class Executor:
         arguments = {"target": None, "x": x, "y": y, "button": button, "double": double}
         return self._reported("click", arguments, click)
 
+    def drag_between(self, start: tuple[int, int], end: tuple[int, int]) -> StepResult:
+        """Drag between two desktop points after checking the front window and visible effect."""
+
+        def drag() -> StepResult:
+            scene = self._look()
+            window = scene.window
+            if window is None or any(
+                (top := self.finder.window_at(point)) is None or top.id != window.id
+                for point in (start, end)
+            ):
+                raise CommandFailed(
+                    "Both drag points must be inside the active window.",
+                    "not_found",
+                    "A drag point would land outside the window in front.",
+                    "Choose two points inside the active window.",
+                )
+            start_element = control_at(start, scene.elements)
+            end_element = control_at(end, scene.elements)
+            first = Spot(
+                start,
+                start_element.name
+                if start_element and start_element.name
+                else f"{start[0]},{start[1]}",
+                "accessibility" if start_element else "system",
+                start_element,
+            )
+            last = Spot(
+                end,
+                end_element.name if end_element and end_element.name else f"{end[0]},{end[1]}",
+                "accessibility" if end_element else "system",
+                end_element,
+            )
+            self._permit("press", scene, f"Drag {first.name} to {last.name}", last)
+            self._show(first, "Drag from here")
+            point = self._show(last, "Drag here")
+            if self.policy.dry_run:
+                return StepResult(True, "Would drag between the two points.", how="system")
+
+            self.hands.move(*start)
+            self.clear_ring()
+            before = self.finder.settle(scene)
+            covered = (
+                min(start[0], end[0]) - 8,
+                min(start[1], end[1]) - 8,
+                abs(end[0] - start[0]) + 16,
+                abs(end[1] - start[1]) + 16,
+            )
+            self.hands.drag(start, end)
+            shot = wait_until_still(
+                self.finder.capture, check=self._unless_stopped, box=covered
+            )
+            if difference(before.shot, shot, covered) == 0:
+                raise _unproven(
+                    "I dragged between the points, but the covered area did not change."
+                )
+            after = self.finder.read(self.windows.target(), shot)
+            self.finder.record_change(before, after)
+            return StepResult(
+                True,
+                "Dragged between the two points.",
+                changed=True,
+                how="system",
+                point=point,
+            )
+
+        return self._reported("drag_between", {"from": start, "to": end}, drag)
+
     def find(self, target: str) -> Spot:
         """Find a control without touching it."""
         return self._uninterrupted(lambda: self.finder.find(target, self._look(False))[1])

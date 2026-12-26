@@ -29,6 +29,7 @@ The policy checks action type, target text, typed text and the active window tit
 - Passwords, passcodes, passphrases, card numbers and CVVs.
 - Typed card numbers that pass the card checksum.
 - Commands with system-wide effects, including `sudo`, recursive `rm`, `mkfs`, `shutdown` and `reboot`.
+- Coordinate drags whose destination is not an identified control.
 
 For `localdive do`, a terminal asks for confirmation when the overlay is absent. Type `y` or `yes` to allow. Pressing Enter without an answer keeps the default denial.
 

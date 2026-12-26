@@ -25,6 +25,7 @@ Do mode can choose these actions:
 | `press_keys` | Press a key combination |
 | `scroll` | Scroll up, down, left or right |
 | `drag` | Drag one described element to another |
+| `drag_between` | Drag between two screenshot points on a 0-to-1000 grid |
 | `open` | Open an app, HTTP(S) URL, mailto URL or local path |
 | `point` | Draw a pointer without clicking |
 | `wait` | Wait before the next screenshot |

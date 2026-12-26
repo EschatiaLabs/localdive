@@ -58,6 +58,7 @@ _EXECUTOR_TOOLS = {
     "press_keys",
     "scroll",
     "drag",
+    "drag_between",
     "open",
     "point",
     "wait",
@@ -105,6 +106,14 @@ def _fingerprint(name: str, arguments: dict[str, Any]) -> tuple[Any, ...]:
             )
         case "drag":
             return ("drag", _words(arguments, "from_target"), _words(arguments, "to_target"))
+        case "drag_between":
+            return (
+                "drag_between",
+                arguments.get("from_x"),
+                arguments.get("from_y"),
+                arguments.get("to_x"),
+                arguments.get("to_y"),
+            )
         case "open":
             return ("open", str(arguments.get("what", "")))
         case "point":
@@ -520,6 +529,11 @@ class AgentLoop:
             return self.executor.run(
                 Command("drag", str(args["from_target"]), to=str(args["to_target"]))
             )
+        if call.name == "drag_between":
+            return self.executor.drag_between(
+                self._grid_point(args["from_x"], args["from_y"]),
+                self._grid_point(args["to_x"], args["to_y"]),
+            )
         if call.name == "open":
             return self.executor.run(Command("open", str(args["what"])))
         if call.name == "point":
@@ -527,6 +541,16 @@ class AgentLoop:
         if call.name == "wait":
             return self.executor.run(Command("wait", seconds=float(args["seconds"])))
         raise ActionParseError(f"Unknown executor tool: {call.name}")
+
+    def _grid_point(self, x: Any, y: Any) -> tuple[int, int]:
+        """Map a point on the screenshot's 0-to-1000 grid to desktop input units."""
+        if self._shot is None:
+            raise RuntimeError("No screenshot is available")
+        shot = self._shot
+        return (
+            round((shot.origin[0] + float(x) / 1000 * shot.image.width) / shot.scale),
+            round((shot.origin[1] + float(y) / 1000 * shot.image.height) / shot.scale),
+        )
 
     def _confirm_on_screen(self, prompt: str, call: ToolCall, step: int) -> bool | None:
         """Ask, then look again before acting. None: the screen changed again after a new question.
