@@ -49,6 +49,32 @@ on a local runtime (such as Ollama) while using the hosted endpoint for `[brain]
   [Gemini API terms](https://ai.google.dev/gemini-api/terms)). Do not send private desktop screens
   on the free tier; use a paid tier with data-use protections or a local profile instead.
 
+Example hybrid `config.toml` using a fixed, named vision model on OpenRouter for `brain` and
+`eyes` while keeping `decider` local on Ollama:
+
+```toml
+profile = "balanced"
+
+[brain]
+runtime = "openai"
+base_url = "https://openrouter.ai/api/v1"
+api_key_env = "OPENROUTER_API_KEY"
+model = "qwen/qwen2.5-vl-72b-instruct"
+vision = true
+
+[eyes]
+runtime = "openai"
+base_url = "https://openrouter.ai/api/v1"
+api_key_env = "OPENROUTER_API_KEY"
+model = "qwen/qwen2.5-vl-72b-instruct"
+adapter = "generic-json"
+vision = true
+
+[decider]
+runtime = "ollama"
+model = "qwen3.5:4b"
+```
+
 ## Live verification
 
 The probe used a generated 1280 x 800 settings window with six labelled buttons. A grounding hit
