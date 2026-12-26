@@ -590,6 +590,38 @@ def test_the_language_model_never_repeats_a_proven_action(
     assert "before repeating click" in result["reason"]
 
 
+def test_a_repeated_action_is_caught_even_in_a_new_shape(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class ShapeShifter:
+        vision = False
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def step(self, messages: list[dict], tools: list[dict], **options: Any) -> BrainReply:
+            self.calls += 1
+            if self.calls == 1:
+                arguments: dict[str, Any] = {"target": "OK"}
+            else:
+                # The same click in another shape: other case, spare spaces and
+                # default fields spelled out. A person still calls it repeated.
+                arguments = {"target": "  ok ", "button": "left", "double": False}
+            call = {"name": "click", "arguments": arguments}
+            return BrainReply(tool_calls=[{"function": call}])
+
+    desk = desktop_runtime(tmp_path, monkeypatch, planner="llm")
+    shifter = ShapeShifter()
+    api._get_runtime()._brain = shifter
+
+    result = api.run_task("Finish the current operation")
+
+    assert not result["ok"] and result["code"] == "unverified"
+    assert desk.presses("OK") == 1
+    assert shifter.calls == 5
+    assert "before repeating click" in result["reason"]
+
+
 class BrokenBrain:
     vision = True
 

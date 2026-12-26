@@ -62,6 +62,54 @@ _EXECUTOR_TOOLS = {
 }
 
 
+def _words(arguments: dict[str, Any], key: str) -> str:
+    """A target the way a human says it: same words, any case or spacing."""
+    return " ".join(str(arguments.get(key, "")).split()).lower()
+
+
+def _fingerprint(name: str, arguments: dict[str, Any]) -> tuple[Any, ...]:
+    """What a person would call the same action, even when the JSON differs.
+
+    The loop must notice that it clicks the same element again (any case or
+    spacing, extra fields like a default button), types the same text, or
+    scrolls the same way, not only when two calls are byte-identical.
+    """
+    match name:
+        case "click":
+            return (
+                "click",
+                _words(arguments, "target"),
+                _words(arguments, "button") or "left",
+                _boolean(arguments.get("double", False)),
+            )
+        case "type_text":
+            return (
+                "type_text",
+                str(arguments.get("text", "")),
+                _words(arguments, "target"),
+                _boolean(arguments.get("enter", False)),
+            )
+        case "scroll":
+            return (
+                "scroll",
+                _words(arguments, "direction"),
+                str(arguments.get("amount", 5)),
+                _words(arguments, "target"),
+            )
+        case "press_keys":
+            return ("press_keys", _words(arguments, "keys"))
+        case "drag":
+            return ("drag", _words(arguments, "from_target"), _words(arguments, "to_target"))
+        case "open":
+            return ("open", str(arguments.get("what", "")))
+        case "point":
+            return ("point", _words(arguments, "target"))
+        case "wait":
+            return ("wait", str(arguments.get("seconds")))
+        case _:
+            return (name, json.dumps(arguments, sort_keys=True))
+
+
 def _boolean(value: object) -> bool:
     if isinstance(value, str):
         return value.strip().lower() in {"1", "true", "yes", "on"}
@@ -205,7 +253,7 @@ class AgentLoop:
         proven = 0
         repeats = 0
         pending: list[ToolCall] = []
-        executed: set[tuple[str, str]] = set()
+        executed: set[tuple[Any, ...]] = set()
         schemas = tool_schemas(normalized)
         allowed = tool_names(normalized)
         scope = self.windows if isinstance(self.windows, ScopedWindows) else None
@@ -309,8 +357,8 @@ class AgentLoop:
                         return self._end(AgentResult(False, reason, step, reason, "error"))
 
                     if self.executor is not None and call.name in _EXECUTOR_TOOLS:
-                        signature = (call.name, json.dumps(call.arguments, sort_keys=True))
-                        if signature in executed:
+                        fingerprint = _fingerprint(call.name, call.arguments)
+                        if fingerprint in executed:
                             # The screen may still be settling (an app opening, a dialog loading).
                             # Wait and look again instead of failing on the second identical call.
                             repeats += 1
@@ -349,7 +397,7 @@ class AgentLoop:
                                 )
                             )
                         summary = result.summary
-                        executed.add(signature)
+                        executed.add(fingerprint)
                         repeats = 0
                         if result.changed or "already" in result.summary.lower():
                             proven += 1
