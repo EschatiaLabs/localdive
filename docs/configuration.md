@@ -31,6 +31,7 @@ This example selects the balanced profile and shows its shipped model values. Yo
 ```toml
 profile = "balanced"
 planner = "decision"
+lookahead_steps = 1
 act_min_confidence = 0.6
 max_side = 1280
 max_steps = 25
@@ -87,6 +88,7 @@ stop = "escape escape"
 | `instructions` | String, `""` | Adds your preferences for language, wording and choices to every plan and answer. |
 | `language` | String, `""` | Language code (for example `de`, `tr`, `fr`, `es`, `auto`); sets the overlay interface language (bar, tray and RTL layout) and selects matching multilingual STT and TTS models (empty or `en` keeps English voice defaults) |
 | `planner` | String, `decision` | Use the decision loop, or `llm` for the older language-model tool-call loop |
+| `lookahead_steps` | Integer, `1` | Maximum actions the `llm` planner may return in one response. Each queued action runs after a fresh screenshot; `1` disables lookahead |
 | `act_min_confidence` | Float, `0.6` | Act at or above this decision probability; ask below it |
 | `max_side` | Integer, `1280` | Longest screenshot side sent to a model, in pixels |
 | `max_steps` | Integer, `25` | Maximum agent steps for `localdive do`, and for MCP `run_task` when the client omits `max_steps` |

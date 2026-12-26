@@ -34,6 +34,8 @@ _DEFAULTS: dict[str, Any] = {
     "max_steps": 25,
     # Seconds a task may run before no further step starts. 0: no time limit.
     "max_seconds": 0,
+    # 1: one action per model turn; 2: let the LLM planner also propose the next action.
+    "lookahead_steps": 1,
     "planner": "decision",
     "act_min_confidence": 0.6,
     "cursor_speed": 0.2,
