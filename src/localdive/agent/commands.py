@@ -130,6 +130,9 @@ _HIDDEN = "[-]"
 _SIGN = "[\uf000-\uf0ff]"
 _SHOW_SIGNS = {0xF000 + ord(sign): sign for sign in "+,.;!?"}
 _SIGN_KEYS = {**_SHOW_SIGNS, 0xF000 + ord("+"): "plus", 0xF000 + ord(","): "comma"}
+_LONG_KEYS = [(re.compile(rf"(?<!\w)(?:{long})(?!\w)"), key) for long, key in LONG_KEYS.items()]
+# Whether any of them is in a text at all: most texts read as keys hold none.
+_ANY_LONG_KEY = re.compile("|".join(f"(?:{pattern.pattern})" for pattern, _ in _LONG_KEYS))
 _KEY_SIGN = re.compile(
     rf"(?<!\w)(?:{'|'.join(word for word, key in KEYS.items() if key in MODIFIERS)})"
     r"(?:\+| \+ |-(?=[,.;]))([+,.;!?])",
@@ -535,8 +538,9 @@ class _Language:
             plain = re.sub(r"(?<=\S)(?:和|加|跟)(?=\S)", " ", plain)
         plain = re.sub(rf"^(?:{self.words['the']})(?=\S\S)", "", plain)
         plain = re.sub(rf"^(?:{self.words['key']}) | (?:{self.words['key']})$", "", plain)
-        for long, key in LONG_KEYS.items():
-            plain = re.sub(rf"(?<!\w)(?:{long})(?!\w)", key, plain)
+        if _ANY_LONG_KEY.search(plain):
+            for pattern, key in _LONG_KEYS:
+                plain = pattern.sub(key, plain)
         chords: list[tuple[str, ...]] = []
         chord: list[str] = []
         words = re.findall(r"[^\s+]+|\+(?=\s*$|\s*\+)", re.sub(r"(?<=\w)-(?=\w)", "+", plain))
