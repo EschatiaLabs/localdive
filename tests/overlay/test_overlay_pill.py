@@ -1,5 +1,4 @@
 import time
-from collections.abc import Callable
 
 import pytest
 import shiboken6
@@ -8,6 +7,7 @@ from PySide6.QtGui import QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QLabel, QStyle, QWidget
 
+from conftest import wait_for  # same directory, placed on sys.path by pytest
 from localdive.overlay import strings, theme
 from localdive.overlay.pill import (
     BOTTOM_GAP,
@@ -27,15 +27,6 @@ class FakeScreen:
 
     def availableGeometry(self) -> QRect:
         return self._geometry.adjusted(0, 0, 0, -40)
-
-
-def wait_for(condition: Callable[[], bool], message: str) -> None:
-    deadline = time.monotonic() + 1
-    while not condition():
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            pytest.fail(message)
-        QTest.qWait(min(10, max(1, int(remaining * 1000))))
 
 
 @pytest.fixture
@@ -360,7 +351,7 @@ def wanted_height(card: QWidget) -> int:
 @pytest.mark.parametrize("motion", [True, False])
 @pytest.mark.parametrize("screen", [FakeScreen(), FakeScreen(800, 560), FakeScreen(390, 844)])
 def test_every_state_paints_the_bar_at_the_same_place(
-    qapp, screen: FakeScreen, motion: bool
+    qapp, screen: FakeScreen, motion: bool, pump
 ) -> None:
     theme.set_reduced_motion(not motion)
     widget = Pill()
@@ -388,6 +379,7 @@ def test_every_state_paints_the_bar_at_the_same_place(
             lambda: all(
                 part._fade is None for part in (widget.reply, widget._bar, widget._orb)
             ),
+            pump,
             "overlay transition did not finish",
         )
         QTest.qWait(30)
@@ -397,6 +389,7 @@ def test_every_state_paints_the_bar_at_the_same_place(
         lambda: all(part._fade is None for part in (widget.reply, widget._bar, widget._orb))
         and widget._orb.isVisible()
         and widget._orb in watch.painted,
+        pump,
         "collapsed orb did not paint",
     )
     widget.expand_from_orb()
@@ -405,6 +398,7 @@ def test_every_state_paints_the_bar_at_the_same_place(
         and widget._bar.isVisible()
         and not widget._orb.isVisible()
         and widget._bar in watch.painted,
+        pump,
         "expanded bar did not paint",
     )
     QTest.qWait(250)
