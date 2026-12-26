@@ -15,11 +15,12 @@ from PIL import Image
 from typer.testing import CliRunner
 
 from fake_desktop import Desktop, Pane
-from localdive import api, cli, mcp_server
+from localdive import api, cli, mcp_server, report
 from localdive.a11y.base import NullSource
 from localdive.a11y.types import Element, Snapshot
 from localdive.agent.result import ConfirmationUnavailable
 from localdive.decide.types import Decision, FieldResult
+from localdive.events import EventBus
 from localdive.interfaces import Point, Shot
 from localdive.mcp_server import create_server, parse_address
 from localdive.perception.windows import NoWindows, Window
@@ -688,6 +689,28 @@ def test_mcp_last_run_returns_a_failed_task_as_logs_prints_it(
     assert "my secret" not in result["log"]
     assert result["log"] == CliRunner().invoke(cli.app, ["logs"]).stdout
     assert desk.input() == []
+
+
+def test_mcp_last_run_never_returns_unquoted_text_that_the_task_typed(
+    tmp_path: Path, run_log: Path
+) -> None:
+    letter_runtime(tmp_path)
+    bus = EventBus()
+
+    with report.logged_run(bus, "Put my secret in the Subject field", {}):
+        bus.emit(
+            "action",
+            status="planned",
+            action="type_text",
+            arguments={"target": "Subject", "text": "my secret"},
+            step=1,
+            error="",
+        )
+        assert "my secret" not in call_last_run()["log"]
+
+    log = call_last_run()["log"]
+    assert "Request: Put [text omitted] in the Subject field" in log
+    assert "my secret" not in log
 
 
 def test_mcp_last_run_masks_keys_and_authorization_values(

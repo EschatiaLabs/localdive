@@ -47,6 +47,7 @@ _FIXES = {
     "limit": "Split the task into smaller commands, or raise max_steps in the configuration.",
 }
 _QUOTED = re.compile(r"(?<!\w)[\"'“‘«](.+?)[\"'”’»](?!\w)")
+_PENDING_REQUEST = "Request: [recorded when the run ends]"
 INSTALL = "https://github.com/EschatiaLabs/localdive#install"
 NO_REASON = "localdive gave no reason. Run 'localdive logs' to see the last run."
 
@@ -238,6 +239,7 @@ class RunLog:
     def __init__(self, path: Path, goal: str, config: dict[str, Any], *, scope: str = "") -> None:
         self.path = path
         self._started = time.monotonic()
+        self._goal = goal
         self._secrets: list[str] = configured_secrets(config)
         self._typed: list[str] = []
         self._hide(*(match.group(1) for match in _QUOTED.finditer(goal)))
@@ -255,17 +257,22 @@ class RunLog:
         if scope:
             setup += f", scope: {scope}"
         self.write(setup)
-        self.write(f"Request: {goal}")
+        # Text to type is only known while the task runs. Keep the goal out until then.
+        self.write(_PENDING_REQUEST)
 
     def _hide(self, *texts: str) -> None:
         self._typed.extend(text for text in texts if text.strip())
         self._typed.sort(key=len, reverse=True)
 
-    def write(self, line: str) -> None:
+    def _clean(self, line: str) -> str:
         if self._secrets:
             line = redact_text(line, self._secrets)
         for text in self._typed:
             line = re.sub(rf"(?<!\w){re.escape(text)}(?!\w)", "[text omitted]", line)
+        return line
+
+    def write(self, line: str) -> None:
+        line = self._clean(line)
         with self.path.open("a", encoding="utf-8") as handle:
             handle.write(f"{time.monotonic() - self._started:7.1f}  {line}\n")
 
@@ -280,6 +287,14 @@ class RunLog:
         def end() -> None:
             for unsubscribe in endings:
                 unsubscribe()
+            try:
+                content = self.path.read_text(encoding="utf-8")
+                request = f"Request: {self._clean(self._goal)}"
+                self.path.write_text(
+                    content.replace(_PENDING_REQUEST, request, 1), encoding="utf-8"
+                )
+            except OSError:
+                pass
 
         return end
 
