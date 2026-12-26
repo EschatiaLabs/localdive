@@ -131,7 +131,7 @@ calibration = "builtin:deem-4b"
 | `decider.runtime` | String, `ollama` in shipped profiles | Decision runtime: `ollama` or `openai` |
 | `decider.model` | String, `qwen3.5:4b` for `hermes`, otherwise the profile brain model | Model that scores the labeled action options |
 | `decider.calibration` | String, unset | Optional calibration JSON path or `builtin:deem-4b` |
-| `<profile>.decider.language` | String, `en` | Language of the decisions: `en`, `tr` or `de`. Sets the language of the "not enough information" option in the prompt and picks the calibration temperatures for that language. Set `tr` for Karar-4B and `de` for Wähler-4B. The top-level `language` does not apply here |
+| `decider.language` | String, `en` | Language of the decisions: `en`, `tr` or `de`. Sets the language of the "not enough information" option in the prompt and picks the calibration temperatures for that language. Set `tr` for Karar-4B and `de` for Wähler-4B. The speech `language` key does not reach the decider, and the `decider = "name"` string and `--decider` keep `en` |
 | `decider.base_url` | String, runtime default | Optional decision endpoint override |
 | `decider.api_key_env` | String, unset | Environment variable name holding the Bearer token (inherited from `brain` when sharing the runtime; a literal `api_key` takes precedence over `api_key_env`) |
 | `decider.prefer_ipv4` | Boolean, `false` | Bind outbound HTTP sockets to IPv4 (`0.0.0.0`, inherited from `brain` when sharing the runtime) |

@@ -177,7 +177,7 @@ The decider catalog contains these entries:
 
 Tags and licenses for `gemma4:e4b` and `qwen3.5:9b` are in the [source list](notes/models-sources.md#16-gb).
 
-Deem-4B is the trained English model, Karar-4B is Turkish and Wähler-4B is German. With Karar-4B set `<profile>.decider.language = "tr"`, and with Wähler-4B set `<profile>.decider.language = "de"`; otherwise they get the English option text and the English calibration temperatures (see [decider keys](configuration.md#decider-keys)). [Deem-4B](https://huggingface.co/eschatialabs/Deem-4B) is Apache-2.0 licensed. The Qwen entries are stock models. Any other catalog value is treated as a raw Ollama tag, and any runtime model must supply logprobs.
+Deem-4B is the trained English model, Karar-4B is Turkish and Wähler-4B is German. For the Turkish or German option text and calibration temperatures, select Karar-4B or Wähler-4B in a `[decider]` table, with its Ollama tag as `model`, and set `decider.language = "tr"` or `"de"`; the catalog name alone keeps `en` (see [decider keys](configuration.md#decider-keys)). [Deem-4B](https://huggingface.co/eschatialabs/Deem-4B) is Apache-2.0 licensed. The Qwen entries are stock models. Any other catalog value is treated as a raw Ollama tag, and any runtime model must supply logprobs.
 
 `--decider NAME` on `do` and `run` selects a model for one invocation. The top-level `decider = "deem-4b"` config key sets a saved choice. Both override the profile default. To specify the runtime, model and optional calibration yourself, use a top-level `[decider]` table in `config.toml` instead of the `decider` string. See [configuration](configuration.md) for an example and the confidence-gate setting.
 
