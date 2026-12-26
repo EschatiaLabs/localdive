@@ -4,6 +4,10 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Added
+
+- Set `task_history = true` and localdive keeps a line per finished task in `history.jsonl`, so that a request such as "continue where I left off" can build on earlier ones. It is off by default, leaves out quoted and typed text and API keys, and sends the last three tasks only to models on this machine. `localdive history` prints them and `localdive history clear` deletes them (#78).
+
 ## [0.2.5] - 2026-12-19
 
 ### Added

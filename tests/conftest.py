@@ -28,6 +28,7 @@ def _run_log_outside_the_home_folder(tmp_path_factory: pytest.TempPathFactory) -
 _USER_FOLDERS = (
     ("localdive.api", "user_data_dir", "data", str),
     ("localdive.config", "user_config_dir", "config", str),
+    ("localdive.history", "user_data_dir", "data", str),
     ("localdive.hotkeys", "user_data_dir", "data", str),
     ("localdive.report", "user_data_dir", "data", str),
     ("localdive.session.instance", "user_state_path", "state", Path),

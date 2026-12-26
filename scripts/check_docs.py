@@ -20,6 +20,7 @@ TOP_LEVEL = {
     "setup",
     "doctor",
     "logs",
+    "history",
     "report",
     "models",
     "config",
@@ -30,6 +31,7 @@ SUBCOMMANDS = {
     "benchmark": {"duplex", "grounding"},
     "models": {"list", "pull"},
     "config": {"path", "show", "edit"},
+    "history": {"clear"},
 }
 INLINE_CODE = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
 MARKDOWN_LINK = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")

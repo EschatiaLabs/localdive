@@ -40,6 +40,8 @@ _DEFAULTS: dict[str, Any] = {
     # Time every stage of a task and write the spans to the action log.
     "ledger": True,
     "allow_risky": False,
+    # Keep a line per finished task and remind the local models of the last ones.
+    "task_history": False,
     # Empty: the language of the system.
     "language": "",
     # Free text of the user that every plan and answer follows.

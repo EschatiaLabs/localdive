@@ -25,6 +25,7 @@ from localdive.decide.types import Decider
 from localdive.events import EventBus
 from localdive.grounding.ensemble import DEFAULT_AGREE_PX, EnsembleGrounder
 from localdive.grounding.grounder import VLMLocator, adapter_for
+from localdive.history import PastRuns, recent_text, recorded_task, visible_to
 from localdive.interfaces import STT, TTS, Actuator, Brain, Grounder, Overlay, Point, Screen, Shot
 from localdive.perception.screen import MSSScreen, downscale, png_base64
 from localdive.perception.windows import Window, WindowSource, make_windows
@@ -542,16 +543,22 @@ def route(request: str, context: str = "") -> str:
     """
     runtime = _get_runtime()
     can_answer = runtime.get_optional_brain() is not None
-    with ledger.task():
-        return runtime.stop.during(
-            lambda: router.route(
-                request,
-                context,
-                runtime.get_decider(),
-                runtime.bus,
-                can_answer=can_answer,
-            )
+
+    def decide() -> str:
+        decider = runtime.get_decider()
+        # A plain command is routed without a model, so there is nobody to remind.
+        past = "" if parse(request) else recent_text(runtime.config)
+        return router.route(
+            request,
+            context,
+            decider,
+            runtime.bus,
+            can_answer=can_answer,
+            past_tasks=visible_to(decider, past),
         )
+
+    with ledger.task():
+        return runtime.stop.during(decide)
 
 
 def _watch_takeover(runtime: Runtime, mode: str) -> AbstractContextManager[Any]:
@@ -592,6 +599,7 @@ def run_task(
     app = (app or "").strip()
     with (
         logged_run(runtime.bus, goal, runtime.config, scope=app),
+        recorded_task(runtime.bus, goal, mode, runtime.config) as task,
         _watch_takeover(runtime, mode),
         ledger.task(),
     ):
@@ -604,16 +612,28 @@ def run_task(
                 # Before any model starts: an app without a window ends the task at once.
                 windows.bring_forward()
             commands = parse(goal)
-            result = (
-                carry_out(commands, _executor(windows), show=mode == "show")
-                if commands
-                else _loop(runtime, mode, windows).run(goal, mode, max_steps, context, max_seconds)
-            )
+            if commands:
+                result = carry_out(commands, _executor(windows), show=mode == "show")
+            else:
+                loop = _loop(runtime, mode, windows)
+                past = recent_text(runtime.config)
+                # Without a history, the loop is called as it is without this feature.
+                reminder = {"past": _past_runs(loop, past)} if past else {}
+                result = loop.run(goal, mode, max_steps, context, max_seconds, **reminder)
         except Exception as exc:
             # The loops report how they end. This one could not start.
             result = failure(exc)
             runtime.bus.emit("done", **asdict(result))
+        task.result = asdict(result)
     return _answer(result)
+
+
+def _past_runs(loop: AgentLoop | DecisionLoop, past: str) -> PastRuns:
+    """The past tasks for each model of the loop. A model that runs elsewhere gets none."""
+    return PastRuns(
+        brain=visible_to(loop.brain, past),
+        decider=visible_to(getattr(loop, "decider", None), past),
+    )
 
 
 def _answer(result: AgentResult) -> dict[str, Any]:

@@ -87,6 +87,25 @@ Moving the mouse while localdive is acting pauses the task automatically so you 
 
 Tasks write JSON Lines to `actions.jsonl` below the localdive user data directory. Set `action_log` in [configuration](configuration.md) to choose another local path. Typed text is not logged: the `text` argument is replaced with `[text omitted]`. Other arguments are logged as given, so review and redact logs before sharing a bug report.
 
+## Task history
+
+Task history is off until you set `task_history = true` in [configuration](configuration.md). It lets a later request such as "continue where I left off" build on earlier ones.
+
+When it is on, each task started with `localdive do` or `localdive run`, from the bar or over MCP with `run_task` adds one line to `history.jsonl` in the localdive user data directory: the time, the mode, your request, how it ended and a short summary. Dry runs and single MCP actions such as `click` are not kept.
+
+Quoted text in your request, text that localdive typed and API keys are left out. Private words that you did not put in quotes and that were never typed stay in, and so do names that were on the screen.
+
+The last three tasks go to the decision model and the language model when a request needs them, and never to the vision model. A model gets them only when it runs on this machine: its address is a loopback address and Ollama does not report it as a cloud model. A server on this machine that passes requests on to another one cannot be detected, so leave task history off with such a proxy.
+
+History is information for the model. It never counts as a confirmation, and the safety policy is the same with it.
+
+```sh
+localdive history
+localdive history clear
+```
+
+The first command prints the kept tasks and where the file is. You can edit that file. The second deletes it and leaves the action log as it is.
+
 ## Security reports
 
 Use GitHub private vulnerability reporting and follow [SECURITY.md](../SECURITY.md). Do not include private screen content, credentials or unredacted action logs in a public issue.

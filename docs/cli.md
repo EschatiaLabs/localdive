@@ -100,6 +100,15 @@ Text that localdive typed is left out. Your request and the names on the screen 
 
 To see how long each stage of the last tasks took, run `localdive report`. Add `--json` for the numbers as JSON. See [latency ledger](latency.md).
 
+## Past tasks
+
+```sh
+localdive history
+localdive history clear
+```
+
+These print and delete what localdive keeps while `task_history` is on. See [task history](safety.md#task-history).
+
 ## Setup and diagnostics
 
 | Command | What it does |

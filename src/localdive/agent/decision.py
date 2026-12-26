@@ -32,6 +32,7 @@ from localdive.agent.scope import ScopedWindows
 from localdive.agent.targets import normal
 from localdive.decide.types import UNKNOWN, Decider, Decision, FieldResult, Question
 from localdive.events import EventBus
+from localdive.history import NO_PAST, PastRuns
 from localdive.interfaces import TTS, Actuator, Brain, Grounder, Overlay, Point, Screen, Shot
 from localdive.perception.change import moved_on, sign
 from localdive.perception.screen import capture_for, downscale
@@ -283,6 +284,7 @@ class DecisionLoop:
         self.instructions = instructions
         self.executor = executor
         self._context = ""
+        self._past = NO_PAST
         self._history: list[str] = []
         self._eyes_available = True
         self._unchanged = 0
@@ -296,6 +298,7 @@ class DecisionLoop:
         max_steps: int = 25,
         context: str = "",
         max_seconds: float = 0,
+        past: PastRuns = NO_PAST,
     ) -> AgentResult:
         """max_seconds stops the task before a step that would start later. 0: no time limit."""
         if not goal.strip():
@@ -312,6 +315,7 @@ class DecisionLoop:
             raise ValueError("Mode must be 'do', 'show' or 'auto'")
         self.stop.reset()
         self._context = context
+        self._past = past
         self._history = []
         self._eyes_available = True
         self._unchanged = 0
@@ -360,8 +364,7 @@ class DecisionLoop:
                     "step": f"{step} of {max_steps}",
                     "history": "\n".join(self._history[-5:]) or "No actions yet.",
                 }
-                if self._context:
-                    state["conversation"] = self._context
+                self._add_background(state)
                 question = Question(
                     type="choice",
                     criteria={option.value: option.text for option in options},
@@ -506,7 +509,7 @@ class DecisionLoop:
             self.instructions,
         )
         prompt = (
-            f"Goal: {with_context(goal, self._context)}\n"
+            f"Goal: {with_context(goal, self._context, self._past.brain)}\n"
             f"App: {snapshot.app}\nWindow: {snapshot.window}\n"
             f"Visible choices, with the share of the decision model:\n{visible}"
         )
@@ -590,6 +593,13 @@ class DecisionLoop:
             )
         return self.executor.run(command)
 
+    def _add_background(self, state: dict[str, object]) -> None:
+        """What the decision model may know from before this task."""
+        if self._context:
+            state["conversation"] = self._context
+        if self._past.decider:
+            state["past_tasks"] = self._past.decider
+
     def _complete(self, goal: str, result: str, step: int) -> bool:
         """Ask about completion only after the executor proved a visible change."""
         state: dict[str, object] = {
@@ -597,8 +607,7 @@ class DecisionLoop:
             "last_result": result,
             "history": "\n".join([*self._history[-4:], result]),
         }
-        if self._context:
-            state["conversation"] = self._context
+        self._add_background(state)
         while True:
             self.stop.wait()
             shot = capture_for(self.screen, self._scoped_window() or self.windows.target())
@@ -650,6 +659,7 @@ class DecisionLoop:
                     self.decider,
                     self.bus,
                     can_answer=self.brain is not None,
+                    past_tasks=self._past.decider,
                 )
             )
             # Routing can use up the time. Then no branch may start more model work.
@@ -667,7 +677,10 @@ class DecisionLoop:
     def _answer(self, request: str, snapshot: Snapshot) -> AgentResult:
         if self.brain is None:
             return self._finish(False, "No language model is configured for replies", 1)
-        prompt = f"Answer this request briefly: {with_context(request, self._context)}"
+        prompt = (
+            "Answer this request briefly: "
+            f"{with_context(request, self._context, self._past.brain)}"
+        )
         use_vision = bool(getattr(self.brain, "vision", False))
         if use_vision:
             shot = capture_for(self.screen, self._scoped_window() or self.windows.target())

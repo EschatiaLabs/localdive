@@ -22,6 +22,7 @@ from localdive.agent.result import (
 from localdive.agent.scope import ScopedWindows
 from localdive.agent.tools import normalize_mode, tool_names, tool_schemas
 from localdive.events import EventBus
+from localdive.history import NO_PAST, PastRuns
 from localdive.interfaces import (
     TTS,
     Actuator,
@@ -186,6 +187,7 @@ class AgentLoop:
         max_steps: int = 25,
         context: str = "",
         max_seconds: float = 0,
+        past: PastRuns = NO_PAST,
     ) -> AgentResult:
         """max_seconds stops the task before a step that would start later. 0: no time limit."""
         normalized = normalize_mode(mode)
@@ -232,7 +234,7 @@ class AgentLoop:
                 recent = "\n".join(self._history[-6:]) or "No actions yet."
                 grounding = "\n".join(self._grounding_notes[-6:]) or "No grounding yet."
                 prompt = (
-                    f"Goal: {with_context(goal, context)}\n"
+                    f"Goal: {with_context(goal, context, past.brain)}\n"
                     f"Active window: {active or 'Unavailable'}\n"
                     f"Recent actions:\n{recent}\nGrounder notes:\n{grounding}"
                 )
