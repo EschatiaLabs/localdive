@@ -611,6 +611,25 @@ def test_stop_action_tracks_a_running_task_and_cancels_it(qapp, backdrop, pump) 
     app.close()
 
 
+def test_stop_button_cancels_the_running_task_from_the_bar(qapp, backdrop, pump) -> None:
+    session = FakeSession()
+    pill = Pill()
+    app = OverlayApp(
+        session,
+        pill=pill,
+        pointer=PointerOverlay(screens=[FakeScreen()], parent=backdrop),
+        hotkeys_factory=FakeHotkeys,
+    )
+    app.start()
+    try:
+        session.emit("session.state", acting=True)
+        wait_for(lambda: not pill._stop.isHidden(), pump, "stop button shown while acting")
+        QTest.mouseClick(pill._stop, Qt.MouseButton.LeftButton)
+        assert session.cancel_count == 1
+    finally:
+        app.close()
+
+
 def test_model_settings_dialog_is_parented_to_the_pill(qapp, backdrop, monkeypatch) -> None:
     session = FakeSession()
     pill = Pill()
