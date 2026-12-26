@@ -67,7 +67,7 @@ runtime = "openai"
 base_url = "https://openrouter.ai/api/v1"
 api_key_env = "OPENROUTER_API_KEY"
 model = "qwen/qwen2.5-vl-72b-instruct"
-adapter = "generic-json"
+adapter = "qwen2.5-vl"
 vision = true
 
 [decider]
