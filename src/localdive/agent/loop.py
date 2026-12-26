@@ -62,6 +62,54 @@ _EXECUTOR_TOOLS = {
 }
 
 
+def _words(arguments: dict[str, Any], key: str) -> str:
+    """A target the way a human says it: same words, any case or spacing."""
+    return " ".join(str(arguments.get(key, "")).split()).lower()
+
+
+def _fingerprint(name: str, arguments: dict[str, Any]) -> tuple[Any, ...]:
+    """What a person would call the same action, even when the JSON differs.
+
+    The loop must notice that it clicks the same element again (any case or
+    spacing, extra fields like a default button), types the same text, or
+    scrolls the same way, not only when two calls are byte-identical.
+    """
+    match name:
+        case "click":
+            return (
+                "click",
+                _words(arguments, "target"),
+                _words(arguments, "button") or "left",
+                _boolean(arguments.get("double", False)),
+            )
+        case "type_text":
+            return (
+                "type_text",
+                str(arguments.get("text", "")),
+                _words(arguments, "target"),
+                _boolean(arguments.get("enter", False)),
+            )
+        case "scroll":
+            return (
+                "scroll",
+                _words(arguments, "direction"),
+                str(arguments.get("amount", 5)),
+                _words(arguments, "target"),
+            )
+        case "press_keys":
+            return ("press_keys", _words(arguments, "keys"))
+        case "drag":
+            return ("drag", _words(arguments, "from_target"), _words(arguments, "to_target"))
+        case "open":
+            return ("open", str(arguments.get("what", "")))
+        case "point":
+            return ("point", _words(arguments, "target"))
+        case "wait":
+            return ("wait", str(arguments.get("seconds")))
+        case _:
+            return (name, json.dumps(arguments, sort_keys=True))
+
+
 def _boolean(value: object) -> bool:
     if isinstance(value, str):
         return value.strip().lower() in {"1", "true", "yes", "on"}
@@ -155,11 +203,12 @@ class AgentLoop:
         log_path: Path | None = None,
         instructions: str = "",
         executor: Executor | None = None,
+        lookahead: int = 1,
     ) -> None:
         self.brain = brain
         self.screen = ledger.timed_screen(screen)
         self.grounder = grounder
-        self.actuator = actuator
+        self.actuator = ledger.timed_actuator(actuator)
         self.overlay = overlay
         self.confirm = confirm
         self.tts = tts
@@ -175,6 +224,7 @@ class AgentLoop:
         self._log_path = log_path
         self.instructions = instructions
         self.executor = executor
+        self.lookahead = max(1, int(lookahead))
         self._history: list[str] = []
         self._grounding_notes: list[str] = []
         self._shot: Shot | None = None
@@ -204,7 +254,8 @@ class AgentLoop:
         failures = 0
         proven = 0
         repeats = 0
-        executed: set[tuple[str, str]] = set()
+        pending: list[ToolCall] = []
+        executed: set[tuple[Any, ...]] = set()
         schemas = tool_schemas(normalized)
         allowed = tool_names(normalized)
         scope = self.windows if isinstance(self.windows, ScopedWindows) else None
@@ -228,37 +279,54 @@ class AgentLoop:
                 front = scope.bring_forward() if scope is not None else None
                 shot = capture_for(self.screen, front or self.windows.target())
                 self._shot = shot
-                model_image, _ = downscale(shot.image, self.max_side)
                 window = self._window = front or self.windows.target()
-                active = f"{window.app} {window.title}".strip() if window else ""
-                recent = "\n".join(self._history[-6:]) or "No actions yet."
-                grounding = "\n".join(self._grounding_notes[-6:]) or "No grounding yet."
-                prompt = (
-                    f"Goal: {with_context(goal, context)}\n"
-                    f"Active window: {active or 'Unavailable'}\n"
-                    f"Recent actions:\n{recent}\nGrounder notes:\n{grounding}"
-                )
-                use_vision = (
-                    getattr(self.brain, "vision", True) if self.vision is None else self.vision
-                )
-                message = vision_message(prompt, model_image) if use_vision else {
-                    "role": "user",
-                    "content": prompt,
-                }
-                with ledger.span("decide", tag="action"):
-                    reply = self.stop.during(
-                        lambda message=message: self.brain.step(
-                            [
-                                {
-                                    "role": "system",
-                                    "content": system_prompt(normalized, self.instructions),
-                                },
-                                message,
-                            ],
-                            schemas,
-                        )
+                from_plan = False
+                if pending:
+                    calls = [pending.pop(0)]
+                    from_plan = True
+                else:
+                    model_image, _ = downscale(shot.image, self.max_side)
+                    active = f"{window.app} {window.title}".strip() if window else ""
+                    recent = "\n".join(self._history[-6:]) or "No actions yet."
+                    grounding = "\n".join(self._grounding_notes[-6:]) or "No grounding yet."
+                    prompt = (
+                        f"Goal: {with_context(goal, context)}\n"
+                        f"Active window: {active or 'Unavailable'}\n"
+                        f"Recent actions:\n{recent}\nGrounder notes:\n{grounding}"
                     )
-                calls = reply_calls(reply)
+                    use_vision = (
+                        getattr(self.brain, "vision", True)
+                        if self.vision is None
+                        else self.vision
+                    )
+                    message = vision_message(prompt, model_image) if use_vision else {
+                        "role": "user",
+                        "content": prompt,
+                    }
+                    with ledger.span("decide", tag="action"):
+                        reply = self.stop.during(
+                            lambda message=message: self.brain.step(
+                                [
+                                    {
+                                        "role": "system",
+                                        "content": system_prompt(
+                                            normalized, self.instructions, self.lookahead
+                                        ),
+                                    },
+                                    message,
+                                ],
+                                schemas,
+                            )
+                        )
+                    calls = reply_calls(reply)
+                    if self.lookahead > 1 and self.executor is not None and len(calls) > 1:
+                        pending = [
+                            call
+                            for call in calls[1 : self.lookahead]
+                            if call.name in _EXECUTOR_TOOLS
+                        ]
+                        calls = calls[:1]
+                        from_plan = bool(pending)
             except PausedError:
                 continue
             except (StoppedError, CommandFailed) as exc:
@@ -291,8 +359,8 @@ class AgentLoop:
                         return self._end(AgentResult(False, reason, step, reason, "error"))
 
                     if self.executor is not None and call.name in _EXECUTOR_TOOLS:
-                        signature = (call.name, json.dumps(call.arguments, sort_keys=True))
-                        if signature in executed:
+                        fingerprint = _fingerprint(call.name, call.arguments)
+                        if fingerprint in executed:
                             # The screen may still be settling (an app opening, a dialog loading).
                             # Wait and look again instead of failing on the second identical call.
                             repeats += 1
@@ -304,6 +372,7 @@ class AgentLoop:
                                 return self._end(
                                     AgentResult(False, reason, step, reason, "unverified")
                                 )
+                            pending.clear()
                             self._history.append(
                                 f"Already did {call.name}; waited and looked again "
                                 "instead of repeating."
@@ -313,6 +382,12 @@ class AgentLoop:
                         self.executor.step = step
                         result = self._execute_proven(call)
                         if not result.ok:
+                            if from_plan:
+                                pending.clear()
+                                self._history.append(
+                                    f"Planned action did not apply: {result.reason}"
+                                )
+                                break
                             return self._end(
                                 AgentResult(
                                     False,
@@ -324,7 +399,7 @@ class AgentLoop:
                                 )
                             )
                         summary = result.summary
-                        executed.add(signature)
+                        executed.add(fingerprint)
                         repeats = 0
                         if result.changed or "already" in result.summary.lower():
                             proven += 1
@@ -379,6 +454,10 @@ class AgentLoop:
                 except (StoppedError, ModelError, ConfirmationUnavailable) as exc:
                     return self._end(failure(exc, step))
                 except Exception as exc:
+                    if from_plan:
+                        pending.clear()
+                        self._history.append(f"Planned action failed: {exc}")
+                        break
                     failures += 1
                     self._emit_action("error", call.name, call.arguments, step, str(exc))
                     self._record_failure(f"{call.name} failed: {exc}", step)
@@ -670,6 +749,8 @@ class AgentLoop:
         if "text" in logged:
             logged["text"] = "[text omitted]"
         record = {
+            "v": ledger.SCHEMA_VERSION,
+            "kind": "action",
             "time": datetime.now(timezone.utc).isoformat(),
             "status": status,
             "action": action,

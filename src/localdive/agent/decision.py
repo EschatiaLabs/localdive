@@ -30,6 +30,8 @@ from localdive.agent.result import (
 from localdive.agent.route import route
 from localdive.agent.scope import ScopedWindows
 from localdive.agent.targets import normal
+from localdive.decide.engine import MAX_OPTIONS
+from localdive.decide.log import DecisionLog
 from localdive.decide.types import UNKNOWN, Decider, Decision, FieldResult, Question
 from localdive.events import EventBus
 from localdive.interfaces import TTS, Actuator, Brain, Grounder, Overlay, Point, Screen, Shot
@@ -162,13 +164,14 @@ def build_options(
     text_to_type: str,
     *,
     eyes_available: bool = True,
+    allow_done: bool = True,
 ) -> list[ActionOption]:
     ranked = rank_elements(snapshot.elements, goal, text_to_type)
-    options = [_element_option(element, text_to_type) for element in ranked[:9]]
+    actions: list[ActionOption] = []
     relevant = sum(_relevance(element, goal, text_to_type) >= 0.45 for element in ranked)
     named = any(_named_in(element, goal, text_to_type) for element in ranked)
     if eyes_available and (relevant < 3 or not named or snapshot.source == "none"):
-        options.append(
+        actions.append(
             ActionOption(
                 "eyes",
                 "click what the vision model points to for the goal",
@@ -184,18 +187,21 @@ def build_options(
         and focused.role in _FIELD_ROLES
         and not _contains_text(focused, text_to_type)
     ):
-        options.append(ActionOption("type", f'type "{text_to_type}"', "type"))
-    options.extend(
+        actions.append(ActionOption("type", f'type "{text_to_type}"', "type"))
+    actions.extend(
         [
             ActionOption("enter", "press enter", "enter"),
             ActionOption("scroll_down", "scroll down", "scroll_down"),
             ActionOption("scroll_up", "scroll up", "scroll_up"),
             ActionOption("wait", "wait for the screen to update", "wait"),
-            ActionOption("done", "the goal is complete", "done"),
-            ActionOption("ask", "ask the user a question first", "ask"),
         ]
     )
-    return options
+    if allow_done:
+        actions.append(ActionOption("done", "the goal is complete", "done"))
+    actions.append(ActionOption("ask", "ask the user a question first", "ask"))
+
+    slots = MAX_OPTIONS - len(actions)
+    return [_element_option(element, text_to_type) for element in ranked[:slots]] + actions
 
 
 def _focused_state(snapshot: Snapshot) -> dict[str, object] | None:
@@ -256,6 +262,7 @@ class DecisionLoop:
         max_side: int = 1280,
         sleep: Callable[[float], None] = time.sleep,
         log_path: Path | None = None,
+        decision_log: DecisionLog | None = None,
         instructions: str = "",
         windows: WindowSource | None = None,
         executor: Executor | None = None,
@@ -267,7 +274,7 @@ class DecisionLoop:
         self.decider = decider
         self.elements = elements
         self.grounder = grounder
-        self.actuator = actuator
+        self.actuator = ledger.timed_actuator(actuator)
         self.brain = brain
         self.overlay = overlay
         self.confirm = confirm
@@ -280,6 +287,7 @@ class DecisionLoop:
         self.max_side = max_side
         self._sleep = sleep
         self._log_path = log_path
+        self._decision_log = decision_log
         self.instructions = instructions
         self.executor = executor
         self._context = ""
@@ -354,9 +362,8 @@ class DecisionLoop:
                     goal,
                     text_to_type,
                     eyes_available=self._eyes_available,
+                    allow_done=self.executor is None or bool(self._history),
                 )
-                if self.executor is not None and not self._history:
-                    options = [option for option in options if option.kind != "done"]
                 state: dict[str, object] = {
                     "goal": goal,
                     "text_to_type": text_to_type,
@@ -383,6 +390,8 @@ class DecisionLoop:
                             image=model_image,
                         )
                     )
+                if self._decision_log is not None:
+                    self._decision_log.write("action", "choice", decision, step)
                 field = decision.fields["action"]
                 self._emit_decision("action", options, field, decision)
                 option = self._selected_option(options, field)
@@ -627,6 +636,8 @@ class DecisionLoop:
                 # The action was already proved. Recheck completion on the fresh screen after
                 # the person is done, without running the action a second time.
                 continue
+        if self._decision_log is not None:
+            self._decision_log.write("goal_complete", "noul", decision, step)
         field = decision.fields["goal_complete"]
         self.bus.emit(
             "decision",
@@ -659,6 +670,7 @@ class DecisionLoop:
                     self.decider,
                     self.bus,
                     can_answer=self.brain is not None,
+                    decision_log=self._decision_log,
                 )
             )
             # Routing can use up the time. Then no branch may start more model work.
@@ -814,6 +826,8 @@ class DecisionLoop:
         if self._log_path is None:
             return
         record = {
+            "v": ledger.SCHEMA_VERSION,
+            "kind": "action",
             "time": datetime.now(timezone.utc).isoformat(),
             "status": "approval_dropped",
             "action": action,
@@ -993,6 +1007,8 @@ class DecisionLoop:
         if "text" in logged:
             logged["text"] = "[text omitted]"
         record = {
+            "v": ledger.SCHEMA_VERSION,
+            "kind": "action",
             "time": datetime.now(timezone.utc).isoformat(),
             "status": status,
             "action": action,

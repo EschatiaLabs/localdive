@@ -13,6 +13,7 @@ from platformdirs import user_data_dir
 from localdive import __version__, ledger
 from localdive.a11y.types import Element, ElementSource
 from localdive.agent import route as router
+from localdive.agent.cache import RadixCache
 from localdive.agent.commands import Command, parse
 from localdive.agent.decision import DecisionLoop
 from localdive.agent.executor import Executor, StepResult
@@ -20,7 +21,8 @@ from localdive.agent.instant import carry_out
 from localdive.agent.loop import AgentLoop
 from localdive.agent.result import AgentResult, CommandFailed, ConfirmationUnavailable, failure
 from localdive.agent.scope import ScopedWindows, scoped
-from localdive.config import load_config, resolve_model
+from localdive.config import load_config, require_hosted_consent, resolve_model
+from localdive.decide.log import DecisionLog
 from localdive.decide.types import Decider
 from localdive.events import EventBus
 from localdive.grounding.ensemble import DEFAULT_AGREE_PX, EnsembleGrounder
@@ -63,10 +65,12 @@ class Runtime:
         elements: ElementSource | None = None,
         windows: WindowSource | None = None,
     ) -> None:
+        require_hosted_consent(config)
         self.config = config
         self.windows = windows or make_windows()
         self.bus = bus or EventBus()
         self.stop = stop or KillSwitch()
+        self.radix_cache = RadixCache()
         pinned = int(config.get("monitor") or 0) or None
         self.screen = screen or MSSScreen(monitor=pinned)
         self.overlay = overlay
@@ -314,8 +318,17 @@ def action_log(config: dict[str, Any]) -> Path:
     return Path(str(config.get("action_log") or default))
 
 
-def _log_path(runtime: Runtime) -> Path:
+def _log_path(runtime: Runtime) -> Path | None:
+    # action_log = false (the live benchmark) means no file at all, not the default one.
+    if runtime.config.get("action_log") is False:
+        return None
     return action_log(runtime.config)
+
+
+def _decision_log(runtime: Runtime) -> DecisionLog | None:
+    """The log of every decision, only when the configuration names a file for it."""
+    path = runtime.config.get("decision_log")
+    return DecisionLog(Path(str(path))) if path else None
 
 
 def _executor(windows: WindowSource | None = None) -> Executor:
@@ -333,6 +346,7 @@ def _executor(windows: WindowSource | None = None) -> Executor:
         overlay=runtime.overlay,
         brain=runtime.get_optional_brain(),
         log_path=_log_path(runtime),
+        cache=runtime.radix_cache,
     )
 
 
@@ -411,7 +425,9 @@ def screenshot(monitor: int | None = None, max_side: int = 1280) -> dict[str, An
 def locate(target: str) -> dict[str, Any]:
     """Find a control without touching it."""
     try:
-        spot = _executor().find(target)
+        executor = _executor()
+        hits = executor.finder._seen.hits
+        spot = executor.find(target)
     except Exception as exc:
         return _failed(exc, found=False)
     x, y = spot.place
@@ -424,6 +440,7 @@ def locate(target: str) -> dict[str, Any]:
         "box": spot.box,
         "note": spot.name,
         "how": spot.how,
+        "cached": executor.finder._seen.hits > hits,
     }
 
 
@@ -573,6 +590,7 @@ def route(request: str, context: str = "") -> str:
                 runtime.get_decider(),
                 runtime.bus,
                 can_answer=can_answer,
+                decision_log=_decision_log(runtime),
             )
         )
 
@@ -676,13 +694,20 @@ def _loop(
     executor = _executor(windows)
     hands = (runtime.screen, runtime.get_grounder(), runtime.get_actuator())
     if planner == "llm" and mode != "auto":
-        return AgentLoop(runtime.get_brain(), *hands, executor=executor, **common)
+        return AgentLoop(
+            runtime.get_brain(),
+            *hands,
+            executor=executor,
+            lookahead=int(runtime.config.get("lookahead_steps", 1)),
+            **common,
+        )
     return DecisionLoop(
         runtime.get_decider(),
         runtime.get_elements(),
         *hands,
         brain=runtime.get_optional_brain(),
         act_min_confidence=float(runtime.config.get("act_min_confidence", 0.6)),
+        decision_log=_decision_log(runtime),
         executor=executor,
         **common,
     )

@@ -21,6 +21,7 @@ from PIL import Image
 from localdive import ledger
 from localdive.a11y.types import ElementSource
 from localdive.actions.apps import open_target
+from localdive.agent.cache import RadixCache
 from localdive.agent.commands import Command
 from localdive.agent.finder import (
     Finder,
@@ -151,6 +152,7 @@ class Executor:
         brain: Brain | None = None,
         launch: Callable[[str], None] = open_target,
         log_path: Path | None = None,
+        cache: RadixCache | None = None,
         before_act: Callable[[Place | None], None] | None = None,
     ) -> None:
         self.stop = stop or KillSwitch()
@@ -169,6 +171,7 @@ class Executor:
             clear_ring=self.clear_ring,
             # Only the overlay of `localdive up` has a bar.
             bar=getattr(overlay, "bar", lambda: None),
+            cache=cache,
         )
         self.brain = brain
         self.launch = launch
@@ -232,6 +235,7 @@ class Executor:
         self, action: str, arguments: dict[str, Any], work: Callable[[], StepResult]
     ) -> StepResult:
         begun = time.monotonic()
+        self.finder.invalidate()
         self._doing, self._approved, self._pressed = (action, arguments), "", 0
         self._asked_on, self._reasked = None, False
         self.report("planned")
@@ -248,6 +252,7 @@ class Executor:
             )
         status = "done" if result.ok else "denied" if result.code == "declined" else "failed"
         seconds = round(time.monotonic() - begun, 2)
+        self.finder.invalidate()
         self.report(status, error=result.error, how=result.how, seconds=seconds)
         return result
 
@@ -341,6 +346,7 @@ class Executor:
         self.bus.emit("confirm_request", prompt=question, action=action, arguments=arguments)
         with ledger.span("confirm_wait"):
             approved = self.ask(question)
+        self.finder.invalidate()
         self.bus.emit("confirm_reply", approved=approved, action=action)
         if not approved:
             raise CommandFailed("You said no, so nothing was done.", "declined", judged.reason)
@@ -402,6 +408,7 @@ class Executor:
         if self.before_act is not None:
             self.before_act(place)
         act()
+        self.finder.invalidate()
         end = time.monotonic() + seconds
         with ledger.span("proof_wait", act=self._doing[0]) as proof:
             while True:
@@ -679,6 +686,7 @@ class Executor:
             count = min(200, max(1, round(abs(goal - value) / size))) if size else 1
             for _ in range(count):
                 self.hands.press_keys(["right" if goal > value else "left"])
+            self.finder.invalidate()
             self.finder.rest(0.15)
             moved = _number(self._value(spot, self.finder.now()))
             if moved is None or moved == value:
