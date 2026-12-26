@@ -47,6 +47,7 @@ localdive doctor
 | `listen` | `seconds=8` | Record and transcribe the microphone |
 | `run_task` | `goal`, `mode="do"`, `max_steps` (defaults to configured `max_steps`), `max_seconds` (defaults to configured `max_seconds`, `0` for no time limit), `app` (optional) | Run the decision loop; modes are `do`, `show` and `auto`. With `app`, every step stays in the windows of that app |
 | `status` | None | `ok` (bool), `version` (str), `profile` (str or null), `stopped` (bool), `overlay` (bool), `voice` (bool) |
+| `last_run` | None | `log`: the last run as `localdive logs` prints it, without typed text and API keys. The request and the names on the screen are in it. An empty `log` with a `note` means nothing has been run yet |
 
 Give `click` either a target or both coordinates. Use `mode="show"` to remove input actions from the decision options. Use `mode="auto"` to make one routing decision among `act`, `show`, `answer` and `ask` before localdive follows that route.
 

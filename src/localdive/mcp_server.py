@@ -483,6 +483,14 @@ def create_server(
         """Return the version, the model profile, and whether the overlay and voice are on."""
         return _checked(api.status())
 
+    @server.tool(annotations=_LOOK)
+    async def last_run() -> dict[str, Any]:
+        """Return the log of the last task, whatever started it: the request, every step and how
+        it ended. Use it to find out why a task failed. Typed text and API keys are left out. The
+        log is empty, with a note, when nothing has been run yet.
+        """
+        return _checked(await asyncio.to_thread(api.last_run))
+
     return server
 
 
