@@ -10,6 +10,8 @@ At or above `act_min_confidence`, localdive applies the safety policy and perfor
 
 A language model writes answers, unquoted text to type and spoken status lines. It does not choose actions in the default decision loop. The loop stops on `done`, `fail`, the step limit, the time limit set by `max_seconds`, a stop event or three consecutive failures.
 
+Clear single-action and multi-step requests in English, Turkish, German, Spanish, French, Italian, Portuguese and Japanese (for example `設定を開いて、外観をクリックして、ダークモードをオンにして`) are parsed directly into desktop commands without a model call; ambiguous requests still fall through to the model.
+
 ```sh
 localdive do "Open https://github.com/EschatiaLabs/localdive in my browser"
 ```
@@ -94,6 +96,7 @@ The overlay must be running and able to draw on the target monitor.
 |---|---|---|
 | `--show` | `do` | Use Show me mode |
 | `--max-steps N` | `do`, `run` | Override `max_steps` for this task only (1 to 200) |
+| `--max-seconds N` | `do`, `run` | Override `max_seconds` for this task only; `0` removes the time limit |
 | `--app NAME` | `do`, `run` | Keep every step in the windows of one app, as in [Keep a task in one app](#keep-a-task-in-one-app) |
 | `--dry-run` | `do`, `point` | Plan and draw actions without sending input |
 | `--yolo` | `do`, `point` | Skip risky-action confirmation for this invocation |
@@ -119,7 +122,7 @@ localdive do "Open the report" --profile tiny
 localdive do "Submit the form" --yolo
 ```
 
-`--yolo` removes a safety boundary. Use it only when you accept every action the agent may take. The MCP server has a separate `--allow-risky` flag described in [safety](safety.md).
+`--yolo` removes a safety boundary, except that money and credential actions still ask for a yes. Use it only when you accept every action the agent may take. The MCP server has a separate `--allow-risky` flag described in [safety](safety.md).
 
 ## Start the desktop interface
 

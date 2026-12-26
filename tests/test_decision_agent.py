@@ -3,7 +3,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from PIL import Image
@@ -62,6 +62,9 @@ class FakeElements:
 
 
 class FakeScreen:
+    def monitor_at(self, place: tuple[int, int]) -> int:
+        return 1
+
     def capture(self, monitor: int | None = None) -> Shot:
         return Shot(Image.new("RGB", (100, 100), "white"), 1, (0, 0), 1.0)
 
@@ -81,6 +84,23 @@ class FakeGrounder:
 class FakeWindows:
     def target(self) -> Window | None:
         return Window(7, title="Editor", app="TestApp", box=(0, 0, 400, 300))
+
+
+class MonitorScreen(FakeScreen):
+    def __init__(self) -> None:
+        self.requested: list[int | None] = []
+
+    def monitor_at(self, place: tuple[int, int]) -> int:
+        return 2
+
+    def capture(self, monitor: int | None = None) -> Shot:
+        self.requested.append(monitor)
+        return Shot(Image.new("RGB", (100, 100), "white"), monitor or 1, (0, 0), 1.0)
+
+
+class MonitorWindows(FakeWindows):
+    def target(self) -> Window | None:
+        return Window(7, title="Editor", app="TestApp", box=(2000, 100, 400, 300))
 
 
 class RecordingActuator:
@@ -164,13 +184,15 @@ def make_loop(
     bus: EventBus | None = None,
     policy: SafetyPolicy | None = None,
     log_path: Path | None = None,
+    screen: FakeScreen | None = None,
+    windows: Any = None,
 ) -> tuple[DecisionLoop, RecordingActuator, FakeDecider]:
     decider = FakeDecider(choices, confidence)
     actuator = RecordingActuator()
     loop = DecisionLoop(
         decider=decider,
         elements=source,
-        screen=FakeScreen(),
+        screen=screen or FakeScreen(),
         grounder=grounder or FakeGrounder(),
         actuator=actuator,
         brain=brain,
@@ -181,7 +203,7 @@ def make_loop(
         policy=policy,
         sleep=lambda seconds: None,
         log_path=log_path,
-        windows=FakeWindows(),
+        windows=cast(Any, windows or FakeWindows()),
     )
     return loop, actuator, decider
 
@@ -205,6 +227,20 @@ def test_dark_mode_switch_uses_accessibility_element() -> None:
     assert decider.calls[1][1]["e0"] == 'turn off switch "Dark mode"'
     assert decider.calls[0][0]["step"] == "1 of 25"
     assert decider.images[0] is not None
+
+
+def test_decision_loop_captures_the_monitor_of_the_active_window() -> None:
+    button = Element(0, "button", "Compose", None, (10, 20, 30, 40))
+    source = FakeElements(snapshot_with(button))
+    screen = MonitorScreen()
+    loop, _, _ = make_loop(
+        source, ["e0", "done"], screen=screen, windows=MonitorWindows()
+    )
+
+    result = loop.run("Click Compose")
+
+    assert result.ok
+    assert screen.requested[0] == 2
 
 
 def test_accessibility_click_publishes_point_before_input() -> None:
@@ -258,6 +294,70 @@ def test_todo_text_is_typed_once_then_enter_then_done() -> None:
     assert decider.calls[1][1]["e0"] == 'click into textbox "New task"'
     assert "type" not in decider.calls[1][1]
     assert brain.calls == []
+
+
+class ChangingScreen(FakeScreen):
+    def __init__(self) -> None:
+        self.color = "white"
+
+    def capture(self, monitor: int | None = None) -> Shot:
+        return Shot(Image.new("RGB", (100, 100), self.color), 1, (0, 0), 1.0)
+
+
+def test_a_yes_for_a_low_confidence_click_does_not_survive_a_changed_screen() -> None:
+    source = FakeElements(snapshot_with(Element(0, "button", "Save", None, (0, 0, 10, 10))))
+    screen = ChangingScreen()
+    prompts: list[str] = []
+
+    def ask(prompt: str) -> bool:
+        prompts.append(prompt)
+        if len(prompts) == 1:
+            screen.color = "black"
+            return True
+        return False
+
+    loop, actuator, _ = make_loop(source, ["e0"], confidence=0.48, confirm=ask, screen=screen)
+    result = loop.run("Save the document")
+
+    assert (result.ok, result.code) == (False, "declined")
+    assert actuator.events == []
+    assert prompts == ['Should I click button "Save"?'] * 2
+
+
+def test_a_screen_that_keeps_changing_ends_the_low_confidence_question() -> None:
+    source = FakeElements(snapshot_with(Element(0, "button", "Save", None, (0, 0, 10, 10))))
+    screen = ChangingScreen()
+    colors = iter(["black", "red"])
+
+    def ask(prompt: str) -> bool:
+        screen.color = next(colors)
+        return True
+
+    loop, actuator, _ = make_loop(source, ["e0"], confidence=0.48, confirm=ask, screen=screen)
+    result = loop.run("Save the document")
+
+    assert (result.ok, result.code) == (False, "unverified")
+    assert actuator.events == []
+
+
+def test_a_yes_on_an_unchanged_screen_still_acts_once() -> None:
+    button = Element(0, "button", "Save", None, (0, 0, 10, 10))
+    source = FakeElements(snapshot_with(button))
+    prompts: list[str] = []
+    loop, actuator, _ = make_loop(
+        source,
+        ["e0", "done"],
+        confidence=0.48,
+        confirm=lambda prompt: prompts.append(prompt) or True,
+        screen=ChangingScreen(),
+    )
+    saved = snapshot_with(Element(0, "button", "Save", None, button.box, checked=True))
+    actuator.on_click = lambda: setattr(source, "current", saved)
+
+    loop.run("Save the document")
+
+    assert prompts[0] == 'Should I click button "Save"?'
+    assert actuator.events[:1] == [("click", 5, 5, "left", False)]
 
 
 def test_low_confidence_asks_and_no_stops() -> None:

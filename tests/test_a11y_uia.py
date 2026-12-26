@@ -465,3 +465,120 @@ def test_uia_marks_only_title_bar_close_buttons_as_closing_window(
         ("Close", True),
         ("Close", False),
     ]
+
+
+def test_uia_reports_selected_for_tabs_list_rows_and_tree_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    controls = [
+        FakeNode(name="General", control_type=50019, cached={"selected": True}),
+        FakeNode(name="Network", control_type=50019, cached={"selected": False}),
+        FakeNode(name="About", control_type=50019),
+        FakeNode(name="Report.txt", control_type=50007, cached={"selected": True}),
+        FakeNode(name="Photo.png", control_type=50007, cached={"selected": False}),
+        FakeNode(name="Notes.md", control_type=50007),
+        FakeNode(name="src", control_type=50024, cached={"selected": True}),
+        FakeNode(name="tests", control_type=50024, cached={"selected": False}),
+        FakeNode(name="docs", control_type=50024),
+        FakeNode(name="Apply", control_type=50000, cached={"selected": True}),
+    ]
+    root = FakeNode(name="Settings", localized_type="Window", children=controls)
+    source, _ = make_source(monkeypatch, root)
+
+    snapshot = source.snapshot()
+    source.close()
+
+    assert [(e.role, e.name, e.selected, e.checked) for e in snapshot.elements] == [
+        ("tab", "General", True, None),
+        ("tab", "Network", False, None),
+        ("tab", "About", None, None),
+        ("listitem", "Report.txt", True, None),
+        ("listitem", "Photo.png", False, None),
+        ("listitem", "Notes.md", None, None),
+        ("treeitem", "src", True, None),
+        ("treeitem", "tests", False, None),
+        ("treeitem", "docs", None, None),
+        ("button", "Apply", None, None),
+    ]
+
+
+def test_uia_keeps_checked_unchanged_and_selected_none_for_toggle_roles(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    controls = [
+        FakeNode(name="Dark mode", control_type=50002, cached={"toggle-state": 1}),
+        FakeNode(name="Compact", control_type=50002, cached={"toggle-state": 0}),
+        FakeNode(name="Mixed", control_type=50002, cached={"toggle-state": 2}),
+        FakeNode(name="Blue", control_type=50013, cached={"selected": True}),
+        FakeNode(name="Green", control_type=50013, cached={"selected": False}),
+        FakeNode(
+            name="Alerts",
+            control_type=50025,
+            localized_type="Switch",
+            cached={"toggle-state": 1},
+        ),
+        FakeNode(
+            name="Sound",
+            control_type=50025,
+            localized_type="Switch",
+            cached={"toggle-state": 0},
+        ),
+    ]
+    root = FakeNode(name="Appearance", localized_type="Window", children=controls)
+    source, _ = make_source(monkeypatch, root)
+
+    snapshot = source.snapshot()
+    source.close()
+
+    assert [(e.role, e.name, e.checked, e.selected) for e in snapshot.elements] == [
+        ("checkbox", "Dark mode", True, None),
+        ("checkbox", "Compact", False, None),
+        ("checkbox", "Mixed", None, None),
+        ("radio", "Blue", True, None),
+        ("radio", "Green", False, None),
+        ("switch", "Alerts", True, None),
+        ("switch", "Sound", False, None),
+    ]
+
+
+def test_uia_ignores_default_selection_value_when_property_is_not_supported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    not_supported = object()
+
+    class ExNode(FakeNode):
+        def GetCachedPropertyValue(self, property_id: str) -> Any:
+            if property_id == "selected":
+                return self.cached.get(property_id, False)
+            return super().GetCachedPropertyValue(property_id)
+
+        def GetCachedPropertyValueEx(self, property_id: str, ignore_default: bool) -> Any:
+            if ignore_default and property_id not in self.cached:
+                return not_supported
+            return self.GetCachedPropertyValue(property_id)
+
+    controls: list[FakeNode] = [
+        ExNode(name="General", control_type=50019, cached={"selected": True}),
+        ExNode(name="Network", control_type=50019, cached={"selected": False}),
+        ExNode(name="About", control_type=50019),
+        ExNode(name="Notes.md", control_type=50007),
+        ExNode(name="docs", control_type=50024),
+        ExNode(name="Blue", control_type=50013, cached={"selected": True}),
+        ExNode(name="Green", control_type=50013, cached={"selected": False}),
+    ]
+    root = ExNode(name="Settings", localized_type="Window", children=controls)
+    source, automation = make_source(monkeypatch, root)
+    automation.ReservedNotSupportedValue = not_supported  # type: ignore[attr-defined]
+
+    snapshot = source.snapshot()
+    source.close()
+
+    assert [(e.role, e.name, e.selected, e.checked) for e in snapshot.elements] == [
+        ("tab", "General", True, None),
+        ("tab", "Network", False, None),
+        ("tab", "About", None, None),
+        ("listitem", "Notes.md", None, None),
+        ("treeitem", "docs", None, None),
+        ("radio", "Blue", None, True),
+        ("radio", "Green", None, False),
+    ]

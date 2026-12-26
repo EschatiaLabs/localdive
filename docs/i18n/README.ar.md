@@ -27,6 +27,12 @@
 </p>
 
 <p align="center">
+  <a href="https://www.tensorblock.co/mcp/servers/github-eschatialabs-localdive-bbfd2cfd"><img src="https://mcp-index.tensorblock.co/v1/servers/github-eschatialabs-localdive-bbfd2cfd/badge.svg" alt="Indexed on TensorBlock MCP Index" height="32"></a>
+  <a href="https://origintech.live/products/localdive"><img src="https://origintech.live/badge.svg" alt="Featured on Origin Tech" height="32"></a>
+  <a href="https://hol.org/registry/plugins/EschatiaLabs%2Flocaldive"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fhol.org%2Fapi%2Fregistry%2Fbadges%2Fplugin%3Fslug%3DEschatiaLabs%252Flocaldive%26metric%3Dlisted&style=flat-square" alt="Listed on HOL Registry" height="32"></a>
+</p>
+
+<p align="center">
   <a href="#البدء-السريع"><img alt="Install" src="https://img.shields.io/badge/Install-176B58?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIyIj48cGF0aCBkPSJNMTIgMjJWMTIiLz48cGF0aCBkPSJtMTYgMTcgMiAyIDQtNCIvPjxwYXRoIGQ9Ik0yMSAxMS4xMjdWOGEyIDIgMCAwIDAtMS0xLjczbC03LTRhMiAyIDAgMCAwLTIgMGwtNyA0QTIgMiAwIDAgMCAzIDh2OGEyIDIgMCAwIDAgMSAxLjcyOWw3IDRhMiAyIDAgMCAwIDIgLjAwMWwxLjMyLS43NTMiLz48cGF0aCBkPSJNMy4yOSA3IDEyIDEybDguNzEtNSIvPjxwYXRoIGQ9Im03LjUgNC4yNyA4Ljk5NyA1LjE0OCIvPjwvZz48L3N2Zz4%3D&logoColor=white"></a>
   <a href="https://localdive.info/?utm_source=github&utm_medium=readme&utm_campaign=localdive-repo&utm_content=demo-badge-ar#demo-title"><img alt="Demo" src="https://img.shields.io/badge/Demo-176B58?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cGF0aCBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIyIiBkPSJNNSA1YTIgMiAwIDAgMSAzLjAwOC0xLjcyOGwxMS45OTcgNi45OThhMiAyIDAgMCAxIC4wMDMgMy40NThsLTEyIDdBMiAyIDAgMCAxIDUgMTl6Ii8%2BPC9zdmc%2B&logoColor=white"></a>
   <a href="#التوثيق"><img alt="Docs" src="https://img.shields.io/badge/Docs-14231E?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cGF0aCBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIyIiBkPSJNMTIgNXYxNm04LjAwMS0yQTIgMiAwIDAgMCAyMiAxN1Y1YTIgMiAwIDAgMC0xLjk5OS0yTDE2IDMuMDAyQTUgNSAwIDAgMCAxMiA1YTUgNSAwIDAgMC00LTJINGEyIDIgMCAwIDAtMiAydjEyYTIgMiAwIDAgMCAxLjk5OSAySDhhNSA1IDAgMCAxIDQgMmE1IDUgMCAwIDEgNC0yeiIvPjwvc3ZnPg%3D%3D&logoColor=white"></a>
@@ -86,6 +92,8 @@ https://github.com/user-attachments/assets/b92372a7-d7c9-4b97-8861-c4478f78353d
 <p align="center"><sub>
 <a href="../../README.md">English</a>&nbsp;·&nbsp;<a href="README.tr.md">Türkçe</a>&nbsp;·&nbsp;<a href="README.de.md">Deutsch</a>&nbsp;·&nbsp;<a href="README.es.md">Español</a>&nbsp;·&nbsp;<a href="README.fr.md">Français</a>&nbsp;·&nbsp;<a href="README.pt-BR.md">Português (Brasil)</a>&nbsp;·&nbsp;<a href="README.ar.md"><strong>العربية</strong></a>&nbsp;·&nbsp;<a href="README.sw.md">Kiswahili</a>&nbsp;·&nbsp;<a href="README.hi.md">हिन्दी</a>&nbsp;·&nbsp;<a href="README.bn.md">বাংলা</a>&nbsp;·&nbsp;<a href="README.zh-CN.md">简体中文</a>&nbsp;·&nbsp;<a href="README.ja.md">日本語</a>&nbsp;·&nbsp;<a href="README.ko.md">한국어</a>&nbsp;·&nbsp;<a href="README.md"><strong>كل اللغات</strong></a>
 </sub></p>
+
+<p align="center"><sub>مترجم من الإنجليزية. نرحّب بملاحظات التحسين.</sub></p>
 
 > هل تريد دعمنا؟ لاستفسارات الرعاية: **[founders@eschatialabs.com](mailto:founders@eschatialabs.com?subject=Sponsorship%20inquiry%3A%20localdive)**. نقبل أيضًا الرعاية بوحدات معالجة الرسومات (GPU).
 
@@ -178,7 +186,9 @@ uv tool install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 pipx install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
-راجع ملف التعريف المقترح ووافق على تنزيل النماذج:
+### التشغيل الأول
+
+دع localdive يفحص عتاد حاسوبك، ويختار ملف تعريف للنموذج، وينزّله بعد موافقتك:
 
 ```sh
 localdive setup
@@ -469,12 +479,6 @@ localdive مجاني ومرخّص وفق Apache-2.0. يستخدم نماذج ع�
 ### هل يعمل Linux مع Wayland؟
 
 يحظى X11 بدعم كامل. على Wayland استخدم جلسة X11 أو XWayland وشغّل `localdive doctor`. توجد backends أصلية للبوابة وydotool ضمن [خريطة الطريق](../../ROADMAP.md).
-
-## Listed on
-
-<p align="center">
-  <a href="https://www.tensorblock.co/mcp/servers/github-eschatialabs-localdive-bbfd2cfd"><img src="https://mcp-index.tensorblock.co/v1/servers/github-eschatialabs-localdive-bbfd2cfd/badge.svg" alt="Indexed on TensorBlock MCP Index" height="32"></a>
-</p>
 
 ## سجل النجوم
 

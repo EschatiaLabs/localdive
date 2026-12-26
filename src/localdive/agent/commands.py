@@ -14,6 +14,7 @@ from functools import cache
 from urllib.parse import quote_plus
 
 from localdive.agent.phrases import (
+    JAPANESE_TE,
     KEYS,
     LANGUAGES,
     LONG_KEYS,
@@ -122,12 +123,28 @@ class Command:
         return f"{self.action.replace('_', ' ')} {name}"
 
 
-_HIDDEN = "[-]"
+_HIDDEN = "[-]"
+# The comma of "Cmd+," is a key and ends no clause, so parse() hides it like a quoted text.
+_SIGN = "[\uf000-\uf0ff]"
+_SHOW_SIGNS = {0xF000 + ord(sign): sign for sign in "+,.;!?"}
+_SIGN_KEYS = {**_SHOW_SIGNS, 0xF000 + ord("+"): "plus", 0xF000 + ord(","): "comma"}
+_KEY_SIGN = re.compile(
+    rf"(?<!\w)(?:{'|'.join(word for word, key in KEYS.items() if key in MODIFIERS)})"
+    r"(?:\+| \+ |-(?=[,.;]))([+,.;!?])",
+    re.IGNORECASE,
+)
 _STRAIGHT = str.maketrans("“”„‟«»‘’‚‛", "\"\"\"\"\"\"''''")
-_QUOTE = re.compile(r"\"([^\"]+)\"|(?<!\w)'(.+?)'(?!\w)|`([^`]+)`")
-_END = r"(?P<end>[\s.!?…]*)"
+_QUOTE = re.compile(r"\"([^\"]+)\"|(?<!\w)'(.+?)'(?!\w)|`([^`]+)`|「([^」]+)」|『([^』]+)』")
+_END = r"(?P<end>[\s.!?…。？！]*)"
+_JA_SCRIPT = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
+_JA_KANA = re.compile(r"[\u3040-\u30ff]")
+_JA_BAD_NAME = re.compile(
+    r"[、。！？を]|(?:です|ます|した|ている|てる|ない|ません|ですか|ますか|の)$"
+    r"|(?:入力|クリック|タップ|スクロール|検索|選択|コピー|ペースト|貼り付け)して"
+    r"|(?:開い|開け|押し|打っ|書い|閉じ|戻っ|進ん|行っ|選ん|切り替え|待っ|探し)て"
+)
 _URL = re.compile(
-    r"https?://\S+|localhost(?::\d+)?(?:/\S*)?|(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:/\S*)?"
+    r"(?P<explicit>https?://\S+)|(?P<local>localhost|(?:\d{1,3}\.){3}\d{1,3})(?::\d+)?(?:/\S*)?"
     r"|(?:[\w-]+\.)+(?:com|org|net|edu|gov|io|dev|ai|co|me|info|tv|eu|uk|de|fr|es|it|pt|br|tr|nl"
     r"|ch|at|be|pl|se|no|dk|fi|ie|us|ca|au|nz|jp|kr|cn|in|ru|ua|gr|cz|ro|hu|mx|ar|cl|za|xyz"
     r"|online|site|shop|cloud|blog|news)(?::\d+)?(?:[/?#]\S*)?"
@@ -140,7 +157,8 @@ _NO_ENDING = re.compile(r"(?:^| )(?:oyun|yayin|urun|gun|izin|sorun|butun|yakin|a
 _NEW = re.compile(r"(?:an?|bir|eine?n?|une?|una|uma?|yeni) ")
 _PERCENT = re.compile(r"(\d+(?:[.,]\d+)?) ?(?:%|percent|prozent|por ciento|pour cent)")
 _COMPUTER = re.compile(
-    r"(?:computer|pc|laptop|mac|bilgisayar|rechner|ordenador|ordinateur|computador)"
+    r"(?:computer|pc|laptop|mac|bilgisayar|rechner|ordenador|ordinateur|computador"
+    r"|パソコン|コンピューター?)"
 )
 _CONTEXT_MENU = re.compile(r"(?:(?:context|right[- ]click|kontext) ?)?menu(?: context\w+)?")
 # "7 artı 5 yap" is a calculation and no setting.
@@ -159,28 +177,50 @@ class _Language:
     def __init__(self, code: str) -> None:
         self.code = code
         self.words = LANGUAGES[code]
-        rules = _TURKISH if code == "tr" else (*(_GERMAN if code == "de" else ()), *_RULES)
+        rules = (
+            _TURKISH
+            if code == "tr"
+            else _JAPANESE
+            if code == "ja"
+            else (*(_GERMAN if code == "de" else ()), *_RULES)
+        )
         self.rules = [
             (re.compile(pattern + _END), make)
             for rule, make in rules
             if (pattern := self.expand(rule)) is not None
         ]
-        self.start = self.compile(r"(?:[¿¡\s]*@please(?=[\s,:])[\s,:]*)*[¿¡\s]*")
-        self.thanks = self.compile(r"(?:[\s,]+@thanks)+(?=[\s.!?…]*$)")
+        if code == "ja":
+            self.start = self.compile(r"(?:[\s、,]*@please[\s、,]*)*[\s、,]*")
+            self.thanks = self.compile(r"(?:[\s、,]*@thanks)+(?=[\s.!?…。？！]*$)")
+        else:
+            self.start = self.compile(r"(?:[¿¡\s]*@please(?=[\s,:])[\s,:]*)*[¿¡\s]*")
+            self.thanks = self.compile(r"(?:[\s,]+@thanks)+(?=[\s.!?…]*$)")
         self.articles = self.compile(r"@the+(?=\S)")
         # "Minimize" is also Portuguese, so the English words count everywhere.
         self.pronoun = self.compile(f"@pronoun|{LANGUAGES['en']['pronoun']}")
         self.vague = self.compile("@vague")
-        self.unsure = self.compile(r"(?<!\w)@unsure(?!\w)|(?<=[\w,] )(?<!do )@not(?!\w)")
+        self.unsure = self.compile(
+            "@unsure" if code == "ja" else r"(?<!\w)@unsure(?!\w)|(?<=[\w,] )(?<!do )@not(?!\w)"
+        )
         self.no_name = self.compile(r"@no_name|@no_name\s.*|@and(?:\s.*)?")
         self.no_text = self.compile("@no_text")
         self.no_note = self.compile("@no_note")
         self.field = self.compile(r"(?:^|.*[\s-])@field(?!\w).*")
-        # Turkish says these words first, every other language last.
-        turkish = code == "tr"
-        self.in_it = self.compile(r"@in_it\s+" if turkish else r"[\s,]+@in_it(?=[\s.!?…]*$)")
+        # Turkish and Japanese say these words first, every other language last.
+        sov = code in ("tr", "ja")
+        self.in_it = self.compile(
+            r"@in_it[\s、,]*"
+            if code == "ja"
+            else r"@in_it\s+"
+            if code == "tr"
+            else r"[\s,]+@in_it(?=[\s.!?…]*$)"
+        )
         self.by_it = self.compile(
-            r"^(?:@by_it|@over_there)\s" if turkish else r"(?:^|[\s'])(?:@by_it|@over_there)$"
+            r"^(?:@by_it|@over_there)"
+            if code == "ja"
+            else r"^(?:@by_it|@over_there)\s"
+            if sov
+            else r"(?:^|[\s'])(?:@by_it|@over_there)$"
         )
         self.over_there = self.compile(r"\s@over_there$")
         self.at = self.compile("@at (?=.)")
@@ -188,18 +228,33 @@ class _Language:
         self.filler = self.compile(r"(?<=\w)(?: @filler)+(?= )")
         steps = "|".join(f"@{name}" for name in _TEXT_STEPS)
         self.text_step = self.compile(
-            rf".+ (?:{steps})" if code == "tr" else rf"(?:@please )*(?:{steps})[ :].+"
+            rf".+(?:を|と)(?:{steps})"
+            if code == "ja"
+            else rf".+ (?:{steps})"
+            if code == "tr"
+            else rf"(?:@please )*(?:{steps})[ :].+"
         )
-        stems = TURKISH_STEMS.split("|") if code == "tr" else []
-        converb = "|".join(rf"(?<=\b{stem})" for stem in stems) or "(?!)"
-        # "Firefox'u aç example.com'a git": the verb ends a step, with or without a comma.
-        verbs = ("ac", "kapat", "tikla", "bas", "sec", "git", "gir", "gec") if stems else ()
-        ended = "|".join(rf"(?<=[iuae] {verb})" for verb in verbs) or "(?!)"
-        self.connector = self.compile(
-            rf"(?P<strong>[\s,]*(?:;|[-=]*>|→|(?<!\s)[.!?]+(?=\s)|(?<=[\s,])@then(?=[\s,])"
-            rf"|(?:{converb})y?[iu]p(?=\s)(?:\s+@then)?)[\s,]*)"
-            rf"|\s*,\s*(?:@and\s+)?|\s+@and\s+|(?:{ended})\s+"
-        )
+        if code == "ja":
+            te = "|".join(rf"(?<={ending})" for ending in JAPANESE_TE.split("|"))
+            not_suffix = r"(?!ください|下さい|くれ|もらえ|ほしい|ね|い|あ|お|み|しま|は|も)"
+            self.connector = self.compile(
+                rf"(?P<strong>[\s、,]*(?:;|[-=]*>|→|(?<!\s)[.!?]+(?=\s)|[。！？]+[\s]*"
+                rf"|(?:{te})から[\s、,]*(?:@then[\s、,]*)?"
+                rf"|(?:[\s、,]+|(?:{te}))@then[\s、,]*)[\s、,]*)"
+                rf"|[\s]*[、,][\s]*(?:@then[\s、,]*)?"
+                rf"|(?:{te}){not_suffix}[\s]*"
+            )
+        else:
+            stems = TURKISH_STEMS.split("|") if code == "tr" else []
+            converb = "|".join(rf"(?<=\b{stem})" for stem in stems) or "(?!)"
+            # "Firefox'u aç example.com'a git": the verb ends a step, with or without a comma.
+            verbs = ("ac", "kapat", "tikla", "bas", "sec", "git", "gir", "gec") if stems else ()
+            ended = "|".join(rf"(?<=[iuae] {verb})" for verb in verbs) or "(?!)"
+            self.connector = self.compile(
+                rf"(?P<strong>[\s,]*(?:;|[-=]*>|→|(?<!\s)[.!?]+(?=\s)|(?<=[\s,])@then(?=[\s,])"
+                rf"|(?:{converb})y?[iu]p(?=\s)(?:\s+@then)?)[\s,]*)"
+                rf"|\s*,\s*(?:@and\s+)?|\s+@and\s+|(?:{ended})\s+"
+            )
 
     def expand(self, pattern: str) -> str | None:
         """Put the words of this language into a pattern. None when it has no such words."""
@@ -216,6 +271,8 @@ class _Language:
     def steps(self, text: str, before: tuple[Command, bool] | None = None) -> list[Command] | None:
         """Every command of a sentence, split where both sides are commands."""
         plain = fold(text)
+        if self.code == "ja" and not _JA_SCRIPT.search(plain):
+            return None
         for split in self.connector.finditer(plain):
             left, right = text[: split.start()], text[split.end() :]
             if self.thanks.match(plain, split.start()) or left.count("(") > left.count(")"):
@@ -224,11 +281,15 @@ class _Language:
             if not first or not right:
                 continue
             strong = split["strong"] is not None
-            rest = self.steps(right, (first[-1], strong or "," in split[0]))
+            comma = "," in split[0] or "、" in split[0]
+            rest = self.steps(right, (first[-1], strong or comma))
             if not rest:
                 continue
             if self.code == "tr" and not strong and " " not in left.strip() and self.clause(text):
                 # "Kaydet ve kapat düğmesine tıkla": one button or two steps.
+                return None
+            if self.code == "ja" and not strong and not comma and self.clause(text):
+                # "保存して閉じるボタンをクリック": one button or two steps without quotes/comma.
                 return None
             last = first[-1]
             free_text = last.action == "type" and not last.target and last.text[0] < "\ue000"
@@ -252,7 +313,7 @@ class _Language:
         begin = self.start.match(plain).end()  # type: ignore[union-attr]
         polite = self.thanks.search(plain, begin)
         end = polite.start() if polite else len(plain)
-        find = self.in_it.match if self.code == "tr" else self.in_it.search
+        find = self.in_it.match if self.code in ("tr", "ja") else self.in_it.search
         if found := find(plain, begin, end):
             # "click the Name field and type Ada into it": the caret is there after the first step.
             without = text[: found.start()] + text[found.end() :]
@@ -272,12 +333,12 @@ class _Language:
             part["polite"] = "yes" if polite else ""
             if made := make(self, part):
                 return made if isinstance(made, list) else [made]
-        return self.inherit(text[begin:end].rstrip(" .!?…"), before) if before else None
+        return self.inherit(text[begin:end].rstrip(" .!?…。？！"), before) if before else None
 
     @staticmethod
     def labelled(make: Command, text: str, before: tuple[Command, bool] | None) -> Command:
         """After "click Edit" a Copy that the window shows is meant, otherwise the shortcut."""
-        words = text.strip(" .!?…")
+        words = text.strip(" .!?…。？！")
         if make.action != "press" or not before or before[0].action != "click" or " " in words:
             return make
         return replace(make, target=words)
@@ -299,7 +360,7 @@ class _Language:
 
     def name(self, raw: str, case: str = "", field: bool = False) -> str | None:
         """The name of one control, or None when the words may mean something else."""
-        text = clean(raw).strip(" ,:;.")
+        text = clean(raw).strip(" ,:;.、。")
         article = self.articles.match(fold(text))
         if article:
             text = text[article.end() :]
@@ -312,9 +373,14 @@ class _Language:
             not text
             or f"{plain} " in self.words["the"].split("|")
             or (self.no_name.fullmatch(plain) and not text[0].isupper())
+            # "Drücke nicht Enter" asks not to press it. "Nicht speichern" is the name of a button.
+            or (self.code == "de" and re.match(r"(?:nicht|nie|niemals|keine?[nrs]?)\b", text))
             or self.unsure.search(plain)
             or self.by_it.search(plain)
             or re.search("[,;]", plain)
+            or (self.code == "ja" and _JA_BAD_NAME.search(plain))
+            # "Chrome'da Ayarlar" is Ayarlar in Chrome, not a control with that whole name.
+            or (self.code == "tr" and re.search(r"\w'[dt][ae](?:ki)? ", plain))
         ):
             return None
         if split := self.and_.search(plain):
@@ -349,7 +415,12 @@ class _Language:
 
     def keys(self, raw: str) -> list[Command] | None:
         """ "ctrl and c" is one chord, "tab and enter" are two keys, anything else is None."""
-        plain = fold(raw.strip(" .,"))
+        plain = fold(raw.strip(" .,。、"))
+        plain = re.sub(f"-(?={_SIGN})", "+", plain).translate(_SIGN_KEYS)
+        if self.code == "ja":
+            plain = unicodedata.normalize("NFKC", plain)
+            plain = re.sub(r" ?キー$", "", plain)
+            plain = plain.replace("と", " ")
         plain = re.sub(rf"^(?:{self.words['the']})(?=\S\S)", "", plain)
         plain = re.sub(rf"^(?:{self.words['key']}) | (?:{self.words['key']})$", "", plain)
         for long, key in LONG_KEYS.items():
@@ -361,7 +432,11 @@ class _Language:
             if re.fullmatch(f"{self.words['and']}|,|{self.words['then']}", word):
                 continue
             key = KEYS.get(word, "")
-            if not key and re.fullmatch(r".|f\d\d?", word):
+            if (
+                not key
+                and re.fullmatch(r".|f\d\d?", word)
+                and (self.code != "ja" or word.isascii())
+            ):
                 key = word
             elif not key and word in NUMBERS:
                 key = str(NUMBERS[word])
@@ -384,14 +459,14 @@ class _Language:
 
 
 def _number(text: str) -> float:
-    plain = fold(text).replace(",", ".")
+    plain = unicodedata.normalize("NFKC", fold(text)).replace(",", ".")
     return float(NUMBERS.get(plain) or plain)
 
 
 def _without_case(text: str, case: str) -> str:
     """Take the Turkish case ending off: "Ayarlar'a" is Ayarlar, "düğmesine" is düğmesi."""
     plain = fold(text)
-    if found := re.search(rf"(?:(?<=[\w)%])'|(?<={_HIDDEN})'?)\w{{1,5}}$", plain):
+    if found := re.search(rf"(?:(?<=[\w)%])'|(?<={_SIGN})'|(?<={_HIDDEN})'?)\w{{1,5}}$", plain):
         return text[: found.start()]
     if _KIND_WORDS.fullmatch(plain.rpartition(" ")[2]):
         return text
@@ -540,6 +615,9 @@ def _type_free(lang: _Language, part: Part) -> Made:
     text = part["text"]
     if lang.code == "tr":
         place = re.match(r"\S+'(?:[dt][ae]n?|y?[ae]) ", fold(text))
+    elif lang.code == "ja":
+        ja_place = re.match(r"[A-Za-z0-9\u30a0-\u30ff\u4e00-\u9fff]+に\S", text)
+        place = ja_place or _JA_BAD_NAME.search(text)
     else:
         place = re.search(
             rf" (?:{lang.words['in']}|{lang.words['into']}) ((?:{lang.words['the']})?)"
@@ -615,11 +693,15 @@ def _drag(lang: _Language, part: Part) -> Made:
 
 def _open(lang: _Language, part: Part) -> Made:
     raw = part["target"].strip() + part["end"].strip(" .!…")
-    address = _URL.fullmatch(_without_case(raw, "dative") if lang.code == "tr" else raw)
+    candidate = _without_case(raw, "dative") if lang.code == "tr" else raw
+    address = (
+        None if (lang.code == "ja" and _JA_SCRIPT.search(candidate)) else _URL.fullmatch(candidate)
+    )
     if address:
-        web = address[0] if "://" in address[0] else f"https://{address[0]}"
-        local = re.match(r"https://(?:localhost|\d+\.)", web)
-        return Command("goto", web.replace("https", "http", 1) if local else web)
+        if address["explicit"]:
+            return Command("goto", address[0])
+        scheme = "http" if address["local"] else "https"
+        return Command("goto", f"{scheme}://{address[0]}")
     name = lang.name(part["target"], part.get("case", "accusative"))
     if not name or (len(name.split()) > 5 and not has_kind(name)):
         return None
@@ -644,7 +726,9 @@ def _switch(lang: _Language, part: Part) -> Made:
 
 def _close(lang: _Language, part: Part) -> Made:
     name = lang.name(part["target"], part.get("case", "accusative"))
-    if not name or re.search(r"(?<!\w)(?:tab|sekme\w*|pestana|onglet|scheda|aba)$", fold(name)):
+    if not name or re.search(
+        r"(?<!\w)(?:tab|sekme\w*|pestana|onglet|scheda|aba)$|タブ$", fold(name)
+    ):
         return None
     if _COMPUTER.fullmatch(fold(name)):
         return None
@@ -690,6 +774,8 @@ _SHORTCUTS = (
             "select_all": ("mod", "a"),
             "new_tab": ("mod", "t"),
             "close_tab": ("mod", "w"),
+            "next_tab": ("ctrl", "tab"),
+            "previous_tab": ("ctrl", "shift", "tab"),
             "reload": ("mod", "r"),
         }.items()
     ),
@@ -893,6 +979,92 @@ _TURKISH: tuple[tuple[str, Command | Callable[[_Language, Part], Made]], ...] = 
     ("@T @open", _open),
 )
 
+_JA_HOW = r"(?:(?P<some>@some)|(?P<many>@many)|@N(?:(?P<times>回)|(?P<pages>ページ|画面))?)?"
+_JAPANESE: tuple[tuple[str, Command | Callable[[_Language, Part], Made]], ...] = (
+    *(
+        (f"@{name}", Command("press", keys=keys))
+        for name, keys in {
+            "copy": ("mod", "c"),
+            "paste": ("mod", "v"),
+            "cut": ("mod", "x"),
+            "undo": ("mod", "z"),
+            "redo": _REDO,
+            "select_all": ("mod", "a"),
+            "new_tab": ("mod", "t"),
+            "close_tab": ("mod", "w"),
+            "next_tab": ("ctrl", "tab"),
+            "previous_tab": ("ctrl", "shift", "tab"),
+            "reload": ("mod", "r"),
+        }.items()
+    ),
+    ("@save", Command("press", "Save", keys=("mod", "s"))),
+    ("@back", Command("goto", "back")),
+    ("@N回@go_back", _back),
+    ("@forward", Command("goto", "forward")),
+    ("@moment", Command("wait")),
+    ("@T", _key_alone),
+    ("@popupを@close", Command("press", keys=("esc",))),
+    ("@windowを@close", Command("close")),
+    ("@Tの@windowを@close", _close),
+    ("@windowを@minimize", Command("minimize")),
+    ("@minimize", Command("minimize")),
+    ("@Tを@minimize", _on("minimize")),
+    ("(?:@scroll_areaの)?@bottom(?:まで)?@scroll_move", _scroll_end("down", "bottom")),
+    ("@Tの@bottom(?:まで)?@scroll_move", _scroll_end("down", "bottom")),
+    ("(?:@scroll_areaの)?@top(?:まで)?@scroll_move", _scroll_end("up", "top")),
+    ("@Tの@top(?:まで)?@scroll_move", _scroll_end("up", "top")),
+    ("@Tまで(?:(?:下|上)(?:に|へ))?@scroll", _scroll_to),
+    *(
+        (rf"(?:@scroll_area(?:を|で))?{_JA_HOW}{word}(?:に|へ)?@scroll", _scroll(direction))
+        for word, direction in (("下", "down"), ("上", "up"), ("左", "left"), ("右", "right"))
+    ),
+    *(
+        (rf"(?:@scroll_area(?:を|で))?{word}(?:に|へ)?{_JA_HOW}@scroll", _scroll(direction))
+        for word, direction in (("下", "down"), ("上", "up"), ("左", "left"), ("右", "right"))
+    ),
+    *(
+        (rf"@T(?:を|で){_JA_HOW}{word}(?:に|へ)?@scroll", _scroll(direction))
+        for word, direction in (("下", "down"), ("上", "up"), ("左", "left"), ("右", "right"))
+    ),
+    *(
+        (rf"@T(?:を|で){word}(?:に|へ)?{_JA_HOW}@scroll", _scroll(direction))
+        for word, direction in (("下", "down"), ("上", "up"), ("左", "left"), ("右", "right"))
+    ),
+    ("@scroll", Command("scroll", direction="down", amount=5)),
+    ("@N秒@wait", _wait(1)),
+    ("@N分@wait", _wait(60)),
+    ("(?P<place>.+?メニュー)(?:の|から)@Tを(?:@click|@pick)", _from_menu),
+    ("@Tを@double", _on("double_click")),
+    ("@Tを@right", _on("right_click")),
+    ("@Tを@N回@click", _clicks),
+    ("@Tを@click", _on("click")),
+    ("@Tを@pick", _on("click", on=True)),
+    ("@T ?(?P<key>@key)を(?:@N回)?@press", _press),
+    ("@Tを(?:@N回)?@press", _press),
+    ("@Tを@turn_on", _toggle(True)),
+    ("@Tを@turn_off", _toggle(False)),
+    ("@Tに ?@Q ?(?:と|を)?(?:@type|@note|@enter|@put)", _type),
+    ("@Q ?(?:と|を)?(?:@type|@note|@enter)", _type),
+    ("(?P<target>.+?@field)に@X(?:と|を)(?:@type|@note|@enter|@put)", _type),
+    ("@X(?:と|を)@type", _type_free),
+    ("@Xと@note", _write),
+    ("@webで(?:@Q|@X)を@search", _search(WEB_SEARCH)),
+    ("@Sで(?:@Q|@X)を@search", _search()),
+    ("@hereで(?:@Q|@X)を@search", _search(here=True)),
+    ("(?:@Q|@X)を@search", _search()),
+    ("(?P<target>.+?タブ)に@switch", _on("click")),
+    ("@T(?:ウィンドウ|アプリ)?に@switch", _on("switch")),
+    (r"@Tはどこで(?:変え|変更|設定|見|開|オン|オフ|切り替え)\w*", _point),
+    ("@Tはどこ(?:に(?:ありますか|ある|表示されていま?すか)?)?(?:ですか)?", _point),
+    ("@Tの場所を(?:@show|@tell)", _point),
+    ("@Tがどこにあるか(?:@show|@tell)", _point),
+    ("@Tを@point_verb", _point),
+    ("(?P<target>.+?@control)を@show", _point),
+    ("@Tを@close", _close),
+    ("@T(?:に|へ)@goto", _go),
+    ("@Tを@open", _open),
+)
+
 
 @cache
 def _language(code: str) -> _Language:
@@ -905,7 +1077,9 @@ def _hide_quotes(text: str) -> tuple[str, list[str]]:
     hidden, quotes, end = "", [], 0
     for found in _QUOTE.finditer(straight):
         hidden += text[end : found.start()] + chr(0xE000 + len(quotes))
-        quotes.append(text[found.start() + 1 : found.end() - 1].strip())
+        value = text[found.start() + 1 : found.end() - 1]
+        # Japanese corner quotes delimit literal text, including spaces meant for typing.
+        quotes.append(value if found[0][0] in "「『" else value.strip())
         end = found.end()
     return hidden + text[end:], quotes
 
@@ -916,18 +1090,25 @@ def _leftover(step: Command) -> int:
 
 def parse(text: str) -> list[Command] | None:
     """The commands of a request, or None when a model should read it."""
+    if re.search(f"{_HIDDEN}|{_SIGN}", text):
+        return None  # an icon font uses the characters that stand for hidden text here
     hidden, quotes = _hide_quotes(unicodedata.normalize("NFC", text).strip())
-    if not hidden or len(hidden) > 500 or re.search(r"[\"\n]", hidden):
+    if not hidden or len(hidden) > 500 or re.search(r"[\"\n「」『』]", hidden):
         return None
     hidden = re.sub(r"\s+", " ", hidden)
-    found = [steps for code in LANGUAGES if (steps := _language(code).steps(hidden))]
-    if not found:
+    hidden = _KEY_SIGN.sub(lambda sign: sign[0][:-1] + chr(0xF000 + ord(sign[1])), hidden)
+    by_code = {code: steps for code in LANGUAGES if (steps := _language(code).steps(hidden))}
+    if not by_code:
         return None
-    # "Busca" is Spanish and Portuguese. The language that leaves the fewest words over fits best.
-    steps = min(found, key=lambda steps: sum(map(_leftover, steps)))
+    if "ja" in by_code and _JA_KANA.search(hidden):
+        steps = by_code["ja"]
+    else:
+        # "Busca" is Spanish and Portuguese. Pick the language leaving the fewest words over.
+        steps = min(by_code.values(), key=lambda steps: sum(map(_leftover, steps)))
 
     def show(value: str) -> str:
-        return re.sub(_HIDDEN, lambda char: quotes[ord(char[0]) - 0xE000], value)
+        value = re.sub(_HIDDEN, lambda char: quotes[ord(char[0]) - 0xE000], value)
+        return value.translate(_SHOW_SIGNS)
 
     shown = []
     for step in steps:

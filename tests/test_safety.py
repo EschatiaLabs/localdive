@@ -111,9 +111,6 @@ def test_only_the_control_itself_counts(deed: str, control: dict, window: str) -
 @pytest.mark.parametrize(
     ("deed", "control", "window"),
     [
-        ("type", {"name": "Password", "text": "hello"}, "Login"),
-        ("type", {"name": "Şifre", "text": "merhaba"}, "Giriş"),
-        ("type", {"text": "4111 1111 1111 1111"}, "Shop"),
         ("type", {"text": "sudo rm -rf /"}, "Editor"),
         ("type", {"text": "ls"}, "Terminal"),
         ("type", {"text": "Hi,\nsee you"}, "Slack"),
@@ -284,17 +281,36 @@ def test_safe_actions_and_yolo() -> None:
     assert not risky.confirmation_required
 
 
-def test_card_checksum_controls_confirmation_and_yolo_bypass() -> None:
+@pytest.mark.parametrize(
+    ("deed", "control", "window"),
+    [
+        ("type", {"name": "Password", "text": "hello"}, "Login"),
+        ("type", {"name": "Şifre", "text": "merhaba"}, "Giriş"),
+        ("type", {"name": "Kartennummer", "text": "hello"}, "Bank"),
+        ("type", {"text": "4111 1111 1111 1111"}, "Shop"),
+        ("press", {"name": "Pay now", "role": "button"}, "Shop"),
+        ("press", {"name": "zahlungspflichtig bestellen", "role": "button"}, "Buchung"),
+    ],
+)
+def test_money_and_credentials_ask_even_under_yolo(deed: str, control: dict, window: str) -> None:
+    asked = SafetyPolicy(yolo=True).judge(deed, **control, window=Window(1, window))  # type: ignore[arg-type]
+
+    assert asked.risky
+    assert asked.confirmation_required
+    assert not asked.forbidden
+
+
+def test_card_checksum_controls_confirmation_and_the_yolo_question() -> None:
     valid = {"text": "4111 1111 1111 1111"}
     invalid = {"text": "4111 1111 1111 1112"}
 
     confirmed = SafetyPolicy().evaluate("type_text", valid, "Editor")
     rejected = SafetyPolicy().evaluate("type_text", invalid, "Editor")
-    bypassed = SafetyPolicy(yolo=True).evaluate("type_text", valid, "Editor")
+    asked = SafetyPolicy(yolo=True).evaluate("type_text", valid, "Editor")
 
     assert confirmed.risky and confirmed.confirmation_required
     assert not rejected.risky and not rejected.confirmation_required
-    assert bypassed.risky and not bypassed.confirmation_required
+    assert asked.risky and asked.confirmation_required
 
 
 @pytest.mark.parametrize(

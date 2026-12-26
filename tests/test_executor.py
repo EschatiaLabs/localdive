@@ -10,13 +10,13 @@ from typing import Any
 
 import pytest
 
-from fake_desktop import Clock, Control, Desktop, Pane
+from fake_desktop import Clock, Control, Desktop, Monitor, Pane
 from localdive.a11y.types import Element, Snapshot
 from localdive.agent.commands import Command, parse
 from localdive.agent.executor import _FIELD, _SWITCH, _VALUE, Executor, StepResult
 from localdive.agent.instant import carry_out
 from localdive.agent.result import AgentResult, ConfirmationUnavailable
-from localdive.interfaces import BrainReply, ModelError, Point
+from localdive.interfaces import Bar, BrainReply, ModelError, Point
 from localdive.safety.killswitch import KillSwitch, StoppedError
 from localdive.safety.policy import SafetyPolicy
 
@@ -103,8 +103,8 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
 
 @pytest.fixture
 def bench(clock: Clock, tmp_path: Path) -> Callable[..., Bench]:
-    def make(*panes: Pane, tree: bool = True) -> Bench:
-        return Bench(Desktop(*panes, tree=tree), clock, tmp_path)
+    def make(*panes: Pane, tree: bool = True, **options: Any) -> Bench:
+        return Bench(Desktop(*panes, tree=tree, **options), clock, tmp_path)
 
     return make
 
@@ -189,6 +189,45 @@ def test_back_goes_back_once(bench: Any, tree: bool) -> None:
 
     assert desk.say("Click the Back button").ok
     assert pane.done == ["page settings"]
+
+
+# Monitors, scaling and macOS keys
+
+
+def test_a_click_on_a_monitor_left_of_the_primary(bench: Any) -> None:
+    pane = Pane(1, "Practice App", (-700, 40, 500, 400), app="Practice")
+    pane.button("Launch", lambda: setattr(pane, "typed", "launched"))
+    desk = bench(pane, monitors=[Monitor(), Monitor(origin=(-800, 0))])
+    result = desk.say("Click the Launch button")
+    assert (result.ok, result.code, result.summary) == (True, "done", "Clicked Launch.")
+    assert pane.typed == "launched"
+    assert desk.desktop.input() == [("left", "Launch")]
+    assert desk.desktop.pointer == (-610, 88)
+
+
+def test_a_click_at_double_scale_is_seen_in_the_changed_picture(bench: Any) -> None:
+    pane = practice("appearance")
+    desk = bench(pane, tree=False, monitors=[Monitor(scale=2.0)])
+    desk.brain = Seer("no", "yes")
+    result = desk.say("Turn on dark mode")
+    assert (result.ok, result.summary) == (True, "dark mode is on now.")
+    assert pane.controls[1].checked is True
+    assert desk.desktop.presses("Dark mode") == 1
+    assert len(desk.brain.questions) == 2
+    shot = desk.desktop.capture()
+    assert (shot.image.size, shot.origin, shot.scale) == ((1600, 1200), (0, 0), 2.0)
+    assert shot.image.getpixel((300, 310)) == (128, 192, 128)
+
+
+def test_going_back_on_macos_presses_command_bracket(bench: Any) -> None:
+    pane = Pane(1, "Practice App", app="Practice")
+    pane.button("Settings")
+    pane.on_key = lambda keys: setattr(pane, "typed", "home") if keys == ("cmd", "[") else None
+    desk = bench(pane, platform="darwin")
+    result = desk.executor().run(Command("goto", "back"))
+    assert (result.ok, result.summary) == (True, "Went back.")
+    assert desk.desktop.input() == [("keys", "cmd", "[")]
+    assert pane.typed == "home"
 
 
 @pytest.mark.parametrize("tree", [True, False])
@@ -615,6 +654,78 @@ def test_several_controls_with_one_name_are_a_question(bench: Any) -> None:
     assert desk.desktop.input() == []
 
 
+def test_hidden_duplicate_control_is_not_an_ambiguous_name(bench: Any) -> None:
+    pane = Pane(1, "App")
+    pane.controls.append(
+        Control("button", "Search", (100, 10, 80, 24), lambda: setattr(pane, "typed", "search"))
+    )
+    desk = bench(pane)
+    desk.desktop.snapshot = lambda *args, **kwargs: Snapshot(
+        "App",
+        "App",
+        (
+            Element(1, "button", "Search", None, (150, 50, 80, 24)),
+            Element(2, "button", "Search", None, (150, 120, 80, 24), visible=False),
+        ),
+        "fake",
+    )
+
+    assert desk.say("Click Search").ok
+    assert pane.typed == "search"
+
+
+def test_offscreen_delete_duplicate_still_asks(bench: Any) -> None:
+    pane = Pane(1, "App")
+    pane.controls.append(Control("button", "Delete", (100, 10, 80, 24)))
+    desk = bench(pane)
+    desk.desktop.snapshot = lambda *args, **kwargs: Snapshot(
+        "App",
+        "App",
+        (
+            Element(1, "button", "Delete", None, (150, 50, 80, 24)),
+            Element(2, "button", "Delete", None, (150, 120, 80, 24), visible=False),
+        ),
+        "fake",
+    )
+
+    result = desk.say("Click Delete")
+
+    assert (result.ok, result.code) == (False, "needs_user")
+    assert "2 controls named Delete" in result.summary
+    assert desk.desktop.input() == []
+
+
+@pytest.mark.parametrize(
+    "request_",
+    ["Click the second Search button", "Click the Search button at the bottom"],
+)
+def test_ordinal_and_place_count_a_disabled_duplicate(bench: Any, request_: str) -> None:
+    pane = Pane(1, "App")
+    pane.controls.append(
+        Control("button", "Search", (10, 10, 80, 24), lambda: setattr(pane, "typed", "first"))
+    )
+    pane.controls.append(Control("button", "Search", (10, 50, 80, 24), enabled=False))
+    desk = bench(pane)
+
+    result = desk.say(request_)
+
+    assert (result.ok, result.code) == (False, "not_found")
+    assert "greyed out" in result.summary
+    assert pane.typed == ""
+
+
+def test_disabled_duplicate_control_does_not_block_the_enabled_one(bench: Any) -> None:
+    pane = Pane(1, "App")
+    pane.controls.append(Control("button", "Search", (10, 10, 50, 24), enabled=False))
+    pane.controls.append(
+        Control("button", "Search", (100, 10, 80, 24), lambda: setattr(pane, "typed", "search"))
+    )
+    desk = bench(pane)
+
+    assert desk.say("Click Search").ok
+    assert pane.typed == "search"
+
+
 @pytest.mark.parametrize(
     ("request_", "opened"),
     [
@@ -783,6 +894,99 @@ def test_text_goes_into_the_field(bench: Any) -> None:
 
     assert (result.ok, result.summary) == (True, 'Typed "Ada Lovelace" into City.')
     assert pane.controls[1].value == "Ada Lovelace"
+
+
+@pytest.mark.parametrize(
+    ("app", "title"),
+    [
+        ("Spotify", "Spotify"),
+        *(
+            (browser, page)
+            for browser in ("Chrome", "Firefox", "Edge")
+            for page in ("Spotify", "YouTube", "Gmail", "WhatsApp", "Facebook")
+        ),
+    ],
+)
+def test_search_uses_a_page_field_that_is_not_named_search(
+    bench: Any, app: str, title: str
+) -> None:
+    pane = Pane(1, title, app=app)
+    field = Control("textbox", "Entry", (20, 10, 200, 30))
+    pane.controls.append(field)
+
+    def enter(keys: tuple[str, ...]) -> None:
+        if keys == ("enter",):
+            pane.typed = "results"
+
+    pane.on_key = enter
+    desk = bench(pane)
+    desk.desktop.sees["search field"] = (
+        pane.box[0] + field.box[0] + field.box[2] // 2,
+        pane.box[1] + field.box[1] + field.box[3] // 2,
+    )
+
+    result = desk.executor().run(Command("search", text="funny videos"))
+
+    assert result.ok
+    assert desk.desktop.looks == ["search field"]
+    assert field.value == "funny videos"
+    assert pane.typed == "results"
+
+
+def test_browser_search_without_a_field_skips_eyes_and_uses_web_search(bench: Any) -> None:
+    pane = Pane(1, "Web page", app="Chrome")
+    desk = bench(pane)
+    url = "https://duckduckgo.com/?q=cats"
+    desk.launches[url] = lambda: setattr(pane, "title", "cats - DuckDuckGo")
+
+    result = desk.executor().run(Command("search", text="cats"))
+
+    assert result.ok
+    assert desk.desktop.looks == []
+
+
+def test_browser_search_falls_back_when_the_eyes_fail(bench: Any) -> None:
+    pane = Pane(1, "Web page", app="Chrome")
+    pane.controls.append(Control("textbox", "Entry", (20, 10, 200, 30)))
+    desk = bench(pane)
+    desk.desktop.sees["search field"] = ModelError(
+        "Ollama does not answer.", "unreachable", "Start it."
+    )
+    url = "https://duckduckgo.com/?q=cats"
+    desk.launches[url] = lambda: setattr(pane, "title", "cats - DuckDuckGo")
+
+    result = desk.executor().run(Command("search", text="cats"))
+
+    assert result.ok
+    assert desk.desktop.looks == ["search field"]
+
+
+def test_browser_search_target_keeps_model_error(bench: Any) -> None:
+    pane = Pane(1, "Web page", app="Chrome")
+    pane.controls.append(Control("textbox", "Entry", (20, 10, 200, 30)))
+    desk = bench(pane)
+    desk.desktop.sees["search field"] = ModelError(
+        "Ollama does not answer.", "unreachable", "Start it."
+    )
+
+    result = desk.say("search for cats on this page")
+
+    assert (result.ok, result.code) == (False, "model_error")
+    assert result.summary == "Ollama does not answer."
+
+
+def test_native_search_keeps_model_error(bench: Any) -> None:
+    pane = Pane(1, "Spotify", app="Spotify")
+    pane.controls.append(Control("textbox", "Entry", (20, 10, 200, 30)))
+    desk = bench(pane)
+    desk.desktop.sees["search field"] = ModelError(
+        "Ollama does not answer.", "unreachable", "Start it."
+    )
+
+    result = desk.say("search for cats")
+
+    assert (result.ok, result.code) == (False, "model_error")
+    assert result.summary == "Ollama does not answer."
 
 
 def labelled(desk: Bench, pane: Pane, label: str, control: Control) -> None:
@@ -980,6 +1184,88 @@ def test_text_that_does_not_arrive_is_no_success(bench: Any) -> None:
     assert (result.ok, result.code) == (False, "unverified")
 
 
+def test_text_cut_off_before_the_caret_is_no_success(bench: Any) -> None:
+    pane = form()
+    pane.focused = pane.controls[0]
+    desk = bench(pane)
+    desk.desktop.type_text = lambda text: setattr(pane.focused, "value", text[:10])
+
+    result = desk.say('Type "Ada Lovelace"')
+
+    assert (result.ok, result.code) == (False, "unverified")
+
+
+def test_whole_text_at_the_caret_is_a_success(bench: Any) -> None:
+    pane = form()
+    pane.focused = pane.controls[1]
+    desk = bench(pane)
+
+    result = desk.say('Type "Ada Lovelace"')
+
+    assert result.ok
+    assert pane.controls[1].value == "Ada Lovelace"
+
+
+def test_text_stays_trusted_when_the_focused_control_has_nothing_to_read(bench: Any) -> None:
+    pane = Pane(1, "Terminal")
+    pane.controls.append(Control("text", "buffer", (0, 0, 200, 300)))
+    pane.focused = pane.controls[0]
+    desk = bench(pane)
+
+    result = desk.say('Type "ls"')
+
+    assert result.ok
+
+
+def test_silent_field_update_is_accepted_from_a_fresh_read(bench: Any) -> None:
+    pane = form()
+    desk = bench(pane)
+    executor = desk.executor()
+
+    def write(scene: Any, text: str) -> None:
+        pane.controls[1].value = text
+        return None
+
+    executor._write = write
+    commands = parse("Type Ada into the City field")
+    assert commands
+    result = executor.run(commands[0])
+
+    assert result.ok
+    assert pane.controls[1].value == "Ada"
+
+
+def test_silent_update_in_the_focused_field_is_accepted(bench: Any) -> None:
+    pane = form()
+    desk = bench(pane)
+    executor = desk.executor()
+
+    def write(scene: Any, text: str) -> None:
+        pane.focused = pane.controls[0]
+        pane.controls[0].value = text
+        return None
+
+    executor._write = write
+    commands = parse("Type Ada into the City field")
+    assert commands
+    result = executor.run(commands[0])
+
+    assert result.ok
+    assert pane.controls[0].value == "Ada"
+
+
+def test_other_text_on_screen_is_not_a_typed_field(bench: Any) -> None:
+    pane = form()
+    pane.controls.append(Control("textbox", "Notes", (20, 340, 200, 30), value="Ada"))
+    desk = bench(pane)
+    desk.desktop.type_text = lambda text: None
+
+    result = desk.say("Type Ada into the City field")
+
+    assert (result.ok, result.code) == (False, "unverified")
+    assert pane.controls[1].value == ""
+
+
 def test_a_field_is_replaced_and_emptied(bench: Any) -> None:
     pane = form()
     desk = bench(pane)
@@ -1152,6 +1438,121 @@ def test_clicking_a_windows_close_button_asks_for_confirmation(bench: Any) -> No
     assert desk.questions == [
         'Click "close button" in Probe Notes? This can close work that is not saved.'
     ]
+
+
+def _log(desk: Any) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in desk.log.read_text().splitlines()]
+
+
+def test_another_window_title_while_asking_drops_the_approval(bench: Any) -> None:
+    pane = Pane(1, "Probe Notes")
+    closed: list[bool] = []
+    pane.button("close button", lambda: closed.append(True))
+    desk = bench(pane)
+    asked: list[int] = []
+
+    def other_window_comes_up() -> None:
+        asked.append(1)
+        if len(asked) == 1:
+            pane.title = "Bank Transfer"
+        else:
+            desk.yes = False
+
+    desk.while_asking = other_window_comes_up
+
+    result = desk.one("Click close button")
+
+    assert (result.ok, result.code) == (False, "declined")
+    assert closed == []
+    assert desk.desktop.presses("close button") == 0
+    assert desk.desktop.input() == []
+    assert len(desk.questions) == 2
+
+
+def test_a_changed_screen_while_asking_drops_the_approval(bench: Any) -> None:
+    pane = Pane(1, "Probe Notes")
+    closed: list[bool] = []
+    pane.button("close button", lambda: closed.append(True))
+    desk = bench(pane)
+    asked: list[int] = []
+
+    def the_page_changes() -> None:
+        asked.append(1)
+        if len(asked) == 1:
+            pane.controls.append(Control("button", "Other", (300, 200, 150, 100)))
+        else:
+            desk.yes = False
+
+    desk.while_asking = the_page_changes
+
+    result = desk.one("Click close button")
+
+    assert (result.ok, result.code) == (False, "declined")
+    assert closed == []
+    assert desk.desktop.input() == []
+    assert len(desk.questions) == 2
+    assert "approval_dropped" in [row["status"] for row in _log(desk)]
+
+
+def test_the_new_question_can_be_answered_yes_and_then_runs_once(bench: Any) -> None:
+    pane = Pane(1, "Probe Notes")
+    closed: list[bool] = []
+    pane.button("close button", lambda: closed.append(True))
+    desk = bench(pane)
+    asked: list[int] = []
+
+    def the_page_changes_once() -> None:
+        asked.append(1)
+        if len(asked) == 1:
+            pane.controls.append(Control("button", "Other", (300, 200, 150, 100)))
+
+    desk.while_asking = the_page_changes_once
+
+    desk.one("Click close button")
+
+    assert len(desk.questions) == 2
+    assert closed == [True]
+
+
+def test_a_screen_that_keeps_changing_never_dispatches(bench: Any) -> None:
+    pane = Pane(1, "Probe Notes")
+    closed: list[bool] = []
+    pane.button("close button", lambda: closed.append(True))
+    desk = bench(pane)
+    desk.while_asking = lambda: pane.controls.append(
+        Control("button", "Other", (300, 100 + 150 * (len(pane.controls) - 1), 150, 100))
+    )
+
+    result = desk.one("Click close button")
+
+    assert not result.ok
+    assert closed == []
+    assert len(desk.questions) == 2
+
+
+def test_an_unchanged_screen_dispatches_after_one_yes(bench: Any) -> None:
+    pane = Pane(1, "Probe Notes")
+    closed: list[bool] = []
+    pane.button("close button", lambda: closed.append(True))
+    desk = bench(pane)
+
+    desk.one("Click close button")
+
+    assert len(desk.questions) == 1
+    assert closed == [True]
+
+
+def test_a_small_animated_region_does_not_drop_the_approval(bench: Any) -> None:
+    pane = Pane(1, "Probe Notes")
+    closed: list[bool] = []
+    pane.button("close button", lambda: closed.append(True))
+    desk = bench(pane)
+    desk.while_asking = lambda: setattr(pane, "typed", "12:01")
+
+    desk.one("Click close button")
+
+    assert len(desk.questions) == 1
+    assert closed == [True]
 
 
 def test_clicking_title_bar_close_asks_while_dialog_close_does_not(bench: Any) -> None:
@@ -1451,3 +1852,31 @@ def test_clicking_at_a_bare_coordinate_asks_first(bench: Any) -> None:
     assert desk.questions == [
         'Click "200,150" in Downloads? This clicks a place localdive could not identify.'
     ]
+
+
+@pytest.mark.parametrize(
+    ("window", "part", "clicked"),
+    [
+        ((0, 0, 800, 640), (0, 560, 800, 80), True),
+        ((0, 0, 800, 640), (0, 0, 800, 640), False),
+        # Another window of localdive, such as its settings, takes the click.
+        ((500, 500, 300, 100), (500, 500, 300, 100), False),
+    ],
+    ids=["see-through part", "visible part", "other window"],
+)
+def test_the_bar_blocks_only_the_clicks_it_takes(
+    bench: Any, window: Any, part: Any, clicked: bool
+) -> None:
+    pane = practice("settings")
+    desk = bench(pane)
+    executor = desk.executor()
+    executor.finder.bar = lambda: Bar(window, (part,))
+    scene = executor.finder.look()
+    spot = executor.finder.named("Back", scene)
+    desk.desktop.panes.insert(0, Pane(9, "localdive", (0, 0, 800, 640), own=True))
+    desk.desktop.raise_ = lambda pane: None
+
+    if clicked:
+        assert executor.finder.window_at(spot.place).title == pane.title
+    else:
+        assert executor.finder.window_at(spot.place).title == "localdive"

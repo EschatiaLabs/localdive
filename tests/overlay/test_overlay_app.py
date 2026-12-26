@@ -544,9 +544,8 @@ def test_tray_controls_resident_session_lifecycle(qapp, backdrop, pump, monkeypa
         pump(0.01)
     assert session.shortcuts == [(hotkeys[0].active, [REPLACED])]
     session.emit("shortcuts", text_box="ctrl+shift+space")
-    pump(0.01)
     shortcut_tip = f'{strings.text(app.locale, "show_localdive")} (Ctrl+Shift+Space)'
-    assert pill._orb.toolTip() == shortcut_tip
+    wait_for(lambda: pill._orb.toolTip() == shortcut_tip, pump, "the new key was not shown")
     assert app.tray.show_action.toolTip() == shortcut_tip
     if app.tray.icon is not None:
         assert app.tray.icon.toolTip() == shortcut_tip
@@ -569,11 +568,9 @@ def test_tray_controls_resident_session_lifecycle(qapp, backdrop, pump, monkeypa
     assert pill.isVisible()
 
     hotkeys[0].toggle()
-    pump(0.05)
-    assert not pill.isVisible()
+    wait_for(lambda: not pill.isVisible(), pump, "the key did not hide the bar")
     hotkeys[0].toggle()
-    pump(0.05)
-    assert pill.isVisible()
+    wait_for(pill.isVisible, pump, "the key did not show the bar")
 
     app.tray.quit_action.trigger()
     assert session.stop_count == 1
@@ -607,6 +604,110 @@ def test_model_settings_dialog_is_parented_to_the_pill(qapp, backdrop, monkeypat
     assert parents == [pill]
     app.deleteLater()
     pill.deleteLater()
+
+
+def test_open_model_settings_guards_reentrancy_closing_pill_collapse_and_cleanup(
+    qapp, backdrop, monkeypatch
+) -> None:
+    app, _session = idle_app(backdrop)
+    opened: list[str] = []
+    deleted: list[str] = []
+    in_use_during_settings: list[bool] = []
+    collapsed_during_settings: list[bool] = []
+
+    class StubSettings:
+        quick_check_requested = True
+
+        def __init__(self, _locale: str, _parent: QWidget) -> None:
+            opened.append("settings")
+
+        def exec(self) -> int:
+            in_use_during_settings.append(app.pill.in_use)
+            # Re-entrant call while settings is open must be ignored.
+            app._open_model_settings()
+            app._fold_when_unused()
+            collapsed_during_settings.append(app.pill.is_collapsed)
+            return 1
+
+        def deleteLater(self) -> None:  # noqa: N802
+            deleted.append("settings")
+
+    class StubCheck:
+        def __init__(self, _locale: str, _parent: QWidget) -> None:
+            opened.append("check")
+
+        def exec(self) -> int:
+            in_use_during_settings.append(app.pill.in_use)
+            return 0
+
+        def deleteLater(self) -> None:  # noqa: N802
+            deleted.append("check")
+
+    monkeypatch.setattr(model_settings, "ModelSettingsDialog", StubSettings)
+    monkeypatch.setattr(model_settings, "ModelCheckDialog", StubCheck)
+
+    app._open_model_settings()
+
+    assert opened == ["settings", "check"]
+    assert deleted == ["settings", "check"]
+    assert in_use_during_settings == [True, True]
+    assert collapsed_during_settings == [False]
+    assert app._settings_open is False
+
+    # Closing aborts opening settings and prevents follow-up check launch.
+    opened.clear()
+    app.close()
+    app._open_model_settings()
+    assert opened == []
+
+
+def test_cross_thread_hotkey_and_bus_callbacks_drain_safely(qapp, backdrop, pump) -> None:
+    bus = ApplicationEventBus()
+    session = FakeSession()
+    hotkeys: list[FakeHotkeys] = []
+
+    def make_hotkeys(toggle, cancel):
+        instance = FakeHotkeys(toggle, cancel)
+        hotkeys.append(instance)
+        return instance
+
+    pill = Pill()
+    app = OverlayApp(
+        session,
+        pill=pill,
+        pointer=PointerOverlay(screens=[FakeScreen()], parent=backdrop),
+        application_bus=bus,
+        hotkeys_factory=make_hotkeys,
+    )
+    app.start()
+    pump(0.05)
+
+    worker_errors: list[BaseException] = []
+
+    def fire_from_worker() -> None:
+        try:
+            hotkeys[0].toggle()
+            hotkeys[0].cancel()
+            bus.emit("instance.show")
+        except BaseException as exc:  # noqa: BLE001
+            worker_errors.append(exc)
+
+    thread = threading.Thread(target=fire_from_worker, daemon=True)
+    thread.start()
+    thread.join(2)
+    wait_for(
+        lambda: session.cancel_count == 1 and pill.isVisible(),
+        pump,
+        "cross-thread control actions were not drained",
+    )
+    assert worker_errors == []
+
+    app.close()
+    # Late worker callbacks after close must be safely ignored.
+    late = threading.Thread(target=hotkeys[0].cancel, daemon=True)
+    late.start()
+    late.join(2)
+    assert session.cancel_count == 1
 
 
 def test_late_hotkey_start_does_not_touch_a_closed_overlay(
@@ -667,16 +768,18 @@ def test_late_hotkey_start_does_not_touch_a_closed_overlay(
 def test_the_key_of_the_bar_opens_a_folded_bar_at_once(qapp, backdrop, pump) -> None:
     """A folded bar is shown, so the key used to hide it first (#84)."""
     app, _session = idle_app(backdrop)
-    pump(0.1)
-    assert app.pill.isVisible() and app.pill.is_collapsed
+    wait_for(lambda: app.pill.is_collapsed, pump, "the bar did not fold")
+    assert app.pill.isVisible()
 
     app._toggle_requested.emit()
-    pump(0.05)
-    assert app.pill.isVisible() and not app.pill.is_collapsed
+    wait_for(
+        lambda: app.pill.isVisible() and not app.pill.is_collapsed,
+        pump,
+        "the key did not open the folded bar",
+    )
 
     app._toggle_requested.emit()
-    pump(0.05)
-    assert not app.pill.isVisible()
+    wait_for(lambda: not app.pill.isVisible(), pump, "the key did not hide the open bar")
     app.close()
 
 
@@ -760,8 +863,7 @@ def test_unsent_text_keeps_the_bar_open_after_the_focus_left(qapp, backdrop, pum
     assert app.pill.is_collapsed is False
 
     app.pill._field.clear()
-    pump(0.1)
-    assert app.pill.is_collapsed is True
+    wait_for(lambda: app.pill.is_collapsed, pump, "the empty bar did not fold")
     app.close()
 
 
@@ -775,8 +877,7 @@ def test_the_bar_stays_open_under_the_mouse(qapp, backdrop, pump) -> None:
     assert app.pill.is_collapsed is False
 
     QCursor.setPos(0, 239)
-    pump(0.1)
-    assert app.pill.is_collapsed is True
+    wait_for(lambda: app.pill.is_collapsed, pump, "the bar did not fold after the mouse left")
     app.close()
 
 
@@ -831,13 +932,11 @@ def test_an_answer_stays_until_its_own_time_is_over(qapp, backdrop, pump) -> Non
     session.emit("response.created", response_id="r1", item_id="i1", route="answer")
     session.emit("response.text.done", response_id="r1", text="Four.")
     session.emit("response.done", response_id="r1", status="completed")
-    pump(0.1)
-    assert app.pill.reply.isVisible()
+    wait_for(app.pill.reply.isVisible, pump, "the answer was not shown")
 
     app.pill.reply.retention_timer.setInterval(1)
     app.pill.reply.retention_timer.start()
-    pump(0.6)
-    assert app.pill.is_collapsed is True
+    wait_for(lambda: app.pill.is_collapsed, pump, "the bar did not fold after the answer")
     app.close()
 
 
@@ -856,12 +955,12 @@ def test_instance_show_brings_the_pill_forward(qapp, backdrop, pump) -> None:
     pill.hide()
 
     bus.emit("instance.show")
-    pump(0.05)
-
-    assert pill.isVisible()
-    assert pill._field.hasFocus()
+    wait_for(
+        lambda: pill.isVisible() and pill._field.hasFocus(), pump, "the bar did not come forward"
+    )
 
     bus.emit("instance.stop")
+    wait_for(lambda: session.stop_count > 0, pump, "the session was not stopped")
     pump(0.05)
 
     assert session.stop_count == 1
@@ -931,6 +1030,7 @@ def test_run_up_forwards_configured_language_to_overlay(monkeypatch) -> None:
         def __init__(self, session, **kwargs) -> None:
             captured.update(kwargs)
             self.pointer = object()
+            self.pill = None
 
         def start(self) -> None:
             pass
@@ -941,7 +1041,7 @@ def test_run_up_forwards_configured_language_to_overlay(monkeypatch) -> None:
     monkeypatch.setattr(overlay_app.QApplication, "instance", staticmethod(lambda: StubApp()))
     monkeypatch.setattr(duplex, "create_local_session", lambda config: FakeSession())
     monkeypatch.setattr(overlay_app, "OverlayApp", StubOverlay)
-    monkeypatch.setattr(overlay_app, "SessionOverlay", lambda pointer, parent=None: object())
+    monkeypatch.setattr(overlay_app, "SessionOverlay", lambda *args, **kwargs: object())
     monkeypatch.setattr(api, "attach_overlay", lambda overlay: None)
 
     assert overlay_app.run_up({"language": "de"}) == 0

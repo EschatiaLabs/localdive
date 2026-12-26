@@ -1,10 +1,12 @@
 """The practice app must show what a person would see, and stay silent where nothing happens."""
 
+import sys
+import types
 from pathlib import Path
 from xml.etree import ElementTree
 
 import pytest
-from practice_app import NEWS, news
+from practice_app import NEWS, _activate_macos, news
 from PySide6.QtSvg import QSvgRenderer
 
 
@@ -50,3 +52,33 @@ def test_picture_assets_are_local_apache_licensed_and_renderable(asset: str) -> 
         for key, value in element.attrib.items()
         if key.endswith("href") and not value.startswith("#")
     ]
+
+
+def test_activate_macos_is_noop_outside_darwin(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.delitem(sys.modules, "AppKit", raising=False)
+    _activate_macos()
+
+
+def test_activate_macos_activates_current_app_on_darwin(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[int] = []
+
+    class FakeApp:
+        @staticmethod
+        def activateWithOptions_(options: int) -> bool:
+            calls.append(options)
+            return True
+
+    class FakeRunningApplication:
+        @staticmethod
+        def currentApplication() -> FakeApp:
+            return FakeApp()
+
+    fake_appkit = types.ModuleType("AppKit")
+    fake_appkit.NSRunningApplication = FakeRunningApplication  # type: ignore[attr-defined]
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setitem(sys.modules, "AppKit", fake_appkit)
+
+    _activate_macos()
+
+    assert calls == [2]
