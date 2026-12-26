@@ -1513,6 +1513,16 @@ def _report_json(checks: Iterator[Check]) -> None:
         raise typer.Exit(1)
 
 
+def _profile_size(profile: dict[str, Any]) -> str:
+    ram = profile.get("min_ram_gb")
+    gpu = profile.get("min_gpu_gb")
+    if ram and gpu:
+        return f"{ram}GB+{gpu}GB-gpu"
+    if ram:
+        return f"{ram}GB"
+    return "unknown"
+
+
 @models_app.command("list")
 def models_list() -> None:
     """List available profiles and models installed in local runtimes."""
@@ -1520,9 +1530,11 @@ def models_list() -> None:
         verified = all(
             profile[section].get("verified", False) for section in ("brain", "eyes", "stt", "tts")
         )
+        runtime = profile["brain"].get("runtime", "ollama")
+        size = _profile_size(profile)
         typer.echo(
-            f"{name}: brain={profile['brain']['model']} eyes={profile['eyes']['model']} "
-            f"verified={str(verified).lower()}"
+            f"{name}: runtime={runtime} size={size} brain={profile['brain']['model']} "
+            f"eyes={profile['eyes']['model']} verified={str(verified).lower()}"
         )
     for runtime in _attr("detect_runtimes")():
         typer.echo(f"Installed at {runtime.runtime}: {', '.join(runtime.models) or 'no models'}")

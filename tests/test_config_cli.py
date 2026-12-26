@@ -52,26 +52,44 @@ def run_log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def test_profiles_are_complete_and_verified() -> None:
     profiles = available_profiles()
-
-    assert set(profiles) == {"tiny", "balanced", "max", "hermes"}
-    assert {name: profile["brain"]["model"] for name, profile in profiles.items()} == {
+    expected_brains = {
         "tiny": "qwen3.5:2b",
         "balanced": "qwen3.5:4b",
         "max": "qwen3.5:27b",
         "hermes": "hermes3:8b",
+        "lmstudio-tiny": "qwen/qwen3.5-2b",
+        "lmstudio-balanced": "qwen/qwen3.5-4b",
+        "lmstudio-max": "qwen/qwen3.5-27b",
+        "mlx-tiny": "mlx-community/Qwen3.5-2B-MLX-4bit",
+        "mlx-balanced": "mlx-community/Qwen3.5-4B-MLX-4bit",
+        "mlx-max": "mlx-community/Qwen3.5-27B-4bit",
     }
+
+    assert set(profiles) == set(expected_brains)
+    brains = {name: profile["brain"]["model"] for name, profile in profiles.items()}
+    assert brains == expected_brains
     for name, profile in profiles.items():
         for section in ("brain", "eyes", "stt", "tts"):
             assert profile[section]["verified"] is True
-        assert profile["brain"]["runtime"] == "ollama"
+        expected_runtime = (
+            "lmstudio"
+            if name.startswith("lmstudio-")
+            else "mlx-vlm"
+            if name.startswith("mlx-")
+            else "ollama"
+        )
+        assert profile["brain"]["runtime"] == expected_runtime
+        assert profile["eyes"]["runtime"] == expected_runtime
         assert profile["brain"]["vision"] is (name != "hermes")
         decider = resolve_decider(profile_config(name))
         # hermes3:8b is a poor judge of the next action, so that preset decides with qwen3.5:4b.
-        expected = "qwen3.5:4b" if name == "hermes" else profile["brain"]["model"]
-        assert decider["model"] == expected
-        assert decider["runtime"] == "ollama"
-        assert profile["eyes"]["adapter"] == "deixis"
-        assert profile["eyes"]["model"].endswith(":q4_k_m")
+        expected_decider = "qwen3.5:4b" if name == "hermes" else profile["brain"]["model"]
+        assert decider["model"] == expected_decider
+        assert decider["runtime"] == expected_runtime
+        expected_adapter = "holo" if expected_runtime == "mlx-vlm" else "deixis"
+        assert profile["eyes"]["adapter"] == expected_adapter
+        if expected_runtime == "ollama":
+            assert profile["eyes"]["model"].endswith(":q4_k_m")
     assert "one model active" in profiles["tiny"]["description"]
 
 
@@ -94,12 +112,83 @@ def test_models_list_reports_profiles_and_runtime(
 
     assert result.exit_code == 0, result.output
     profile_rows = [
-        "tiny: brain=qwen3.5:2b eyes=mertkayacs/deixis-0.8b:q4_k_m verified=true",
-        "balanced: brain=qwen3.5:4b eyes=mertkayacs/deixis-4b:q4_k_m verified=true",
-        "max: brain=qwen3.5:27b eyes=mertkayacs/deixis-4b:q4_k_m verified=true",
-        "hermes: brain=hermes3:8b eyes=mertkayacs/deixis-4b:q4_k_m verified=true",
+        "tiny: runtime=ollama size=8GB brain=qwen3.5:2b "
+        "eyes=mertkayacs/deixis-0.8b:q4_k_m verified=true",
+        "balanced: runtime=ollama size=16GB brain=qwen3.5:4b "
+        "eyes=mertkayacs/deixis-4b:q4_k_m verified=true",
+        "max: runtime=ollama size=16GB+24GB-gpu brain=qwen3.5:27b "
+        "eyes=mertkayacs/deixis-4b:q4_k_m verified=true",
+        "hermes: runtime=ollama size=16GB brain=hermes3:8b "
+        "eyes=mertkayacs/deixis-4b:q4_k_m verified=true",
+        "lmstudio-tiny: runtime=lmstudio size=8GB brain=qwen/qwen3.5-2b "
+        "eyes=mertkayaai/deixis-0.8b verified=true",
+        "lmstudio-balanced: runtime=lmstudio size=16GB brain=qwen/qwen3.5-4b "
+        "eyes=mertkayaai/deixis-4b verified=true",
+        "lmstudio-max: runtime=lmstudio size=16GB+24GB-gpu brain=qwen/qwen3.5-27b "
+        "eyes=mertkayaai/deixis-4b verified=true",
+        "mlx-tiny: runtime=mlx-vlm size=8GB brain=mlx-community/Qwen3.5-2B-MLX-4bit "
+        "eyes=mlx-community/Holo-3.1-0.8B-4bit verified=true",
+        "mlx-balanced: runtime=mlx-vlm size=16GB brain=mlx-community/Qwen3.5-4B-MLX-4bit "
+        "eyes=mlx-community/Holo-3.1-4B-4bit verified=true",
+        "mlx-max: runtime=mlx-vlm size=32GB brain=mlx-community/Qwen3.5-27B-4bit "
+        "eyes=mlx-community/Holo-3.1-4B-4bit verified=true",
     ]
     assert sorted(result.stdout.splitlines()) == sorted([*profile_rows, installed_row])
+
+
+@pytest.mark.parametrize(
+    ("name", "runtime", "brain_model", "eyes_model", "adapter"),
+    [
+        ("lmstudio-tiny", "lmstudio", "qwen/qwen3.5-2b", "mertkayaai/deixis-0.8b", "deixis"),
+        ("lmstudio-balanced", "lmstudio", "qwen/qwen3.5-4b", "mertkayaai/deixis-4b", "deixis"),
+        ("lmstudio-max", "lmstudio", "qwen/qwen3.5-27b", "mertkayaai/deixis-4b", "deixis"),
+        (
+            "mlx-tiny",
+            "mlx-vlm",
+            "mlx-community/Qwen3.5-2B-MLX-4bit",
+            "mlx-community/Holo-3.1-0.8B-4bit",
+            "holo",
+        ),
+        (
+            "mlx-balanced",
+            "mlx-vlm",
+            "mlx-community/Qwen3.5-4B-MLX-4bit",
+            "mlx-community/Holo-3.1-4B-4bit",
+            "holo",
+        ),
+        (
+            "mlx-max",
+            "mlx-vlm",
+            "mlx-community/Qwen3.5-27B-4bit",
+            "mlx-community/Holo-3.1-4B-4bit",
+            "holo",
+        ),
+    ],
+)
+def test_lmstudio_and_mlx_presets_parse_and_round_trip(
+    tmp_path: Path,
+    name: str,
+    runtime: str,
+    brain_model: str,
+    eyes_model: str,
+    adapter: str,
+) -> None:
+    config = profile_config(name)
+
+    assert config["profile"] == name
+    assert config["brain"]["runtime"] == runtime
+    assert config["brain"]["model"] == brain_model
+    assert config["eyes"]["runtime"] == runtime
+    assert config["eyes"]["model"] == eyes_model
+    assert config["eyes"]["adapter"] == adapter
+    assert resolve_decider(config) == {
+        "runtime": runtime,
+        "model": brain_model,
+        "vision": True,
+    }
+
+    path = save_config(config, tmp_path / "config.toml")
+    assert load_config(path) == config
 
 
 def test_decider_catalog_lookup_and_raw_tag() -> None:
