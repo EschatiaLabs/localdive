@@ -58,6 +58,8 @@ _DEFAULTS: dict[str, Any] = {
     "language": "",
     # Free text of the user that every plan and answer follows.
     "instructions": "",
+    # Pinned model names surfaced at the top of Settings model dropdowns.
+    "favorite_models": [],
     "listen": {
         "mode": "always",
         # A phrase such as "hey computer": always-on listening then waits for it. Empty: off.
@@ -159,10 +161,7 @@ def hosted_banner(config: dict[str, Any]) -> str | None:
     host = hosted_host(config)
     if host is None:
         return None
-    return (
-        f"hosted test mode: screen captures go to {host}; "
-        "the aim of localdive is fully local"
-    )
+    return f"hosted test mode: screen captures go to {host}; the aim of localdive is fully local"
 
 
 def require_hosted_consent(config: dict[str, Any]) -> None:
@@ -512,8 +511,28 @@ def _normalize_device_setting(value: object) -> int | str:
     return str(value).strip()
 
 
+def normalize_favorite_models(value: object) -> list[str]:
+    """Return deduplicated, trimmed favorite model names in user order."""
+    if not isinstance(value, (list, tuple)):
+        return []
+    result: list[str] = []
+    seen: set[str] = set()
+    for entry in value:
+        if not isinstance(entry, str):
+            continue
+        cleaned = entry.strip()
+        if not cleaned:
+            continue
+        key = cleaned.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(cleaned)
+    return result
+
+
 def _normalize_audio_settings(config: dict[str, Any]) -> dict[str, Any]:
-    """Validate and clamp ``[listen]`` and ``[reply]`` audio fields in place."""
+    """Validate and clamp ``[listen]``, ``[reply]``, and top-level list fields in place."""
     listen = config.get("listen")
     if isinstance(listen, dict):
         listen["input_device"] = _normalize_device_setting(listen.get("input_device", ""))
@@ -524,6 +543,7 @@ def _normalize_audio_settings(config: dict[str, Any]) -> dict[str, Any]:
     reply = config.get("reply")
     if isinstance(reply, dict):
         reply["output_device"] = _normalize_device_setting(reply.get("output_device", ""))
+    config["favorite_models"] = normalize_favorite_models(config.get("favorite_models", []))
     return config
 
 
