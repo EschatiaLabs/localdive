@@ -100,6 +100,32 @@ def test_setup_yes_downloads_saves_and_proves(pulled: list[str]) -> None:
     assert result.stdout.index("Saved balanced") < result.stdout.index("OK Everything: Fine")
 
 
+@pytest.mark.parametrize(
+    ("listen", "wanted"),
+    [
+        ({}, False),
+        ({"wake_word": "hey computer"}, True),
+        ({"wake_word": "hey computer", "mode": "push_to_talk"}, False),
+    ],
+)
+def test_setup_yes_gets_the_speech_models_for_a_wake_word(
+    pulled: list[str], monkeypatch: pytest.MonkeyPatch, listen: dict[str, str], wanted: bool
+) -> None:
+    mine = profile_config("tiny")
+    mine["listen"].update(listen)
+    save_config(mine)
+    asked: list[str] = []
+    monkeypatch.setattr(
+        cli, "_pull_voice", lambda config: asked.append(config["listen"]["wake_word"])
+    )
+
+    result = runner.invoke(cli.app, ["setup", "--yes"])
+
+    assert result.exit_code == 0, result.output
+    assert asked == (["hey computer"] if wanted else [])
+    assert load_config()["listen"]["wake_word"] == listen.get("wake_word", "")
+
+
 def test_only_what_is_missing_is_downloaded(
     pulled: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

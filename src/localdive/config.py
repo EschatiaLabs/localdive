@@ -51,6 +51,8 @@ _DEFAULTS: dict[str, Any] = {
     "instructions": "",
     "listen": {
         "mode": "always",
+        # A phrase such as "hey computer": always-on listening then waits for it. Empty: off.
+        "wake_word": "",
         "barge_in": "auto",
         "partial_transcripts": True,
         "partial_interval": 0.6,

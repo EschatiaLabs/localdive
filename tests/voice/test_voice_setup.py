@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from localdive.voice import models
+from localdive.voice import models, wake
 from localdive.voice import setup as voice_setup
 from localdive.voice.setup import VoiceSetup, VoiceUnavailable
 
@@ -52,6 +52,22 @@ def test_missing_models_follow_the_configuration(installed: set[str]) -> None:
         "tts-piper-amy",
     ]
     assert [info.key for info in VoiceSetup(config).missing(["reply"])] == ["tts-piper-amy"]
+
+
+def test_the_keyword_spotter_is_wanted_only_with_a_wake_word(installed: set[str]) -> None:
+    installed.update({"stt-moonshine-tiny-en", "vad-silero"})
+    assert VoiceSetup({}).missing(["listen"]) == []
+    assert VoiceSetup({"listen": {"wake_word": "  "}}).missing(["listen"]) == []
+    config = {"listen": {"wake_word": "hey computer"}}
+    assert [info.key for info in VoiceSetup(config).missing(["listen"])] == [
+        "kws-zipformer-zh-en"
+    ]
+    config["listen"]["mode"] = "push_to_talk"
+    assert VoiceSetup(config).missing(["listen"]) == []
+    config["listen"]["mode"] = "always"
+    assert VoiceSetup(config).missing(["reply"]) != []
+    installed.add("kws-zipformer-zh-en")
+    assert VoiceSetup(config).missing(["listen"]) == []
 
 
 def test_voxcpm_needs_no_model_of_ours_to_speak(installed: set[str]) -> None:
@@ -154,6 +170,89 @@ def test_a_damaged_model_says_what_to_delete(
     assert events[-1]["phase"] == "failed"
 
 
+@pytest.fixture
+def ears(installed: set[str], monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """Everything that listens is a stand-in. The list gets the wake gate of each listener."""
+    installed.update(ALL)
+    gates: list[Any] = []
+
+    class Sentences:
+        def __init__(self, *parts: Any, wake: Any, **options: Any) -> None:
+            gates.append(wake)
+
+    class Detector:
+        def __init__(self, model: Any) -> None:
+            pass
+
+        def reset(self) -> None:
+            pass
+
+    def module(name: str, **parts: Any) -> None:
+        monkeypatch.setitem(sys.modules, f"localdive.voice.{name}", SimpleNamespace(**parts))
+
+    module("stt", load_stt=lambda *args, **options: object())
+    module("vad", SpeechDetector=Detector)
+    module("listener", Sentences=Sentences, Listener=lambda *args, **options: object())
+    monkeypatch.setattr(models, "ensure_model", lambda key, **options: key)
+    return gates
+
+
+def _spotter(monkeypatch: pytest.MonkeyPatch, error: Exception | None = None) -> None:
+    def make(folder: Any, phrase: str) -> object:
+        if error is not None:
+            raise error
+        return object()
+
+    monkeypatch.setattr(wake, "KeywordSpotter", make)
+
+
+def test_a_wake_word_that_cannot_be_used_is_blamed_itself(
+    installed: set[str], ears: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    installed.add("kws-zipformer-zh-en")
+    _spotter(monkeypatch, wake.PhraseError("the word 'zorblax' is not in the lexicon"))
+    voice = VoiceSetup({"listen": {"wake_word": "hey zorblax"}})
+    events: list[dict[str, Any]] = []
+    with pytest.raises(VoiceUnavailable, match="'hey zorblax' cannot be used.*zorblax") as info:
+        voice.listener(print, events.append)
+    assert info.value.code == "wake_word"
+    assert "listen.wake_word" in str(info.value)
+    assert "Delete" not in str(info.value) and "Moonshine" not in str(info.value)
+    assert [event["phase"] for event in events] == ["loading", "failed"]
+
+
+def test_a_damaged_keyword_model_is_named(
+    installed: set[str], ears: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    installed.add("kws-zipformer-zh-en")
+    _spotter(monkeypatch, wake.WakeError("has no encoder file"))
+    with pytest.raises(VoiceUnavailable, match="Zipformer keyword spotter.*no encoder") as info:
+        VoiceSetup({"listen": {"wake_word": "hey computer"}}).listener(print)
+    assert info.value.code == "voice_broken"
+
+
+@pytest.mark.parametrize("options", [{"hands_free": False}, {"wake": False}])
+def test_listening_without_the_phrase_does_not_need_its_model(
+    ears: list[Any], monkeypatch: pytest.MonkeyPatch, options: dict[str, bool]
+) -> None:
+    _spotter(monkeypatch, wake.PhraseError("not in the lexicon"))
+    voice = VoiceSetup({"listen": {"wake_word": "hey zorblax"}})
+    voice.listener(print, **options)
+    assert ears == [None]
+    with pytest.raises(VoiceUnavailable, match="keyword spotter") as info:
+        voice.listener(print)
+    assert info.value.code == "voice_models"
+
+
+def test_always_listening_gets_the_gate(
+    installed: set[str], ears: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    installed.add("kws-zipformer-zh-en")
+    _spotter(monkeypatch)
+    VoiceSetup({"listen": {"wake_word": " hey computer "}}).listener(print)
+    assert ears[0].phrase == "hey computer"
+
+
 class FakeListener:
     def __init__(self, on_event: Any, script: list[tuple[str, Any]]) -> None:
         self.closed = False
@@ -180,13 +279,18 @@ def test_hear_returns_the_first_sentence(
     voice = VoiceSetup({})
     made: list[FakeListener] = []
 
-    def listener(on_event: Any) -> FakeListener:
+    asked: list[dict[str, Any]] = []
+
+    def listener(on_event: Any, **options: Any) -> FakeListener:
+        asked.append(options)
         made.append(FakeListener(on_event, script))
         return made[0]
 
     monkeypatch.setattr(voice, "listener", listener)
     assert voice.hear(0.3) == text
     assert made[0].closed
+    # Whoever calls hear() is asking for an answer now, so no wake word is waited for.
+    assert asked == [{"wake": False}]
 
 
 @pytest.mark.parametrize(

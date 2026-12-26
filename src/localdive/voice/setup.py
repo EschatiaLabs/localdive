@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable, Sequence
 from typing import Any, Literal, TypeVar
 
-from localdive.config import resolve_voice
+from localdive.config import config_path, resolve_voice
 from localdive.report import INSTALL, describe_error
 from localdive.voice import models
 from localdive.voice.commands import fixed_request
@@ -33,7 +33,8 @@ class VoiceUnavailable(RuntimeError):
     """A voice part cannot work. The message says why and what the user can do.
 
     code is voice_package, voice_models (missing), voice_download (failed), voice_broken,
-    microphone or speaker. values holds the parts of the message that a translation needs.
+    wake_word, microphone or speaker. values holds the parts of the message that a translation
+    needs.
     """
 
     def __init__(self, code: str, message: str, **values: object) -> None:
@@ -60,8 +61,10 @@ class VoiceSetup:
         self._parts: dict[str, Any] = {}
         self._lock = threading.Lock()
 
-    def missing(self, parts: Sequence[Part] = ("listen", "reply")) -> list[models.ModelInfo]:
-        """The models that have to be downloaded first."""
+    def missing(
+        self, parts: Sequence[Part] = ("listen", "reply"), *, wake: bool = True
+    ) -> list[models.ModelInfo]:
+        """The models that have to be downloaded first. ``wake`` off leaves out the wake word."""
         for package in self._packages(parts):
             if importlib.util.find_spec(package) is None:
                 raise VoiceUnavailable(
@@ -71,11 +74,11 @@ class VoiceSetup:
                     package=package,
                     link=INSTALL,
                 )
-        return models.missing(self._models(parts))
+        return models.missing(self._models(parts, wake))
 
-    def require(self, parts: Sequence[Part]) -> None:
+    def require(self, parts: Sequence[Part], *, wake: bool = True) -> None:
         """Raise when something is missing, with the names and the command that gets it."""
-        missing = self.missing(parts)
+        missing = self.missing(parts, wake=wake)
         if missing:
             names = ", ".join(info.name for info in missing)
             raise VoiceUnavailable(
@@ -87,7 +90,7 @@ class VoiceSetup:
     ) -> None:
         """Get the missing models. on_model reports the bytes of each one."""
         for info in self.missing(parts):
-            role = "listen" if info.kind in {"stt", "vad"} else "reply"
+            role = "listen" if info.kind in {"stt", "vad", "kws"} else "reply"
             event = {"role": role, "model": info.name}
 
             def progress(
@@ -109,12 +112,24 @@ class VoiceSetup:
                     reason=describe_error(error),
                 ) from error
 
-    def listener(self, on_event: OnEvent, on_model: OnModel = _ignore, hands_free: bool = True):
-        """Open the microphone. See voice/listener.py for the events."""
-        self.require(["listen"])
+    def listener(
+        self,
+        on_event: OnEvent,
+        on_model: OnModel = _ignore,
+        hands_free: bool = True,
+        *,
+        wake: bool = True,
+    ):
+        """Open the microphone. See voice/listener.py for the events.
+
+        With ``wake`` off the configured wake word is not waited for.
+        """
+        wake = wake and hands_free and bool(self.wake_word)
+        self.require(["listen"], wake=wake)
         from localdive.voice.audio import AudioError
         from localdive.voice.listener import Listener, Sentences
 
+        gate = self._part("wake", self._load_wake, on_model) if wake else None
         recognizer, detector = self._part("listen", self._load_recognizer, on_model)
         detector.reset()
         sentences = Sentences(
@@ -128,6 +143,7 @@ class VoiceSetup:
                 if self._native and self._listen.get("barge_in", "auto") == "auto"
                 else None
             ),
+            wake=gate,
         )
         try:
             return Listener(
@@ -148,7 +164,7 @@ class VoiceSetup:
     def hear(self, seconds: float) -> str:
         """Wait up to ``seconds`` for the user to say something and return the whole sentence."""
         events: queue.SimpleQueue[tuple[str, Any]] = queue.SimpleQueue()
-        listener = self.listener(lambda kind, value: events.put((kind, value)))
+        listener = self.listener(lambda kind, value: events.put((kind, value)), wake=False)
         deadline = time.monotonic() + seconds
         speaking = False
         try:
@@ -178,30 +194,47 @@ class VoiceSetup:
         return packages
 
     @property
+    def wake_word(self) -> str:
+        """The phrase that always-listening mode waits for. Empty when none is wanted."""
+        if self._listen.get("mode", "always") != "always":
+            return ""
+        return str(self._listen.get("wake_word") or "").strip()
+
+    @property
     def _voxcpm(self) -> bool:
         return self._engine.get("engine") == "voxcpm"
 
     def _resolved_voice(self) -> dict[str, str]:
         return resolve_voice(self._config)
 
-    def _models(self, parts: Sequence[Part]) -> list[str]:
+    def _models(self, parts: Sequence[Part], wake: bool = True) -> list[str]:
         resolved = self._resolved_voice()
         keys = []
         if "listen" in parts:
             keys += [resolved["stt"], models.DEFAULT_VAD]
+            if wake and self.wake_word:
+                keys.append(models.DEFAULT_KWS)
         if "reply" in parts and not self._voxcpm:
             keys.append(resolved["tts"])
         return keys
 
-    def _part(self, part: Part, load: Callable[[], Loaded], on_model: OnModel) -> Loaded:
+    def _part(
+        self, part: Part | Literal["wake"], load: Callable[[], Loaded], on_model: OnModel
+    ) -> Loaded:
         with self._lock:
             if part not in self._parts:
-                keys = self._models([part])
-                event = {"role": part, "model": models.get(keys[0]).name if keys else "VoxCPM"}
+                keys = [models.DEFAULT_KWS] if part == "wake" else self._models([part])
+                event = {
+                    "role": "listen" if part == "wake" else part,
+                    "model": models.get(keys[0]).name if keys else "VoxCPM",
+                }
                 on_model({**event, "phase": "loading"})
                 started = time.monotonic()
                 try:
                     self._parts[part] = load()
+                except VoiceUnavailable:
+                    on_model({**event, "phase": "failed"})
+                    raise
                 except Exception as error:
                     on_model({**event, "phase": "failed"})
                     raise VoiceUnavailable(
@@ -230,6 +263,23 @@ class VoiceSetup:
             ),
             SpeechDetector(models.ensure_model(models.DEFAULT_VAD)),
         )
+
+    def _load_wake(self):
+        from localdive.voice.wake import KeywordSpotter, PhraseError, WakeGate
+
+        phrase = self.wake_word
+        try:
+            spotter = KeywordSpotter(models.ensure_model(models.DEFAULT_KWS), phrase)
+        except PhraseError as error:
+            raise VoiceUnavailable(
+                "wake_word",
+                f"The wake word {phrase!r} cannot be used: {error}. Set listen.wake_word in "
+                f"{config_path()} to another phrase, or to an empty text to turn it off, and "
+                "start localdive again.",
+                phrase=phrase,
+                reason=str(error),
+            ) from error
+        return WakeGate(spotter, phrase)
 
     def _load_speaker(self):
         from localdive.voice.audio import AudioPlayer

@@ -237,6 +237,7 @@ def test_config_round_trip_and_deep_merge(tmp_path: Path) -> None:
     assert loaded["hotkeys"]["text_box"] == "ctrl+alt+l"
     assert loaded["listen"] == {
         "mode": "always",
+        "wake_word": "",
         "barge_in": "auto",
         "partial_transcripts": True,
         "partial_interval": 0.6,
