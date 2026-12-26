@@ -1036,3 +1036,28 @@ def test_deciders_are_not_mixed_in_one_fit(
     assert "choose one with --model: other:1b, test:1b" in capsys.readouterr().out
     assert fit_temperatures.main([*call, "--model", "test:1b"]) == 0
     assert "10 decisions" in file.read_text(encoding="utf-8")
+
+
+def test_the_picture_is_taken_by_a_helper_process(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: list[tuple[list[str], dict[str, Any]]] = []
+    monkeypatch.setattr(
+        runner.subprocess, "run", lambda command, **options: calls.append((command, options))
+    )
+    picture = tmp_path / "shots" / "balanced-decision-cli-button-1.jpg"
+
+    runner.shot(picture)
+
+    command = [sys.executable, runner.__file__, "--shot", str(picture)]
+    assert calls == [(command, {"timeout": 60, "check": True, "capture_output": True})]
+    assert picture.parent.is_dir()
+
+
+def test_no_picture_is_taken_for_the_null_device(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+    monkeypatch.setattr(runner.subprocess, "run", lambda command, **options: calls.append(command))
+
+    runner.shot(Path(runner.os.devnull))
+
+    assert calls == []

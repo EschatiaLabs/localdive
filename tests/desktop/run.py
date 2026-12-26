@@ -99,6 +99,20 @@ class Mouse:
 
 
 def shot(path: Path) -> None:
+    """Save a picture of the desktop. A separate process takes it: on macOS 26 and 27, once a
+    process has captured the screen, each capture in a process it starts waits 30 seconds."""
+    if path == Path(os.devnull):
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [sys.executable, __file__, "--shot", str(path)],
+        timeout=60,
+        check=True,
+        capture_output=True,
+    )
+
+
+def _shot(path: Path) -> None:
     import mss
     from PIL import Image
 
@@ -106,7 +120,6 @@ def shot(path: Path) -> None:
         grab = screen.grab(screen.monitors[0])
     image = Image.frombytes("RGB", grab.size, grab.bgra, "raw", "BGRX")
     image.thumbnail((1600, 1600))
-    path.parent.mkdir(parents=True, exist_ok=True)
     image.save(path, quality=70)
 
 
@@ -1080,6 +1093,9 @@ def chosen(names: list[str]) -> list[Task]:
 
 
 def main() -> int:
+    if sys.argv[1:2] == ["--shot"]:
+        _shot(Path(sys.argv[2]))
+        return 0
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
