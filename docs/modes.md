@@ -101,7 +101,7 @@ The overlay must be running and able to draw on the target monitor.
 | `--app NAME` | `do`, `run` | Keep every step in the windows of one app, as in [Keep a task in one app](#keep-a-task-in-one-app) |
 | `--dry-run` | `do`, `point` | Plan and draw actions without sending input |
 | `--yolo` | `do`, `point` | Skip risky-action confirmation for this invocation |
-| `--profile NAME` | `do`, `point` | Use `tiny`, `balanced`, `max` or `hermes` instead of the saved configuration |
+| `--profile NAME` | `do`, `point` | Use `tiny`, `balanced`, `max` or `hermes` instead of the saved configuration, or an `lmstudio-*` or `mlx-*` profile for that runtime. See [models](models.md#hardware-profiles) |
 | `--planner decision\|llm` | `do` | Use the decision loop or the older language-model tool-call loop |
 
 The default is `--planner decision`. The older loop remains available for existing setups:

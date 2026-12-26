@@ -78,7 +78,7 @@ stop = "escape escape"
 
 | Key | Type and default | Meaning |
 |---|---|---|
-| `profile` | String, `balanced` | Selects `tiny`, `balanced`, `max` or `hermes` |
+| `profile` | String, `balanced` | Selects `tiny`, `balanced`, `max` or `hermes` for Ollama, or `lmstudio-*` and `mlx-*` for those runtimes. See [models](models.md#hardware-profiles) |
 | `instructions` | String, `""` | Adds your preferences for language, wording and choices to every plan and answer. |
 | `language` | String, `""` | Language code (for example `de`, `tr`, `fr`, `es`, `auto`); sets the overlay interface language (bar, tray and RTL layout) and selects matching multilingual STT and TTS models (empty or `en` keeps English voice defaults) |
 | `planner` | String, `decision` | Use the decision loop, or `llm` for the older language-model tool-call loop |
