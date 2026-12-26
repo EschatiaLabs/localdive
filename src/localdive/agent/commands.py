@@ -123,7 +123,16 @@ class Command:
         return f"{self.action.replace('_', ' ')} {name}"
 
 
-_HIDDEN = "[-]"
+_HIDDEN = "[-]"
+# The comma of "Cmd+," is a key and ends no clause, so parse() hides it like a quoted text.
+_SIGN = "[\uf000-\uf0ff]"
+_SHOW_SIGNS = {0xF000 + ord(sign): sign for sign in "+,.;!?"}
+_SIGN_KEYS = {**_SHOW_SIGNS, 0xF000 + ord("+"): "plus", 0xF000 + ord(","): "comma"}
+_KEY_SIGN = re.compile(
+    rf"(?<!\w)(?:{'|'.join(word for word, key in KEYS.items() if key in MODIFIERS)})"
+    r"(?:\+| \+ |-(?=[,.;]))([+,.;!?])",
+    re.IGNORECASE,
+)
 _STRAIGHT = str.maketrans("“”„‟«»‘’‚‛", "\"\"\"\"\"\"''''")
 _QUOTE = re.compile(r"\"([^\"]+)\"|(?<!\w)'(.+?)'(?!\w)|`([^`]+)`|「([^」]+)」|『([^』]+)』")
 _END = r"(?P<end>[\s.!?…。？！]*)"
@@ -135,7 +144,7 @@ _JA_BAD_NAME = re.compile(
     r"|(?:開い|開け|押し|打っ|書い|閉じ|戻っ|進ん|行っ|選ん|切り替え|待っ|探し)て"
 )
 _URL = re.compile(
-    r"https?://\S+|localhost(?::\d+)?(?:/\S*)?|(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:/\S*)?"
+    r"(?P<explicit>https?://\S+)|(?P<local>localhost|(?:\d{1,3}\.){3}\d{1,3})(?::\d+)?(?:/\S*)?"
     r"|(?:[\w-]+\.)+(?:com|org|net|edu|gov|io|dev|ai|co|me|info|tv|eu|uk|de|fr|es|it|pt|br|tr|nl"
     r"|ch|at|be|pl|se|no|dk|fi|ie|us|ca|au|nz|jp|kr|cn|in|ru|ua|gr|cz|ro|hu|mx|ar|cl|za|xyz"
     r"|online|site|shop|cloud|blog|news)(?::\d+)?(?:[/?#]\S*)?"
@@ -407,6 +416,7 @@ class _Language:
     def keys(self, raw: str) -> list[Command] | None:
         """ "ctrl and c" is one chord, "tab and enter" are two keys, anything else is None."""
         plain = fold(raw.strip(" .,。、"))
+        plain = re.sub(f"-(?={_SIGN})", "+", plain).translate(_SIGN_KEYS)
         if self.code == "ja":
             plain = unicodedata.normalize("NFKC", plain)
             plain = re.sub(r" ?キー$", "", plain)
@@ -456,7 +466,7 @@ def _number(text: str) -> float:
 def _without_case(text: str, case: str) -> str:
     """Take the Turkish case ending off: "Ayarlar'a" is Ayarlar, "düğmesine" is düğmesi."""
     plain = fold(text)
-    if found := re.search(rf"(?:(?<=[\w)%])'|(?<={_HIDDEN})'?)\w{{1,5}}$", plain):
+    if found := re.search(rf"(?:(?<=[\w)%])'|(?<={_SIGN})'|(?<={_HIDDEN})'?)\w{{1,5}}$", plain):
         return text[: found.start()]
     if _KIND_WORDS.fullmatch(plain.rpartition(" ")[2]):
         return text
@@ -688,9 +698,10 @@ def _open(lang: _Language, part: Part) -> Made:
         None if (lang.code == "ja" and _JA_SCRIPT.search(candidate)) else _URL.fullmatch(candidate)
     )
     if address:
-        web = address[0] if "://" in address[0] else f"https://{address[0]}"
-        local = re.match(r"https://(?:localhost|\d+\.)", web)
-        return Command("goto", web.replace("https", "http", 1) if local else web)
+        if address["explicit"]:
+            return Command("goto", address[0])
+        scheme = "http" if address["local"] else "https"
+        return Command("goto", f"{scheme}://{address[0]}")
     name = lang.name(part["target"], part.get("case", "accusative"))
     if not name or (len(name.split()) > 5 and not has_kind(name)):
         return None
@@ -1079,10 +1090,13 @@ def _leftover(step: Command) -> int:
 
 def parse(text: str) -> list[Command] | None:
     """The commands of a request, or None when a model should read it."""
+    if re.search(f"{_HIDDEN}|{_SIGN}", text):
+        return None  # an icon font uses the characters that stand for hidden text here
     hidden, quotes = _hide_quotes(unicodedata.normalize("NFC", text).strip())
     if not hidden or len(hidden) > 500 or re.search(r"[\"\n「」『』]", hidden):
         return None
     hidden = re.sub(r"\s+", " ", hidden)
+    hidden = _KEY_SIGN.sub(lambda sign: sign[0][:-1] + chr(0xF000 + ord(sign[1])), hidden)
     by_code = {code: steps for code in LANGUAGES if (steps := _language(code).steps(hidden))}
     if not by_code:
         return None
@@ -1093,7 +1107,8 @@ def parse(text: str) -> list[Command] | None:
         steps = min(by_code.values(), key=lambda steps: sum(map(_leftover, steps)))
 
     def show(value: str) -> str:
-        return re.sub(_HIDDEN, lambda char: quotes[ord(char[0]) - 0xE000], value)
+        value = re.sub(_HIDDEN, lambda char: quotes[ord(char[0]) - 0xE000], value)
+        return value.translate(_SHOW_SIGNS)
 
     shown = []
     for step in steps:

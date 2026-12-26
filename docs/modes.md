@@ -96,6 +96,7 @@ The overlay must be running and able to draw on the target monitor.
 |---|---|---|
 | `--show` | `do` | Use Show me mode |
 | `--max-steps N` | `do`, `run` | Override `max_steps` for this task only (1 to 200) |
+| `--max-seconds N` | `do`, `run` | Override `max_seconds` for this task only; `0` removes the time limit |
 | `--app NAME` | `do`, `run` | Keep every step in the windows of one app, as in [Keep a task in one app](#keep-a-task-in-one-app) |
 | `--dry-run` | `do`, `point` | Plan and draw actions without sending input |
 | `--yolo` | `do`, `point` | Skip risky-action confirmation for this invocation |
