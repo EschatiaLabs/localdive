@@ -144,9 +144,12 @@ def too_large(profile: str, ram_gb: float, gpu_gb: float, apple_silicon: bool) -
     """Why a profile does not fit this computer, or an empty text."""
     sizes = {"tiny": 0, "balanced": 1, "max": 2}
     fitting = recommend_profile(ram_gb, gpu_gb, apple_silicon)
-    tier = sizes.get(profile, sizes.get(profile.rsplit("-", 1)[-1], 1))
+    parts = profile.rsplit("-", 1)
+    tier = sizes.get(profile, sizes.get(parts[-1], 1))
     if not ram_gb or tier <= sizes[fitting]:
         return ""
+    if len(parts) == 2 and parts[-1] in sizes:
+        fitting = f"{parts[0]}-{fitting}"
     return (
         f"{profile} needs more memory than this computer has ({ram_gb:.0f} GB, and {gpu_gb:.0f} GB "
         f"on the graphics card), so it will be slow or fail. "
