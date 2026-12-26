@@ -650,7 +650,13 @@ def _loop(
     executor = _executor(windows)
     hands = (runtime.screen, runtime.get_grounder(), runtime.get_actuator())
     if planner == "llm" and mode != "auto":
-        return AgentLoop(runtime.get_brain(), *hands, executor=executor, **common)
+        return AgentLoop(
+            runtime.get_brain(),
+            *hands,
+            executor=executor,
+            lookahead=int(runtime.config.get("lookahead_steps", 1)),
+            **common,
+        )
     return DecisionLoop(
         runtime.get_decider(),
         runtime.get_elements(),
