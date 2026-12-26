@@ -1081,3 +1081,362 @@ def test_run_up_forwards_configured_language_to_overlay(monkeypatch) -> None:
     assert captured["locale"] == "de"
     assert overlay_app.run_up({"language": ""}) == 0
     assert captured["locale"] is None
+
+
+def test_takeover_event_shows_localized_pill_and_clears_on_resume_and_completion(
+    qapp, backdrop, pump
+) -> None:
+    theme.set_reduced_motion(True)
+    session = FakeSession()
+    pill = Pill(palette=theme.Palette.for_mode("dark"))
+    app = OverlayApp(
+        session,
+        pill=pill,
+        pointer=PointerOverlay(screens=[FakeScreen()], parent=backdrop),
+        hotkeys_factory=FakeHotkeys,
+        locale="de",
+    )
+    app.start()
+    try:
+        app._idle_timer.setInterval(10)
+        session.emit(
+            "session.state",
+            listening=True,
+            speaking=False,
+            acting=True,
+            mic_muted=False,
+            reply_voice=True,
+        )
+        wait_for(lambda: pill.state == "acting", pump, "acting state was not applied")
+
+        session.emit("takeover", active=True)
+        wait_for(
+            lambda: pill.takeover_active and pill.takeover_pill.isVisible(),
+            pump,
+            "takeover pill did not appear",
+        )
+        assert pill.state == "paused"
+        assert pill._status_label.text() == "Pausiert"
+        assert pill.takeover_pill.text == "Pausiert (Sie haben die Kontrolle)"
+        assert pill._dot._color.name() == pill._p.paused.name()
+
+        # Idle timer must not collapse the bar while human takeover is active.
+        pump(0.06)
+        assert not pill.is_collapsed
+        assert pill.takeover_pill.isVisible()
+
+        # Resuming control clears the pill and restores the active state.
+        session.emit("takeover", active=False)
+        wait_for(
+            lambda: not pill.takeover_active and not pill.takeover_pill.isVisible(),
+            pump,
+            "takeover pill did not clear on resume",
+        )
+        assert pill.state == "acting"
+
+        # A task finishing or erroring while paused also clears the takeover pill cleanly.
+        session.emit("takeover", active=True)
+        wait_for(lambda: pill.takeover_active, pump, "takeover did not reactivate")
+        session.emit("response.done", response_id="r1", status="completed")
+        wait_for(
+            lambda: not pill.takeover_active and not pill.takeover_pill.isVisible(),
+            pump,
+            "response.done did not clear takeover pill",
+        )
+
+        # A new response or an error also resets takeover cleanly.
+        session.emit("takeover", active=True)
+        wait_for(lambda: pill.takeover_active, pump, "takeover did not reactivate before error")
+        session.emit("error", message="Task failed")
+        wait_for(
+            lambda: not pill.takeover_active and pill.state == "error",
+            pump,
+            "error event did not clear takeover pill",
+        )
+    finally:
+        app.close()
+        theme.set_reduced_motion(None)
+
+
+def test_takeover_wakes_collapsed_pill_and_resets_on_new_run_and_close(
+    qapp, backdrop, pump
+) -> None:
+    theme.set_reduced_motion(True)
+    app, session = idle_app(backdrop)
+    try:
+        wait_for(lambda: app.pill.is_collapsed, pump, "idle bar did not collapse to orb")
+
+        session.emit("takeover", active=True)
+        wait_for(
+            lambda: not app.pill.is_collapsed and app.pill.takeover_pill.isVisible(),
+            pump,
+            "takeover did not expand the collapsed orb",
+        )
+        assert app.pill.takeover_pill.text == strings.text(app.locale, "takeover_paused")
+
+        session.emit("response.created", response_id="r2", route="act")
+        wait_for(
+            lambda: not app.pill.takeover_active and not app.pill.takeover_pill.isVisible(),
+            pump,
+            "new response did not reset takeover",
+        )
+        assert app.pill.state == "thinking"
+
+        session.emit("session.state", acting=True, paused=True)
+        wait_for(
+            lambda: app.pill.takeover_active and app.pill.takeover_pill.isVisible(),
+            pump,
+            "session.state paused=True did not show takeover pill",
+        )
+    finally:
+        app.close()
+        theme.set_reduced_motion(None)
+
+    assert not app.pill.takeover_active
+    assert not app.pill.takeover_pill.isVisible()
+
+
+def test_takeover_watcher_thread_delivers_safely_via_application_bus(qapp, backdrop, pump) -> None:
+    from localdive.safety.killswitch import KillSwitch
+    from localdive.safety.takeover import TakeoverWatcher
+
+    theme.set_reduced_motion(True)
+    bus = ApplicationEventBus()
+    session = FakeSession()
+    pill = Pill(palette=theme.Palette.for_mode("dark"))
+    app = OverlayApp(
+        session,
+        pill=pill,
+        pointer=PointerOverlay(screens=[FakeScreen()], parent=backdrop),
+        application_bus=bus,
+        hotkeys_factory=FakeHotkeys,
+        locale="en",
+    )
+    app.start()
+    cursor = [300, 300]
+    stop = KillSwitch()
+    try:
+        with TakeoverWatcher(
+            stop,
+            lambda: (cursor[0], cursor[1]),
+            bus=bus,
+            poll_interval=0.01,
+            resume_after=0.06,
+        ):
+            cursor[0] = 420
+            wait_for(
+                lambda: pill.takeover_active and pill.takeover_pill.isVisible(),
+                pump,
+                "background TakeoverWatcher did not show takeover pill",
+            )
+            assert pill.takeover_pill.text == "Paused (you are in control)"
+            assert pill.state == "paused"
+
+            wait_for(
+                lambda: not pill.takeover_active and not pill.takeover_pill.isVisible(),
+                pump,
+                "TakeoverWatcher stillness resume did not hide takeover pill",
+            )
+    finally:
+        app.close()
+        theme.set_reduced_motion(None)
+
+
+def test_takeover_application_bus_clears_on_done_and_survives_concurrent_close(
+    qapp, backdrop, pump
+) -> None:
+    theme.set_reduced_motion(True)
+    bus = ApplicationEventBus()
+    session = FakeSession()
+    pill = Pill(palette=theme.Palette.for_mode("dark"))
+    app = OverlayApp(
+        session,
+        pill=pill,
+        pointer=PointerOverlay(screens=[FakeScreen()], parent=backdrop),
+        application_bus=bus,
+        hotkeys_factory=FakeHotkeys,
+    )
+    app.start()
+    errors: list[BaseException] = []
+    try:
+        worker = threading.Thread(
+            target=lambda: bus.emit("takeover", active=True),
+            daemon=True,
+        )
+        worker.start()
+        worker.join(1)
+        wait_for(lambda: pill.takeover_active, pump, "worker takeover emit did not arrive")
+
+        bus.emit("done")
+        wait_for(
+            lambda: not pill.takeover_active and not pill.takeover_pill.isVisible(),
+            pump,
+            "done event on application bus did not clear takeover",
+        )
+
+        # Emitting from a background thread while closing must not raise RuntimeError.
+        stop_emitting = threading.Event()
+
+        def spam() -> None:
+            try:
+                while not stop_emitting.is_set():
+                    bus.emit("takeover", active=True)
+                    bus.emit("takeover", active=False)
+            except BaseException as exc:  # noqa: BLE001
+                errors.append(exc)
+
+        emitter = threading.Thread(target=spam, daemon=True)
+        emitter.start()
+        pump(0.02)
+        app.close()
+        stop_emitting.set()
+        emitter.join(1)
+        assert not emitter.is_alive()
+        assert errors == []
+    finally:
+        app.close()
+        theme.set_reduced_motion(None)
+
+
+def test_takeover_end_to_end_from_watcher_through_duplex_session_to_overlay(
+    qapp, backdrop, pump, monkeypatch
+) -> None:
+    from localdive import api
+    from localdive.safety.killswitch import KillSwitch
+    from localdive.safety.takeover import TakeoverWatcher
+    from localdive.session.backend import LocalBackend
+    from localdive.session.duplex import DuplexSession
+
+    theme.set_reduced_motion(True)
+    runtime_bus = ApplicationEventBus()
+    stop = KillSwitch()
+    cursor = [200, 200]
+    task_started = threading.Event()
+    finish_task = threading.Event()
+
+    class StubRuntime:
+        bus = runtime_bus
+        config = {"max_steps": 5}
+
+        def __init__(self) -> None:
+            self.stop = stop
+
+        def get_decider(self) -> None:
+            return None
+
+        def get_grounder(self) -> None:
+            return None
+
+        def get_optional_brain(self) -> None:
+            return None
+
+    def fake_run_task(goal: str, **_: object) -> dict[str, object]:
+        with TakeoverWatcher(
+            stop,
+            lambda: (cursor[0], cursor[1]),
+            bus=runtime_bus,
+            poll_interval=0.01,
+            resume_after=0.06,
+        ):
+            task_started.set()
+            finish_task.wait(2.0)
+        return {"ok": True, "summary": "Done"}
+
+    monkeypatch.setattr(api, "route", lambda text, context="": "act")
+    monkeypatch.setattr(api, "run_task", fake_run_task)
+
+    session = DuplexSession(
+        backend=LocalBackend(StubRuntime()),
+        listen_mode="off",
+        reply_voice=False,
+    )
+    pill = Pill(palette=theme.Palette.for_mode("dark"))
+    app = OverlayApp(
+        session,
+        pill=pill,
+        pointer=PointerOverlay(screens=[FakeScreen()], parent=backdrop),
+        hotkeys_factory=FakeHotkeys,
+        locale="en",
+    )
+    app.start()
+    try:
+        session.submit_text("Click Save")
+        assert task_started.wait(2.0)
+        wait_for(lambda: pill.state == "acting", pump, "task did not reach acting state")
+
+        cursor[0] = 320
+        wait_for(
+            lambda: pill.takeover_active and pill.takeover_pill.isVisible(),
+            pump,
+            "end-to-end TakeoverWatcher did not display takeover pill",
+        )
+        assert pill.state == "paused"
+        assert pill.takeover_pill.text == "Paused (you are in control)"
+
+        wait_for(
+            lambda: not pill.takeover_active and not pill.takeover_pill.isVisible(),
+            pump,
+            "end-to-end takeover pill did not clear after cursor stillness",
+        )
+        assert pill.state == "acting"
+
+        # Trigger takeover again and end the task while still paused.
+        cursor[0] = 440
+        wait_for(
+            lambda: pill.takeover_active and pill.takeover_pill.isVisible(),
+            pump,
+            "second takeover did not display pill",
+        )
+        finish_task.set()
+        wait_for(
+            lambda: not pill.takeover_active and not pill.takeover_pill.isVisible(),
+            pump,
+            "task completion did not clear takeover pill",
+        )
+    finally:
+        finish_task.set()
+        app.close()
+        theme.set_reduced_motion(None)
+
+
+def test_response_done_beats_stale_application_bus_takeover_in_same_poll_batch(
+    qapp, backdrop
+) -> None:
+    theme.set_reduced_motion(True)
+    bus = ApplicationEventBus()
+    session = FakeSession()
+    pill = Pill(palette=theme.Palette.for_mode("dark"))
+    app = OverlayApp(
+        session,
+        pill=pill,
+        pointer=PointerOverlay(screens=[FakeScreen()], parent=backdrop),
+        application_bus=bus,
+        hotkeys_factory=FakeHotkeys,
+    )
+    app.start()
+    try:
+        app._poll.stop()
+        # Both events arrive before the next poll tick: session response.done must win.
+        bus.emit("takeover", active=True)
+        session.emit("response.done", response_id="r1", status="cancelled")
+        app._drain_events()
+
+        assert not app.pill.takeover_active
+        assert not app.pill.takeover_pill.isVisible()
+
+        # Same for response.created and error in the same poll batch.
+        bus.emit("takeover", active=True)
+        session.emit("response.created", response_id="r2", route="act")
+        app._drain_events()
+        assert not app.pill.takeover_active
+        assert not app.pill.takeover_pill.isVisible()
+
+        bus.emit("takeover", active=True)
+        session.emit("error", message="failed")
+        app._drain_events()
+        assert not app.pill.takeover_active
+        assert not app.pill.takeover_pill.isVisible()
+        assert app.pill.state == "error"
+    finally:
+        app.close()
+        theme.set_reduced_motion(None)

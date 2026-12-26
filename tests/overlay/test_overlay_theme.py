@@ -32,6 +32,9 @@ def test_palette_keeps_text_and_controls_at_wcag_aa(dark: bool) -> None:
     assert _contrast(palette.text_dim, palette.panel_opaque) >= 4.5
     assert _contrast(palette.control_text, palette.control_active) >= 4.5
     assert _contrast(palette.danger_text, palette.danger) >= 4.5
+    assert _contrast(palette.takeover_text, palette.takeover_bg_opaque) >= 7
+    assert _contrast(palette.paused, palette.takeover_bg_opaque) >= 4.5
+    assert _contrast(palette.paused, palette.panel_opaque) >= 4.5
 
 
 def test_light_and_dark_palettes_are_distinct() -> None:
@@ -52,6 +55,7 @@ def test_every_operating_state_has_a_colour() -> None:
         palette.listening.name(),
         palette.thinking.name(),
         palette.acting.name(),
+        palette.paused.name(),
         palette.speaking.name(),
         palette.error.name(),
     }
@@ -144,6 +148,8 @@ def test_high_contrast_palette_is_opaque_and_reaches_seven_to_one(dark: bool) ->
         palette.panel_opaque,
         palette.callout_bg,
         palette.field,
+        palette.takeover_bg,
+        palette.takeover_bg_opaque,
     )
     for surface in surfaces:
         assert surface.alpha() == 255, "high contrast panels must be opaque"
@@ -152,6 +158,8 @@ def test_high_contrast_palette_is_opaque_and_reaches_seven_to_one(dark: bool) ->
         assert _contrast(palette.text_dim, panel) >= 7
         for status in Status:
             assert _contrast(palette.for_status(status), panel) >= 7
+    assert _contrast(palette.takeover_text, palette.takeover_bg_opaque) >= 7
+    assert _contrast(palette.paused, palette.takeover_bg_opaque) >= 7
 
 
 def test_high_contrast_override_drives_the_system_palette() -> None:
