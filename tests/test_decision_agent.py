@@ -186,6 +186,7 @@ def make_loop(
     log_path: Path | None = None,
     screen: FakeScreen | None = None,
     windows: Any = None,
+    executor: Executor | None = None,
 ) -> tuple[DecisionLoop, RecordingActuator, FakeDecider]:
     decider = FakeDecider(choices, confidence)
     actuator = RecordingActuator()
@@ -204,6 +205,7 @@ def make_loop(
         sleep=lambda seconds: None,
         log_path=log_path,
         windows=cast(Any, windows or FakeWindows()),
+        executor=executor,
     )
     return loop, actuator, decider
 
@@ -338,6 +340,39 @@ def test_a_screen_that_keeps_changing_ends_the_low_confidence_question() -> None
 
     assert (result.ok, result.code) == (False, "unverified")
     assert actuator.events == []
+
+
+def test_executor_grounding_cannot_outlive_a_low_confidence_yes() -> None:
+    source = FakeElements(snapshot_with(Element(0, "button", "Save", None, (0, 0, 10, 10))))
+    screen = ChangingScreen()
+
+    class GroundingExecutor:
+        def __init__(self) -> None:
+            self.before_act: Callable[[tuple[int, int] | None], None] | None = None
+            self.events: list[Command] = []
+            self.step = 0
+
+        def run(self, command: Command) -> StepResult:
+            screen.color = "black"
+            if self.before_act is not None:
+                self.before_act((5, 5))
+            self.events.append(command)
+            return StepResult(True, "acted", changed=False)
+
+    executor = GroundingExecutor()
+    loop, _, _ = make_loop(
+        source,
+        ["e0"],
+        confidence=0.48,
+        confirm=lambda _: True,
+        screen=screen,
+        executor=cast(Any, executor),
+    )
+
+    result = loop.run("Save the document")
+
+    assert (result.ok, result.code) == (False, "unverified")
+    assert executor.events == []
 
 
 class PlayingScreen(FakeScreen):

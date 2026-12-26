@@ -151,6 +151,7 @@ class Executor:
         brain: Brain | None = None,
         launch: Callable[[str], None] = open_target,
         log_path: Path | None = None,
+        before_act: Callable[[Place | None], None] | None = None,
     ) -> None:
         self.stop = stop or KillSwitch()
         self.bus = bus or EventBus()
@@ -172,6 +173,7 @@ class Executor:
         self.brain = brain
         self.launch = launch
         self.log_path = log_path
+        self.before_act = before_act
         self.step = 0
         self._hands = hands
         self._doing: tuple[str, dict[str, Any]] = ("", {})
@@ -397,6 +399,8 @@ class Executor:
             self.hands.move(*place)
         self.clear_ring()
         before = self.finder.settle(scene)
+        if self.before_act is not None:
+            self.before_act(place)
         act()
         end = time.monotonic() + seconds
         with ledger.span("proof_wait", act=self._doing[0]) as proof:
@@ -905,6 +909,8 @@ class Executor:
         """Open an app or an address and wait for its window."""
         known = {window.id for window in scene.windows}
         before = self.finder.capture()
+        if self.before_act is not None:
+            self.before_act(None)
         self.launch(what)
         end = time.monotonic() + _OPEN_S
         while time.monotonic() < end:

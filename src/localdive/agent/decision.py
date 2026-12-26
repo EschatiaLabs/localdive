@@ -287,6 +287,8 @@ class DecisionLoop:
         self._eyes_available = True
         # The screen a yes was given for, until the action it allowed is sent.
         self._approval: ScreenSignature | None = None
+        if self.executor is not None:
+            self.executor.before_act = self._still_approved
         self._unchanged = 0
         self._max_seconds = 0.0
         self._deadline: float | None = None
