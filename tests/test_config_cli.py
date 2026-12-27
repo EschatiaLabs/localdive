@@ -1,7 +1,9 @@
 import builtins
 import io
 import json
+import os
 import re
+import subprocess
 import sys
 import threading
 from collections.abc import Callable
@@ -1775,3 +1777,40 @@ def test_up_tells_other_processes_where_its_bar_is(monkeypatch: pytest.MonkeyPat
 
     assert result.exit_code == 0, result.output
     assert seen == [None, bar]
+
+
+def test_report_command_works_in_fresh_process_without_preimported_ledger(tmp_path: Path) -> None:
+    log_path = tmp_path / "actions.jsonl"
+    log_path.write_text(
+        json.dumps(
+            {
+                "v": 1,
+                "kind": "span",
+                "task": "t1",
+                "name": "task_total",
+                "t": 0.0,
+                "dur": 0.5,
+                "n": 1,
+                "origin": "typed",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    env = dict(os.environ)
+    src_root = str(Path(cli.__file__).resolve().parents[1])
+    existing = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = f"{src_root}{os.pathsep}{existing}" if existing else src_root
+
+    result = subprocess.run(
+        [sys.executable, "-m", "localdive", "report", "--log", str(log_path), "--json"],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    assert len(payload["tasks"]) == 1
+    assert payload["tasks"][0]["task"] == "t1"

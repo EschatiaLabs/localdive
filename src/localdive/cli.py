@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 _MISSING = object()
 _LAZY_IMPORTS: dict[str, tuple[str, str | None]] = {
     "api": ("localdive.api", None),
-    "ledger": ("localdive", "ledger"),
+    "ledger": ("localdive.ledger", None),
     "ConfirmationUnavailable": ("localdive.agent.result", "ConfirmationUnavailable"),
     "available_profiles": ("localdive.config", "available_profiles"),
     "config_path": ("localdive.config", "config_path"),
