@@ -49,6 +49,16 @@ localdive doctor
 | `status` | None | `ok` (bool), `version` (str), `profile` (str or null), `stopped` (bool), `overlay` (bool), `voice` (bool) |
 | `last_run` | None | `log`: the last run as `localdive logs` prints it, without typed text and API keys. The request and the names on the screen are in it. An empty `log` with a `note` means nothing has been run yet |
 
+With a [`[browser]` section](configuration.md#browser-keys) in the configuration, the server also has tools for web pages in a separate automated browser:
+
+| Tool | Arguments | Result |
+|---|---|---|
+| `browser_navigate` | `url` | Open an `http` or `https` page |
+| `browser_click` | `target` | Click a control by its name or ref |
+| `browser_type` | `text`, `target`, `enter=False` | Replace the text of a field, and press Enter after it when `enter` is set |
+
+Each of them returns the `url` and `title` of the page and up to 60 `controls` with their ref, role and name, without field values. When several controls have the same name, give the ref.
+
 Give `click` either a target or both coordinates. Use `mode="show"` to remove input actions from the decision options. Use `mode="auto"` to make one routing decision among `act`, `show`, `answer` and `ask` before localdive follows that route.
 
 ## Client configuration

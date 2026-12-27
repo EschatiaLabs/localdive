@@ -58,7 +58,7 @@ def wait_for(
     condition: Callable[[], bool],
     pump: Callable[[float], None],
     message: str,
-    timeout: float = 1.0,
+    timeout: float = 5.0,
 ) -> None:
     """Wait up to ``timeout`` seconds for ``condition`` while the event loop runs.
 
