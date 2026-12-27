@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from localdive.agent.result import CommandFailed
+from localdive.agent.targets import window_named
 from localdive.perception.windows import Window, WindowSource
 
 
@@ -57,21 +58,22 @@ class ScopedWindows:
         return next((window for window in found if window.focused), found[0] if found else None)
 
     def activate(self, window: Window) -> bool:
-        self._require(window)
+        self.require(window)
         return self.source.activate(window)
 
     def close(self, window: Window) -> bool:
-        self._require(window)
+        self.require(window)
         return self.source.close(window)
 
     def minimize(self, window: Window) -> bool:
-        self._require(window)
+        self.require(window)
         return self.source.minimize(window)
 
-    def _require(self, window: Window) -> None:
+    def require(self, window: Window) -> None:
+        """Refuse a window of another app. A window without a title is named by its app."""
         if not self.matches(window):
             raise CommandFailed(
-                f"{window.title} is not a window of {self.app}, so nothing was done.",
+                f"{window.title or window.app} is not a window of {self.app}, so nothing was done.",
                 "not_found",
                 f"The task stays in {self.app}, and this window belongs to {window.app}.",
                 f"Name a window of {self.app}, or run the task without --app.",
@@ -109,6 +111,27 @@ class ScopedWindows:
         if names:
             fix += f" Apps with a window now: {', '.join(names)}."
         return fix
+
+
+def check_scope(source: WindowSource, window: Window) -> None:
+    """Refuse a window outside the app of a scoped source, before anything is done to it.
+
+    The dry run asks as well, so that it gives the answer the real run would.
+    """
+    if isinstance(source, ScopedWindows):
+        source.require(window)
+
+
+def named_window(source: WindowSource, name: str, windows: list[Window]) -> Window | None:
+    """The window with this name, a window of the scoped app first.
+
+    A window of another app with the same title comes later in the list, so it must not win.
+    """
+    if isinstance(source, ScopedWindows):
+        inside = [window for window in windows if source.matches(window)]
+        if (found := window_named(name, inside)) is not None:
+            return found
+    return window_named(name, windows)
 
 
 def scoped(source: WindowSource, app: str | None) -> WindowSource:

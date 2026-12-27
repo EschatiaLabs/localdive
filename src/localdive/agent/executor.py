@@ -48,7 +48,7 @@ from localdive.agent.scene import (
     dirty_box,
     distance,
 )
-from localdive.agent.scope import ActionBudget
+from localdive.agent.scope import ActionBudget, check_scope, named_window
 from localdive.agent.targets import (
     BACK,
     CONTROLS,
@@ -1302,6 +1302,7 @@ class Executor:
         )
 
     def _bring(self, window: Window) -> StepResult:
+        check_scope(self.windows, window)
         front = self.windows.target()
         if front is not None and front.id == window.id and front.focused:
             return StepResult(True, f"{title(window)} is already in front.", how="system")
@@ -1393,7 +1394,7 @@ class Executor:
 
     def _do_switch(self, command: Command) -> StepResult:
         windows = self.windows.windows()
-        window = window_named(command.target, windows)
+        window = named_window(self.windows, command.target, windows)
         if window is not None:
             return self._bring(window)
         scene = self._look()
@@ -1419,7 +1420,7 @@ class Executor:
         scene = self._look()
         window = scene.window
         if command.target:
-            window = window_named(command.target, scene.windows)
+            window = named_window(self.windows, command.target, scene.windows)
             if window is None and (spot := self.finder.named(command.target, scene)) is not None:
                 return self._press(scene, spot)
         if window is None:
@@ -1427,6 +1428,7 @@ class Executor:
                 f"I could not find a window to {action}.", "not_found",
                 _open_windows(scene.windows), "Name the window or bring it to the front.",
             )  # fmt: skip
+        check_scope(self.windows, window)
         question = f"{action.capitalize()} {title(window)}"
         self._permit("close", replace(scene, window=window), question)
         if self.policy.dry_run:
