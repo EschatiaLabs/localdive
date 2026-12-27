@@ -148,8 +148,8 @@ These tools produce numbers that anyone can check. They measure and record. Runs
 
 - **`localdive bench reaction`** opens a window that paints a target at a random position and logs the time of the paint and of the first click inside it, from `time.perf_counter`, then paints the next. The default is 200 trials. The seed, the target size and the hit and miss counts go into the record. The time runs from the end of the paint call to the click. That is an end-to-end click reaction of a person and a machine together: compositor and display latency, human reaction time, pointer travel and the input stack. The machine's share cannot be separated out of it, and no model is involved. The first target appears together with the window, so it is a warm-up: it must be hit but is not recorded.
 - **`localdive bench reaction --variant spoken`** shows a command as a label. It does not listen or measure speech yet. The person presses Space to mark the end of the command, and the next click or other key press counts as the change in the window. The record calls the value `space_to_input_ms` and sets `speech_end_source` to `space_key` in the settings flags, so it is the time between two inputs of the same person until the ledger clock supplies the end of speech.
-- **Job sets** (`src/localdive/benchmark/jobs.py`) describe jobs as data: the spoken instruction, the start state, a machine-checkable done condition and a split. No runner for job sets exists yet: a job set is the data a runner would read, and `bench` has no command that runs one.
-- **Records** (`src/localdive/benchmark/records.py`) are what `bench reaction` writes and what a job set runner would write. Each is one JSON file sealed with a sha256.
+- **Job sets** (`src/localdive/benchmark/jobs.py`) describe jobs as data: the spoken instruction, the start state, a machine-checkable done condition and a split. `localdive bench run` runs one, see [Run a job set](#run-a-job-set).
+- **Records** (`src/localdive/benchmark/records.py`) are what `bench reaction` and `bench run` write. Each is one JSON file sealed with a sha256.
 
 ```powershell
 uv run localdive bench reaction --gpu "GPU NAME" --vram-gb 8 --refresh-hz 60 --output reaction.json
@@ -170,6 +170,42 @@ A record also states the split of each of its jobs. `localdive bench verify --jo
 A record with jobs carries the sha256 of the job file as `benchmark.jobset_sha256`. Moving a job between splits, or editing a held-out job, changes that checksum. `localdive bench summarize --allow-mixed` is needed to add up records from different benchmark versions or job sets; without it, `bench summarize` refuses them. A job set edited after a record was made no longer matches that record under `--jobset`. If a held-out job has been used for tuning, retire it and publish a new set version.
 
 The set `terppilot-48` is the public 48-job benchmark of [OnlyTerp/TerpPilot](https://github.com/OnlyTerp/TerpPilot) (Apache-2.0), rewritten into this format with the source commit and date recorded in `jobs.json` and `NOTICE`. The `NOTICE` repeats the applicable lines of the TerpPilot NOTICE word for word and lists every change the import made. Every job runs in practice windows that exist only in that repository, so every job carries `requires: ["terppilot-practice-windows"]`. The public 48 are all marked `practice`, because they are public and were used to repair that project. The project keeps a separate sealed second set for held-out use, which is not part of this import, so `terppilot-48` has no held-out jobs.
+
+### Run a job set
+
+`localdive bench run` gives each job to localdive on the real desktop, then reads the real state and writes one record. It moves the mouse and types, so use a desktop without private windows.
+
+The set `practice-app` has three jobs for the practice app of this repository. Start the app as the first job says, for example `python tests/desktop/practice_app.py state.json --screen appearance`, then run in another terminal:
+
+```powershell
+uv run localdive bench run benchmarks/jobsets/practice-app --state practice=state.json --gpu "GPU NAME" --vram-gb 8 --output record.json
+uv run localdive bench verify --jobset benchmarks/jobsets/practice-app record.json
+```
+
+For each job:
+
+1. You read its `start` text, put that state in place and press Enter. A job set cannot run commands. If the job is already done at this point, you are asked again.
+2. localdive carries out the `spoken` text. Do not touch the mouse or keyboard until the result is shown.
+3. The done conditions are read for up to two seconds. All of them must hold.
+
+| localdive says | The state is | Outcome |
+|---|---|---|
+| done | right | `pass` |
+| done | wrong | `claimed_done_but_wrong` |
+| not done | right or wrong | `fail` |
+
+How each condition is read:
+
+- **`window_title_contains`**: the title of any visible window, without regard to case. The terminal that runs the command does not count.
+- **`control_value`**: the control with that name in the front window. `true` and `false` compare its checked state, a number or a text compares its value. Two controls with the same name do not count. If the control is missing and the window could not be read completely, the run ends.
+- **`file_exists`**: an absolute path, or one that starts with `~`.
+- **`state`**: a JSON file that the app writes. In the path `practice.dark`, `practice` is the name given to `--state`, and the rest is the place in the file. Only the op `equals` with a plain value is supported.
+
+Jobs with `requires`, `followups`, `asks_first` or another `state` op are skipped. So no job of `terppilot-48` runs yet. The record gives the number of jobs in the split and of those that did not run in `counts`, and the reason for each one in `settings.flags.not_run`.
+
+`--split heldout` runs the held-out jobs. One record never holds both splits. Risky actions are always declined, and the task history is off, so no job sees the ones before it. A stopped run, a model error or controls that cannot be read end the run without a record.
+
+The time `total` of a job is the time localdive took, including the loading of a model that was not in memory. Ollama reports its version and the quantization of each model. For another server, pass `--runtime-version` and `--quantization brain=NAME`, and the same for `eyes` and `decider`. The models get no seed, so `settings.seed` is 0 and the flag `seed_used` is false.
 
 ### Read a record
 

@@ -1812,6 +1812,129 @@ def bench_summarize(
         typer.echo("\nSplits are as each record states them. Pass --jobset to check them.")
 
 
+_HARDWARE_HINT = (
+    "Pass the missing hardware fields with --gpu (use none without a graphics card), "
+    "--vram-gb, --ram-gb and --refresh-hz."
+)
+
+
+def _given_hardware(
+    gpu: str | None, vram_gb: float | None, ram_gb: float | None, refresh_hz: float | None
+) -> dict[str, Any]:
+    """The hardware fields from the options, which win over what was detected."""
+    hardware: dict[str, Any] = {}
+    if gpu is not None:
+        hardware["gpu"] = None if gpu.lower() == "none" else gpu
+        found = None if gpu.lower() == "none" else _attr("adapter_memory_gb")() or None
+        hardware["vram_gb"] = vram_gb if vram_gb is not None else found
+    for name, value in (("ram_gb", ram_gb), ("refresh_hz", refresh_hz)):
+        if value is not None:
+            hardware[name] = value
+    return hardware
+
+
+def _pairs(values: list[str], option: str) -> dict[str, str]:
+    pairs = dict(value.partition("=")[::2] for value in values)
+    if not all(name and value for name, value in pairs.items()):
+        raise typer.BadParameter("write it as NAME=VALUE", param_hint=option)
+    return pairs
+
+
+@bench_app.command("run")
+def bench_run(
+    jobset: Annotated[Path, typer.Argument(help="Job set directory or file.")],
+    split: str = typer.Option("practice", "--split", help="practice or heldout."),
+    job: Annotated[
+        list[str] | None, typer.Option("--job", help="Run only this job id. Repeat for more.")
+    ] = None,
+    state: Annotated[
+        list[str] | None,
+        typer.Option("--state", help="NAME=FILE, the JSON state file of an app in the jobs."),
+    ] = None,
+    profile: str | None = typer.Option(None, "--profile", help="Use this model profile."),
+    planner: str | None = typer.Option(None, "--planner", help="Planner: decision or llm."),
+    max_steps: int | None = _MAX_STEPS,
+    max_seconds: float | None = _MAX_SECONDS,
+    quantization: Annotated[
+        list[str] | None,
+        typer.Option("--quantization", help="ROLE=NAME for brain, eyes or decider."),
+    ] = None,
+    runtime_version: str | None = typer.Option(
+        None, "--runtime-version", help="Version of the model server. Ollama reports its own."
+    ),
+    gpu: str | None = typer.Option(None, "--gpu", help="GPU name, or none without a card."),
+    vram_gb: float | None = typer.Option(None, "--vram-gb", help="GPU memory in GiB."),
+    ram_gb: float | None = typer.Option(None, "--ram-gb", help="System memory in GiB."),
+    refresh_hz: float | None = typer.Option(None, "--refresh-hz", help="Display refresh rate."),
+    output: Annotated[Path, typer.Option("--output", "-o", help="Destination record JSON.")] = (
+        Path("jobset-benchmark.json")
+    ),
+) -> None:
+    """Run the jobs of a job set on this desktop and write a checksummed record."""
+    from localdive.benchmark import reaction, runner
+    from localdive.benchmark.jobs import SPLITS, Job, JobSetError, load_jobset
+    from localdive.benchmark.records import RecordError, detect_hardware, write_record
+
+    if split not in SPLITS:
+        raise typer.BadParameter(f"split must be one of {', '.join(SPLITS)}")
+    if planner not in {None, "decision", "llm"}:
+        raise typer.BadParameter("planner must be decision or llm")
+    if not output.parent.is_dir():
+        raise typer.BadParameter(f"the folder {output.parent} does not exist")
+    states = {name: Path(file) for name, file in _pairs(state or [], "--state").items()}
+    quantizations = _pairs(quantization or [], "--quantization")
+    config = _task_config(profile, None, dry_run=False, yolo=False)
+    # A job set must not get a risky action done, and no job may see the ones before it.
+    config.update(allow_risky=False, task_history=False)
+    given = {"planner": planner, "max_steps": max_steps, "max_seconds": max_seconds}
+    config.update({name: value for name, value in given.items() if value is not None})
+    api = _attr("api")
+    api.configure(config)
+
+    def ready(job: Job, already_done: bool) -> None:
+        if already_done:
+            typer.echo("This job is already done. Put the start state back.")
+        typer.echo(f"\n{job.title}\nStart: {job.start}")
+        try:
+            input("Press Enter when it is ready, then do not touch the mouse or keyboard. ")
+        except EOFError:
+            raise runner.RunError("A person has to prepare each job in a terminal.") from None
+
+    def report(job: Job, result: str, detail: str) -> None:
+        typer.echo(f"{job.id}: {result}{f' ({detail})' if detail else ''}")
+
+    try:
+        runtime = api._get_runtime()
+        with _stop_on_interrupt(), api._with_task_confirmer(lambda prompt: False):
+            record = runner.run_jobset(
+                load_jobset(jobset),
+                split,
+                config,
+                runner.Desktop(runtime.windows, runtime.get_elements(), states),
+                only=job or [],
+                hardware={
+                    **detect_hardware(),
+                    **reaction.qt_screen_info(),
+                    **_given_hardware(gpu, vram_gb, ram_gb, refresh_hz),
+                },
+                software=runner.software(
+                    config, quantizations=quantizations, runtime_version=runtime_version
+                ),
+                ready=ready,
+                do=lambda spoken: api.run_task(
+                    spoken, max_steps=int(config.get("max_steps", 25))
+                ),
+                report=report,
+            )
+        write_record(output, record)
+    except (runner.RunError, JobSetError, RecordError, ImportError, OSError) as exc:
+        typer.echo(f"No record was written: {_describe_error(exc)}", err=True)
+        if isinstance(exc, RecordError):
+            typer.echo(_HARDWARE_HINT, err=True)
+        raise typer.Exit(1) from None
+    typer.echo(f"Record written to {output}")
+
+
 @bench_app.command("reaction")
 def bench_reaction(
     variant: str = typer.Option("visual", "--variant", help="visual or spoken."),
@@ -1834,14 +1957,7 @@ def bench_reaction(
     from localdive.benchmark.reaction import ReactionError, run_reaction
     from localdive.benchmark.records import RecordError, write_record
 
-    hardware: dict[str, Any] = {}
-    if gpu is not None:
-        hardware["gpu"] = None if gpu.lower() == "none" else gpu
-        found = None if gpu.lower() == "none" else _attr("adapter_memory_gb")() or None
-        hardware["vram_gb"] = vram_gb if vram_gb is not None else found
-    for name, value in (("ram_gb", ram_gb), ("refresh_hz", refresh_hz)):
-        if value is not None:
-            hardware[name] = value
+    hardware = _given_hardware(gpu, vram_gb, ram_gb, refresh_hz)
     chosen = seed if seed is not None else random.SystemRandom().randrange(2**31)
     try:
         record = run_reaction(
@@ -1857,10 +1973,6 @@ def bench_reaction(
     except (RecordError, ReactionError, ValueError, ImportError, OSError) as exc:
         typer.echo(f"Could not run the reaction benchmark: {_describe_error(exc)}", err=True)
         if isinstance(exc, RecordError):
-            typer.echo(
-                "Pass the missing hardware fields with --gpu (use none without a graphics "
-                "card), --vram-gb, --ram-gb and --refresh-hz.",
-                err=True,
-            )
+            typer.echo(_HARDWARE_HINT, err=True)
         raise typer.Exit(1) from None
     typer.echo(f"Seed {chosen}. Record written to {output}")

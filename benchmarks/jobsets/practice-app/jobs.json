@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "name": "practice-app",
+  "version": "1",
+  "jobs": [
+    {
+      "id": "practice-dark-mode",
+      "title": "one switch",
+      "spoken": "Turn on dark mode",
+      "tags": ["practice-app"],
+      "start": "Only this practice app is open: python tests/desktop/practice_app.py state.json --screen appearance",
+      "done": [{"kind": "state", "path": "practice.dark", "op": "equals", "value": true}],
+      "split": "practice"
+    },
+    {
+      "id": "practice-add-todo",
+      "title": "type and add",
+      "spoken": "Add buy milk to the todo list",
+      "tags": ["practice-app"],
+      "start": "Only this practice app is open: python tests/desktop/practice_app.py state.json --screen todo",
+      "done": [{"kind": "state", "path": "practice.todos", "op": "equals", "value": ["buy milk"]}],
+      "split": "practice"
+    },
+    {
+      "id": "practice-find-dark-mode",
+      "title": "several pages",
+      "spoken": "Go to the appearance settings and turn on dark mode",
+      "tags": ["practice-app"],
+      "start": "Only this practice app is open: python tests/desktop/practice_app.py state.json",
+      "done": [
+        {"kind": "state", "path": "practice.page", "op": "equals", "value": "appearance"},
+        {"kind": "state", "path": "practice.dark", "op": "equals", "value": true}
+      ],
+      "split": "practice"
+    }
+  ]
+}
