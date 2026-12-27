@@ -12,7 +12,7 @@ import re
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FutureTimeout
 from contextlib import suppress
@@ -363,9 +363,13 @@ class BrowserSession:
 class BrowserTools:
     """Navigate, click and type on a page, with the policy, questions and log of the executor."""
 
-    def __init__(self, session: Server, executor: Executor) -> None:
+    def __init__(
+        self, session: Server, executor: Executor, asked: "Judged | None" = None
+    ) -> None:
         self.session = session
         self.executor = executor
+        #: What the user was already asked about, when the caller asked before this call.
+        self.asked = asked
 
     def navigate(self, url: str) -> StepResult:
         return self.executor.perform("browser_navigate", {"url": url}, lambda: self._navigate(url))
@@ -396,6 +400,7 @@ class BrowserTools:
     def _click(self, target: str) -> StepResult:
         page = self._read()
         node = find(page, target)
+        self._as_asked(page, node)
         if self._permit(click_question(self.executor.policy, page, node)):
             page = self._still(page, node)
         if self.executor.policy.dry_run:
@@ -407,6 +412,7 @@ class BrowserTools:
     def _type(self, text: str, target: str, enter: bool) -> StepResult:
         page = self._read()
         node = find(page, target, fields=True)
+        self._as_asked(page, node, enter)
         if self._permit(type_question(self.executor.policy, page, node, text, enter)):
             page = self._still(page, node, enter)
         if self.executor.policy.dry_run:
@@ -449,17 +455,17 @@ class BrowserTools:
         self.session.page = page
         return page
 
+    def _as_asked(self, page: Page, node: Node, enter: bool = False) -> None:
+        """Refuse when the caller asked about another page than the one that is there now."""
+        if self.asked is not None and judged_context(page, node, enter) != self.asked:
+            raise page_changed(node.name or node.ref)
+
     def _still(self, before: Page, node: Node, enter: bool = False) -> Page:
         """The page after the user said yes. The yes covers only what the policy judged."""
         page = self._snapshot()
         now = next((other for other in page.nodes if other.ref == node.ref), None)
         if now is None or judged_context(page, now, enter) != judged_context(before, node, enter):
-            raise CommandFailed(
-                f"The page around {node.name or node.ref} changed while you were asked, "
-                "so nothing was done.",
-                "unverified",
-                fix="Look at the page and try again.",
-            )
+            raise page_changed(node.name or node.ref)
         return page
 
     def _after(self, answer: str) -> tuple[Page, str]:
@@ -502,6 +508,14 @@ class BrowserTools:
             return False
         executor.confirm(f"{what}? {judged.reason}", judged.reason)
         return True
+
+
+def page_changed(target: str) -> CommandFailed:
+    return CommandFailed(
+        f"The page around {target} changed while you were asked, so nothing was done.",
+        "unverified",
+        fix="Look at the page and try again.",
+    )
 
 
 def web_address(url: str) -> str:
@@ -567,7 +581,11 @@ def navigate_question(policy: SafetyPolicy, url: str) -> tuple[str, PolicyDecisi
     return f"Open {url}", policy.judge("open", name=url)
 
 
-def judged_context(page: Page, node: Node, enter: bool) -> tuple[Any, ...]:
+#: What a question about a page was about. A yes counts only for an equal one.
+Judged = tuple[Any, ...]
+
+
+def judged_context(page: Page, node: Node, enter: bool) -> Judged:
     """Everything the policy looks at for this click, or for text and Enter in this field."""
     others = page.controls if enter else page.around(node)
     return (
@@ -600,9 +618,17 @@ def type_question(
 
 
 def question_for(
-    session: Server, policy: SafetyPolicy, ask: Callable[[Page], tuple[str, PolicyDecision]]
-) -> tuple[str, PolicyDecision] | None:
-    """What an action on the open page will ask, without starting a browser or acting."""
+    session: Server, policy: SafetyPolicy, target: str, typed: tuple[str, bool] | None = None
+) -> tuple[str, PolicyDecision, Judged] | None:
+    """What a click, or typing (text, enter), will ask on the open page, and about what.
+
+    This neither starts a browser nor acts.
+    """
     if session.page is None:
         return None
-    return ask(parse_page(session.call("browser_snapshot", {})))
+    page = parse_page(session.call("browser_snapshot", {}))
+    node = find(page, target, fields=typed is not None)
+    if typed is None:
+        return *click_question(policy, page, node), judged_context(page, node, False)
+    text, enter = typed
+    return *type_question(policy, page, node, text, enter), judged_context(page, node, enter)

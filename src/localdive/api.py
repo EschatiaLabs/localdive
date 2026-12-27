@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from localdive.agent.loop import AgentLoop
     from localdive.agent.result import AgentResult
     from localdive.agent.scope import ActionBudget
-    from localdive.browser import BrowserTools
+    from localdive.browser import BrowserTools, Judged
     from localdive.browser import Server as BrowserServer
     from localdive.decide.log import DecisionLog
     from localdive.decide.types import Decider
@@ -661,7 +661,9 @@ def has_browser() -> bool:
         return False
 
 
-def _browse(work: Callable[[BrowserTools], StepResult], **details: Any) -> dict[str, Any]:
+def _browse(
+    work: Callable[[BrowserTools], StepResult], asked: Judged | None = None, **details: Any
+) -> dict[str, Any]:
     session = _get_runtime().get_browser()
     if session is None:
         from localdive.agent.result import CommandFailed
@@ -676,7 +678,7 @@ def _browse(work: Callable[[BrowserTools], StepResult], **details: Any) -> dict[
         )
     from localdive.browser import BrowserTools
 
-    answer = _act(lambda executor: work(BrowserTools(session, executor)), **details)
+    answer = _act(lambda executor: work(BrowserTools(session, executor, asked)), **details)
     page = session.page
     return {
         **answer,
@@ -690,13 +692,17 @@ def browser_navigate(url: str) -> dict[str, Any]:
     return _browse(lambda browser: browser.navigate(url))
 
 
-def browser_click(target: str) -> dict[str, Any]:
-    return _browse(lambda browser: browser.click(target), target=target)
+def browser_click(target: str, *, asked: Judged | None = None) -> dict[str, Any]:
+    """asked is what the user already said yes to. The click is refused on any other page."""
+    return _browse(lambda browser: browser.click(target), asked, target=target)
 
 
-def browser_type(text: str, target: str, enter: bool = False) -> dict[str, Any]:
+def browser_type(
+    text: str, target: str, enter: bool = False, *, asked: Judged | None = None
+) -> dict[str, Any]:
     return _browse(
         lambda browser: browser.type_text(text, target, enter),
+        asked,
         target=target,
         characters=len(text),
         enter=enter,

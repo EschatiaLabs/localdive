@@ -495,6 +495,97 @@ def test_mcp_asks_before_a_risky_submit(tmp_path: Path, answer: str, tool: str) 
         assert result["code"] == ("declined" if answer == "decline" else "needs_user")
 
 
+ORDER = '- textbox "Name" [ref=e1]\n- button "Send order" [ref=e2]'
+CARD = '- button "Send order" [ref=e2]:\n  - button "Details" [ref=e3]'
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+@pytest.mark.parametrize("answer", [True, False])
+@pytest.mark.parametrize(
+    ("body", "change", "tool", "arguments"),
+    [
+        (ORDER, ("Send order", "Pay now"), "click", {"target": "e2"}),
+        (ORDER, ("Send order", "Next"), "click", {"target": "e2"}),
+        (ORDER, ("[ref=e2]", "[ref=e9]"), "click", {"target": "Send order"}),
+        (ORDER, ("Send order", "Next"), "click", {"target": "Send order"}),
+        (CARD, ("Details", "Pay now"), "click", {"target": "e2"}),
+        (
+            ORDER,
+            ("Send order", "Pay now"),
+            "type",
+            {"target": "Name", "text": "Ada", "enter": True},
+        ),
+        (
+            ORDER,
+            ('[ref=e2]', '[ref=e2]\n- button "Pay now" [ref=e3]'),
+            "type",
+            {"target": "Name", "text": "Ada", "enter": True},
+        ),
+    ],
+    ids=[
+        "another action", "a harmless action", "another control", "gone",
+        "same question, new control inside", "enter, another button",
+        "enter, same question, one more button",
+    ],
+)  # fmt: skip
+def test_a_yes_over_mcp_counts_only_for_the_page_it_was_given_for(
+    tmp_path: Path,
+    mode: Any,
+    answer: bool,
+    body: str,
+    change: tuple[str, str],
+    tool: str,
+    arguments: dict[str, Any],
+) -> None:
+    server = FakeServer(body)
+    use(tmp_path, server)
+    asked: list[str] = []
+
+    async def respond(context: Any, params: Any) -> ElicitResult:
+        asked.append(params.message)
+        # The page changes while the question is open.
+        server.body = body.replace(*change)
+        return ElicitResult(action="accept", content={"approved": answer})
+
+    async def scenario() -> dict[str, Any]:
+        async with Client(create_server(), mode=mode, elicitation_callback=respond) as client:
+            result = await client.call_tool(f"browser_{tool}", arguments)
+            return dict(result.structured_content or {})
+
+    result = asyncio.run(scenario())
+    assert not result["ok"] and server.calls == [], result
+    assert len(asked) == 1 and "Send order" in asked[0]
+    if answer:
+        assert result["code"] in {"unverified", "not_found"} and result["fix"]
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_a_page_that_was_asked_about_before_does_not_lend_its_yes(
+    tmp_path: Path, mode: Any
+) -> None:
+    """Both pages were asked about once. An answer still counts only for its own question."""
+    later = CARD.replace("Details", "Pay now")
+    server = FakeServer(later)
+    use(tmp_path, server)
+    asked: list[str] = []
+
+    async def respond(context: Any, params: Any) -> ElicitResult:
+        asked.append(params.message)
+        if len(asked) == 2:
+            server.body = later
+        return ElicitResult(action="accept", content={"approved": len(asked) == 2})
+
+    async def scenario() -> list[dict[str, Any]]:
+        async with Client(create_server(), mode=mode, elicitation_callback=respond) as client:
+            first = await client.call_tool("browser_click", {"target": "e2"})
+            server.body = CARD
+            second = await client.call_tool("browser_click", {"target": "e2"})
+            return [dict(result.structured_content or {}) for result in (first, second)]
+
+    results = asyncio.run(scenario())
+    assert not any(result["ok"] for result in results) and server.calls == [], results
+
+
 class Brain:
     vision = False
 
