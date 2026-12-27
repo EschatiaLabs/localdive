@@ -1200,27 +1200,24 @@ def test_the_parser_takes_no_noticeable_time() -> None:
 
 
 def test_a_long_chinese_request_takes_no_noticeable_time() -> None:
-    parse("点击确定")
-    started = time.process_time()
-    parse("点击确定，" * 40 + "嗯")
-    assert time.process_time() - started < 0.05
+    unit, tail = "点击确定，", "嗯"
+    parse(unit * 40 + tail)
+    assert fastest(unit * 40 + tail) < fastest(unit * 10 + tail) * 10
 
 
 def test_a_long_chinese_typing_request_takes_no_noticeable_time() -> None:
-    parse("点击确定")
-    started = time.process_time()
-    assert parse("在搜索框中输入你好，" * 20 + "按住Shift") is None
-    assert time.process_time() - started < 0.05
-    started = time.process_time()
-    parse("在搜索框中输入你好，" * 20 + "嗯")
-    assert time.process_time() - started < 0.05
+    unit = "在搜索框中输入你好，"
+    assert parse(unit * 20 + "按住Shift") is None
+    assert fastest(unit * 20 + "按住Shift") < fastest(unit * 5 + "按住Shift") * 10
+    parse(unit * 20 + "嗯")
+    assert fastest(unit * 20 + "嗯") < fastest(unit * 5 + "嗯") * 10
 
 
 def fastest(text: str) -> float:
-    """The fastest of three parses: a busy runner may pause once, a slow parser is always slow."""
+    """The fastest of five parses: a busy runner may pause, a slow parser is always slow."""
     parse("点击确定")
     times = []
-    for _ in range(3):
+    for _ in range(5):
         started = time.perf_counter()
         parse(text)
         times.append(time.perf_counter() - started)
