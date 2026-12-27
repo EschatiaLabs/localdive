@@ -184,6 +184,73 @@ def test_ax_names_controls_from_every_readable_fallback(
     ]
 
 
+def outline_row(*inside: FakeElement, **attributes: Any) -> FakeElement:
+    cell = FakeElement(AXRole="AXCell", AXChildren=list(inside))
+    return FakeElement(
+        AXRole="AXRow", AXSubrole="AXOutlineRow", AXChildren=[cell], **attributes
+    )
+
+
+def static_text(value: str) -> FakeElement:
+    return FakeElement(AXRole="AXStaticText", AXValue=value)
+
+
+def test_ax_names_a_row_by_the_text_in_its_cell(monkeypatch: pytest.MonkeyPatch) -> None:
+    delete = FakeElement(AXRole="AXButton", AXChildren=[static_text("Delete")])
+    rows = [
+        outline_row(FakeElement(AXRole="AXImage"), static_text(" Appear\nance ")),
+        outline_row(static_text(""), static_text("Notes.md"), static_text("4 KB")),
+        outline_row(static_text("Inside"), AXTitle="Own title"),
+        outline_row(static_text("Inside"), AXDescription="Own description"),
+        outline_row(delete),
+        outline_row(),
+    ]
+    window = FakeElement(AXRole="AXWindow", AXChildren=rows)
+
+    snapshot = make_source(monkeypatch, window).snapshot()
+
+    assert [element.name for element in snapshot.elements if element.role == "treeitem"] == [
+        "Appear ance",
+        "Notes.md",
+        "Own title",
+        "Own description",
+        "outline row",
+        "outline row",
+    ]
+
+
+def test_ax_takes_no_name_from_inside_a_button_or_link(monkeypatch: pytest.MonkeyPatch) -> None:
+    controls = [
+        FakeElement(AXRole="AXButton", AXTitle="Save", AXChildren=[static_text("Inside")]),
+        FakeElement(AXRole="AXLink", AXDescription="Help", AXChildren=[static_text("Inside")]),
+        FakeElement(
+            AXRole="AXButton", AXSubrole="AXCloseButton", AXChildren=[static_text("Inside")]
+        ),
+    ]
+    window = FakeElement(AXRole="AXWindow", AXChildren=controls)
+
+    snapshot = make_source(monkeypatch, window).snapshot()
+
+    assert [element.name for element in snapshot.elements] == ["Save", "Help", "close button"]
+
+
+def test_ax_looks_at_only_a_few_nodes_to_name_a_row(monkeypatch: pytest.MonkeyPatch) -> None:
+    row = outline_row(*(FakeElement(AXRole="AXImage") for _ in range(100)), static_text("Far"))
+    source = make_source(monkeypatch, FakeElement(AXRole="AXWindow"))
+    read = source._services.AXUIElementCopyAttributeValue
+    roles = []
+
+    def counted(element: FakeElement, name: str, output: None) -> tuple[int, Any]:
+        if name == "AXRole":
+            roles.append(element)
+        return read(element, name, output)
+
+    monkeypatch.setattr(source._services, "AXUIElementCopyAttributeValue", counted)
+
+    assert source._text_inside(row) == ""
+    assert len(roles) == ax._MAX_NAME_NODES
+
+
 def test_ax_snapshot_enforces_depth_first_node_budget(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
