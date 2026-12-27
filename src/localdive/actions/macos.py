@@ -7,10 +7,17 @@ else that call ends the whole process, so everything here works without it and f
 from __future__ import annotations
 
 import os
+import threading
 import time
+from collections.abc import Callable
+from concurrent.futures import Future
+from typing import TypeVar
 
 import Quartz
 from AppKit import NSEvent
+from PyObjCTools import AppHelper
+
+T = TypeVar("T")
 
 _MODIFIERS = {
     "shift": Quartz.kCGEventFlagMaskShift,
@@ -56,6 +63,26 @@ _BUTTONS = {
         Quartz.kCGEventOtherMouseDragged,
     ),
 }
+
+
+def on_main_thread(work: Callable[[], T]) -> T:
+    """Run work on the main thread and wait for its result.
+
+    AppKit reads the keyboard layout only there. Another thread needs the event loop of the
+    overlay to run, which it does for the whole life of the app.
+    """
+    if threading.current_thread() is threading.main_thread():
+        return work()
+    done: Future[T] = Future()
+
+    def run() -> None:
+        try:
+            done.set_result(work())
+        except Exception as exc:
+            done.set_exception(exc)
+
+    AppHelper.callAfter(run)
+    return done.result()
 
 
 def _front_pid() -> int:
@@ -173,6 +200,10 @@ class MacBackend:
 
     def _layout(self) -> dict[str, tuple[int, int]]:
         """Return key code and modifiers for every character the layout in use can type."""
+        # Reading the characters of an event off the main thread ends the process.
+        return on_main_thread(self._read_layout)
+
+    def _read_layout(self) -> dict[str, tuple[int, int]]:
         command = self._flags & _MODIFIERS["cmd"]
         if self._characters_command == command and time.monotonic() - self._characters_read < 1:
             return self._characters
