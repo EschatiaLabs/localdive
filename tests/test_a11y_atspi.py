@@ -444,6 +444,84 @@ def test_a_window_that_counts_from_its_own_corner_is_placed_on_the_screen(buses:
     assert label.box == (150, 150, 90, 24)
 
 
+def test_a_window_that_reports_places_from_its_own_corner_is_placed_on_the_screen(
+    buses: Buses,
+) -> None:
+    """Qt Quick in KDE System Settings: the frame knows where it is, its controls do not.
+
+    Every control answers the same window-relative box whether screen or window places are
+    asked for, so a search field near the top left reads as if the window stood at 0, 0.
+    """
+    app = tree()
+    frame = app.children[0]
+    frame.inside = (0, 0, 800, 600)
+    for item in walk(frame):
+        if item is frame:
+            continue
+        x, y, width, height = item.box
+        item.box = item.inside = (x - 100, y - 100, width, height)
+    buses.use(app)
+
+    snapshot = atspi.AtspiSource(FakeWindows()).snapshot()
+
+    by_name = {element.name: element for element in snapshot.elements}
+    assert by_name["Search"].box == (150, 220, 200, 26)
+    assert by_name["File"].box == (102, 102, 40, 24)
+    check = next(element for element in snapshot.elements if element.role == "checkbox")
+    assert check.box == (150, 180, 20, 20)
+
+
+def test_a_menu_open_beside_a_window_that_counts_from_its_corner(buses: Buses) -> None:
+    """The menu stands where the screen says, its entries count from the menu's corner."""
+    app = tree()
+    frame = app.children[0]
+    frame.inside = (0, 0, 800, 600)
+    for item in walk(frame):
+        if item is frame:
+            continue
+        x, y, width, height = item.box
+        item.box = item.inside = (x - 100, y - 100, width, height)
+    menu = Item(f"{ROOT}/menu", "popup menu", "", state=states(*SHOWN), box=(102, 126, 180, 60))
+    menu.children = [
+        Item(f"{ROOT}/menu/1", "menu item", "New tab", state=states(*SHOWN), box=(0, 0, 180, 30)),
+        Item(
+            f"{ROOT}/menu/2",
+            "check menu item",
+            "Hidden files",
+            state=states("checked", *SHOWN),
+            box=(0, 30, 180, 30),
+        ),
+    ]
+    app.children.append(menu)
+    buses.use(app)
+
+    snapshot = atspi.AtspiSource(FakeWindows()).snapshot()
+
+    assert [(e.name, e.box) for e in snapshot.elements[:2]] == [
+        ("New tab", (102, 126, 180, 30)),
+        ("Hidden files", (102, 156, 180, 30)),
+    ]
+
+
+def test_a_window_that_reports_screen_places_is_left_alone(buses: Buses) -> None:
+    """Kate and Firefox answer screen places for screen and window places for window."""
+    app = tree()
+    frame = app.children[0]
+    frame.inside = (0, 0, 800, 600)
+    for item in walk(frame):
+        if item is frame:
+            continue
+        x, y, width, height = item.box
+        item.inside = (x - 100, y - 100, width, height)
+    buses.use(app)
+
+    snapshot = atspi.AtspiSource(FakeWindows()).snapshot()
+
+    by_name = {element.name: element for element in snapshot.elements}
+    assert by_name["Search"].box == (150, 220, 200, 26)
+    assert by_name["File"].box == (102, 102, 40, 24)
+
+
 def test_an_app_that_does_not_answer_is_named_and_costs_only_the_time_given(buses: Buses) -> None:
     app = tree()
     app.children[0].hangs = True
