@@ -51,9 +51,12 @@ _LAZY_IMPORTS: dict[str, tuple[str, str | None]] = {
     "prove": ("localdive.doctor", "prove"),
     "prove_models": ("localdive.doctor", "prove_models"),
     "adapter_memory_gb": ("localdive.gpu", "adapter_memory_gb"),
+    "as_question": ("localdive.history", "as_question"),
+    "can_repeat": ("localdive.history", "can_repeat"),
     "clear": ("localdive.history", "clear"),
     "describe": ("localdive.history", "describe"),
     "history_path": ("localdive.history", "history_path"),
+    "last_unfinished": ("localdive.history", "last_unfinished"),
     "read_tasks": ("localdive.history", "read_tasks"),
     "NoRuntime": ("localdive.install", "NoRuntime"),
     "keep_settings": ("localdive.install", "keep_settings"),
@@ -920,6 +923,52 @@ def history_list(context: typer.Context) -> None:
     for task in tasks:
         typer.echo(_attr("describe")(task))
     typer.echo(f"Kept in {_attr('history_path')()}")
+
+
+@history_app.command("resume")
+def history_resume(
+    max_steps: int | None = _MAX_STEPS,
+    max_seconds: float | None = _MAX_SECONDS,
+    max_actions: int | None = _MAX_ACTIONS,
+    verbose: bool = _VERBOSE,
+) -> None:
+    """Ask, then run the last unfinished task again from the beginning."""
+    if not _load_cli_config().get("task_history"):
+        typer.echo("Set task_history = true in the configuration to keep past tasks.", err=True)
+        raise typer.Exit(1)
+    task = _attr("last_unfinished")()
+    if task is None:
+        typer.echo("There is no unfinished task.")
+        return
+    for line in _attr("as_question")(task):
+        typer.echo(line)
+    if not _attr("can_repeat")(task):
+        typer.echo(
+            "Text that was left out of the history is missing, so it cannot run again. "
+            "Type the request again.",
+            err=True,
+        )
+        raise typer.Exit(1)
+    try:
+        with _stop_on_interrupt():
+            agreed = _ask_terminal("Continue?")
+    except _attr("ConfirmationUnavailable") as error:
+        fix = "Run the command in a terminal to answer."
+        _exit_with_error({"code": "needs_user", "error": str(error), "fix": fix})
+    if not agreed:
+        _exit_with_error({"code": "declined", "error": "You said no, so nothing was started."})
+    app_name = task.get("app")
+    _run_task(
+        task["goal"],
+        "do",
+        _task_config(None, None, dry_run=False, yolo=False),
+        max_steps=max_steps,
+        verbose=verbose,
+        linger=False,
+        app=app_name if isinstance(app_name, str) else None,
+        max_seconds=max_seconds,
+        max_actions=max_actions,
+    )
 
 
 @history_app.command("clear")
