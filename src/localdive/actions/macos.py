@@ -1,16 +1,24 @@
 """Mouse and keyboard on macOS, sent as Quartz events.
 
-pynput reads the keyboard layout with a call that macOS allows on the main thread only. Anywhere
-else that call ends the whole process, so everything here works without it and from any thread.
+macOS can end the whole process when an app reads the keyboard layout off its main thread. The
+bar runs tasks on other threads, so the layout is read through on_main_thread() there. Everything
+else here works from any thread.
 """
 
 from __future__ import annotations
 
 import os
+import threading
 import time
+from collections.abc import Callable
+from concurrent.futures import Future
+from typing import TypeVar
 
 import Quartz
-from AppKit import NSEvent
+from AppKit import NSApp, NSEvent
+from PyObjCTools import AppHelper
+
+T = TypeVar("T")
 
 _MODIFIERS = {
     "shift": Quartz.kCGEventFlagMaskShift,
@@ -56,6 +64,28 @@ _BUTTONS = {
         Quartz.kCGEventOtherMouseDragged,
     ),
 }
+
+
+def on_main_thread(work: Callable[[], T]) -> T:
+    """Run it there and return the result. Another thread needs the event loop of the overlay."""
+    if threading.current_thread() is threading.main_thread():
+        return work()
+    done: Future[T] = Future()
+
+    def run() -> None:
+        try:
+            done.set_result(work())
+        except Exception as exc:
+            done.set_exception(exc)
+
+    AppHelper.callAfter(run)
+    return done.result()
+
+
+def _app_is_running() -> bool:
+    """Whether the main thread runs the event loop of an app, so that it can take work."""
+    app = NSApp()
+    return app is not None and bool(app.isRunning())
 
 
 def _front_pid() -> int:
@@ -176,6 +206,15 @@ class MacBackend:
         command = self._flags & _MODIFIERS["cmd"]
         if self._characters_command == command and time.monotonic() - self._characters_read < 1:
             return self._characters
+        # Without the event loop of an app, as in the MCP server, the main thread never answers.
+        found = on_main_thread(self._read) if _app_is_running() else self._read()
+        self._characters = found
+        self._characters_read = time.monotonic()
+        self._characters_command = command
+        return found
+
+    def _read(self) -> dict[str, tuple[int, int]]:
+        command = self._flags & _MODIFIERS["cmd"]
         found: dict[str, tuple[int, int]] = {}
         for flags in (0, _MODIFIERS["shift"]):
             for code in range(51):
@@ -184,7 +223,4 @@ class MacBackend:
                 character = NSEvent.eventWithCGEvent_(event).characters()
                 if character and character.isprintable():
                     found.setdefault(character, (code, flags))
-        self._characters = found
-        self._characters_read = time.monotonic()
-        self._characters_command = command
         return found

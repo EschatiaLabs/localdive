@@ -4,18 +4,15 @@ from __future__ import annotations
 
 import ctypes
 import itertools
-import threading
 from collections.abc import Callable
-from concurrent.futures import Future
 from ctypes import byref, c_int32, c_uint32, c_ulong, c_void_p
 from typing import Any
 
 import objc
 import Quartz
 from AppKit import NSEvent
-from PyObjCTools import AppHelper
 
-from localdive.actions.macos import _KEYS, _US_LETTERS
+from localdive.actions.macos import _KEYS, _US_LETTERS, on_main_thread
 from localdive.hotkeys import Callback, Hotkey, HotkeyError
 
 _carbon = ctypes.CDLL("/System/Library/Frameworks/Carbon.framework/Carbon")
@@ -67,10 +64,10 @@ class Registration:
         self._number = next(_numbers)
         self._reference, self._handler = c_void_p(), c_void_p()
         self._on_event = _Handler(self._handle)
-        _on_main_thread(lambda: self._open(hotkey))
+        on_main_thread(lambda: self._open(hotkey))
 
     def close(self) -> None:
-        _on_main_thread(self._release)
+        on_main_thread(self._release)
 
     def _open(self, hotkey: Hotkey) -> None:
         code = _code(hotkey)
@@ -111,25 +108,8 @@ class Registration:
 
 def key_state(key: str) -> Callable[[], bool]:
     """Return a function that tells whether the key is down."""
-    code = _code(Hotkey(key, key, frozenset()))
+    code = on_main_thread(lambda: _code(Hotkey(key, key, frozenset())))
     return lambda: Quartz.CGEventSourceKeyState(Quartz.kCGEventSourceStateHIDSystemState, code)
-
-
-def _on_main_thread(work: Callable[[], None]) -> None:
-    """Carbon works only there. Another thread needs the event loop of the overlay to run."""
-    if threading.current_thread() is threading.main_thread():
-        work()
-        return
-    done: Future[None] = Future()
-
-    def run() -> None:
-        try:
-            done.set_result(work())
-        except Exception as exc:
-            done.set_exception(exc)
-
-    AppHelper.callAfter(run)
-    done.result()
 
 
 def _shortcuts_of_macos() -> set[tuple[int, int]]:
