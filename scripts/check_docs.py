@@ -33,7 +33,7 @@ SUBCOMMANDS = {
     "benchmark": {"duplex", "grounding"},
     "models": {"list", "pull"},
     "config": {"path", "show", "edit"},
-    "history": {"clear"},
+    "history": {"clear", "resume"},
 }
 INLINE_CODE = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
 MARKDOWN_LINK = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")

@@ -739,7 +739,7 @@ def run_task(
     app = (app or "").strip()
     with (
         logged_run(runtime.bus, goal, runtime.config, scope=app),
-        recorded_task(runtime.bus, goal, mode, runtime.config) as task,
+        recorded_task(runtime.bus, goal, mode, runtime.config, app) as task,
         _watch_takeover(runtime, mode),
         ledger.task(),
         _own_budget(),

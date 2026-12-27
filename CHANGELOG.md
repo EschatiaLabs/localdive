@@ -4,6 +4,10 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Added
+
+- `localdive history resume` finds the last unfinished task, asks, and runs it again from the beginning. It keeps the task in the same app, and it refuses a request with text that was left out of the history. New history lines also store the app and the number of steps (#414).
+
 ### Fixed
 
 - `localdive do` in a terminal can click a control behind the empty part of the bar of a running `localdive up` (#430).

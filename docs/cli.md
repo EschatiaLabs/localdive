@@ -107,10 +107,24 @@ To see how long each stage of the last tasks took, run `localdive report`. Add `
 
 ```sh
 localdive history
+localdive history resume
 localdive history clear
 ```
 
-These print and delete what localdive keeps while `task_history` is on. See [task history](safety.md#task-history).
+These print, continue and delete what localdive keeps while `task_history` is on. See [task history](safety.md#task-history).
+
+`localdive history resume` finds the last task that did not finish, shows it and asks before it runs it again:
+
+```text
+Last unfinished task (2026-12-26 18:04 UTC):
+  open the budget sheet and add a row for May
+It stays in the windows of Excel.
+It ended after 4 steps with: Reached the 60-second limit
+It starts from the beginning, so steps that were already done may happen twice.
+Continue? [y/N]:
+```
+
+It accepts `--max-steps`, `--max-seconds`, `--max-actions` and `--verbose`. Limits that you gave the first time are not kept, so pass them again. Without them the configured ones apply.
 
 ## Setup and diagnostics
 
