@@ -25,6 +25,7 @@ import localdive.hotkeys
 def keyboard(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     reads: list[bool] = []
     calls: queue.Queue[Callable[[], None]] = queue.Queue()
+    loop = {"running": True}
 
     def characters_of(event: SimpleNamespace) -> SimpleNamespace:
         def characters() -> str:
@@ -39,6 +40,9 @@ def keyboard(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     quartz.CGEventCreateKeyboardEvent = lambda source, code, down: SimpleNamespace(code=code)  # type: ignore[attr-defined]
     appkit = ModuleType("AppKit")
     appkit.NSEvent = SimpleNamespace(eventWithCGEvent_=characters_of)  # type: ignore[attr-defined]
+    # Whether an AppKit event loop runs on the main thread; the overlay runs one, MCP does not.
+    shared = SimpleNamespace(isRunning=lambda: loop["running"])
+    appkit.NSApplication = SimpleNamespace(sharedApplication=lambda: shared)  # type: ignore[attr-defined]
     helper = ModuleType("PyObjCTools")
     helper.AppHelper = SimpleNamespace(callAfter=calls.put)  # type: ignore[attr-defined]
     for name, module in {"Quartz": quartz, "AppKit": appkit, "PyObjCTools": helper}.items():
@@ -49,7 +53,9 @@ def keyboard(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
     actions = _import_fresh(monkeypatch, localdive.actions, "macos")
     hotkeys = _import_fresh(monkeypatch, localdive.hotkeys, "macos")
-    return SimpleNamespace(actions=actions, hotkeys=hotkeys, reads=reads, calls=calls)
+    return SimpleNamespace(
+        actions=actions, hotkeys=hotkeys, reads=reads, calls=calls, loop=loop
+    )
 
 
 def _import_fresh(monkeypatch: pytest.MonkeyPatch, package: ModuleType, name: str) -> ModuleType:
@@ -92,6 +98,22 @@ def test_keyboard_layout_is_read_on_the_main_thread(keyboard: SimpleNamespace) -
     assert keyboard.reads
     assert all(keyboard.reads), "keyboard layout was read off the main thread"
     assert layout["c"] == (8, 0)
+
+
+def test_worker_reads_the_layout_itself_when_no_app_loop_runs(
+    keyboard: SimpleNamespace,
+) -> None:
+    # MCP runs asyncio on the main thread, so nothing there would serve a call from the worker.
+    keyboard.loop["running"] = False
+    backend = keyboard.actions.MacBackend()
+    layout: dict[str, tuple[int, int]] = {}
+
+    served = _from_worker(keyboard, lambda: layout.update(backend._layout()))
+
+    assert served == 0
+    assert layout["c"] == (8, 0)
+    assert keyboard.reads
+    assert not any(keyboard.reads), "the read went to the main thread although no loop runs"
 
 
 def test_shortcut_key_outside_the_table_is_looked_up_on_the_main_thread(

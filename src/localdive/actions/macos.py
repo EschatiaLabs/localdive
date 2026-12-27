@@ -14,7 +14,7 @@ from concurrent.futures import Future
 from typing import TypeVar
 
 import Quartz
-from AppKit import NSEvent
+from AppKit import NSApplication, NSEvent
 from PyObjCTools import AppHelper
 
 T = TypeVar("T")
@@ -65,13 +65,18 @@ _BUTTONS = {
 }
 
 
+def _app_loop_running() -> bool:
+    return bool(NSApplication.sharedApplication().isRunning())
+
+
 def on_main_thread(work: Callable[[], T]) -> T:
     """Run work on the main thread and wait for its result.
 
-    AppKit reads the keyboard layout only there. Another thread needs the event loop of the
-    overlay to run, which it does for the whole life of the app.
+    AppKit reads the keyboard layout only there. Another thread can hand the work over only while
+    an AppKit event loop runs on the main thread, as the overlay does. Without one, such as the
+    MCP server running asyncio there, nothing would run the work, so it runs on this thread.
     """
-    if threading.current_thread() is threading.main_thread():
+    if threading.current_thread() is threading.main_thread() or not _app_loop_running():
         return work()
     done: Future[T] = Future()
 
