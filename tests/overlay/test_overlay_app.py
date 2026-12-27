@@ -1674,26 +1674,110 @@ def test_model_download_unpack_and_load_progress_is_shown_and_cleared(qapp, back
         app.close()
 
 
-def test_model_ready_does_not_clear_user_transcript_or_interrupt_acting(qapp, backdrop) -> None:
+def test_model_progress_waits_during_request_and_running_task(qapp, backdrop) -> None:
     app, session = make_app(backdrop, locale="en")
     try:
-        session.emit("model", role="listen", model="Whisper tiny", phase="loading")
+        # Exact sequence: download 50 -> request -> download 51 -> running + download 52 -> ready.
+        session.emit(
+            "model",
+            role="listen",
+            model="Whisper tiny",
+            phase="download",
+            done=50_000,
+            total=100_000,
+        )
         app._drain_events()
-        assert app.pill._transcript.text() == "Loading Whisper tiny…"
+        assert app.pill._transcript.text() == "Downloading Whisper tiny (50%)…"
 
-        # A user transcript overrides the loading notice; ready must not erase it.
         session.emit("input_text", text="Open Notepad")
         app._drain_events()
         assert app.pill._transcript.text() == "Open Notepad"
 
-        session.emit("model", role="listen", model="Whisper tiny", phase="ready")
+        session.emit(
+            "model",
+            role="listen",
+            model="Whisper tiny",
+            phase="download",
+            done=51_000,
+            total=100_000,
+        )
         app._drain_events()
         assert app.pill._transcript.text() == "Open Notepad"
 
-        # Background model loading while acting must not overwrite the active request.
+        session.emit("response.created", response_id="r1", route="act")
         session.emit("session.state", acting=True)
-        session.emit("model", role="eyes", model="deixis-4b", phase="loading")
+        session.emit(
+            "model",
+            role="listen",
+            model="Whisper tiny",
+            phase="download",
+            done=52_000,
+            total=100_000,
+        )
         app._drain_events()
         assert app.pill._transcript.text() == "Open Notepad"
+
+        # When the model finishes while the task is still running, the request stays in the bar.
+        session.emit("model", role="listen", model="Whisper tiny", phase="ready")
+        app._drain_events()
+        assert app.pill._transcript.text() == "Open Notepad"
+    finally:
+        app.close()
+
+
+def test_model_progress_waits_while_speaking_and_resumes_after_answer(qapp, backdrop) -> None:
+    app, session = make_app(backdrop, locale="en")
+    try:
+        session.emit(
+            "model",
+            role="listen",
+            model="Whisper tiny",
+            phase="download",
+            done=40_000,
+            total=100_000,
+        )
+        app._drain_events()
+        assert app.pill._transcript.text() == "Downloading Whisper tiny (40%)…"
+
+        # While the user speaks, neither download nor unpacking overwrites the bar.
+        session.emit("input_audio.speech_started")
+        session.emit("transcript.partial", text="What time")
+        session.emit(
+            "model",
+            role="listen",
+            model="Whisper tiny",
+            phase="download",
+            done=45_000,
+            total=100_000,
+        )
+        session.emit("model", role="listen", model="Whisper tiny", phase="unpacking")
+        app._drain_events()
+        assert app.pill._transcript.text() == "What time"
+
+        # Speech ends and becomes a final request + answer; progress still waits while speaking.
+        session.emit("input_audio.speech_stopped")
+        session.emit("transcript.final", text="What time is it?")
+        session.emit("response.created", response_id="r2", route="answer")
+        session.emit("response.audio.started")
+        session.emit("session.state", speaking=True)
+        session.emit("model", role="listen", model="Whisper tiny", phase="loading")
+        app._drain_events()
+        assert app.pill._transcript.text() == "What time is it?"
+
+        # Answer text finishes, but spoken audio is still playing -> still waits.
+        session.emit("response.done", response_id="r2", status="completed")
+        app._drain_events()
+        assert app.pill._transcript.text() == "What time is it?"
+
+        # Once speaking finishes too, the latest in-flight model progress comes back.
+        session.emit("response.audio.stopped")
+        session.emit("session.state", speaking=False)
+        app._drain_events()
+        assert app.pill._transcript.text() == "Loading Whisper tiny…"
+
+        # Now ready clears the restored progress cleanly.
+        session.emit("model", role="listen", model="Whisper tiny", phase="ready")
+        app._drain_events()
+        assert app.pill._transcript.text() == ""
     finally:
         app.close()
