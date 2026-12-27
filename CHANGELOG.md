@@ -4,6 +4,10 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Added
+
+- The release page gets a `SHA256SUMS` file with the SHA-256 sum of every file that is attached to it. [Check a download](docs/install.md#check-a-download) shows how to use it (#30).
+
 ### Fixed
 
 - `localdive do` in a terminal can click a control behind the empty part of the bar of a running `localdive up` (#430).
