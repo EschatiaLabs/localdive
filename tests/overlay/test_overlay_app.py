@@ -1888,12 +1888,19 @@ def test_model_progress_returns_after_answerless_requests(qapp, backdrop, pump) 
         def cancel(self) -> None:
             pass
 
+    class QuietHotkeys(FakeHotkeys):
+        """Return no shortcut conflicts so startup emits no notice that holds the bar."""
+
+        def start(self) -> list[str]:
+            self.started = True
+            return []
+
     live_session = DuplexSession(backend=StubBackend(), listen_mode="off", reply_voice=False)
     live_app = OverlayApp(
         live_session,
         pill=Pill(palette=theme.Palette.for_mode("dark")),
         pointer=PointerOverlay(screens=[FakeScreen()], parent=backdrop),
-        hotkeys_factory=FakeHotkeys,
+        hotkeys_factory=QuietHotkeys,
         locale="en",
     )
     live_app.start()
