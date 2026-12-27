@@ -23,6 +23,7 @@ from PySide6.QtCore import (
     QProcessEnvironment,
     QRect,
     QSize,
+    QStringListModel,
     Qt,
     QTimer,
 )
@@ -38,7 +39,9 @@ from PySide6.QtGui import (
     QStandardItemModel,
 )
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QComboBox,
+    QCompleter,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -180,13 +183,18 @@ _API_PRESETS: tuple[tuple[str, str, str, str, str], ...] = (
 _MODEL_NAME_ROLE = int(Qt.ItemDataRole.UserRole)
 _ITEM_KIND_ROLE = _MODEL_NAME_ROLE + 1
 _MODEL_META_ROLE = _MODEL_NAME_ROLE + 2
+_MODEL_FAVORITE_ROLE = _MODEL_NAME_ROLE + 3
 
+_NATURAL_NUM_RE = re.compile(r"(\d+)")
 _EMBEDDING_HINTS = ("embed", "bge-", "minilm", "e5-", "rerank")
 _VISION_FAMILIES = (
     "qwen3.5",
     "qwen2.5-vl",
+    "qwen2.5vl",
     "qwen2-vl",
+    "qwen2vl",
     "qwen3-vl",
+    "qwen3vl",
     "deixis",
     "holo",
     "ui-tars",
@@ -518,6 +526,33 @@ def _apply_dialog_theme(
             border-color: transparent;
             font-weight: 600;
         }}
+        QPushButton#favoriteButton {{
+            background-color: {button_bg};
+            color: {dim};
+            border: 1px solid {border};
+            border-radius: 7px;
+            padding: 0px;
+            min-width: 30px;
+            max-width: 30px;
+            min-height: 26px;
+            font-size: 14px;
+        }}
+        QPushButton#favoriteButton:hover {{
+            background-color: {button_hover};
+            color: {text};
+        }}
+        QPushButton#favoriteButton:checked {{
+            color: {warning};
+            border-color: {warning};
+        }}
+        QPushButton#favoriteButton:checked:hover {{
+            color: {warning};
+        }}
+        QPushButton#favoriteButton:disabled {{
+            background-color: {button_disabled_bg};
+            color: {button_disabled_fg};
+            border-color: {border};
+        }}
         QPushButton#primaryButton:hover {{
             border: 1px solid {accent};
         }}
@@ -595,6 +630,42 @@ def _is_embedding_model(model: str) -> bool:
     return any(hint in lowered for hint in _EMBEDDING_HINTS)
 
 
+def _natural_sort_key(text: str) -> tuple[tuple[int, int | str], ...]:
+    """Sort numeric runs by integer value so e.g. 4b precedes 27b."""
+    return tuple(
+        (0, int(part)) if part.isdigit() else (1, part.casefold())
+        for part in _NATURAL_NUM_RE.split(text)
+        if part
+    )
+
+
+def _favorite_key(model: str) -> str:
+    return model.strip().removesuffix(":latest").casefold()
+
+
+def _installed_sort_key(
+    role: str,
+    name: str,
+    *,
+    vision_lookup: dict[str, bool],
+    decider_names: set[str] | None = None,
+) -> tuple[int, tuple[tuple[int, int | str], ...]]:
+    """Order installed models by role suitability first, then natural version/size order."""
+    if _is_embedding_model(name):
+        return (3, _natural_sort_key(name))
+    if role == "eyes":
+        vision = _infer_vision(name, vision_lookup=vision_lookup)
+        tier = 0 if vision is True else (1 if vision is None else 2)
+        return (tier, _natural_sort_key(name))
+    if role == "decider":
+        is_calibrated = bool(
+            decider_names
+            and (name in decider_names or name.removesuffix(":latest") in decider_names)
+        )
+        return (0 if is_calibrated else 1, _natural_sort_key(name))
+    return (0, _natural_sort_key(name))
+
+
 def _catalog_vision_lookup() -> dict[str, bool]:
     lookup: dict[str, bool] = {}
     for profile in config_module.available_profiles().values():
@@ -666,8 +737,44 @@ def _detect_hardware(*, allow_subprocess: bool = True) -> tuple[float, float, bo
     return ram_gb, gpu_gb, apple_silicon
 
 
+def _style_completer_popup(
+    popup: QAbstractItemView,
+    palette: theme.Palette,
+    direction: Qt.LayoutDirection,
+) -> None:
+    """Apply dialog theme colors, row height, and direction to a parentless completer popup."""
+    popup_bg = QColor("#191E27") if palette.is_dark else QColor("#FFFFFF")
+    border = QColor("#333A48") if palette.is_dark else QColor("#C6CFDC")
+    selection_bg = QColor("#2D5AA6") if palette.is_dark else QColor("#1D5FBF")
+    selection_fg = QColor("#FFFFFF")
+    fg = QColor(palette.text)
+
+    qt_palette = popup.palette()
+    qt_palette.setColor(QPalette.ColorRole.Window, popup_bg)
+    qt_palette.setColor(QPalette.ColorRole.Base, popup_bg)
+    qt_palette.setColor(QPalette.ColorRole.AlternateBase, popup_bg)
+    qt_palette.setColor(QPalette.ColorRole.WindowText, fg)
+    qt_palette.setColor(QPalette.ColorRole.Text, fg)
+    qt_palette.setColor(QPalette.ColorRole.ButtonText, fg)
+    qt_palette.setColor(QPalette.ColorRole.Highlight, selection_bg)
+    qt_palette.setColor(QPalette.ColorRole.HighlightedText, selection_fg)
+    qt_palette.setColor(QPalette.ColorRole.Mid, border)
+    qt_palette.setColor(QPalette.ColorRole.Dark, border)
+    qt_palette.setColor(QPalette.ColorRole.Shadow, border)
+
+    popup.setLayoutDirection(direction)
+    popup.setPalette(qt_palette)
+    popup.setAutoFillBackground(True)
+    viewport = popup.viewport()
+    if viewport is not None:
+        viewport.setLayoutDirection(direction)
+        viewport.setPalette(qt_palette)
+        viewport.setAutoFillBackground(True)
+    popup.setItemDelegate(_ModelItemDelegate(palette, popup))
+
+
 class _ModelItemDelegate(QStyledItemDelegate):
-    """Paint non-selectable group headers and right-aligned model sizes in dropdowns."""
+    """Paint non-selectable group headers, favorite stars, and aligned model rows in dropdowns."""
 
     def __init__(self, palette: theme.Palette, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -693,19 +800,19 @@ class _ModelItemDelegate(QStyledItemDelegate):
             font.setPixelSize(max(10, theme.FONT_SMALL_PX))
             painter.setFont(font)
             painter.setPen(self._palette.text_dim)
+            rtl = option.direction == Qt.LayoutDirection.RightToLeft
+            align_leading = Qt.AlignmentFlag.AlignRight if rtl else Qt.AlignmentFlag.AlignLeft
             text_rect = option.rect.adjusted(10, 0, -10, 0)
             painter.drawText(
                 text_rect,
-                Qt.AlignmentFlag.AlignLeading | Qt.AlignmentFlag.AlignVCenter,
+                align_leading | Qt.AlignmentFlag.AlignVCenter,
                 str(index.data(Qt.ItemDataRole.DisplayRole) or ""),
             )
             painter.restore()
             return
 
         meta = str(index.data(_MODEL_META_ROLE) or "")
-        if not meta:
-            super().paint(painter, option, index)
-            return
+        is_favorite = bool(index.data(_MODEL_FAVORITE_ROLE))
 
         painter.save()
         opt = QStyleOptionViewItem(option)
@@ -715,24 +822,45 @@ class _ModelItemDelegate(QStyledItemDelegate):
             bg = QColor("#2D5AA6") if self._palette.is_dark else QColor("#1D5FBF")
             fg = QColor("#FFFFFF")
             meta_fg = QColor("#DCE7FA")
+            star_fg = QColor("#FFFFFF")
         else:
             bg = QColor("#191E27") if self._palette.is_dark else QColor("#FFFFFF")
             fg = self._palette.text
             meta_fg = self._palette.text_dim
+            star_fg = self._palette.acting
         painter.fillRect(opt.rect, bg)
         painter.setFont(opt.font)
         meta_font = QFont(opt.font)
         meta_font.setPixelSize(max(10, theme.FONT_SMALL_PX))
-        meta_width = painter.fontMetrics().horizontalAdvance(meta) + 12
+        meta_width = (painter.fontMetrics().horizontalAdvance(meta) + 12) if meta else 0
+        star_width = (painter.fontMetrics().horizontalAdvance("★") + 6) if is_favorite else 0
         rtl = opt.direction == Qt.LayoutDirection.RightToLeft
+        align_leading = Qt.AlignmentFlag.AlignRight if rtl else Qt.AlignmentFlag.AlignLeft
+        align_trailing = Qt.AlignmentFlag.AlignLeft if rtl else Qt.AlignmentFlag.AlignRight
         if rtl:
             meta_rect = QRect(opt.rect.left() + 10, opt.rect.top(), meta_width, opt.rect.height())
-            name_rect = opt.rect.adjusted(meta_width + 14, 0, -10, 0)
+            star_rect = QRect(
+                opt.rect.right() - 10 - star_width, opt.rect.top(), star_width, opt.rect.height()
+            )
+            left_pad = meta_width + 14 if meta else 10
+            right_pad = 10 + star_width
+            name_rect = opt.rect.adjusted(left_pad, 0, -right_pad, 0)
         else:
+            star_rect = QRect(opt.rect.left() + 10, opt.rect.top(), star_width, opt.rect.height())
             meta_rect = QRect(
                 opt.rect.right() - meta_width - 10, opt.rect.top(), meta_width, opt.rect.height()
             )
-            name_rect = opt.rect.adjusted(10, 0, -(meta_width + 14), 0)
+            left_pad = 10 + star_width
+            right_pad = meta_width + 14 if meta else 10
+            name_rect = opt.rect.adjusted(left_pad, 0, -right_pad, 0)
+
+        if is_favorite:
+            painter.setPen(star_fg)
+            painter.drawText(
+                star_rect,
+                align_leading | Qt.AlignmentFlag.AlignVCenter,
+                "★",
+            )
 
         painter.setPen(fg)
         name_text = painter.fontMetrics().elidedText(
@@ -742,17 +870,17 @@ class _ModelItemDelegate(QStyledItemDelegate):
         )
         painter.drawText(
             name_rect,
-            Qt.AlignmentFlag.AlignLeading | Qt.AlignmentFlag.AlignVCenter,
+            align_leading | Qt.AlignmentFlag.AlignVCenter,
             name_text,
         )
-        painter.setFont(meta_font)
-        painter.setPen(meta_fg)
-        painter.drawText(
-            meta_rect,
-            (Qt.AlignmentFlag.AlignLeft if rtl else Qt.AlignmentFlag.AlignRight)
-            | Qt.AlignmentFlag.AlignVCenter,
-            meta,
-        )
+        if meta:
+            painter.setFont(meta_font)
+            painter.setPen(meta_fg)
+            painter.drawText(
+                meta_rect,
+                align_trailing | Qt.AlignmentFlag.AlignVCenter,
+                meta,
+            )
         painter.restore()
 
     def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:
@@ -760,7 +888,10 @@ class _ModelItemDelegate(QStyledItemDelegate):
         kind = index.data(_ITEM_KIND_ROLE)
         height = 24 if kind == "header" else max(26, hint.height() + 4)
         meta = str(index.data(_MODEL_META_ROLE) or "")
-        extra = option.fontMetrics.horizontalAdvance(meta) + 28 if meta else 12
+        is_favorite = bool(index.data(_MODEL_FAVORITE_ROLE))
+        extra = option.fontMetrics.horizontalAdvance(meta) + 28 if meta else 20
+        if is_favorite:
+            extra += option.fontMetrics.horizontalAdvance("★") + 8
         return QSize(hint.width() + extra, height)
 
 
@@ -935,6 +1066,12 @@ class ModelSettingsDialog(QDialog):
         models_layout.setSpacing(14)
 
         self.models: dict[str, QComboBox] = {}
+        self.favorite_buttons: dict[str, QPushButton] = {}
+        self._completers: dict[str, QCompleter] = {}
+        self._completer_models: dict[str, QStringListModel] = {}
+        self._favorites: list[str] = config_module.normalize_favorite_models(
+            self._config.get("favorite_models", [])
+        )
         self.runtime_labels: dict[str, QLabel] = {}
         self.descriptions: dict[str, QLabel] = {}
         self.adapters: dict[str, QComboBox] = {}
@@ -977,11 +1114,37 @@ class ModelSettingsDialog(QDialog):
             model = ChevronComboBox(self._palette.text_dim, role_widget)
             model.setEditable(True)
             model.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+            model.setMaxVisibleItems(14)
             model.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             model.setItemDelegate(_ModelItemDelegate(self._palette, model))
             model.setToolTip(role_tooltip)
+            completer_model = QStringListModel(model)
+            completer = QCompleter(completer_model, model)
+            completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+            completer.setFilterMode(Qt.MatchFlag.MatchContains)
+            completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+            completer.setMaxVisibleItems(12)
+            model.setCompleter(completer)
+            _style_completer_popup(completer.popup(), self._palette, self.layoutDirection())
+            self._completer_models[role] = completer_model
+            self._completers[role] = completer
             self.models[role] = model
-            role_box.addWidget(model)
+
+            fav_button = QPushButton("☆", role_widget)
+            fav_button.setObjectName("favoriteButton")
+            fav_button.setCheckable(True)
+            fav_button.setCursor(Qt.CursorShape.PointingHandCursor)
+            fav_button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            fav_button.setProperty("model_role", role)
+            fav_button.clicked.connect(self._on_sender_favorite_clicked)
+            self.favorite_buttons[role] = fav_button
+
+            model_row = QHBoxLayout()
+            model_row.setContentsMargins(0, 0, 0, 0)
+            model_row.setSpacing(6)
+            model_row.addWidget(model, 1)
+            model_row.addWidget(fav_button)
+            role_box.addLayout(model_row)
 
             if role == "eyes":
                 adapter_container = QWidget(role_widget)
@@ -1555,16 +1718,22 @@ class ModelSettingsDialog(QDialog):
                         sizes[name] = size
         return sizes
 
-    def _model_size(self, runtime: str, model: str) -> int | None:
-        sizes = self._runtime_model_sizes(runtime)
-        if model in sizes:
-            return sizes[model]
+    def _model_size(
+        self,
+        runtime: str,
+        model: str,
+        *,
+        sizes: dict[str, int] | None = None,
+    ) -> int | None:
+        lookup = self._runtime_model_sizes(runtime) if sizes is None else sizes
+        if model in lookup:
+            return lookup[model]
         latest = f"{model}:latest"
-        if latest in sizes:
-            return sizes[latest]
+        if latest in lookup:
+            return lookup[latest]
         stripped = model.removesuffix(":latest")
-        if stripped in sizes:
-            return sizes[stripped]
+        if stripped in lookup:
+            return lookup[stripped]
         return None
 
     def _recommended_models(self, role: str, runtime: str) -> list[str]:
@@ -1657,12 +1826,14 @@ class ModelSettingsDialog(QDialog):
         role: str = "",
         vision_lookup: dict[str, bool] | None = None,
         decider_names: set[str] | None = None,
+        is_favorite: bool = False,
     ) -> None:
         combo.addItem(name)
         index = combo.count() - 1
         combo.setItemData(index, name, _MODEL_NAME_ROLE)
         combo.setItemData(index, "model", _ITEM_KIND_ROLE)
         combo.setItemData(index, _format_model_size(size_bytes), _MODEL_META_ROLE)
+        combo.setItemData(index, is_favorite, _MODEL_FAVORITE_ROLE)
         combo.setItemData(
             index,
             self._model_item_tooltip(
@@ -1675,6 +1846,61 @@ class ModelSettingsDialog(QDialog):
             Qt.ItemDataRole.ToolTipRole,
         )
 
+    def _is_favorite(self, model: str) -> bool:
+        key = _favorite_key(model)
+        if not key:
+            return False
+        return any(_favorite_key(entry) == key for entry in self._favorites)
+
+    def _update_favorite_button(self, role: str) -> None:
+        button = self.favorite_buttons.get(role)
+        if button is None:
+            return
+        selected = self._selected_model(role)
+        enabled = bool(selected)
+        pinned = enabled and self._is_favorite(selected)
+        button.setEnabled(enabled)
+        button.blockSignals(True)
+        try:
+            button.setChecked(pinned)
+            button.setText("★" if pinned else "☆")
+        finally:
+            button.blockSignals(False)
+        tip = strings.text(
+            self._locale,
+            "settings_favorite_remove" if pinned else "settings_favorite_add",
+        )
+        button.setToolTip(tip)
+        button.setAccessibleName(tip)
+
+    def _on_sender_favorite_clicked(self, _checked: bool = False) -> None:
+        role = self._sender_role()
+        if role is not None:
+            self._toggle_favorite(role)
+
+    def _toggle_favorite(self, role: str) -> None:
+        selected = self._selected_model(role)
+        if not selected:
+            self._update_favorite_button(role)
+            return
+        target_key = _favorite_key(selected)
+        if any(_favorite_key(entry) == target_key for entry in self._favorites):
+            self._favorites = [
+                entry for entry in self._favorites if _favorite_key(entry) != target_key
+            ]
+        else:
+            self._favorites = [*self._favorites, selected]
+        for other_role in _ROLES:
+            current = self._selected_model(other_role)
+            runtime = self.model_runtimes.get(other_role, "ollama")
+            self._populate_role_combo(
+                other_role,
+                runtime,
+                current,
+                is_reuse=(other_role == "decider" and not current),
+            )
+            self._update_favorite_button(other_role)
+
     def _populate_role_combo(
         self,
         role: str,
@@ -1685,6 +1911,7 @@ class ModelSettingsDialog(QDialog):
     ) -> None:
         combo = self.models[role]
         installed = self._runtime_models(runtime)
+        sizes = self._runtime_model_sizes(runtime)
         recommended = self._recommended_models(role, runtime)
         vision_lookup = _catalog_vision_lookup()
         decider_names: set[str] | None = None
@@ -1697,23 +1924,47 @@ class ModelSettingsDialog(QDialog):
                     decider_names.add(entry_model)
                     decider_names.add(entry_model.removesuffix(":latest"))
 
+        fav_items: list[tuple[str, int | None]] = []
+        used_installed: set[str] = set()
+        used_keys: set[str] = set()
+        for fav in self._favorites:
+            matched = self._match_installed(fav, installed, runtime) if installed else None
+            display_name = matched or fav
+            fav_key = _favorite_key(display_name)
+            if fav_key in used_keys:
+                continue
+            used_keys.add(fav_key)
+            if matched is not None:
+                used_installed.add(matched)
+            fav_items.append((display_name, self._model_size(runtime, display_name, sizes=sizes)))
+
         rec_installed: list[str] = []
         rec_missing: list[str] = []
-        used_installed: set[str] = set()
         for candidate in recommended:
             matched = self._match_installed(candidate, installed, runtime)
             if matched is not None:
-                if matched not in rec_installed:
+                cand_key = _favorite_key(matched)
+                if matched not in used_installed and cand_key not in used_keys:
                     rec_installed.append(matched)
-                used_installed.add(matched)
-            elif candidate not in rec_missing:
-                rec_missing.append(candidate)
+                    used_installed.add(matched)
+                    used_keys.add(cand_key)
+            else:
+                cand_key = _favorite_key(candidate)
+                if candidate not in rec_missing and cand_key not in used_keys:
+                    rec_missing.append(candidate)
+                    used_keys.add(cand_key)
 
         other_installed = sorted(
             [name for name in installed if name not in used_installed],
-            key=lambda name: (_is_embedding_model(name), name.casefold()),
+            key=lambda name: _installed_sort_key(
+                role,
+                name,
+                vision_lookup=vision_lookup,
+                decider_names=decider_names,
+            ),
         )
 
+        completion_names: list[str] = []
         self._populating = True
         try:
             combo.clear()
@@ -1724,16 +1975,34 @@ class ModelSettingsDialog(QDialog):
                 combo.setItemData(0, "reuse", _ITEM_KIND_ROLE)
                 combo.setItemData(0, "", _MODEL_META_ROLE)
 
+            if fav_items:
+                self._add_section_header(
+                    combo,
+                    strings.text(self._locale, "settings_group_favorites"),
+                )
+                for name, size_bytes in fav_items:
+                    completion_names.append(name)
+                    self._add_model_item(
+                        combo,
+                        name,
+                        size_bytes,
+                        role=role,
+                        vision_lookup=vision_lookup,
+                        decider_names=decider_names,
+                        is_favorite=True,
+                    )
+
             if rec_installed:
                 self._add_section_header(
                     combo,
                     strings.text(self._locale, "settings_group_recommended_installed"),
                 )
                 for name in rec_installed:
+                    completion_names.append(name)
                     self._add_model_item(
                         combo,
                         name,
-                        self._model_size(runtime, name),
+                        self._model_size(runtime, name, sizes=sizes),
                         role=role,
                         vision_lookup=vision_lookup,
                         decider_names=decider_names,
@@ -1745,10 +2014,11 @@ class ModelSettingsDialog(QDialog):
                     strings.format_text(self._locale, "settings_group_installed", runtime=runtime),
                 )
                 for name in other_installed:
+                    completion_names.append(name)
                     self._add_model_item(
                         combo,
                         name,
-                        self._model_size(runtime, name),
+                        self._model_size(runtime, name, sizes=sizes),
                         role=role,
                         vision_lookup=vision_lookup,
                         decider_names=decider_names,
@@ -1760,6 +2030,7 @@ class ModelSettingsDialog(QDialog):
                     strings.text(self._locale, "settings_group_recommended_missing"),
                 )
                 for name in rec_missing:
+                    completion_names.append(name)
                     self._add_model_item(
                         combo,
                         name,
@@ -1768,6 +2039,10 @@ class ModelSettingsDialog(QDialog):
                         vision_lookup=vision_lookup,
                         decider_names=decider_names,
                     )
+
+            completer_model = self._completer_models.get(role)
+            if completer_model is not None:
+                completer_model.setStringList(completion_names)
 
             if role == "decider" and is_reuse:
                 combo.setCurrentIndex(0)
@@ -1893,6 +2168,7 @@ class ModelSettingsDialog(QDialog):
             finally:
                 self._populating = False
         self._update_warning(role)
+        self._update_favorite_button(role)
 
     def _populate(self, config: dict[str, Any]) -> None:
         for role in _ROLES:
@@ -1929,8 +2205,10 @@ class ModelSettingsDialog(QDialog):
 
     def _on_model_text_changed(self, role: str) -> None:
         self._update_warning(role)
+        self._update_favorite_button(role)
         if role == "brain":
             self._update_warning("decider")
+            self._update_favorite_button("decider")
 
     def _update_warning(self, role: str) -> None:
         runtime = self.model_runtimes.get(role, "ollama")
@@ -2040,6 +2318,7 @@ class ModelSettingsDialog(QDialog):
                 config.pop("decider", None)
             else:
                 config["decider"] = decider
+        config["favorite_models"] = config_module.normalize_favorite_models(self._favorites)
         self.audio_panel.apply_to_config(config)
         self.general_panel.apply_to_config(config)
         if self._api_modified:

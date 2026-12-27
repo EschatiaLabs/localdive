@@ -16,7 +16,6 @@ from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QCheckBox,
-    QDoubleSpinBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -24,7 +23,6 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QSizePolicy,
-    QSlider,
     QVBoxLayout,
     QWidget,
 )
@@ -37,6 +35,8 @@ from localdive.overlay.settings_controls import (
     ContentHeightFrame,
     ContentHeightLabel,
     HotkeyRecorderRow,
+    NoWheelDoubleSpinBox,
+    NoWheelSlider,
     PaletteCheckBox,
 )
 from localdive.voice.agc import AutoGainControl
@@ -841,7 +841,7 @@ class AudioSettingsPanel(QWidget):
         gain_row.setSpacing(10)
         gain_low, gain_high = config_module.INPUT_GAIN_DB_RANGE
         initial_gain = config_module.clamp_input_gain_db(listen.get("input_gain_db", 0.0))
-        self.input_gain_slider = QSlider(Qt.Orientation.Horizontal, card)
+        self.input_gain_slider = NoWheelSlider(Qt.Orientation.Horizontal, card)
         self.input_gain_slider.setRange(
             int(round(gain_low * _GAIN_SLIDER_SCALE)),
             int(round(gain_high * _GAIN_SLIDER_SCALE)),
@@ -849,7 +849,7 @@ class AudioSettingsPanel(QWidget):
         self.input_gain_slider.setSingleStep(_GAIN_SLIDER_SCALE)
         self.input_gain_slider.setPageStep(3 * _GAIN_SLIDER_SCALE)
         self.input_gain_slider.setValue(int(round(initial_gain * _GAIN_SLIDER_SCALE)))
-        self.input_gain_spin = QDoubleSpinBox(card)
+        self.input_gain_spin = NoWheelDoubleSpinBox(card)
         self.input_gain_spin.setRange(gain_low, gain_high)
         self.input_gain_spin.setDecimals(1)
         self.input_gain_spin.setSingleStep(1.0)
@@ -876,7 +876,7 @@ class AudioSettingsPanel(QWidget):
         vad_row.setSpacing(10)
         vad_low, vad_high = config_module.VAD_THRESHOLD_RANGE
         initial_vad = config_module.clamp_vad_threshold(listen.get("vad_threshold", 0.5))
-        self.vad_threshold_slider = QSlider(Qt.Orientation.Horizontal, card)
+        self.vad_threshold_slider = NoWheelSlider(Qt.Orientation.Horizontal, card)
         self.vad_threshold_slider.setRange(
             int(round(vad_low * _VAD_SLIDER_SCALE)),
             int(round(vad_high * _VAD_SLIDER_SCALE)),
@@ -884,7 +884,7 @@ class AudioSettingsPanel(QWidget):
         self.vad_threshold_slider.setSingleStep(5)
         self.vad_threshold_slider.setPageStep(10)
         self.vad_threshold_slider.setValue(int(round(initial_vad * _VAD_SLIDER_SCALE)))
-        self.vad_threshold_spin = QDoubleSpinBox(card)
+        self.vad_threshold_spin = NoWheelDoubleSpinBox(card)
         self.vad_threshold_spin.setRange(vad_low, vad_high)
         self.vad_threshold_spin.setDecimals(2)
         self.vad_threshold_spin.setSingleStep(0.05)

@@ -4,7 +4,9 @@ from PySide6.QtGui import QKeyEvent, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QStyle
 
+from conftest import wait_for  # same directory, placed on sys.path by pytest
 from localdive.overlay.confirm import ConfirmCard, InlineConfirm, spoken_answer
+from localdive.overlay.pill import Pill
 
 
 @pytest.mark.parametrize(
@@ -275,3 +277,29 @@ def test_a_click_on_allow_counts_once_the_card_was_on_screen_long_enough(qapp, c
     QTest.mouseClick(card._allow, Qt.MouseButton.LeftButton)
 
     assert card.result is True
+
+
+@pytest.mark.parametrize("locale", ["en", "ar"])
+@pytest.mark.parametrize("words", [2, 24, 44])
+def test_the_whole_question_and_both_buttons_fit_in_the_card(
+    qapp, pump, locale: str, words: int
+) -> None:
+    pill = Pill()
+    pill.place(qapp.primaryScreen())
+    pill.reply.set_locale(locale)
+    pill.show()
+    pill.show_confirm("r", " ".join(["delete"] * words), ["Allow", "Deny"])
+    confirm = pill.reply.confirm
+    label = confirm.findChild(QLabel, "confirmPrompt")
+    wait_for(lambda: label.height() > 0 and pill.reply.isVisible(), pump, "the card did not open")
+    pump(0.05)
+
+    lines = label.heightForWidth(label.width()) // label.fontMetrics().height()
+    assert (lines == 1) == (words == 2)
+    assert label.height() >= label.heightForWidth(label.width())
+    for button in confirm.buttons:
+        assert button.geometry().top() >= label.geometry().bottom()
+        assert button.height() >= button.sizeHint().height()
+        assert confirm.rect().contains(button.geometry())
+    assert pill.reply.rect().contains(confirm.geometry())
+    pill.close()

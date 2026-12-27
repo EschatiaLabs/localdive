@@ -55,6 +55,33 @@ The npm launcher runs the pinned GitHub release wheel with the `all` extra.
 
 The `all` extra includes the PySide6 overlay, sherpa-onnx voice support, sounddevice and the platform frameworks. The base package includes the CLI, MCP server, local runtime clients, screen capture, actions and agent loop.
 
+## Check a download
+
+From the first release after 0.3.0, the [release page](https://github.com/EschatiaLabs/localdive/releases) has a `SHA256SUMS` file with the SHA-256 sum of every other file that is attached there. It shows whether a file you downloaded by hand is the one on that page. It is not a signature, so it does not prove who built the file.
+
+Download `SHA256SUMS` into the same directory as the file, and run this there. Every line has to end in `OK`.
+
+Linux:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+macOS:
+
+```sh
+shasum -a 256 --check --ignore-missing SHA256SUMS
+```
+
+On Windows, print the sum of the file in PowerShell and compare it with its line in `SHA256SUMS`. Upper and lower case do not matter:
+
+```powershell
+Get-FileHash .\localdive-*.whl -Algorithm SHA256
+Get-Content .\SHA256SUMS
+```
+
+The sums are only for the files on the release page. PyPI gets its own build, so a file from there can have another sum.
+
 ## Update
 
 Check the installed version with:

@@ -51,6 +51,12 @@ The check runs when a call starts, and again before each key press, click and sc
 
 localdive cannot tell input from a real keyboard or mouse from input that another program sends through the system, such as XTEST on X11, SendInput on Windows or synthetic events on macOS. Those look the same to the toolkit. Another program with that access can answer a question, so keep untrusted programs off the desktop you run localdive on.
 
+## Web pages
+
+The [browser tools](configuration.md#browser-keys) follow the same policy. Before a click, localdive reads the page and judges the name and role of the control, and of controls inside or around it. A control without a name needs confirmation. Enter in a field can press the submit button of its form, and the page does not tell which button that is, so localdive asks when any button on the page is risky or has no name. If the control changes while you are asked, nothing is clicked.
+
+localdive answers no to a question that a page asks in a dialog of its own. The names on a page are chosen by the page, so a misleading label can still hide what a button does. The policy judges names, not what a form sends.
+
 ## Dry run
 
 ```sh
@@ -100,7 +106,7 @@ Tasks write JSON Lines to `actions.jsonl` below the localdive user data director
 
 Task history is off until you set `task_history = true` in [configuration](configuration.md). It lets a later request such as "continue where I left off" build on earlier ones.
 
-When it is on, each task started with `localdive do` or `localdive run`, from the bar or over MCP with `run_task` adds one line to `history.jsonl` in the localdive user data directory: the time, the mode, your request, how it ended and a short summary. Dry runs and single MCP actions such as `click` are not kept.
+When it is on, each task started with `localdive do` or `localdive run`, from the bar or over MCP with `run_task` adds one line to `history.jsonl` in the localdive user data directory: the time, the mode, your request, the app it was kept in, how it ended, the number of steps and a short summary. Dry runs and single MCP actions such as `click` are not kept.
 
 Quoted text in your request, text that localdive typed and API keys are left out. Private words that you did not put in quotes and that were never typed stay in, and so do names that were on the screen.
 
@@ -108,12 +114,19 @@ The last three tasks go to the language model when a request needs it, and never
 
 History is information for the model. It never counts as a confirmation, and the safety policy is the same with it.
 
+`localdive history resume` takes the last unfinished task from this file without asking a model. It covers tasks started with `localdive do`, from the bar or over MCP, but not with `localdive run` or `--show`. A task that you declined or stopped is not offered, and neither is one that was done later, also with `localdive run`.
+
+- It shows the whole request and always asks first. Your yes only starts the task. Risky actions in it still ask, also when the first run used `--yolo`.
+- A task kept in one app stays in that app. Lines from before localdive stored the app do not say whether there was one, and the question tells you so.
+- A request with text that was left out cannot run again. Type it again instead.
+
 ```sh
 localdive history
+localdive history resume
 localdive history clear
 ```
 
-The first command prints the kept tasks and where the file is. You can edit that file. The second deletes it and leaves the action log as it is.
+The first command prints the kept tasks and where the file is. You can edit that file. The last one deletes it and leaves the action log as it is.
 
 ## Security reports
 

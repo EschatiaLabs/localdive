@@ -28,6 +28,8 @@ if TYPE_CHECKING:
     from localdive.agent.loop import AgentLoop
     from localdive.agent.result import AgentResult
     from localdive.agent.scope import ActionBudget
+    from localdive.browser import BrowserTools, Judged
+    from localdive.browser import Server as BrowserServer
     from localdive.decide.log import DecisionLog
     from localdive.decide.types import Decider
     from localdive.interfaces import Shot
@@ -41,6 +43,7 @@ else:
     np = _NumpyTypes
     Element = ElementSource = DecisionLoop = Executor = StepResult = Any
     AgentLoop = AgentResult = Decider = Window = WindowSource = SafetyPolicy = VoiceSetup = Any
+    BrowserServer = Any
 
 
 _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
@@ -86,6 +89,7 @@ class Runtime:
         decider: Decider | None = None,
         elements: ElementSource | None = None,
         windows: WindowSource | None = None,
+        browser: BrowserServer | None = None,
     ) -> None:
         from localdive.agent.cache import RadixCache
         from localdive.config import require_hosted_consent
@@ -115,6 +119,7 @@ class Runtime:
         self._grounder = grounder
         self._decider = decider
         self._elements = elements
+        self._browser = browser
         self._voice: VoiceSetup | None = None
         ledger.configure(config, _log_path(self))
 
@@ -211,6 +216,14 @@ class Runtime:
 
             self._elements = make_source()
         return self._elements
+
+    def get_browser(self) -> BrowserServer | None:
+        """The browser of the configured Playwright MCP server, or None without one."""
+        if self._browser is None and _names_browser(self.config):
+            from localdive.browser import BrowserSession
+
+            self._browser = BrowserSession(self.config["browser"])
+        return self._browser
 
     def get_voice(self) -> VoiceSetup:
         """The microphone and the voice. Each part loads when it is used for the first time."""
@@ -628,6 +641,74 @@ def point(target: str, note: str = "") -> dict[str, Any]:
     return _act(lambda executor: executor.run(command), x=0, y=0, note=note)
 
 
+def _names_browser(config: dict[str, Any]) -> bool:
+    """Most setups have no browser, so its module is loaded only when a table is there."""
+    if not config.get("browser"):
+        return False
+    from localdive.browser import is_configured
+
+    return is_configured(config)
+
+
+def has_browser() -> bool:
+    """Whether a Playwright MCP server is configured. Reading this starts nothing."""
+    if _runtime is not None:
+        return _names_browser(_runtime.config)
+    try:
+        return _names_browser(_config if _config is not None else load_config())
+    except (OSError, ValueError):
+        # The first tool call reports what is wrong with the configuration.
+        return False
+
+
+def _browse(
+    work: Callable[[BrowserTools], StepResult], asked: Judged | None = None, **details: Any
+) -> dict[str, Any]:
+    session = _get_runtime().get_browser()
+    if session is None:
+        from localdive.agent.result import CommandFailed
+
+        return _failed(
+            CommandFailed(
+                "No browser is configured.",
+                "error",
+                fix="Add a [browser] section with the command of a Playwright MCP server.",
+            ),
+            **details,
+        )
+    from localdive.browser import BrowserTools
+
+    answer = _act(lambda executor: work(BrowserTools(session, executor, asked)), **details)
+    page = session.page
+    return {
+        **answer,
+        "url": page.url if page else "",
+        "title": page.title if page else "",
+        "controls": page.listing() if page else [],
+    }
+
+
+def browser_navigate(url: str) -> dict[str, Any]:
+    return _browse(lambda browser: browser.navigate(url))
+
+
+def browser_click(target: str, *, asked: Judged | None = None) -> dict[str, Any]:
+    """asked is what the user already said yes to. The click is refused on any other page."""
+    return _browse(lambda browser: browser.click(target), asked, target=target)
+
+
+def browser_type(
+    text: str, target: str, enter: bool = False, *, asked: Judged | None = None
+) -> dict[str, Any]:
+    return _browse(
+        lambda browser: browser.type_text(text, target, enter),
+        asked,
+        target=target,
+        characters=len(text),
+        enter=enter,
+    )
+
+
 def say(text: str) -> dict[str, Any]:
     try:
         _refuse_while_asking()
@@ -739,7 +820,7 @@ def run_task(
     app = (app or "").strip()
     with (
         logged_run(runtime.bus, goal, runtime.config, scope=app),
-        recorded_task(runtime.bus, goal, mode, runtime.config) as task,
+        recorded_task(runtime.bus, goal, mode, runtime.config, app) as task,
         _watch_takeover(runtime, mode),
         ledger.task(),
         _own_budget(),
@@ -861,11 +942,17 @@ def _loop(
     if planner == "llm" and mode != "auto":
         from localdive.agent.loop import AgentLoop
 
+        browser = None
+        if (session := runtime.get_browser()) is not None:
+            from localdive.browser import BrowserTools
+
+            browser = BrowserTools(session, executor)
         return AgentLoop(
             runtime.get_brain(),
             *hands,
             executor=executor,
             lookahead=int(runtime.config.get("lookahead_steps", 1)),
+            browser=browser,
             **common,
         )
     from localdive.agent.decision import DecisionLoop

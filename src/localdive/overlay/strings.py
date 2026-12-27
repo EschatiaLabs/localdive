@@ -75,6 +75,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_decider_reuse": "Same as language model (saves memory)",
         "settings_adapter": "Output format",
         "settings_adapter_desc": "Coordinate format expected by the screen model.",
+        "settings_group_favorites": "Favorites",
+        "settings_favorite_add": "Pin model to favorites",
+        "settings_favorite_remove": "Remove model from favorites",
         "settings_group_recommended_installed": "Recommended (installed)",
         "settings_group_installed": "Installed in {runtime}",
         "settings_group_recommended_missing": "Recommended (not installed)",
@@ -203,8 +206,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_api_key_set": "Environment variable is set",
         "settings_api_key_missing": "Environment variable is not set",
         "settings_api_key_literal_warning": (
-            "Enter an environment variable name (e.g. OPENAI_API_KEY), not the secret value "
-            "itself."
+            "Enter an environment variable name (e.g. OPENAI_API_KEY), not the secret value itself."
         ),
         "settings_api_remote_warning": (
             "Remote endpoint: screenshots and text will be sent to {host}."
@@ -242,8 +244,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_instructions_desc": "Optional preferences added to every plan and reply.",
         "general_task_history": "Remember recent tasks (local only)",
         "general_task_history_desc": (
-            "Saves a one-line summary per finished task and passes the last three as local "
-            "context."
+            "Saves a one-line summary per finished task and passes the last three as local context."
         ),
         "general_section_behavior": "Desktop Control and Safety",
         "general_takeover": "Pause automatically on mouse movement",
@@ -271,6 +272,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "Global shortcut to bring the floating bar forward and focus the text input."
         ),
         "quit": "Quit",
+        "model_downloading": "Downloading {model}…",
+        "model_downloading_pct": "Downloading {model} ({percent}%)…",
+        "model_unpacking": "Unpacking {model}…",
+        "model_loading": "Loading {model}…",
         "unknown_error": "Unknown error",
     },
     "ar": {
@@ -338,6 +343,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_decider_reuse": "نفس نموذج اللغة (يوفر الذاكرة)",
         "settings_adapter": "تنسيق الإخراج",
         "settings_adapter_desc": "تنسيق الإحداثيات الذي يتوقعه نموذج الشاشة.",
+        "settings_group_favorites": "المفضلة",
+        "settings_favorite_add": "تثبيت النموذج في المفضلة",
+        "settings_favorite_remove": "إزالة النموذج من المفضلة",
         "settings_group_recommended_installed": "موصى به (مثبّت)",
         "settings_group_installed": "مثبّت في {runtime}",
         "settings_group_recommended_missing": "موصى به (غير مثبّت)",
@@ -512,6 +520,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_textbox_hotkey": "اختصار إظهار الشريط",
         "general_textbox_hotkey_desc": "اختصار عام لإظهار الشريط العائم والتركيز على مربع النص.",
         "quit": "إنهاء",
+        "model_downloading": "جارٍ تنزيل {model}…",
+        "model_downloading_pct": "جارٍ تنزيل {model} ({percent}%)…",
+        "model_unpacking": "جارٍ فك ضغط {model}…",
+        "model_loading": "جارٍ تحميل {model}…",
         "unknown_error": "خطأ غير معروف",
     },
     "bn": {
@@ -556,12 +568,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_profile": "প্রোফাইল",
         "settings_profile_desc": "আপনার কম্পিউটারের মেমরি অনুযায়ী পূর্বনির্ধারিত মডেলের সমন্বয়।",
         "settings_profile_tiny_desc": "হালকা CPU ও 8 GB RAM সেটআপ; কম মেমরি ব্যবহার করে।",
-        "settings_profile_balanced_desc": (
-            "দৈনন্দিন ডেস্কটপ কাজের জন্য 16 GB RAM ভারসাম্যপূর্ণ সেটআপ।"
-        ),
-        "settings_profile_max_desc": (
-            "সর্বোচ্চ নির্ভুলতার জন্য 24 GB GPU বা 32 GB Apple Silicon সেটআপ।"
-        ),
+        "settings_profile_balanced_desc": ("দৈনন্দিন ডেস্কটপ কাজের জন্য 16 GB RAM ভারসাম্যপূর্ণ সেটআপ।"),
+        "settings_profile_max_desc": ("সর্বোচ্চ নির্ভুলতার জন্য 24 GB GPU বা 32 GB Apple Silicon সেটআপ।"),
         "settings_profile_hermes_desc": "আলাদা ভিশন ও সিদ্ধান্ত মডেলের সাথে Hermes ভাষার মডেল।",
         "settings_hardware_rec": "এই কম্পিউটারের জন্য প্রস্তাবিত: {profile}",
         "settings_profile_too_large": (
@@ -578,6 +586,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_decider_reuse": "ভাষার মডেলের মতোই (মেমরি বাঁচায়)",
         "settings_adapter": "আউটপুট ফরম্যাট",
         "settings_adapter_desc": "স্ক্রিন মডেলের প্রত্যাশিত স্থানাঙ্ক ফরম্যাট।",
+        "settings_group_favorites": "পছন্দের তালিকা",
+        "settings_favorite_add": "পছন্দের তালিকায় মডেল পিন করুন",
+        "settings_favorite_remove": "পছন্দের তালিকা থেকে মডেল সরান",
         "settings_group_recommended_installed": "প্রস্তাবিত (ইনস্টল করা)",
         "settings_group_installed": "{runtime}-এ ইনস্টল করা",
         "settings_group_recommended_missing": "প্রস্তাবিত (ইনস্টল করা নেই)",
@@ -588,9 +599,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_hint": (
             "আপনার স্থানীয় রানটাইমে ইনস্টল করা মডেল বেছে নিন। পরিবর্তন প্রয়োগ করতে localdive পুনরায় চালু করুন।"
         ),
-        "settings_not_installed": (
-            "এই মডেলটি নির্বাচিত রানটাইমে নেই। ব্যবহারের আগে সেখানে ইনস্টল করুন।"
-        ),
+        "settings_not_installed": ("এই মডেলটি নির্বাচিত রানটাইমে নেই। ব্যবহারের আগে সেখানে ইনস্টল করুন।"),
         "settings_save": "সংরক্ষণ",
         "settings_cancel": "বাতিল",
         "settings_test": "মডেল পরীক্ষা",
@@ -606,9 +615,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_check_failed": "মডেল পরীক্ষা ব্যর্থ হয়েছে",
         "settings_check_cancelled": "পরীক্ষা বাতিল হয়েছে",
         "settings_check_stop": "থামান",
-        "settings_saved": (
-            "সেটিংস সংরক্ষিত হয়েছে। মডেল পরিবর্তন প্রয়োগ করতে localdive পুনরায় চালু করুন।"
-        ),
+        "settings_saved": ("সেটিংস সংরক্ষিত হয়েছে। মডেল পরিবর্তন প্রয়োগ করতে localdive পুনরায় চালু করুন।"),
         "settings_tab_models": "মডেল",
         "settings_tab_audio": "অডিও ও মাইক্রোফোন",
         "audio_section_devices": "ডিভাইস ও মাইক্রোফোন পরীক্ষা",
@@ -624,9 +631,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "audio_system_default": "সিস্টেম ডিফল্ট",
         "audio_refresh_devices": "ডিভাইস রিফ্রেশ করুন",
-        "audio_devices_unavailable": (
-            "অডিও ডিভাইস তালিকা পাওয়া যায়নি; সিস্টেম ডিফল্ট ব্যবহার করা হচ্ছে।"
-        ),
+        "audio_devices_unavailable": ("অডিও ডিভাইস তালিকা পাওয়া যায়নি; সিস্টেম ডিফল্ট ব্যবহার করা হচ্ছে।"),
         "audio_mic_test": "মাইক্রোফোন পরীক্ষা করুন",
         "audio_mic_test_stop": "পরীক্ষা বন্ধ করুন",
         "audio_mic_level": "ইনপুট মাত্রা",
@@ -658,13 +663,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "audio_agc": "স্বয়ংক্রিয় গেইন কন্ট্রোল (AGC)",
         "audio_agc_desc": "নীরবতা কম রেখেই মৃদু কণ্ঠস্বর স্বয়ংক্রিয়ভাবে বাড়ায়।",
         "audio_input_gain": "ইনপুট গেইন (dB)",
-        "audio_input_gain_desc": (
-            "কথা শনাক্তের আগে -12 dB থেকে +24 dB পর্যন্ত ম্যানুয়াল মাইক্রোফোন গেইন।"
-        ),
+        "audio_input_gain_desc": ("কথা শনাক্তের আগে -12 dB থেকে +24 dB পর্যন্ত ম্যানুয়াল মাইক্রোফোন গেইন।"),
         "audio_vad_threshold": "কণ্ঠস্বর সংবেদনশীলতা (VAD থ্রেশহোল্ড)",
-        "audio_vad_threshold_desc": (
-            "কম মান বেশি সংবেদনশীল; বেশি মান ব্যাকগ্রাউন্ড শব্দে ভুল ট্রিগার কমায়।"
-        ),
+        "audio_vad_threshold_desc": ("কম মান বেশি সংবেদনশীল; বেশি মান ব্যাকগ্রাউন্ড শব্দে ভুল ট্রিগার কমায়।"),
         "audio_aec": "ইকো ক্যান্সেলেশন (AEC)",
         "audio_aec_desc": (
             "মাইক্রোফোন সিগন্যাল থেকে localdive-এর ভয়েস উত্তর সরিয়ে দেয় যাতে উত্তর শুনে আবার শোনা চালু না হয়।"
@@ -675,14 +676,11 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "audio_speaker_test_error": "স্পিকার পরীক্ষা ব্যর্থ: {reason}",
         "audio_language": "ভাষা",
         "audio_language_desc": (
-            "ইন্টারফেস, ভয়েস শনাক্তকরণ এবং উত্তরের ভাষা। সিস্টেম ডিফল্ট ইংরেজি ভয়েস মডেল "
-            "ব্যবহার করে।"
+            "ইন্টারফেস, ভয়েস শনাক্তকরণ এবং উত্তরের ভাষা। সিস্টেম ডিফল্ট ইংরেজি ভয়েস মডেল ব্যবহার করে।"
         ),
         "audio_wake_word": "ওয়েক ওয়ার্ড",
         "audio_wake_word_placeholder": "যেমন hey computer (খালি = বন্ধ)",
-        "audio_wake_word_desc": (
-            "সর্বদা শোনা মোডে শোনার আগে ঐচ্ছিক বাক্যাংশ। নিষ্ক্রিয় করতে খালি রাখুন।"
-        ),
+        "audio_wake_word_desc": ("সর্বদা শোনা মোডে শোনার আগে ঐচ্ছিক বাক্যাংশ। নিষ্ক্রিয় করতে খালি রাখুন।"),
         "audio_ptt_hotkey": "পুশ-টু-টক কী",
         "audio_ptt_hotkey_desc": (
             "কথা বলার জন্য এই শর্টকাট বা একক কী (যেমন ফুট প্যাডেলের জন্য f13) চেপে ধরুন।"
@@ -706,9 +704,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_api_key_literal_warning": (
             "গোপন মান নয়, এনভায়রনমেন্ট ভেরিয়েবলের নাম লিখুন (যেমন OPENAI_API_KEY)।"
         ),
-        "settings_api_remote_warning": (
-            "রিমোট এন্ডপয়েন্ট: স্ক্রিনশট এবং টেক্সট {host}-এ পাঠানো হবে।"
-        ),
+        "settings_api_remote_warning": ("রিমোট এন্ডপয়েন্ট: স্ক্রিনশট এবং টেক্সট {host}-এ পাঠানো হবে।"),
         "settings_saved_restart_prompt": (
             "সেটিংস সংরক্ষিত হয়েছে। পরিবর্তন প্রয়োগ করতে এখনই localdive রিস্টার্ট করবেন?"
         ),
@@ -727,12 +723,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "deixis, Holo-এর জন্য holo বা সাধারণ ভিশন মডেলে generic-json ব্যবহার করুন।"
         ),
         "settings_adapter_tooltip": (
-            "স্ক্রিন মডেলের কোঅর্ডিনেট ফরম্যাট: deixis, holo অথবা সাধারণ ভিশন LLM-এর জন্য "
-            "generic-json।"
+            "স্ক্রিন মডেলের কোঅর্ডিনেট ফরম্যাট: deixis, holo অথবা সাধারণ ভিশন LLM-এর জন্য generic-json।"
         ),
         "settings_decider_tooltip": (
-            "সিদ্ধান্ত মডেল (Decider): দ্রুত সম্ভাব্য কাজগুলো স্কোর করে। 'ভাষা মডেলের মতো' "
-            "রাখলে মেমোরি বাঁচে।"
+            "সিদ্ধান্ত মডেল (Decider): দ্রুত সম্ভাব্য কাজগুলো স্কোর করে। 'ভাষা মডেলের মতো' রাখলে মেমোরি বাঁচে।"
         ),
         "general_section_language": "ভাষা এবং পছন্দসমূহ",
         "general_instructions": "কাস্টম নির্দেশাবলী",
@@ -746,9 +740,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_takeover": "মাউস নড়াচড়ায় স্বয়ংক্রিয় বিরতি",
         "general_takeover_desc": "আপনি মাউস নাড়ালে কাজ থামায় এবং স্থির হলে আবার চালু করে।",
         "general_confidence": "অ্যাকশন কনফিডেন্স থ্রেশহোল্ড",
-        "general_confidence_desc": (
-            "এই সম্ভাবনার উপরে স্বয়ংক্রিয়ভাবে কাজ করে; নিচে থাকলে জিজ্ঞাসা করে।"
-        ),
+        "general_confidence_desc": ("এই সম্ভাবনার উপরে স্বয়ংক্রিয়ভাবে কাজ করে; নিচে থাকলে জিজ্ঞাসা করে।"),
         "general_cursor_speed": "কার্সার গ্লাইড সময় (সে.)",
         "general_cursor_speed_desc": "লক্ষ্যে পৌঁছাতে মাউস পয়েন্টারের সময় (0 = তাৎক্ষণিক)।",
         "general_max_steps": "কাজ প্রতি সর্বোচ্চ ধাপ",
@@ -756,14 +748,14 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_dry_run": "ড্রাই রান (ক্লিক বা টাইপ ছাড়া পরিকল্পনা)",
         "general_dry_run_desc": "আসল মাউস বা কীবোর্ড ইনপুট না পাঠিয়ে কাজ পরিকল্পনা করে।",
         "general_allow_risky": "ঝুঁকিপূর্ণ কাজে নিশ্চিতকরণ এড়িয়ে যান",
-        "general_allow_risky_desc": (
-            "জিজ্ঞাসা না করেই সংবেদনশীল কাজ চালায়। সতর্কতার সাথে ব্যবহার করুন।"
-        ),
+        "general_allow_risky_desc": ("জিজ্ঞাসা না করেই সংবেদনশীল কাজ চালায়। সতর্কতার সাথে ব্যবহার করুন।"),
         "general_textbox_hotkey": "বার দেখানোর শর্টকাট",
-        "general_textbox_hotkey_desc": (
-            "ভাসমান বার সামনে আনতে এবং টেক্সট বক্সে ফোকাস করতে গ্লোবাল শর্টকাট।"
-        ),
+        "general_textbox_hotkey_desc": ("ভাসমান বার সামনে আনতে এবং টেক্সট বক্সে ফোকাস করতে গ্লোবাল শর্টকাট।"),
         "quit": "প্রস্থান করুন",
+        "model_downloading": "{model} ডাউনলোড হচ্ছে…",
+        "model_downloading_pct": "{model} ডাউনলোড হচ্ছে ({percent}%)…",
+        "model_unpacking": "{model} আনপ্যাক হচ্ছে…",
+        "model_loading": "{model} লোড হচ্ছে…",
         "unknown_error": "অজানা ত্রুটি",
     },
     "de": {
@@ -839,6 +831,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_decider_reuse": "Wie Sprachmodell (spart Speicher)",
         "settings_adapter": "Ausgabeformat",
         "settings_adapter_desc": "Koordinatenformat, das vom Bildschirmmodell erwartet wird.",
+        "settings_group_favorites": "Favoriten",
+        "settings_favorite_add": "Modell als Favorit anheften",
+        "settings_favorite_remove": "Modell aus Favoriten entfernen",
         "settings_group_recommended_installed": "Empfohlen (installiert)",
         "settings_group_installed": "Installiert in {runtime}",
         "settings_group_recommended_missing": "Empfohlen (nicht installiert)",
@@ -1049,10 +1044,13 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "general_textbox_hotkey": "Tastenkürzel zum Öffnen der Leiste",
         "general_textbox_hotkey_desc": (
-            "Globales Tastenkürzel, um die schwebende Leiste nach vorn zu holen und zu "
-            "fokussieren."
+            "Globales Tastenkürzel, um die schwebende Leiste nach vorn zu holen und zu fokussieren."
         ),
         "quit": "Beenden",
+        "model_downloading": "Lade {model} herunter…",
+        "model_downloading_pct": "Lade {model} herunter ({percent} %)…",
+        "model_unpacking": "Entpacke {model}…",
+        "model_loading": "Lade {model}…",
         "unknown_error": "Unbekannter Fehler",
     },
     "es": {
@@ -1128,6 +1126,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_decider_reuse": "Igual que el modelo de lenguaje (ahorra memoria)",
         "settings_adapter": "Formato de salida",
         "settings_adapter_desc": "Formato de coordenadas esperado por el modelo de pantalla.",
+        "settings_group_favorites": "Favoritos",
+        "settings_favorite_add": "Fijar modelo en favoritos",
+        "settings_favorite_remove": "Quitar modelo de favoritos",
         "settings_group_recommended_installed": "Recomendados (instalados)",
         "settings_group_installed": "Instalados en {runtime}",
         "settings_group_recommended_missing": "Recomendados (no instalados)",
@@ -1304,8 +1305,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_instructions_desc": "Preferencias opcionales añadidas a cada plan y respuesta.",
         "general_task_history": "Recordar tareas recientes (solo local)",
         "general_task_history_desc": (
-            "Guarda un resumen de una línea por tarea y usa las últimas tres como contexto "
-            "local."
+            "Guarda un resumen de una línea por tarea y usa las últimas tres como contexto local."
         ),
         "general_section_behavior": "Control de escritorio y seguridad",
         "general_takeover": "Pausar automáticamente al mover el ratón",
@@ -1331,6 +1331,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "Atajo global para traer la barra al frente y enfocar el cuadro de texto."
         ),
         "quit": "Salir",
+        "model_downloading": "Descargando {model}…",
+        "model_downloading_pct": "Descargando {model} ({percent}%)…",
+        "model_unpacking": "Descomprimiendo {model}…",
+        "model_loading": "Cargando {model}…",
         "unknown_error": "Error desconocido",
     },
     "fr": {
@@ -1407,6 +1411,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_decider_reuse": "Identique au modèle de langage (économise la mémoire)",
         "settings_adapter": "Format de sortie",
         "settings_adapter_desc": "Format de coordonnées attendu par le modèle d'écran.",
+        "settings_group_favorites": "Favoris",
+        "settings_favorite_add": "Épingler le modèle aux favoris",
+        "settings_favorite_remove": "Retirer le modèle des favoris",
         "settings_group_recommended_installed": "Recommandés (installés)",
         "settings_group_installed": "Installés dans {runtime}",
         "settings_group_recommended_missing": "Recommandés (non installés)",
@@ -1524,8 +1531,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "audio_ptt_hotkey": "Touche appuyer-pour-parler",
         "audio_ptt_hotkey_desc": (
-            "Maintenez ce raccourci ou une touche simple (comme f13 pour une pédale) pour "
-            "parler."
+            "Maintenez ce raccourci ou une touche simple (comme f13 pour une pédale) pour parler."
         ),
         "audio_ptt_record": "Enregistrer",
         "audio_ptt_recording": "Appuyez sur une touche...",
@@ -1544,8 +1550,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_api_key_set": "Variable d'environnement définie",
         "settings_api_key_missing": "Variable d'environnement non définie",
         "settings_api_key_literal_warning": (
-            "Saisissez un nom de variable d'environnement (ex. OPENAI_API_KEY), pas la clé "
-            "secrète."
+            "Saisissez un nom de variable d'environnement (ex. OPENAI_API_KEY), pas la clé secrète."
         ),
         "settings_api_remote_warning": (
             "Point de terminaison distant : les captures d'écran et le texte seront envoyés à "
@@ -1615,6 +1620,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "Raccourci global pour afficher la barre flottante et activer la saisie."
         ),
         "quit": "Quitter",
+        "model_downloading": "Téléchargement de {model}…",
+        "model_downloading_pct": "Téléchargement de {model} ({percent} %)…",
+        "model_unpacking": "Décompression de {model}…",
+        "model_loading": "Chargement de {model}…",
         "unknown_error": "Erreur inconnue",
     },
     "hi": {
@@ -1659,9 +1668,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_profile": "प्रोफ़ाइल",
         "settings_profile_desc": "आपके कंप्यूटर की मेमोरी के अनुसार पूर्व-निर्धारित मॉडल संयोजन।",
         "settings_profile_tiny_desc": "हल्का CPU और 8 GB RAM सेटअप; न्यूनतम मेमोरी उपयोग।",
-        "settings_profile_balanced_desc": (
-            "रोज़मर्रा के डेस्कटॉप कार्यों के लिए संतुलित 16 GB RAM सेटअप।"
-        ),
+        "settings_profile_balanced_desc": ("रोज़मर्रा के डेस्कटॉप कार्यों के लिए संतुलित 16 GB RAM सेटअप।"),
         "settings_profile_max_desc": ("उच्चतम सटीकता के लिए 24 GB GPU या 32 GB Apple Silicon सेटअप।"),
         "settings_profile_hermes_desc": ("अलग विज़न और निर्णय मॉडल के साथ Hermes भाषा मॉडल।"),
         "settings_hardware_rec": "इस कंप्यूटर के लिए अनुशंसित: {profile}",
@@ -1679,6 +1686,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_decider_reuse": "भाषा मॉडल जैसा ही (मेमोरी बचाता है)",
         "settings_adapter": "आउटपुट प्रारूप",
         "settings_adapter_desc": "स्क्रीन मॉडल द्वारा अपेक्षित निर्देशांक प्रारूप।",
+        "settings_group_favorites": "पसंदीदा",
+        "settings_favorite_add": "मॉडल को पसंदीदा में पिन करें",
+        "settings_favorite_remove": "मॉडल को पसंदीदा से हटाएँ",
         "settings_group_recommended_installed": "अनुशंसित (इंस्टॉल किया गया)",
         "settings_group_installed": "{runtime} में इंस्टॉल किया गया",
         "settings_group_recommended_missing": "अनुशंसित (इंस्टॉल नहीं)",
@@ -1689,9 +1699,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_hint": (
             "अपने स्थानीय रनटाइम में इंस्टॉल किए गए मॉडल चुनें। बदलाव लागू करने के लिए localdive पुनः शुरू करें।"
         ),
-        "settings_not_installed": (
-            "यह मॉडल चुने गए रनटाइम में सूचीबद्ध नहीं है। उपयोग से पहले इसे इंस्टॉल करें।"
-        ),
+        "settings_not_installed": ("यह मॉडल चुने गए रनटाइम में सूचीबद्ध नहीं है। उपयोग से पहले इसे इंस्टॉल करें।"),
         "settings_save": "सहेजें",
         "settings_cancel": "रद्द करें",
         "settings_test": "मॉडल जाँचें",
@@ -1771,14 +1779,11 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "audio_speaker_test_error": "स्पीकर परीक्षण विफल: {reason}",
         "audio_language": "भाषा",
         "audio_language_desc": (
-            "इंटरफ़ेस, वाक् पहचान और उत्तर की आवाज़ की भाषा। सिस्टम डिफ़ॉल्ट अंग्रेज़ी वॉइस "
-            "मॉडल उपयोग करता है।"
+            "इंटरफ़ेस, वाक् पहचान और उत्तर की आवाज़ की भाषा। सिस्टम डिफ़ॉल्ट अंग्रेज़ी वॉइस मॉडल उपयोग करता है।"
         ),
         "audio_wake_word": "वेक वर्ड",
         "audio_wake_word_placeholder": "उदा. hey computer (खाली = बंद)",
-        "audio_wake_word_desc": (
-            "हमेशा सुनें मोड में सुनने से पहले वैकल्पिक वाक्यांश। बंद करने के लिए खाली छोड़ें।"
-        ),
+        "audio_wake_word_desc": ("हमेशा सुनें मोड में सुनने से पहले वैकल्पिक वाक्यांश। बंद करने के लिए खाली छोड़ें।"),
         "audio_ptt_hotkey": "पुश-टू-टॉक कुंजी",
         "audio_ptt_hotkey_desc": (
             "बोलने के लिए इस शॉर्टकट या एकल कुंजी (जैसे फुट पैडल के लिए f13) को दबाए रखें।"
@@ -1802,9 +1807,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_api_key_literal_warning": (
             "गुप्त मान नहीं, बल्कि एनवायरनमेंट वेरिएबल का नाम लिखें (जैसे OPENAI_API_KEY)।"
         ),
-        "settings_api_remote_warning": (
-            "रिमोट एंडपॉइंट: स्क्रीनशॉट और टेक्स्ट {host} पर भेजे जाएंगे।"
-        ),
+        "settings_api_remote_warning": ("रिमोट एंडपॉइंट: स्क्रीनशॉट और टेक्स्ट {host} पर भेजे जाएंगे।"),
         "settings_saved_restart_prompt": (
             "सेटिंग्स सहेजी गईं। बदलाव लागू करने के लिए अभी localdive पुनः आरंभ करें?"
         ),
@@ -1820,9 +1823,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "स्क्रीन मॉडल (Eyes): स्क्रीनशॉट पर बटन और निर्देशांक खोजता है। Deixis के लिए "
             "deixis, Holo के लिए holo या सामान्य विज़न मॉडल के लिए generic-json चुनें।"
         ),
-        "settings_adapter_tooltip": (
-            "स्क्रीन मॉडल का कोऑर्डिनेट फ़ॉर्मेट: deixis, holo या generic-json।"
-        ),
+        "settings_adapter_tooltip": ("स्क्रीन मॉडल का कोऑर्डिनेट फ़ॉर्मेट: deixis, holo या generic-json।"),
         "settings_decider_tooltip": (
             "निर्णय मॉडल (Decider): एक पास में संभावित कार्रवाइयों को स्कोर करता है। भाषा मॉडल "
             "का पुनः उपयोग मेमोरी बचाता है।"
@@ -1833,18 +1834,13 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_instructions_desc": "हर योजना और उत्तर में जोड़ी जाने वाली वैकल्पिक प्राथमिकताएँ।",
         "general_task_history": "हाल के कार्य याद रखें (केवल स्थानीय)",
         "general_task_history_desc": (
-            "पूर्ण कार्यों का एक-पंक्ति सारांश रखता है और अंतिम तीन को स्थानीय संदर्भ में भेजता "
-            "है।"
+            "पूर्ण कार्यों का एक-पंक्ति सारांश रखता है और अंतिम तीन को स्थानीय संदर्भ में भेजता है।"
         ),
         "general_section_behavior": "डेस्कटॉप नियंत्रण और सुरक्षा",
         "general_takeover": "माउस हिलने पर स्वचालित रूप से रोकें",
-        "general_takeover_desc": (
-            "माउस हिलाने पर कार्य रोकता है और स्थिर होने पर फिर से शुरू करता है।"
-        ),
+        "general_takeover_desc": ("माउस हिलाने पर कार्य रोकता है और स्थिर होने पर फिर से शुरू करता है।"),
         "general_confidence": "कार्रवाई विश्वास सीमा",
-        "general_confidence_desc": (
-            "इस संभावना या उससे ऊपर स्वतः कार्य करता है; नीचे होने पर पूछता है।"
-        ),
+        "general_confidence_desc": ("इस संभावना या उससे ऊपर स्वतः कार्य करता है; नीचे होने पर पूछता है।"),
         "general_cursor_speed": "कर्सर गति समय (से.)",
         "general_cursor_speed_desc": "लक्ष्य तक कर्सर जाने का समय (0 = तुरंत)।",
         "general_max_steps": "प्रति कार्य अधिकतम चरण",
@@ -1852,14 +1848,16 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_dry_run": "ड्राई रन (क्लिक या टाइप किए बिना योजना)",
         "general_dry_run_desc": "वास्तविक माउस या कीबोर्ड इनपुट भेजे बिना योजना बनाता है।",
         "general_allow_risky": "जोखिम भरी कार्रवाइयों के लिए पुष्टि छोड़ें",
-        "general_allow_risky_desc": (
-            "बिना पूछे संवेदनशील कार्रवाइयाँ चलाता है। सावधानी से उपयोग करें।"
-        ),
+        "general_allow_risky_desc": ("बिना पूछे संवेदनशील कार्रवाइयाँ चलाता है। सावधानी से उपयोग करें।"),
         "general_textbox_hotkey": "बार दिखाने का शॉर्टकट",
         "general_textbox_hotkey_desc": (
             "फ्लोटिंग बार को सामने लाने और टेक्स्ट बॉक्स पर फ़ोकस करने का ग्लोबल शॉर्टकट।"
         ),
         "quit": "बाहर निकलें",
+        "model_downloading": "{model} डाउनलोड हो रहा है…",
+        "model_downloading_pct": "{model} डाउनलोड हो रहा है ({percent}%)…",
+        "model_unpacking": "{model} अनपैक हो रहा है…",
+        "model_loading": "{model} लोड हो रहा है…",
         "unknown_error": "अज्ञात त्रुटि",
     },
     "it": {
@@ -1935,6 +1933,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_decider_reuse": "Uguale al modello linguistico (risparmia memoria)",
         "settings_adapter": "Formato di output",
         "settings_adapter_desc": "Formato delle coordinate atteso dal modello dello schermo.",
+        "settings_group_favorites": "Preferiti",
+        "settings_favorite_add": "Aggiungi modello ai preferiti",
+        "settings_favorite_remove": "Rimuovi modello dai preferiti",
         "settings_group_recommended_installed": "Consigliati (installati)",
         "settings_group_installed": "Installati in {runtime}",
         "settings_group_recommended_missing": "Consigliati (non installati)",
@@ -2051,8 +2052,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "audio_ptt_hotkey": "Tasto premi-per-parlare",
         "audio_ptt_hotkey_desc": (
-            "Tieni premuta questa scorciatoia o tasto singolo (come f13 per un pedale) per "
-            "parlare."
+            "Tieni premuta questa scorciatoia o tasto singolo (come f13 per un pedale) per parlare."
         ),
         "audio_ptt_record": "Registra tasto",
         "audio_ptt_recording": "Premi un tasto...",
@@ -2066,8 +2066,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_api_key_env": "Variabile d'ambiente chiave API",
         "settings_api_key_env_placeholder": "es. OLLAMA_API_KEY o HF_TOKEN",
         "settings_api_key_env_desc": (
-            "Salva solo il nome della variabile d'ambiente in config.toml, mai la chiave "
-            "segreta."
+            "Salva solo il nome della variabile d'ambiente in config.toml, mai la chiave segreta."
         ),
         "settings_api_key_set": "Variabile d'ambiente impostata",
         "settings_api_key_missing": "Variabile d'ambiente non impostata",
@@ -2110,8 +2109,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_instructions_desc": "Preferenze opzionali aggiunte a ogni piano e risposta.",
         "general_task_history": "Ricorda attività recenti (solo locale)",
         "general_task_history_desc": (
-            "Salva un riepilogo di una riga per attività e usa le ultime tre come contesto "
-            "locale."
+            "Salva un riepilogo di una riga per attività e usa le ultime tre come contesto locale."
         ),
         "general_section_behavior": "Controllo desktop e sicurezza",
         "general_takeover": "Pausa automatica al movimento del mouse",
@@ -2141,6 +2139,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "Scorciatoia globale per portare in primo piano la barra e attivare il testo."
         ),
         "quit": "Esci",
+        "model_downloading": "Download di {model}…",
+        "model_downloading_pct": "Download di {model} ({percent}%)…",
+        "model_unpacking": "Estrazione di {model}…",
+        "model_loading": "Caricamento di {model}…",
         "unknown_error": "Errore sconosciuto",
     },
     "ja": {
@@ -2209,6 +2211,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_decider_reuse": "言語モデルと同じ (メモリ節約)",
         "settings_adapter": "出力形式",
         "settings_adapter_desc": "画面モデルが使用する座標フォーマットです。",
+        "settings_group_favorites": "お気に入り",
+        "settings_favorite_add": "モデルをお気に入りに固定",
+        "settings_favorite_remove": "モデルをお気に入りから解除",
         "settings_group_recommended_installed": "推奨 (インストール済み)",
         "settings_group_installed": "{runtime}にインストール済み",
         "settings_group_recommended_missing": "推奨 (未インストール)",
@@ -2387,6 +2392,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "フローティングバーを前面に出し入力欄にフォーカスするショートカット。"
         ),
         "quit": "終了",
+        "model_downloading": "{model} をダウンロード中…",
+        "model_downloading_pct": "{model} をダウンロード中 ({percent}%)…",
+        "model_unpacking": "{model} を展開中…",
+        "model_loading": "{model} を読み込み中…",
         "unknown_error": "不明なエラー",
     },
     "ko": {
@@ -2454,6 +2463,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_decider_reuse": "언어 모델과 동일 (메모리 절약)",
         "settings_adapter": "출력 형식",
         "settings_adapter_desc": "화면 모델이 사용하는 좌표 형식입니다.",
+        "settings_group_favorites": "즐겨찾기",
+        "settings_favorite_add": "모델을 즐겨찾기에 고정",
+        "settings_favorite_remove": "즐겨찾기에서 모델 제거",
         "settings_group_recommended_installed": "추천 (설치됨)",
         "settings_group_installed": "{runtime}에 설치됨",
         "settings_group_recommended_missing": "추천 (미설치)",
@@ -2547,8 +2559,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "audio_speaker_test_error": "스피커 테스트 실패: {reason}",
         "audio_language": "언어",
         "audio_language_desc": (
-            "인터페이스, 음성 인식 및 응답 음성 언어. 시스템 기본값은 영어 음성 모델을 "
-            "사용합니다."
+            "인터페이스, 음성 인식 및 응답 음성 언어. 시스템 기본값은 영어 음성 모델을 사용합니다."
         ),
         "audio_wake_word": "호출어 (Wake word)",
         "audio_wake_word_placeholder": "예: hey computer (비워 두면 끔)",
@@ -2630,6 +2641,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "플로팅 바를 앞으로 가져오고 입력창에 포커스하는 전역 단축키."
         ),
         "quit": "종료",
+        "model_downloading": "{model} 다운로드 중…",
+        "model_downloading_pct": "{model} 다운로드 중 ({percent}%)…",
+        "model_unpacking": "{model} 압축 해제 중…",
+        "model_loading": "{model} 불러오는 중…",
         "unknown_error": "알 수 없는 오류",
     },
     "pt-BR": {
@@ -2703,6 +2718,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_decider_reuse": "Mesmo que o modelo de linguagem (economiza memória)",
         "settings_adapter": "Formato de saída",
         "settings_adapter_desc": "Formato de coordenadas esperado pelo modelo de tela.",
+        "settings_group_favorites": "Favoritos",
+        "settings_favorite_add": "Fixar modelo nos favoritos",
+        "settings_favorite_remove": "Remover modelo dos favoritos",
         "settings_group_recommended_installed": "Recomendados (instalados)",
         "settings_group_installed": "Instalados em {runtime}",
         "settings_group_recommended_missing": "Recomendados (não instalados)",
@@ -2831,14 +2849,12 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_api_key_env": "Variável de ambiente da chave API",
         "settings_api_key_env_placeholder": "ex. OLLAMA_API_KEY ou HF_TOKEN",
         "settings_api_key_env_desc": (
-            "Armazena apenas o nome da variável de ambiente em config.toml, nunca a chave "
-            "secreta."
+            "Armazena apenas o nome da variável de ambiente em config.toml, nunca a chave secreta."
         ),
         "settings_api_key_set": "Variável de ambiente definida",
         "settings_api_key_missing": "Variável de ambiente não definida",
         "settings_api_key_literal_warning": (
-            "Informe o nome de uma variável de ambiente (ex. OPENAI_API_KEY), não a chave "
-            "secreta."
+            "Informe o nome de uma variável de ambiente (ex. OPENAI_API_KEY), não a chave secreta."
         ),
         "settings_api_remote_warning": (
             "Endpoint remoto: capturas de tela e texto serão enviados para {host}."
@@ -2875,8 +2891,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_instructions_desc": "Preferências opcionais adicionadas a cada plano e resposta.",
         "general_task_history": "Lembrar tarefas recentes (somente local)",
         "general_task_history_desc": (
-            "Salva um resumo de uma linha por tarefa e envia as últimas três como contexto "
-            "local."
+            "Salva um resumo de uma linha por tarefa e envia as últimas três como contexto local."
         ),
         "general_section_behavior": "Controle da área de trabalho e segurança",
         "general_takeover": "Pausar automaticamente ao mover o mouse",
@@ -2898,6 +2913,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "Atalho global para trazer a barra flutuante à frente e focar o texto."
         ),
         "quit": "Sair",
+        "model_downloading": "Baixando {model}…",
+        "model_downloading_pct": "Baixando {model} ({percent}%)…",
+        "model_unpacking": "Extraindo {model}…",
+        "model_loading": "Carregando {model}…",
         "unknown_error": "Erro desconhecido",
     },
     "sw": {
@@ -2971,6 +2990,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_decider_reuse": "Sawa na modeli ya lugha (huokoa kumbukumbu)",
         "settings_adapter": "Muundo wa matokeo",
         "settings_adapter_desc": "Muundo wa majira unaotarajiwa na modeli ya skrini.",
+        "settings_group_favorites": "Vipendwa",
+        "settings_favorite_add": "Bandika modeli kwenye vipendwa",
+        "settings_favorite_remove": "Ondoa modeli kwenye vipendwa",
         "settings_group_recommended_installed": "Zinazopendekezwa (zimesakinishwa)",
         "settings_group_installed": "Zimesakinishwa kwenye {runtime}",
         "settings_group_recommended_missing": "Zinazopendekezwa (hazijasakinishwa)",
@@ -3104,14 +3126,12 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_api_key_env": "Kigezo cha mazingira cha ufunguo wa API",
         "settings_api_key_env_placeholder": "mfano OLLAMA_API_KEY au HF_TOKEN",
         "settings_api_key_env_desc": (
-            "Huhifadhi jina la kigezo cha mazingira pekee kwenye config.toml, si ufunguo wa "
-            "siri."
+            "Huhifadhi jina la kigezo cha mazingira pekee kwenye config.toml, si ufunguo wa siri."
         ),
         "settings_api_key_set": "Kigezo cha mazingira kimewekwa",
         "settings_api_key_missing": "Kigezo cha mazingira hakijawekwa",
         "settings_api_key_literal_warning": (
-            "Weka jina la kigezo cha mazingira (mfano OPENAI_API_KEY), si thamani ya siri "
-            "yenyewe."
+            "Weka jina la kigezo cha mazingira (mfano OPENAI_API_KEY), si thamani ya siri yenyewe."
         ),
         "settings_api_remote_warning": (
             "Anwani ya mbali: picha za skrini na maandishi vitatumwa kwa {host}."
@@ -3148,8 +3168,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "general_task_history": "Kumbuka kazi za hivi karibuni (ndani pekee)",
         "general_task_history_desc": (
-            "Huhifadhi muhtasari wa mstari mmoja na kutumia tatu za mwisho kama muktadha wa "
-            "ndani."
+            "Huhifadhi muhtasari wa mstari mmoja na kutumia tatu za mwisho kama muktadha wa ndani."
         ),
         "general_section_behavior": "Udhibiti wa eneo-kazi na usalama",
         "general_takeover": "Sitisha kiotomatiki kipanya kikisogezwa",
@@ -3171,6 +3190,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "Mkato wa kimataifa wa kuleta upau mbele na kulenga kisanduku cha maandishi."
         ),
         "quit": "Ondoka",
+        "model_downloading": "Inapakua {model}…",
+        "model_downloading_pct": "Inapakua {model} ({percent}%)…",
+        "model_unpacking": "Inafungua {model}…",
+        "model_loading": "Inapakia {model}…",
         "unknown_error": "Hitilafu isiyojulikana",
     },
     "tr": {
@@ -3244,6 +3267,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_decider_reuse": "Dil modeli ile aynı (bellek tasarrufu)",
         "settings_adapter": "Çıktı biçimi",
         "settings_adapter_desc": "Ekran modelinin beklediği koordinat biçimi.",
+        "settings_group_favorites": "Favoriler",
+        "settings_favorite_add": "Modeli favorilere sabitle",
+        "settings_favorite_remove": "Modeli favorilerden kaldır",
         "settings_group_recommended_installed": "Önerilen (kurulu)",
         "settings_group_installed": "{runtime} içinde kurulu",
         "settings_group_recommended_missing": "Önerilen (kurulu değil)",
@@ -3361,8 +3387,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "audio_ptt_hotkey": "Bas-konuş tuşu",
         "audio_ptt_hotkey_desc": (
-            "Konuşmak için bu kısayolu veya tek bir tuşu (ayak pedalı için f13 gibi) basılı "
-            "tutun."
+            "Konuşmak için bu kısayolu veya tek bir tuşu (ayak pedalı için f13 gibi) basılı tutun."
         ),
         "audio_ptt_record": "Tuş kaydet",
         "audio_ptt_recording": "Bir tuşa basın...",
@@ -3444,6 +3469,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "Yüzen çubuğu öne getirmek ve metin kutusuna odaklanmak için genel kısayol."
         ),
         "quit": "Çıkış",
+        "model_downloading": "{model} indiriliyor…",
+        "model_downloading_pct": "{model} indiriliyor (%{percent})…",
+        "model_unpacking": "{model} açılıyor…",
+        "model_loading": "{model} yükleniyor…",
         "unknown_error": "Bilinmeyen hata",
     },
     "zh-CN": {
@@ -3504,6 +3533,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_decider_reuse": "与语言模型相同（节省内存）",
         "settings_adapter": "输出格式",
         "settings_adapter_desc": "屏幕模型所需的坐标输出格式。",
+        "settings_group_favorites": "收藏",
+        "settings_favorite_add": "将模型固定到收藏",
+        "settings_favorite_remove": "从收藏中移除模型",
         "settings_group_recommended_installed": "推荐（已安装）",
         "settings_group_installed": "{runtime} 中已安装",
         "settings_group_recommended_missing": "推荐（未安装）",
@@ -3609,8 +3641,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "GB，max: 24 GB+ 显存，以及 lmstudio-* 和 mlx-*）。"
         ),
         "settings_brain_tooltip": (
-            "语言模型 (Brain)：负责回复、生成输入文本和规划任务；支持视觉的模型也可兼作决策模型"
-            "。"
+            "语言模型 (Brain)：负责回复、生成输入文本和规划任务；支持视觉的模型也可兼作决策模型。"
         ),
         "settings_eyes_tooltip": (
             "屏幕与游戏模型 (Eyes)：在系统无障碍树无法定位时从截图中找到按钮坐标。Deixis 用 "
@@ -3646,6 +3677,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_textbox_hotkey": "显示悬浮条快捷键",
         "general_textbox_hotkey_desc": "将悬浮条置顶并聚焦到输入框的全局快捷键。",
         "quit": "退出",
+        "model_downloading": "正在下载 {model}…",
+        "model_downloading_pct": "正在下载 {model}（{percent}%）…",
+        "model_unpacking": "正在解压 {model}…",
+        "model_loading": "正在加载 {model}…",
         "unknown_error": "未知错误",
     },
 }

@@ -22,6 +22,9 @@ from localdive.perception.windows import Window, WindowSource, make_windows
 _CHECKED_ROLES = {"checkbox", "radio", "switch"}
 _SELECTED_ROLES = {"tab", "listitem", "treeitem"}
 _VALUE_ROLES = {"combobox", "slider", "textbox"}
+_ROW_ROLES = {"listitem", "treeitem"}
+#: Every node costs a few calls into the other app, and a window can have hundreds of rows.
+_MAX_NAME_NODES = 8
 _PERMISSION_NOTE = (
     "Accessibility permission is required. Enable localdive in "
     "System Settings > Privacy & Security > Accessibility."
@@ -191,7 +194,8 @@ class AxSource:
             AX_ROLES,
             subrole,
         )
-        enabled = bool(self._attribute(node, "AXEnabled"))
+        # Not every control has this attribute. Only one that says it is off counts as greyed out.
+        enabled = self._attribute(node, "AXEnabled")
         focused = bool(self._attribute(node, "AXFocused"))
         if box is None:
             return None
@@ -207,7 +211,7 @@ class AxSource:
             focused=focused,
         ):
             return None
-        name = self._name(node)
+        name = self._name(node, role)
         raw_value = self._attribute(node, "AXValue")
         value = str(raw_value) if role in _VALUE_ROLES and raw_value is not None else None
         checked = self._checked(raw_value) if role in _CHECKED_ROLES else None
@@ -220,7 +224,7 @@ class AxSource:
             value=value,
             # The middle of a control that is cut off can lie outside the window.
             box=seen if shown else box,
-            enabled=enabled,
+            enabled=enabled is None or bool(enabled),
             focused=focused,
             checked=checked,
             selected=selected,
@@ -228,7 +232,7 @@ class AxSource:
             closes_window=closes_window,
         )
 
-    def _name(self, node: Any) -> str:
+    def _name(self, node: Any, role: str) -> str:
         title = clean_name(self._attribute(node, "AXTitle"))
         title_element = self._attribute(node, "AXTitleUIElement")
         label = ""
@@ -246,9 +250,32 @@ class AxSource:
         ):
             if value:
                 return value
+        if role in _ROW_ROLES:
+            inside = self._text_inside(node)
+            if inside:
+                return inside
         subrole = clean_name(self._attribute(node, "AXSubrole"))
         words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", subrole.removeprefix("AX"))
         return words.lower()
+
+    def _text_inside(self, row: Any) -> str:
+        """Return the first text in a row, which is what people call it."""
+        stack = list(reversed(self._attribute(row, "AXChildren") or []))
+        for _ in range(_MAX_NAME_NODES):
+            if not stack:
+                break
+            node = stack.pop()
+            role = self._attribute(node, "AXRole")
+            if role == "AXStaticText":
+                text = clean_name(
+                    self._attribute(node, "AXValue") or self._attribute(node, "AXTitle")
+                )
+                if text:
+                    return text
+            elif normalize_role(role, AX_ROLES) == "other":
+                # The text of a button or a nested row names that one, not this row.
+                stack.extend(reversed(self._attribute(node, "AXChildren") or []))
+        return ""
 
     def _value_ref(self, value: Any, value_type: str) -> tuple[float, float] | None:
         if value is None:

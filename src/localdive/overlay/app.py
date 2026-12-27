@@ -22,10 +22,12 @@ from localdive.interfaces import Bar, Point
 from localdive.overlay import strings, theme
 from localdive.overlay.pill import Pill
 from localdive.overlay.pointer import PointerOverlay
+from localdive.voice.commands import fixed_request, is_plain_no, is_question, yes_or_no
 
 EVENT_POLL_MS = 16
 GLIDE_POLL_MS = 8
 IDLE_COLLAPSE_MS = 2500
+NOTICE_HOLD_MS = 5000
 RESTART_EXIT_CODE = 75
 
 log = logging.getLogger("localdive.overlay")
@@ -484,6 +486,13 @@ class OverlayApp(QObject):
         self._settings_open = False
         self._active_dialog: Any | None = None
         self.restart_requested = False
+        self._pending_model_status: tuple[str, str, int | None, str] | None = None
+        self._model_status_shown = False
+        self._deferred_model_status = False
+        self._user_speaking = False
+        self._request_active = False
+        self._audio_speaking = False
+        self._session_thinking = False
         self._actions = _ActionQueue()
         actions = self._actions
         self.destroyed.connect(lambda *_args: actions.close())
@@ -501,6 +510,10 @@ class OverlayApp(QObject):
         self._idle_timer.setSingleShot(True)
         self._idle_timer.setInterval(IDLE_COLLAPSE_MS)
         self._idle_timer.timeout.connect(self._fold_when_unused)
+        self._notice_timer = QTimer(self)
+        self._notice_timer.setSingleShot(True)
+        self._notice_timer.setInterval(NOTICE_HOLD_MS)
+        self._notice_timer.timeout.connect(self._finish_notice_hold)
         self.pill.reply.retention_timer.timeout.connect(self._clear_point_reply)
         self.tray = TrayController(
             self.pill._p,
@@ -642,6 +655,7 @@ class OverlayApp(QObject):
         self._actions.close()
         self._poll.stop()
         self._idle_timer.stop()
+        self._notice_timer.stop()
         self._takeover_slot.close()
         active_dialog = self._active_dialog
         if active_dialog is not None:
@@ -652,6 +666,13 @@ class OverlayApp(QObject):
             unsubscribe()
         self._unsubscribers.clear()
         self._takeover = False
+        self._pending_model_status = None
+        self._model_status_shown = False
+        self._deferred_model_status = False
+        self._user_speaking = False
+        self._request_active = False
+        self._audio_speaking = False
+        self._session_thinking = False
         self.pill.set_takeover(False)
         for child in self.findChildren(SessionOverlay):
             child.close()
@@ -796,7 +817,7 @@ class OverlayApp(QObject):
             self._idle_timer.start()
 
     def _fold_when_unused(self) -> None:
-        if self.pill.in_use:
+        if self.pill.in_use or self._notice_timer.isActive():
             self._idle_timer.start()
         else:
             self.pill.collapse_to_orb()
@@ -814,8 +835,10 @@ class OverlayApp(QObject):
             try:
                 event = self._events.get_nowait()
             except queue.Empty:
-                return
+                break
             self._dispatch(str(event.type), dict(event.data))
+        if not self._closing:
+            self._maybe_show_pending_model_status()
 
     def _drain_actions(self) -> None:
         for action in self._actions.drain():
@@ -849,6 +872,8 @@ class OverlayApp(QObject):
             self._session_state.update(
                 {key: bool(data.get(key, value)) for key, value in self._session_state.items()}
             )
+            if "thinking" in data:
+                self._session_thinking = bool(data["thinking"])
             self.pill.set_session_state(**self._session_state)
             self.tray.sync(
                 mic_muted=self._session_state["mic_muted"],
@@ -864,9 +889,15 @@ class OverlayApp(QObject):
                 self._schedule_idle()
         elif event_type == "takeover":
             self._set_takeover(bool(data.get("active", False)))
+        elif event_type == "model":
+            self._handle_model_event(data)
         elif event_type == "notice":
             message = str(data.get("message", ""))
             if message:
+                self._model_status_shown = False
+                if self._pending_model_status is not None:
+                    self._deferred_model_status = True
+                self._notice_timer.start()
                 self._wake()
                 self.pill.set_notice(message)
         elif event_type == "input_audio.level":
@@ -875,18 +906,36 @@ class OverlayApp(QObject):
             label = self.tray.set_show_shortcut(str(data.get("text_box", "")))
             self.pill._orb.setToolTip(label)
         elif event_type == "input_audio.speech_started":
+            self._user_speaking = True
             self._wake()
             self.pill.set_state("listening")
         elif event_type == "input_audio.speech_stopped":
+            self._user_speaking = False
             self._schedule_idle()
         elif event_type == "transcript.partial":
+            self._user_speaking = True
+            self._notice_timer.stop()
+            self._model_status_shown = False
+            if self._pending_model_status is not None:
+                self._deferred_model_status = True
             self._wake()
             self.pill.set_transcript(str(data.get("text", "")), final=False)
         elif event_type in {"transcript.final", "input_text"}:
+            text = str(data.get("text", ""))
+            self._user_speaking = False
+            self._notice_timer.stop()
+            self._update_request_active_for_input(text)
+            self._model_status_shown = False
+            if self._pending_model_status is not None:
+                self._deferred_model_status = True
             self._clear_point_reply()
             self._wake()
-            self.pill.set_transcript(str(data.get("text", "")), final=True)
+            self.pill.set_transcript(text, final=True)
         elif event_type == "response.created":
+            self._request_active = True
+            self._model_status_shown = False
+            if self._pending_model_status is not None:
+                self._deferred_model_status = True
             self._clear_point_reply()
             self._set_takeover(False)
             self._wake()
@@ -899,9 +948,11 @@ class OverlayApp(QObject):
         elif event_type == "response.text.done":
             self.pill.finish_response_text(str(data.get("text", "")))
         elif event_type == "response.audio.started":
+            self._audio_speaking = True
             self._wake()
             self.pill.set_state("speaking")
         elif event_type == "response.audio.stopped":
+            self._audio_speaking = False
             self._restore_state()
             self._schedule_idle()
         elif event_type == "computer.commands":
@@ -942,6 +993,7 @@ class OverlayApp(QObject):
             # buttons are not left on screen for a settled question.
             self.pill.close_confirm(str(data.get("response_id", "")))
         elif event_type == "response.done":
+            self._request_active = False
             status = str(data.get("status", "completed"))
             if status != "completed":
                 self._clear_point_reply()
@@ -951,6 +1003,7 @@ class OverlayApp(QObject):
                 self._restore_state()
             self._schedule_idle()
         elif event_type == "error":
+            self._request_active = False
             self._clear_point_reply()
             self._set_takeover(False)
             self._wake()
@@ -961,6 +1014,120 @@ class OverlayApp(QObject):
                 str(data.get("message", strings.text(self.locale, "unknown_error")))
             )
             self.pill.finish_response("failed")
+
+    def _update_request_active_for_input(self, text: str) -> None:
+        if not text.strip():
+            return
+        meaning = fixed_request(text)
+        if meaning == "clear":
+            return
+        if meaning is not None:
+            self._request_active = False
+            return
+        confirm = self.pill.reply.confirm
+        if confirm is not None and (
+            any(option.casefold() == text.casefold() for option in confirm.options)
+            or yes_or_no(text) is not None
+            or is_question(text)
+        ):
+            return
+        if (
+            self._request_active
+            or self._session_thinking
+            or self._session_state["acting"]
+        ) and is_plain_no(text):
+            self._request_active = False
+            return
+        self._request_active = True
+
+    def _bar_busy_for_model_status(self) -> bool:
+        return (
+            self._user_speaking
+            or self._request_active
+            or self._audio_speaking
+            or self._session_thinking
+            or self._session_state["acting"]
+            or self._session_state["speaking"]
+            or self._notice_timer.isActive()
+        )
+
+    def _maybe_show_pending_model_status(self) -> bool:
+        if (
+            self._pending_model_status is None
+            or not self._deferred_model_status
+            or self._bar_busy_for_model_status()
+        ):
+            return False
+        self._deferred_model_status = False
+        self._model_status_shown = True
+        self._wake()
+        self.pill.set_notice(self._pending_model_status[3])
+        return True
+
+    def _finish_notice_hold(self) -> None:
+        if self._closing:
+            return
+        if self._maybe_show_pending_model_status():
+            return
+        if not self._bar_busy_for_model_status() and not self._takeover:
+            self._schedule_idle()
+
+    def _handle_model_event(self, data: dict[str, Any]) -> None:
+        phase = str(data.get("phase") or "").strip().lower()
+        model = str(data.get("model") or "").strip()
+        if not phase or not model:
+            return
+        if phase == "download":
+            done_raw = data.get("done")
+            total_raw = data.get("total")
+            done = int(done_raw) if isinstance(done_raw, (int, float)) else 0
+            total = int(total_raw) if isinstance(total_raw, (int, float)) else 0
+            percent = min(100, max(0, (done * 100) // total)) if total > 0 else None
+            if percent is not None:
+                message = strings.format_text(
+                    self.locale, "model_downloading_pct", model=model, percent=percent
+                )
+            else:
+                message = strings.format_text(self.locale, "model_downloading", model=model)
+            status = (model, "download", percent, message)
+        elif phase == "unpacking":
+            message = strings.format_text(self.locale, "model_unpacking", model=model)
+            status = (model, "unpacking", None, message)
+        elif phase == "loading":
+            message = strings.format_text(self.locale, "model_loading", model=model)
+            status = (model, "loading", None, message)
+        elif phase == "ready":
+            if self._pending_model_status is not None and self._pending_model_status[0] == model:
+                was_shown = self._model_status_shown
+                self._pending_model_status = None
+                self._model_status_shown = False
+                self._deferred_model_status = False
+                if was_shown:
+                    self.pill.set_notice("")
+                    self._restore_state()
+                    self._schedule_idle()
+            return
+        elif phase == "failed":
+            if self._pending_model_status is not None and self._pending_model_status[0] == model:
+                self._pending_model_status = None
+                self._model_status_shown = False
+                self._deferred_model_status = False
+            return
+        else:
+            return
+
+        if status == self._pending_model_status and (
+            self._model_status_shown or self._deferred_model_status
+        ):
+            return
+        self._pending_model_status = status
+        if self._bar_busy_for_model_status():
+            self._deferred_model_status = True
+            return
+        self._deferred_model_status = False
+        self._model_status_shown = True
+        self._wake()
+        self.pill.set_notice(status[3])
 
     def _set_takeover(self, active: bool) -> None:
         active = bool(active)

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QProcess, Qt
+from PySide6.QtGui import QColor, QPalette
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QMessageBox, QWidget
 
@@ -12,10 +13,12 @@ from localdive import config
 from localdive.overlay import strings, theme
 from localdive.overlay.model_settings import (
     _ITEM_KIND_ROLE,
+    _MODEL_FAVORITE_ROLE,
     _MODEL_META_ROLE,
     _MODEL_NAME_ROLE,
     ModelCheckDialog,
     ModelSettingsDialog,
+    _ModelItemDelegate,
 )
 from localdive.providers.detect import RuntimeInfo
 
@@ -649,6 +652,272 @@ def test_model_settings_applies_stylesheet_once_on_open(qapp, monkeypatch) -> No
         assert dialog.audio_panel.test_status.objectName() == "audioTestStatus"
         assert dialog.audio_panel.ptt_hotkey_error.objectName() == "audioErrorText"
         assert dialog.general_panel.textbox_hotkey_error.objectName() == "audioErrorText"
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+
+
+def test_model_settings_favorites_pin_group_and_persist(qapp, monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: QMessageBox.StandardButton.Ok)
+    runtimes = [
+        RuntimeInfo(
+            "ollama",
+            "http://127.0.0.1:11434/v1",
+            ["qwen3.5:4b", "gemma4:12b", "mertkayacs/deixis-4b:q4_k_m"],
+            {"gemma4:12b": 8_500_000_000},
+        )
+    ]
+    saved_path = tmp_path / "config.toml"
+    dialog = ModelSettingsDialog(
+        "en",
+        config=config.profile_config("balanced"),
+        runtimes=runtimes,
+        saver=lambda value: config.save_config(value, saved_path),
+    )
+    try:
+        # Decider starts on "Same as language model", so its star button is disabled.
+        assert not dialog.favorite_buttons["decider"].isEnabled()
+        assert dialog.favorite_buttons["brain"].isEnabled()
+        assert not dialog.favorite_buttons["brain"].isChecked()
+
+        dialog.models["brain"].setCurrentText("gemma4:12b")
+        dialog.favorite_buttons["brain"].click()
+
+        assert dialog.favorite_buttons["brain"].isChecked()
+        assert dialog.favorite_buttons["brain"].text() == "★"
+
+        brain_combo = dialog.models["brain"]
+        assert brain_combo.itemData(0, _ITEM_KIND_ROLE) == "header"
+        assert brain_combo.itemText(0) == strings.text("en", "settings_group_favorites")
+        assert brain_combo.itemData(1, _MODEL_NAME_ROLE) == "gemma4:12b"
+        assert brain_combo.itemData(1, _MODEL_FAVORITE_ROLE) is True
+        # Favorites are not duplicated in the other groups.
+        model_names = [
+            brain_combo.itemData(i, _MODEL_NAME_ROLE)
+            for i in range(brain_combo.count())
+            if brain_combo.itemData(i, _ITEM_KIND_ROLE) == "model"
+        ]
+        assert model_names.count("gemma4:12b") == 1
+
+        dialog._save()
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+
+    reloaded = config.load_config(saved_path)
+    assert reloaded["favorite_models"] == ["gemma4:12b"]
+
+    reopened = ModelSettingsDialog(
+        "en",
+        config=reloaded,
+        runtimes=runtimes,
+        saver=lambda value: config.save_config(value, saved_path),
+    )
+    try:
+        assert reopened.favorite_buttons["brain"].isChecked()
+        assert reopened.models["brain"].itemText(0) == strings.text(
+            "en", "settings_group_favorites"
+        )
+        assert reopened.models["brain"].itemData(1, _MODEL_NAME_ROLE) == "gemma4:12b"
+
+        # Unpinning removes the Favorites group and omits favorite_models on save.
+        reopened.favorite_buttons["brain"].click()
+        assert not reopened.favorite_buttons["brain"].isChecked()
+        assert reopened.models["brain"].itemText(0) != strings.text(
+            "en", "settings_group_favorites"
+        )
+        reopened._save()
+    finally:
+        reopened.close()
+        reopened.deleteLater()
+
+    assert "favorite_models" not in saved_path.read_text(encoding="utf-8")
+
+
+def test_model_settings_substring_completer_and_smart_role_sorting(qapp) -> None:
+    installed = [
+        "llama3.1:70b",
+        "qwen3.5:4b",
+        "llama3.1:8b",
+        "deepseek-coder:6.7b",
+        "llava:13b",
+        "qwen2.5vl:7b",
+        "nomic-embed-text:latest",
+        "mertkayacs/deixis-4b:q4_k_m",
+    ]
+    dialog = ModelSettingsDialog(
+        "en",
+        config=config.profile_config("balanced"),
+        runtimes=[RuntimeInfo("ollama", "http://127.0.0.1:11434/v1", installed)],
+        hardware=(16.0, 8.0, False),
+    )
+    try:
+        # Natural sort on brain: 8b precedes 70b, embedding sinks to bottom.
+        brain_combo = dialog.models["brain"]
+        brain_installed_start = next(
+            i
+            for i in range(brain_combo.count())
+            if brain_combo.itemData(i, _ITEM_KIND_ROLE) == "header"
+            and brain_combo.itemText(i)
+            == strings.format_text("en", "settings_group_installed", runtime="ollama")
+        )
+        brain_installed: list[str] = []
+        for i in range(brain_installed_start + 1, brain_combo.count()):
+            if brain_combo.itemData(i, _ITEM_KIND_ROLE) == "header":
+                break
+            brain_installed.append(str(brain_combo.itemData(i, _MODEL_NAME_ROLE)))
+        assert brain_installed.index("llama3.1:8b") < brain_installed.index("llama3.1:70b")
+        assert brain_installed[-1] == "nomic-embed-text:latest"
+
+        # Role-aware sort on eyes: vision models precede text-only, embedding last.
+        eyes_combo = dialog.models["eyes"]
+        eyes_installed_start = next(
+            i
+            for i in range(eyes_combo.count())
+            if eyes_combo.itemData(i, _ITEM_KIND_ROLE) == "header"
+            and eyes_combo.itemText(i)
+            == strings.format_text("en", "settings_group_installed", runtime="ollama")
+        )
+        eyes_installed: list[str] = []
+        for i in range(eyes_installed_start + 1, eyes_combo.count()):
+            if eyes_combo.itemData(i, _ITEM_KIND_ROLE) == "header":
+                break
+            eyes_installed.append(str(eyes_combo.itemData(i, _MODEL_NAME_ROLE)))
+        assert eyes_installed.index("llava:13b") < eyes_installed.index("deepseek-coder:6.7b")
+        assert eyes_installed.index("qwen2.5vl:7b") < eyes_installed.index("deepseek-coder:6.7b")
+        assert eyes_installed[-1] == "nomic-embed-text:latest"
+
+        # Substring QCompleter matches anywhere in model name and excludes headers.
+        completer = eyes_combo.completer()
+        assert completer is not None
+        assert completer.filterMode() == Qt.MatchFlag.MatchContains
+        assert completer.caseSensitivity() == Qt.CaseSensitivity.CaseInsensitive
+        completer.setCompletionPrefix("DEIXIS")
+        matches = [
+            completer.completionModel().index(row, 0).data()
+            for row in range(completer.completionCount())
+        ]
+        assert "mertkayacs/deixis-4b:q4_k_m" in matches
+        completer_items = dialog._completer_models["eyes"].stringList()
+        assert strings.text("en", "settings_group_recommended_installed") not in completer_items
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+
+
+@pytest.mark.parametrize("mode", ["dark", "light"])
+def test_model_settings_completer_popup_matches_dialog_theme_and_row_height(
+    qapp, mode: str
+) -> None:
+    palette = theme.Palette.for_mode(mode)
+    # Force an opposite application palette so dark mode on a light OS is explicitly tested.
+    previous_app_palette = qapp.palette()
+    light_app = QPalette()
+    light_app.setColor(QPalette.ColorRole.Base, QColor("#FFFFFF"))
+    light_app.setColor(QPalette.ColorRole.Window, QColor("#FFFFFF"))
+    light_app.setColor(QPalette.ColorRole.Text, QColor("#000000"))
+    qapp.setPalette(light_app)
+
+    dialog = ModelSettingsDialog(
+        "en",
+        config=config.profile_config("balanced"),
+        runtimes=[
+            RuntimeInfo(
+                "ollama",
+                "http://127.0.0.1:11434/v1",
+                ["qwen3.5:4b", "gemma4:31b", "mertkayacs/deixis-4b:q4_k_m"],
+            )
+        ],
+        hardware=(16.0, 8.0, False),
+        palette=palette,
+    )
+    try:
+        combo = dialog.models["brain"]
+        completer = combo.completer()
+        assert completer is not None
+        popup = completer.popup()
+        assert popup is not None
+
+        expected_bg = "#191e27" if mode == "dark" else "#ffffff"
+        expected_highlight = "#2d5aa6" if mode == "dark" else "#1d5fbf"
+
+        assert popup.autoFillBackground()
+        assert popup.palette().color(QPalette.ColorRole.Base).name() == expected_bg
+        assert popup.palette().color(QPalette.ColorRole.Window).name() == expected_bg
+        assert popup.palette().color(QPalette.ColorRole.Text).name() == palette.text.name()
+        assert popup.palette().color(QPalette.ColorRole.Highlight).name() == expected_highlight
+        viewport = popup.viewport()
+        assert viewport is not None
+        assert viewport.autoFillBackground()
+        assert viewport.palette().color(QPalette.ColorRole.Base).name() == expected_bg
+        assert isinstance(popup.itemDelegate(), _ModelItemDelegate)
+
+        completer.setCompletionPrefix("31b")
+        completer.complete()
+        qapp.processEvents()
+
+        # Search popup rows match the height of normal dropdown rows.
+        model_row = next(
+            i for i in range(combo.count()) if combo.itemData(i, _ITEM_KIND_ROLE) == "model"
+        )
+        assert popup.sizeHintForRow(0) >= 26
+        assert popup.sizeHintForRow(0) == combo.view().sizeHintForRow(model_row)
+
+        # Rendered pixels reflect the dialog theme even on a light QApplication palette.
+        popup_img = popup.grab().toImage()
+        bg_pixel = popup_img.pixelColor(popup_img.width() - 3, popup_img.height() - 3)
+        if mode == "dark":
+            assert bg_pixel.red() < 50 and bg_pixel.green() < 55 and bg_pixel.blue() < 65
+        else:
+            assert bg_pixel.red() > 220 and bg_pixel.green() > 220 and bg_pixel.blue() > 220
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+        qapp.setPalette(previous_app_palette)
+
+
+def test_model_settings_completer_and_sizeless_rows_respect_rtl_alignment(qapp) -> None:
+    palette = theme.Palette.for_mode("dark")
+    dialog = ModelSettingsDialog(
+        "ar",
+        config=config.profile_config("balanced"),
+        runtimes=[
+            RuntimeInfo(
+                "ollama",
+                "http://127.0.0.1:11434/v1",
+                ["qwen3.5:4b", "gemma4:31b"],
+            )
+        ],
+        hardware=(16.0, 8.0, False),
+        palette=palette,
+    )
+    try:
+        combo = dialog.models["brain"]
+        completer = combo.completer()
+        assert completer is not None
+        popup = completer.popup()
+        assert popup is not None
+        assert popup.layoutDirection() == Qt.LayoutDirection.RightToLeft
+
+        # Paint an RTL row with no size and verify painted text lands on the right side.
+        combo.showPopup()
+        qapp.processEvents()
+        view_img = combo.view().grab().toImage()
+        bg = QColor("#191E27")
+        left_ink = sum(
+            1
+            for y in range(28, min(54, view_img.height()))
+            for x in range(10, view_img.width() // 3)
+            if view_img.pixelColor(x, y) != bg
+        )
+        right_ink = sum(
+            1
+            for y in range(28, min(54, view_img.height()))
+            for x in range(view_img.width() * 2 // 3, view_img.width() - 10)
+            if view_img.pixelColor(x, y) != bg
+        )
+        assert right_ink > left_ink
+        combo.hidePopup()
     finally:
         dialog.close()
         dialog.deleteLater()

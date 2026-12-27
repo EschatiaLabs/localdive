@@ -49,7 +49,7 @@ from localdive.agent.scene import (
     distance,
     holds,
 )
-from localdive.agent.scope import ActionBudget
+from localdive.agent.scope import ActionBudget, check_scope, named_window
 from localdive.agent.targets import (
     BACK,
     CONTROLS,
@@ -303,6 +303,12 @@ class Executor:
         """Find a control without touching it."""
         return self._uninterrupted(lambda: self.finder.find(target, self._look(False))[1])
 
+    def perform(
+        self, action: str, arguments: dict[str, Any], work: Callable[[], StepResult]
+    ) -> StepResult:
+        """Do something that is not on the desktop, with the same reports, log and errors."""
+        return self._reported(action, arguments, work)
+
     def _uninterrupted(self, work: Callable[[], Any]) -> Any:
         while True:
             self.stop.wait()
@@ -430,6 +436,14 @@ class Executor:
                     "Try again when the window stays as it is.",
                 )
             self._reasked = True
+        self.confirm(question, judged.reason)
+        self._approved, self._asked_on = question, now
+        if spot is not None:
+            self._open_again(spot.place)
+        raise _LookAgain
+
+    def confirm(self, question: str, reason: str) -> None:
+        """Ask the user. Anything but a yes ends the command."""
         action, arguments = self._doing
         self.bus.emit("confirm_request", prompt=question, action=action, arguments=arguments)
         with ledger.span("confirm_wait"):
@@ -437,11 +451,7 @@ class Executor:
         self.finder.invalidate()
         self.bus.emit("confirm_reply", approved=approved, action=action)
         if not approved:
-            raise CommandFailed("You said no, so nothing was done.", "declined", judged.reason)
-        self._approved, self._asked_on = question, now
-        if spot is not None:
-            self._open_again(spot.place)
-        raise _LookAgain
+            raise CommandFailed("You said no, so nothing was done.", "declined", reason)
 
     def _open_again(self, place: Place) -> None:
         """A question takes the focus, and that closes a menu. Open it the same way once more.
@@ -1317,6 +1327,7 @@ class Executor:
         )
 
     def _bring(self, window: Window) -> StepResult:
+        check_scope(self.windows, window)
         front = self.windows.target()
         if front is not None and front.id == window.id and front.focused:
             return StepResult(True, f"{title(window)} is already in front.", how="system")
@@ -1408,7 +1419,7 @@ class Executor:
 
     def _do_switch(self, command: Command) -> StepResult:
         windows = self.windows.windows()
-        window = window_named(command.target, windows)
+        window = named_window(self.windows, command.target, windows)
         if window is not None:
             return self._bring(window)
         scene = self._look()
@@ -1434,7 +1445,7 @@ class Executor:
         scene = self._look()
         window = scene.window
         if command.target:
-            window = window_named(command.target, scene.windows)
+            window = named_window(self.windows, command.target, scene.windows)
             if window is None and (spot := self.finder.named(command.target, scene)) is not None:
                 return self._press(scene, spot)
         if window is None:
@@ -1442,6 +1453,7 @@ class Executor:
                 f"I could not find a window to {action}.", "not_found",
                 _open_windows(scene.windows), "Name the window or bring it to the front.",
             )  # fmt: skip
+        check_scope(self.windows, window)
         question = f"{action.capitalize()} {title(window)}"
         self._permit("close", replace(scene, window=window), question)
         if self.policy.dry_run:

@@ -11,7 +11,7 @@ from conftest import wait_for  # same directory, placed on sys.path by pytest
 from localdive.events import EventBus as ApplicationEventBus
 from localdive.interfaces import Point
 from localdive.overlay import model_settings, strings, theme
-from localdive.overlay.app import FakeSession, OverlayApp, SessionOverlay
+from localdive.overlay.app import NOTICE_HOLD_MS, FakeSession, OverlayApp, SessionOverlay
 from localdive.overlay.pill import ActionState, Pill
 from localdive.overlay.pointer import PointerOverlay
 
@@ -71,11 +71,13 @@ class FakeHotkeys:
         self.stopped = True
 
 
-def make_app(backdrop) -> tuple[OverlayApp, FakeSession]:
+def make_app(backdrop, *, locale: str | None = None) -> tuple[OverlayApp, FakeSession]:
     session = FakeSession()
     pill = Pill(palette=theme.Palette.for_mode("dark"))
     pointer = PointerOverlay(screens=[FakeScreen()], parent=backdrop)
-    app = OverlayApp(session, pill=pill, pointer=pointer, hotkeys_factory=FakeHotkeys)
+    app = OverlayApp(
+        session, pill=pill, pointer=pointer, hotkeys_factory=FakeHotkeys, locale=locale
+    )
     app.start()
     return app, session
 
@@ -1309,7 +1311,7 @@ def test_takeover_watcher_thread_delivers_safely_via_application_bus(qapp, backd
             lambda: (cursor[0], cursor[1]),
             bus=bus,
             poll_interval=0.01,
-            resume_after=0.06,
+            resume_after=0.5,
         ):
             cursor[0] = 420
             wait_for(
@@ -1424,7 +1426,7 @@ def test_takeover_end_to_end_from_watcher_through_duplex_session_to_overlay(
             lambda: (cursor[0], cursor[1]),
             bus=runtime_bus,
             poll_interval=0.01,
-            resume_after=0.06,
+            resume_after=0.5,
         ):
             task_started.set()
             # The test ends the task. The limit only stops a leaked thread.
@@ -1609,5 +1611,406 @@ def test_point_clears_on_the_next_request_or_an_unsuccessful_reply(qapp, backdro
                 session.emit("input_text", text="Find Save")
                 app._drain_events()
             assert layer._ring is None
+    finally:
+        app.close()
+
+
+def test_model_download_unpack_and_load_progress_is_shown_and_cleared(qapp, backdrop) -> None:
+    app, session = make_app(backdrop, locale="de")
+    notices: list[str] = []
+    original_set_notice = app.pill.set_notice
+
+    def record_notice(text: str) -> None:
+        notices.append(text)
+        original_set_notice(text)
+
+    app.pill.set_notice = record_notice  # type: ignore[method-assign]
+    try:
+        # Two chunks with the same rounded percentage only update the bar once.
+        session.emit(
+            "model",
+            role="listen",
+            model="Whisper tiny",
+            phase="download",
+            done=50_000,
+            total=100_000,
+        )
+        session.emit(
+            "model",
+            role="listen",
+            model="Whisper tiny",
+            phase="download",
+            done=50_400,
+            total=100_000,
+        )
+        app._drain_events()
+        assert app.pill._transcript.text() == "Lade Whisper tiny herunter (50 %)…"
+        assert notices == ["Lade Whisper tiny herunter (50 %)…"]
+
+        # Unknown total falls back to the non-percentage download string.
+        session.emit(
+            "model",
+            role="reply",
+            model="Supertonic 3",
+            phase="download",
+            done=1024,
+            total=None,
+        )
+        app._drain_events()
+        assert app.pill._transcript.text() == "Lade Supertonic 3 herunter…"
+
+        session.emit("model", role="reply", model="Supertonic 3", phase="unpacking")
+        app._drain_events()
+        assert app.pill._transcript.text() == "Entpacke Supertonic 3…"
+
+        session.emit("model", role="reply", model="Supertonic 3", phase="loading")
+        app._drain_events()
+        assert app.pill._transcript.text() == "Lade Supertonic 3…"
+
+        session.emit("model", role="reply", model="Supertonic 3", phase="ready", seconds=1.2)
+        app._drain_events()
+        assert app.pill._transcript.text() == ""
+    finally:
+        app.close()
+
+
+def test_model_progress_waits_during_request_and_running_task(qapp, backdrop) -> None:
+    app, session = make_app(backdrop, locale="en")
+    try:
+        # Exact sequence: download 50 -> request -> download 51 -> running + download 52 -> ready.
+        session.emit(
+            "model",
+            role="listen",
+            model="Whisper tiny",
+            phase="download",
+            done=50_000,
+            total=100_000,
+        )
+        app._drain_events()
+        assert app.pill._transcript.text() == "Downloading Whisper tiny (50%)…"
+
+        session.emit("input_text", text="Open Notepad")
+        app._drain_events()
+        assert app.pill._transcript.text() == "Open Notepad"
+
+        session.emit(
+            "model",
+            role="listen",
+            model="Whisper tiny",
+            phase="download",
+            done=51_000,
+            total=100_000,
+        )
+        app._drain_events()
+        assert app.pill._transcript.text() == "Open Notepad"
+
+        session.emit("response.created", response_id="r1", route="act")
+        session.emit("session.state", acting=True)
+        session.emit(
+            "model",
+            role="listen",
+            model="Whisper tiny",
+            phase="download",
+            done=52_000,
+            total=100_000,
+        )
+        app._drain_events()
+        assert app.pill._transcript.text() == "Open Notepad"
+
+        # When the model finishes while the task is still running, the request stays in the bar.
+        session.emit("model", role="listen", model="Whisper tiny", phase="ready")
+        app._drain_events()
+        assert app.pill._transcript.text() == "Open Notepad"
+    finally:
+        app.close()
+
+
+def test_model_progress_waits_while_speaking_and_resumes_after_answer(qapp, backdrop) -> None:
+    app, session = make_app(backdrop, locale="en")
+    try:
+        session.emit(
+            "model",
+            role="listen",
+            model="Whisper tiny",
+            phase="download",
+            done=40_000,
+            total=100_000,
+        )
+        app._drain_events()
+        assert app.pill._transcript.text() == "Downloading Whisper tiny (40%)…"
+
+        # While the user speaks, neither download nor unpacking overwrites the bar.
+        session.emit("input_audio.speech_started")
+        session.emit("transcript.partial", text="What time")
+        session.emit(
+            "model",
+            role="listen",
+            model="Whisper tiny",
+            phase="download",
+            done=45_000,
+            total=100_000,
+        )
+        session.emit("model", role="listen", model="Whisper tiny", phase="unpacking")
+        app._drain_events()
+        assert app.pill._transcript.text() == "What time"
+
+        # Speech ends and becomes a final request + answer; progress still waits while speaking.
+        session.emit("input_audio.speech_stopped")
+        session.emit("transcript.final", text="What time is it?")
+        session.emit("response.created", response_id="r2", route="answer")
+        session.emit("response.audio.started")
+        session.emit("session.state", speaking=True)
+        session.emit("model", role="listen", model="Whisper tiny", phase="loading")
+        app._drain_events()
+        assert app.pill._transcript.text() == "What time is it?"
+
+        # Answer text finishes, but spoken audio is still playing -> still waits.
+        session.emit("response.done", response_id="r2", status="completed")
+        app._drain_events()
+        assert app.pill._transcript.text() == "What time is it?"
+
+        # Once speaking finishes too, the latest in-flight model progress comes back.
+        session.emit("response.audio.stopped")
+        session.emit("session.state", speaking=False)
+        app._drain_events()
+        assert app.pill._transcript.text() == "Loading Whisper tiny…"
+
+        # Now ready clears the restored progress cleanly.
+        session.emit("model", role="listen", model="Whisper tiny", phase="ready")
+        app._drain_events()
+        assert app.pill._transcript.text() == ""
+    finally:
+        app.close()
+
+
+def test_model_progress_returns_after_answerless_requests(qapp, backdrop, pump) -> None:
+    from localdive.session.duplex import DuplexSession
+
+    app, session = make_app(backdrop, locale="en")
+    try:
+        session.emit(
+            "model",
+            role="listen",
+            model="Whisper tiny",
+            phase="download",
+            done=50_000,
+            total=100_000,
+        )
+        app._drain_events()
+        assert app.pill._transcript.text() == "Downloading Whisper tiny (50%)…"
+
+        # "new conversation", "stop", and "clear" return in DuplexSession._accept without
+        # response.created/response.done; progress must come back at 51, 70, and 99 percent.
+        for phrase, percent in (
+            ("new conversation", 51),
+            ("stop", 70),
+            ("clear", 99),
+        ):
+            session.emit("input_text", text=phrase)
+            if phrase in {"new conversation", "clear"}:
+                session.emit("drawings.clear")
+            app._drain_events()
+            assert app._request_active is False
+
+            session.emit(
+                "model",
+                role="listen",
+                model="Whisper tiny",
+                phase="download",
+                done=percent * 1_000,
+                total=100_000,
+            )
+            app._drain_events()
+            assert app.pill._transcript.text() == f"Downloading Whisper tiny ({percent}%)…"
+
+        # "clear" during a running task leaves that task active until response.done.
+        session.emit("input_text", text="Open Notepad")
+        session.emit("response.created", response_id="r3", route="act")
+        session.emit("session.state", acting=True)
+        session.emit("input_text", text="clear")
+        session.emit("drawings.clear")
+        session.emit("model", role="listen", model="Whisper tiny", phase="unpacking")
+        app._drain_events()
+        assert app._request_active is True
+        assert app.pill._transcript.text() == "clear"
+
+        session.emit("response.done", response_id="r3", status="completed")
+        session.emit("session.state", acting=False)
+        app._drain_events()
+        assert app.pill._transcript.text() == "Unpacking Whisper tiny…"
+
+        session.emit("model", role="listen", model="Whisper tiny", phase="ready")
+        app._drain_events()
+        assert app.pill._transcript.text() == ""
+
+        # Typing a confirmation option (e.g. "Download") also ends without response.done.
+        session.emit(
+            "confirm.request",
+            response_id="question-1",
+            prompt="Voice needs its speech models. Download them now (142 MB)?",
+            options=["Download", "Not now"],
+        )
+        app._drain_events()
+        session.emit("input_text", text="Download")
+        session.emit("confirm.closed", response_id="question-1", choice="Download")
+        session.emit(
+            "model",
+            role="reply",
+            model="Supertonic 3",
+            phase="download",
+            done=25_000,
+            total=100_000,
+        )
+        app._drain_events()
+        assert app._request_active is False
+        assert app.pill._transcript.text() == "Downloading Supertonic 3 (25%)…"
+    finally:
+        app.close()
+
+    # End-to-end check against real DuplexSession._accept for "new conversation", "stop", "clear".
+    on_model_ready = threading.Event()
+    emit_model: list[object] = []
+
+    class StubBackend:
+        def preload(self, on_model) -> None:
+            emit_model.append(on_model)
+            on_model_ready.set()
+
+        def route(self, text, turns) -> str:
+            return "answer"
+
+        def run(self, text, route, turns, emit, confirm, cancelled) -> dict[str, object]:
+            return {"ok": True, "summary": "Done"}
+
+        def answer(self, text, route, turns, cancelled):
+            yield "Done."
+
+        def cancel(self) -> None:
+            pass
+
+    class QuietHotkeys(FakeHotkeys):
+        """Return no shortcut conflicts so startup emits no notice that holds the bar."""
+
+        def start(self) -> list[str]:
+            self.started = True
+            return []
+
+    live_session = DuplexSession(backend=StubBackend(), listen_mode="off", reply_voice=False)
+    live_app = OverlayApp(
+        live_session,
+        pill=Pill(palette=theme.Palette.for_mode("dark")),
+        pointer=PointerOverlay(screens=[FakeScreen()], parent=backdrop),
+        hotkeys_factory=QuietHotkeys,
+        locale="en",
+    )
+    live_app.start()
+    try:
+        assert on_model_ready.wait(2.0)
+        on_model = emit_model[0]
+        assert callable(on_model)
+        on_model(
+            {
+                "role": "listen",
+                "model": "Whisper tiny",
+                "phase": "download",
+                "done": 50_000,
+                "total": 100_000,
+            }
+        )
+        wait_for(
+            lambda: live_app.pill._transcript.text() == "Downloading Whisper tiny (50%)…",
+            pump,
+            "initial download progress was not shown",
+        )
+        for phrase, percent in (("new conversation", 51), ("stop", 70), ("clear", 99)):
+            live_session.submit_text(phrase)
+            on_model(
+                {
+                    "role": "listen",
+                    "model": "Whisper tiny",
+                    "phase": "download",
+                    "done": percent * 1_000,
+                    "total": 100_000,
+                }
+            )
+            wait_for(
+                lambda pct=percent: (
+                    live_app.pill._transcript.text() == f"Downloading Whisper tiny ({pct}%)…"
+                ),
+                pump,
+                f"progress did not return at {percent}% after {phrase!r}",
+            )
+        on_model({"role": "listen", "model": "Whisper tiny", "phase": "ready"})
+        wait_for(
+            lambda: live_app.pill._transcript.text() == "",
+            pump,
+            "progress did not clear on ready",
+        )
+    finally:
+        live_app.close()
+
+
+def test_model_progress_holds_notice_before_returning(qapp, backdrop, pump) -> None:
+    app, session = make_app(backdrop, locale="en")
+    try:
+        assert app._notice_timer.interval() == NOTICE_HOLD_MS
+        assert NOTICE_HOLD_MS >= 3000
+        app._idle_timer.setInterval(10)
+        app._notice_timer.setInterval(10_000)
+
+        session.emit(
+            "model",
+            role="listen",
+            model="Whisper tiny",
+            phase="download",
+            done=50_000,
+            total=100_000,
+        )
+        app._drain_events()
+        assert app.pill._transcript.text() == "Downloading Whisper tiny (50%)…"
+
+        # A notice stays visible for its hold window even while new percent events arrive,
+        # and keeps the bar expanded while the user reads it.
+        session.emit("notice", message="Microphone lost. Reconnect it.")
+        session.emit("session.state", listening=False, speaking=False, acting=False)
+        app._drain_events()
+        assert app.pill._transcript.text() == "Microphone lost. Reconnect it."
+
+        session.emit(
+            "model",
+            role="listen",
+            model="Whisper tiny",
+            phase="download",
+            done=51_000,
+            total=100_000,
+        )
+        session.emit(
+            "model",
+            role="listen",
+            model="Whisper tiny",
+            phase="download",
+            done=52_000,
+            total=100_000,
+        )
+        app._drain_events()
+        pump(0.05)
+        assert app.pill._transcript.text() == "Microphone lost. Reconnect it."
+        assert app.pill.is_collapsed is False
+
+        # Once the notice hold finishes, the latest in-flight model progress returns.
+        app._notice_timer.start(1)
+        wait_for(
+            lambda: app.pill._transcript.text() == "Downloading Whisper tiny (52%)…",
+            pump,
+            "model progress did not return after the notice hold",
+        )
+
+        # If the model finishes while a later notice is held, ready does not clear that notice.
+        session.emit("notice", message="The speaker is unavailable.")
+        app._drain_events()
+        assert app.pill._transcript.text() == "The speaker is unavailable."
+        session.emit("model", role="listen", model="Whisper tiny", phase="ready")
+        app._drain_events()
+        assert app.pill._transcript.text() == "The speaker is unavailable."
     finally:
         app.close()

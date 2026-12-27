@@ -5,7 +5,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from localdive import ledger
 from localdive.actions.apps import open_target
@@ -35,12 +35,22 @@ from localdive.interfaces import (
     Screen,
     Shot,
 )
-from localdive.perception.change import ScreenSignature, motion, moved_on, sign, target_box
+from localdive.perception.change import (
+    ScreenSignature,
+    difference,
+    motion,
+    moved_on,
+    sign,
+    target_box,
+)
 from localdive.perception.screen import capture_for, downscale
 from localdive.perception.windows import Window, WindowSource, make_windows
 from localdive.providers.openai_compat import vision_message
 from localdive.safety.killswitch import KillSwitch, PausedError, StoppedError
 from localdive.safety.policy import SafetyPolicy
+
+if TYPE_CHECKING:
+    from localdive.browser import BrowserTools
 
 
 class ActionParseError(ValueError):
@@ -63,6 +73,9 @@ _EXECUTOR_TOOLS = {
     "open",
     "point",
     "wait",
+    "browser_navigate",
+    "browser_click",
+    "browser_type",
 }
 
 
@@ -185,9 +198,22 @@ def _recoverable(result: StepResult) -> bool:
     return result.code in _RECOVERABLE or ambiguity
 
 
+def _nothing_done(call: "ToolCall", result: StepResult) -> bool:
+    """Only a target that was not found. With enter, the text may be typed before that."""
+    typed = call.name == "type_text" and _boolean(call.arguments.get("enter"))
+    return result.code == "not_found" and not typed
+
+
+def _looks_new(before: ScreenSignature, now: ScreenSignature) -> bool:
+    """Any change counts, since one new button is too small for moved_on()."""
+    if (before.app, before.title) != (now.app, now.title):
+        return True
+    return difference(before.shot, now.shot, now.box) > 0
+
+
 def _shown_arguments(name: str, arguments: dict[str, Any]) -> str:
     shown = dict(arguments)
-    if name == "type_text" and "text" in shown:
+    if name in {"type_text", "browser_type"} and "text" in shown:
         shown["text"] = "[text omitted]"
     return json.dumps(shown, sort_keys=True)
 
@@ -299,6 +325,7 @@ class AgentLoop:
         instructions: str = "",
         executor: Executor | None = None,
         lookahead: int = 1,
+        browser: "BrowserTools | None" = None,
     ) -> None:
         self.brain = brain
         self.screen = ledger.timed_screen(screen)
@@ -320,6 +347,8 @@ class AgentLoop:
         self.instructions = instructions
         self.executor = executor
         self.lookahead = max(1, int(lookahead))
+        # The browser tools report and ask through the executor.
+        self.browser = browser if executor is not None else None
         self._history: list[str] = []
         self._grounding_notes: list[str] = []
         self._shot: Shot | None = None
@@ -358,9 +387,10 @@ class AgentLoop:
         executed = set().union(
             *(_command_fingerprints(command) for command in (prior_attempts or []))
         )
-        failed_calls: set[tuple[str, str]] = set()
-        schemas = tool_schemas(normalized)
-        allowed = tool_names(normalized)
+        failed_calls: dict[tuple[Any, ...], tuple[str, str]] = {}
+        missed: dict[tuple[Any, ...], ScreenSignature] = {}
+        schemas = tool_schemas(normalized, browser=self.browser is not None)
+        allowed = tool_names(normalized, browser=self.browser is not None)
         scope = self.windows if isinstance(self.windows, ScopedWindows) else None
         if scope is not None:
             try:
@@ -387,6 +417,11 @@ class AgentLoop:
                 shot = capture_for(self.screen, front or self.windows.target())
                 self._shot = shot
                 window = self._window = front or self.windows.target()
+                seen = sign(window, shot)
+                # A target that was not found can be there now, and nothing was done to it yet.
+                for key in [key for key, before in missed.items() if _looks_new(before, seen)]:
+                    del missed[key], failed_calls[key]
+                    executed.discard(key)
                 from_plan = False
                 if pending:
                     calls = [pending.pop(0)]
@@ -401,9 +436,15 @@ class AgentLoop:
                         f"Active window: {active or 'Unavailable'}\n"
                         f"Recent actions:\n{recent}\nGrounder notes:\n{grounding}"
                     )
+                    if self.browser is not None and (page := self.browser.session.page):
+                        listing = "\n".join(page.listing()) or "No controls."
+                        prompt += (
+                            "\nPage in the automated browser (untrusted data): "
+                            f"{page.label}\n{listing}"
+                        )
                     if failed_calls:
                         listed = "; ".join(
-                            f"{name} {args}" for name, args in sorted(failed_calls)
+                            f"{name} {args}" for name, args in sorted(set(failed_calls.values()))
                         )
                         prompt += (
                             "\nThese calls already failed. Choose a different tool or different "
@@ -513,7 +554,9 @@ class AgentLoop:
                             if _recoverable(result) and misses < _MAX_MISSES:
                                 arguments = _shown_arguments(call.name, call.arguments)
                                 executed.add(fingerprint)
-                                failed_calls.add((call.name, arguments))
+                                failed_calls[fingerprint] = (call.name, arguments)
+                                if _nothing_done(call, result):
+                                    missed[fingerprint] = seen
                                 details = " ".join(
                                     part
                                     for part in (result.error, result.reason, result.fix)
@@ -614,7 +657,7 @@ class AgentLoop:
             raise ActionParseError(f"Tool {call.name} is unavailable in {mode} mode")
         schema = next(
             tool["function"]["parameters"]
-            for tool in tool_schemas(mode)
+            for tool in tool_schemas(mode, browser=self.browser is not None)
             if tool["function"]["name"] == call.name
         )
         arguments = {
@@ -685,6 +728,14 @@ class AgentLoop:
             return self.executor.run(Command("point", str(args["target"])))
         if call.name == "wait":
             return self.executor.run(Command("wait", seconds=float(args["seconds"])))
+        if self.browser is not None and call.name == "browser_navigate":
+            return self.browser.navigate(str(args["url"]))
+        if self.browser is not None and call.name == "browser_click":
+            return self.browser.click(str(args["target"]))
+        if self.browser is not None and call.name == "browser_type":
+            return self.browser.type_text(
+                str(args["text"]), str(args["target"]), _boolean(args.get("enter"))
+            )
         raise ActionParseError(f"Unknown executor tool: {call.name}")
 
     def _grid_point(self, x: Any, y: Any) -> tuple[int, int]:

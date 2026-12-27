@@ -22,7 +22,7 @@ localdive config edit
 
 The edit command uses `EDITOR`, splitting its value into a command and arguments. If unset, it uses `notepad` on Windows and `vi` elsewhere.
 
-With the desktop UI installed, open **Settings** from the pill's menu button or the system-tray menu. The **Models** tab lets you choose a profile, models for the language, screen/game and decision roles, the grounding adapter (with hover tooltips explaining each role and option), and collapsible **API & provider endpoints** (`base_url` and `api_key_env`; literal API keys are never written to `config.toml`). The dialog lists models reported by each role's current local runtime and flags model tags it cannot find. The **Audio & Microphone** tab lets you pick input and output devices, test the microphone with a live level meter, test the speaker with a chime, configure listening mode, wake word, push-to-talk hotkey (with key recording), barge-in, spoken replies, software AGC, input gain, VAD sensitivity and echo cancellation. The **General** tab exposes interface/voice language, custom instructions, task history, the show-bar hotkey, action confidence, cursor speed, step/action limits, mouse-takeover pause, dry-run mode and risky-action policy. **Save and check** saves the selection, then checks each configured model once and reports answer timing and memory placement without capturing or controlling the desktop. It is a quick diagnostic, not a task-success benchmark. Install a selected model in that runtime before using it; after saving from a running overlay, you can choose **Restart now** to apply changes immediately.
+With the desktop UI installed, open **Settings** from the pill's menu button or the system-tray menu. The **Models** tab lets you choose a profile, models for the language, screen/game and decision roles (with type-to-filter substring search, role-aware natural sorting, and a star button to pin favorites to the top), the grounding adapter (with hover tooltips explaining each role and option), and collapsible **API & provider endpoints** (`base_url` and `api_key_env`; literal API keys are never written to `config.toml`). The dialog lists models reported by each role's current local runtime and flags model tags it cannot find. The **Audio & Microphone** tab lets you pick input and output devices, test the microphone with a live level meter, test the speaker with a chime, configure listening mode, wake word, push-to-talk hotkey (with key recording), barge-in, spoken replies, software AGC, input gain, VAD sensitivity and echo cancellation. The **General** tab exposes interface/voice language, custom instructions, task history, the show-bar hotkey, action confidence, cursor speed, step/action limits, mouse-takeover pause, dry-run mode and risky-action policy. **Save and check** saves the selection, then checks each configured model once and reports answer timing and memory placement without capturing or controlling the desktop. It is a quick diagnostic, not a task-success benchmark. Install a selected model in that runtime before using it; after saving from a running overlay, you can choose **Restart now** to apply changes immediately.
 
 ## Example
 
@@ -86,6 +86,7 @@ stop = "escape escape"
 |---|---|---|
 | `profile` | String, `balanced` | Selects `tiny`, `balanced`, `max` or `hermes` for Ollama, or `lmstudio-*` and `mlx-*` for those runtimes. See [models](models.md#hardware-profiles) |
 | `instructions` | String, `""` | Adds your preferences for language, wording and choices to every plan and answer. |
+| `favorite_models` | List of strings, `[]` | Pinned model names shown in the **Favorites** group at the top of Settings model dropdowns. |
 | `language` | String, `""` | Language code (for example `de`, `tr`, `fr`, `es`, `auto`); sets the overlay interface language (bar, tray and RTL layout) and selects matching multilingual STT and TTS models (empty or `en` keeps English voice defaults) |
 | `planner` | String, `decision` | Use the decision loop, or `llm` for the older language-model tool-call loop |
 | `lookahead_steps` | Integer, `1` | Maximum actions the `llm` planner may return in one response. Each queued action runs after a fresh screenshot; `1` disables lookahead |
@@ -202,6 +203,25 @@ Ollama's global context setting does not replace these request-specific values. 
 ## Profile verification metadata
 
 The `verified` key appears inside `brain`, `eyes`, `stt` and `tts` in shipped profiles. It is a boolean source-verification marker from `models.toml`. Each section also preserves this value in the effective configuration. It does not change runtime behavior.
+
+## Browser keys
+
+With a `[browser]` section, localdive controls web pages through the [Playwright MCP server](https://github.com/microsoft/playwright-mcp) and finds controls by name in the page instead of on a screenshot. It needs Node.js 20 or newer and an installed browser, and uses no extra model. Without the section, the browser tools do not exist.
+
+```toml
+[browser]
+command = "npx"
+args = ["-y", "@playwright/mcp@latest"]
+```
+
+| Key | Type and default | Meaning |
+|---|---|---|
+| `browser.command` | String, unset | Program that starts the Playwright MCP server on stdio. Setting it turns the browser tools on |
+| `browser.args` | List of strings, `[]` | Its arguments, for example `--headless`, `--browser=firefox` or `--executable-path=/usr/bin/chromium`. Use absolute paths, because the server runs in a temporary folder |
+
+The browser starts with the first page and closes when localdive exits. Its profile is temporary: localdive adds `--isolated`, so cookies and logins are not kept. To use another profile or a running browser, pass `--user-data-dir`, `--cdp-endpoint`, `--extension` or `--endpoint` in `args`. localdive then acts with the logins of that browser.
+
+The tools are available to [MCP clients](mcp.md) and to tasks with `planner = "llm"`. The default `decision` planner does not use them.
 
 ## Voice keys
 

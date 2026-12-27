@@ -1,5 +1,3 @@
-import time
-
 import pytest
 import shiboken6
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, Qt
@@ -263,26 +261,24 @@ def test_confirm_is_inline_and_returns_the_selected_option(pill: Pill, qapp) -> 
     assert question.isHidden()
 
 
-def test_the_bar_paints_nothing_while_nothing_changes(pill: Pill) -> None:
+def test_the_bar_paints_nothing_while_nothing_changes(pill: Pill, pump) -> None:
     pill.begin_response("r1", "answer")
     pill.finish_response_text("Ankara is the capital of Turkey. " * 40)
     pill._arrange()
     watch = Watch(pill)
     pill.reply.update()
-    quiet_window = 0.06
-    deadline = time.monotonic() + 1
-    while True:
-        now = time.monotonic()
-        last_paint = watch.last_painted.get(pill.reply)
-        if last_paint is not None and now - last_paint >= quiet_window:
-            break
-        if now >= deadline:
-            pytest.fail("reply card did not stop repainting")
-        QTest.qWait(5)
-    watch.painted.clear()
-    QTest.qWait(60)
+    wait_for(lambda: pill.reply in watch.painted, pump, "reply card did not paint")
 
-    assert watch.painted == {}
+    # Count only time spent pumping events. A stalled runner can look idle.
+    quiet = 0.0
+
+    def observe(seconds: float) -> None:
+        nonlocal quiet
+        watch.painted.clear()
+        pump(seconds)
+        quiet = 0.0 if watch.painted else quiet + seconds
+
+    wait_for(lambda: quiet >= 0.12, observe, "bar did not stop repainting")
 
 
 def test_new_actions_take_the_place_of_the_old_ones_at_once(pill: Pill) -> None:
@@ -327,7 +323,6 @@ class Watch(QObject):
         self.geometry_changes = 0
         self.unfinished_cards = 0
         self.painted: dict[QWidget, set[tuple[int, int, int, int]]] = {}
-        self.last_painted: dict[QWidget, float] = {}
         for widget in (pill, pill.reply, pill._bar, pill._orb):
             widget.installEventFilter(self)
 
@@ -337,7 +332,6 @@ class Watch(QObject):
         if widget is not self.pill and event.type() == QEvent.Type.Paint:
             place = QRect(widget.mapToGlobal(QPoint(0, 0)), widget.size())
             self.painted.setdefault(widget, set()).add(place.getRect())
-            self.last_painted[widget] = time.monotonic()
             if widget is self.pill.reply and place.height() != wanted_height(widget):
                 self.unfinished_cards += 1
         return False

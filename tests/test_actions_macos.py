@@ -1,6 +1,9 @@
 """The Quartz events of the macOS backend, built for real and recorded instead of sent."""
 
 import sys
+import threading
+import time
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
@@ -10,8 +13,10 @@ if sys.platform != "darwin":
     pytest.skip("macOS only", allow_module_level=True)
 
 import Quartz
+from Foundation import NSDate, NSRunLoop
 
 import localdive.actions.macos as macos
+import localdive.hotkeys.macos as hotkeys_macos
 from localdive.actions.macos import MacBackend
 
 COMMAND, SHIFT = Quartz.kCGEventFlagMaskCommand, Quartz.kCGEventFlagMaskShift
@@ -155,6 +160,83 @@ def test_shortcut_respects_dvorak_command_switch(
     assert Quartz.CGEventGetIntegerValueField(sent[2], field) == 8
     assert Quartz.CGEventGetFlags(sent[1]) == COMMAND
     assert backend._layout()["c"] == (34, 0)
+
+
+@pytest.fixture
+def layout_reads(monkeypatch: pytest.MonkeyPatch) -> list[threading.Thread]:
+    """The threads that read the keyboard layout, a German one: Z and Y have changed places."""
+    threads: list[threading.Thread] = []
+
+    def german_event(event: Any) -> SimpleNamespace:
+        threads.append(threading.current_thread())
+        code = Quartz.CGEventGetIntegerValueField(event, Quartz.kCGKeyboardEventKeycode)
+        return SimpleNamespace(characters=lambda: {16: "z", 6: "y"}.get(code, ""))
+
+    event_class = SimpleNamespace(eventWithCGEvent_=german_event)
+    monkeypatch.setattr(macos, "NSEvent", event_class)
+    monkeypatch.setattr(hotkeys_macos, "NSEvent", event_class)
+    return threads
+
+
+def run_on_worker(work: Callable[[], object], *, event_loop: bool) -> None:
+    """Run it on another thread, while this one runs an event loop or only waits."""
+    errors: list[BaseException] = []
+
+    def run() -> None:
+        try:
+            work()
+        except BaseException as exc:
+            errors.append(exc)
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    end = time.monotonic() + 10
+    while worker.is_alive() and time.monotonic() < end:
+        if event_loop:
+            NSRunLoop.mainRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.01))
+        else:
+            worker.join(0.01)
+    assert not worker.is_alive()
+    assert errors == []
+
+
+def test_shortcut_from_a_task_thread_reads_the_layout_on_the_main_thread(
+    sent: list[Any], monkeypatch: pytest.MonkeyPatch, layout_reads: list[threading.Thread]
+) -> None:
+    monkeypatch.setattr(macos, "NSApp", lambda: SimpleNamespace(isRunning=lambda: True))
+    backend = MacBackend()
+
+    def press() -> None:
+        backend.key_down("cmd")
+        backend.key_down("z")
+        backend.key_up("z")
+        backend.key_up("cmd")
+
+    run_on_worker(press, event_loop=True)
+
+    assert set(layout_reads) == {threading.main_thread()}
+    field = Quartz.kCGKeyboardEventKeycode
+    assert [Quartz.CGEventGetIntegerValueField(event, field) for event in sent[1:3]] == [16, 16]
+    assert Quartz.CGEventGetFlags(sent[1]) == COMMAND
+
+
+def test_shortcut_without_a_running_app_does_not_wait_for_the_main_thread(
+    sent: list[Any], monkeypatch: pytest.MonkeyPatch, layout_reads: list[threading.Thread]
+) -> None:
+    monkeypatch.setattr(macos, "NSApp", lambda: None)
+    backend = MacBackend()
+
+    run_on_worker(lambda: backend.key_down("z"), event_loop=False)
+
+    assert Quartz.CGEventGetIntegerValueField(sent[0], Quartz.kCGKeyboardEventKeycode) == 16
+
+
+def test_stop_key_reads_the_layout_on_the_main_thread(
+    layout_reads: list[threading.Thread],
+) -> None:
+    run_on_worker(lambda: hotkeys_macos.key_state("z"), event_loop=True)
+
+    assert set(layout_reads) == {threading.main_thread()}
 
 
 def test_keyboard_event_is_posted_to_the_front_app(

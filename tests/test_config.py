@@ -51,9 +51,7 @@ def test_a_decider_chosen_by_the_user_stays(tmp_path: Path) -> None:
 
 
 def test_a_dict_decider_keeps_its_catalog_defaults() -> None:
-    decider = resolve_decider(
-        {"decider": {"model": "mertkayacs/deem-4b", "prompt": "chat"}}
-    )
+    decider = resolve_decider({"decider": {"model": "mertkayacs/deem-4b", "prompt": "chat"}})
 
     assert decider == {
         "runtime": "ollama",
@@ -277,3 +275,27 @@ def test_local_decider_matching_profile_default_stays_local_when_brain_is_hosted
     assert hosted_decider["runtime"] == "ollama"
     assert hosted_decider["model"] == "qwen3.5:4b"
     assert "base_url" not in hosted_decider
+
+
+def test_favorite_models_normalize_and_round_trip(tmp_path: Path) -> None:
+    from localdive.config import normalize_favorite_models
+
+    assert normalize_favorite_models("qwen3.5:4b") == []
+    assert normalize_favorite_models(["  gemma4:12b ", "", "GEMMA4:12B", 42, "llava:13b"]) == [
+        "gemma4:12b",
+        "llava:13b",
+    ]
+
+    # Empty favorites stay omitted from config.toml.
+    empty_path = tmp_path / "empty.toml"
+    cfg = profile_config("balanced")
+    save_config(cfg, empty_path)
+    assert "favorite_models" not in empty_path.read_text(encoding="utf-8")
+    assert load_config(empty_path)["favorite_models"] == []
+
+    # Non-empty favorites persist in user order and normalize on load.
+    fav_path = tmp_path / "fav.toml"
+    cfg["favorite_models"] = [" gemma4:12b ", "qwen2.5vl:7b", "gemma4:12b"]
+    save_config(cfg, fav_path)
+    reloaded = load_config(fav_path)
+    assert reloaded["favorite_models"] == ["gemma4:12b", "qwen2.5vl:7b"]

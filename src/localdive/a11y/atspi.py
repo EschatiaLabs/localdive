@@ -242,8 +242,8 @@ class _Look:
         self._registry: list[_Object] | None = []
         #: Whether the app was found on the bus by its process number or by its title.
         self._found = False
-        self._hidden: list[tuple[int, _Object, Box]] = []
-        self._empty: list[tuple[_Object, Box]] = []
+        self._hidden: list[tuple[int, _Object, Box, tuple[int, int]]] = []
+        self._empty: list[tuple[_Object, Box, tuple[int, int]]] = []
 
     def read(self, window: Window, client: Box) -> tuple[list[Element], str]:
         self._bus.late = False
@@ -258,8 +258,8 @@ class _Look:
             # A browser starts to describe its page when somebody asks for the first time.
             time.sleep(0.1)
             pages, self._empty = self._empty, []
-            for node, area in pages:
-                self._bus.start(self._visit(node, area))
+            for node, area, shift in pages:
+                self._bus.start(self._visit(node, area, shift=shift))
             complete = self._bus.run(self._deadline) and complete
         self._read_hidden()
         for root in roots:
@@ -292,8 +292,8 @@ class _Look:
         self._hidden.sort(key=lambda found: found[0])
         deadline = min(self._deadline, self._clock() + _HIDDEN_S)
         for start in range(0, len(self._hidden), 50):
-            for _, node, area in self._hidden[start : start + 50]:
-                self._bus.start(self._visit(node, area, hidden=True))
+            for _, node, area, shift in self._hidden[start : start + 50]:
+                self._bus.start(self._visit(node, area, hidden=True, shift=shift))
             if not self._bus.run(deadline):
                 break
 
@@ -400,6 +400,7 @@ class _Look:
         popup: bool = False,
         hidden: bool = False,
         title_bar: bool = False,
+        shift: tuple[int, int] = (0, 0),
     ) -> _Task:
         """Read one object and start a task for each child. area is where it can be seen."""
         if not node.states:
@@ -409,6 +410,10 @@ class _Look:
             node.extents(self._coordinates),
             node.get("ChildCount"),
         ]
+        if box and shift != (0, 0):
+            # Inside an embedded area that reports an old window place, every box is
+            # corrected before it is cut to the area where it can be seen.
+            box = (box[0] + shift[0], box[1] + shift[1], box[2], box[3])
         node.kind, node.box, node.area = kind or "", box or node.box, area
         node.in_title_bar = title_bar
         if hidden and (min(node.box) < ANYWHERE[0] or clip(node.box, area) == node.box):
@@ -430,15 +435,53 @@ class _Look:
         if kind in _PAGES and not page:
             page = True
             if count == 0:
-                self._empty.append((node, node.area))
+                self._empty.append((node, node.area, shift))
         if count is None or count > 0:
             if (count or 0) > _MANY:
-                addresses = yield from self._seen_rows(node, area)
+                addresses = yield from self._seen_rows(node, area, shift)
             else:
                 [addresses] = yield [node.ask("GetChildren")]
             node.children = _objects(addresses)
             yield from _states(node.children)
             shown = [index for index, child in enumerate(node.children) if child.has(_SHOWING)]
+            child_shift = shift
+            if (
+                shift == (0, 0)
+                and self._coordinates == _SCREEN
+                and role == "other"
+                and not page
+                and shown
+            ):
+                # A Qt Quick area embedded in a Qt Widgets window, as in KDE System
+                # Settings, still reports the window place from before the last move.
+                # The sign is at the point where the area starts: this container tells
+                # screen and window places apart, but its first child answers the same
+                # box both ways. That child starts at this container's corner, so the
+                # difference of the corners corrects everything below it. The other
+                # children of this container, like a separator at its edge, get the
+                # same correction. Only containers are asked, and only about their
+                # first showing child, so a large window is not asked twice over.
+                first = node.children[shown[0]]
+                own_window, first_kind, first_screen, first_window = yield [
+                    node.extents(_WINDOW),
+                    first.ask("GetRoleName"),
+                    first.extents(_SCREEN),
+                    first.extents(_WINDOW),
+                ]
+                if (
+                    own_window
+                    and min(node.box[2:]) > 0
+                    and min(own_window[2:]) > 0
+                    and node.box[:2] != own_window[:2]
+                    and first_screen
+                    and first_screen == first_window
+                    and min(first_screen[2:]) > 0
+                    and normalize_role(first_kind, ATSPI_ROLES) == "other"
+                ):
+                    child_shift = (
+                        node.box[0] - first_screen[0],
+                        node.box[1] - first_screen[1],
+                    )
             child_title_bar = title_bar or is_title_bar_role(kind)
             for index, child in enumerate(node.children):
                 if child.has(_SHOWING) or hidden:
@@ -451,11 +494,12 @@ class _Look:
                             popup=popups,
                             hidden=hidden,
                             title_bar=child_title_bar,
+                            shift=child_shift,
                         )
                     )
                 elif child.has(_VISIBLE):
                     far = min((abs(index - other) for other in shown), default=index)
-                    self._hidden.append((far, child, area))
+                    self._hidden.append((far, child, area, child_shift))
         if role != "other" or node.has(_FOCUSED):
             yield from _describe(node)
         elif page:
@@ -465,12 +509,15 @@ class _Look:
             node.role = "text" if node.name else "other"
 
     def _seen_rows(
-        self, node: _Object, area: Box
+        self, node: _Object, area: Box, shift: tuple[int, int] = (0, 0)
     ) -> Generator[list[Message], Any, list[tuple[str, str]]]:
         """Return the rows of a very long list that are on the screen."""
         x, y, width, height = clip(node.box, area)
+        # The app is asked in the places it reports, so a correction is taken back off.
         points = [
-            (x + width * part // 6, y + down) for part in (1, 3, 5) for down in range(6, height, 12)
+            (x + width * part // 6 - shift[0], y + down - shift[1])
+            for part in (1, 3, 5)
+            for down in range(6, height, 12)
         ]
         if not points:
             return []

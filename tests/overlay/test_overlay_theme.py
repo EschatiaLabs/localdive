@@ -115,6 +115,111 @@ def test_linux_without_gsettings_keeps_motion(monkeypatch: pytest.MonkeyPatch) -
     assert theme._os_prefers_reduced_motion() is False
 
 
+@pytest.mark.parametrize("reduced", [True, False])
+def test_macos_follows_reduce_motion_setting(
+    monkeypatch: pytest.MonkeyPatch, reduced: bool
+) -> None:
+    import sys
+    import types
+
+    calls = []
+
+    class FakeWorkspace:
+        def accessibilityDisplayShouldReduceMotion(self) -> bool:
+            calls.append(True)
+            return reduced
+
+    fake_ns_workspace = types.SimpleNamespace(sharedWorkspace=lambda: FakeWorkspace())
+    fake_appkit = types.ModuleType("AppKit")
+    fake_appkit.NSWorkspace = fake_ns_workspace  # type: ignore[attr-defined]
+
+    monkeypatch.setattr(theme.sys, "platform", "darwin")
+    monkeypatch.setitem(sys.modules, "AppKit", fake_appkit)
+
+    assert theme._os_prefers_reduced_motion() is reduced
+    assert calls == [True]
+
+
+def test_macos_keeps_motion_when_appkit_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+    import types
+
+    class FakeWorkspace:
+        def accessibilityDisplayShouldReduceMotion(self) -> bool:
+            raise RuntimeError("workspace unavailable")
+
+    fake_appkit = types.ModuleType("AppKit")
+    fake_appkit.NSWorkspace = types.SimpleNamespace(sharedWorkspace=lambda: FakeWorkspace())  # type: ignore[attr-defined]
+
+    monkeypatch.setattr(theme.sys, "platform", "darwin")
+    monkeypatch.setitem(sys.modules, "AppKit", fake_appkit)
+
+    assert theme._os_prefers_reduced_motion() is False
+
+
+@pytest.mark.parametrize(
+    ("call_ok", "animations_enabled", "expected_reduced"),
+    [
+        (1, 0, True),
+        (1, 1, False),
+        (0, 0, False),
+    ],
+)
+def test_windows_follows_client_area_animation_setting(
+    monkeypatch: pytest.MonkeyPatch,
+    call_ok: int,
+    animations_enabled: int,
+    expected_reduced: bool,
+) -> None:
+    import ctypes
+    import sys
+    import types
+
+    calls = []
+
+    def system_parameters_info_w(action: int, param: int, out_ptr: object, win_ini: int) -> int:
+        calls.append((action, param, win_ini))
+        target = ctypes.cast(out_ptr, ctypes.POINTER(ctypes.c_int))
+        target.contents.value = animations_enabled
+        return call_ok
+
+    fake_ctypes = types.SimpleNamespace(
+        c_int=ctypes.c_int,
+        byref=ctypes.byref,
+        windll=types.SimpleNamespace(
+            user32=types.SimpleNamespace(SystemParametersInfoW=system_parameters_info_w)
+        ),
+    )
+
+    monkeypatch.setattr(theme.sys, "platform", "win32")
+    monkeypatch.setitem(sys.modules, "ctypes", fake_ctypes)
+
+    assert theme._os_prefers_reduced_motion() is expected_reduced
+    assert calls == [(0x1042, 0, 0)]
+
+
+def test_windows_keeps_motion_when_system_call_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    import ctypes
+    import sys
+    import types
+
+    def system_parameters_info_w(*args: object) -> int:
+        raise OSError("user32 failure")
+
+    fake_ctypes = types.SimpleNamespace(
+        c_int=ctypes.c_int,
+        byref=ctypes.byref,
+        windll=types.SimpleNamespace(
+            user32=types.SimpleNamespace(SystemParametersInfoW=system_parameters_info_w)
+        ),
+    )
+
+    monkeypatch.setattr(theme.sys, "platform", "win32")
+    monkeypatch.setitem(sys.modules, "ctypes", fake_ctypes)
+
+    assert theme._os_prefers_reduced_motion() is False
+
+
 @pytest.mark.parametrize(
     "error", [subprocess.TimeoutExpired("gsettings", 1), OSError("cannot execute")]
 )

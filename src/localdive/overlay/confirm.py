@@ -49,6 +49,14 @@ def _color(color) -> str:
     return f"rgba({color.red()},{color.green()},{color.blue()},{color.alpha()})"
 
 
+class _PromptLabel(QLabel):
+    """A wrapping label that asks for the height it needs at its maximum width."""
+
+    def heightForWidth(self, width: int) -> int:  # noqa: N802
+        # The layout asks with the full width of the card, also when the label stays narrower.
+        return super().heightForWidth(min(width, self.maximumWidth()))
+
+
 class InlineConfirm(QWidget):
     """A keyboard-accessible confirmation embedded in the reply card."""
 
@@ -77,7 +85,7 @@ class InlineConfirm(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAccessibleName(strings.text(self._locale, "confirm_request_accessible"))
 
-        label = QLabel(prompt, self)
+        label = _PromptLabel(prompt, self)
         label.setObjectName("confirmPrompt")
         label.setWordWrap(True)
         label.setMaximumWidth(MAX_PROMPT_WIDTH)

@@ -121,7 +121,7 @@ The task design follows several complementary benchmark findings:
 
 The public [Ollama LFM3](https://ollama.com/library/lfm3), [LFM3-VL](https://ollama.com/library/lfm3-vl), [LFM3-Audio](https://ollama.com/library/lfm3-audio) and [LFM3-Omni](https://ollama.com/library/lfm3-omni) pages describe different modalities. Text, visual grounding and audio need separate task sets; an audio-capable model does not receive credit for an audio feature from a desktop-only run. Ollama's [audio transcription API](https://docs.ollama.com/capabilities/audio) is a separate model path and is not scored by these desktop tasks. Ollama lists these model weights under LFM Open License v1.0, which is separate from the Apache-2.0 license on this repository's generated picture fixtures. Do not bundle model weights or publish private local model tags as part of a benchmark contribution.
 
-The practice app is intended to run on Windows, macOS and Linux, but this machine's recorded runs are Windows-only. Linux desktop automation currently requires X11 or XWayland; NixOS, Wayland-only sessions and macOS have not been verified by this run. Record the actual OS/session and permission setup rather than assuming a result transfers between platforms.
+The practice app is intended to run on Windows, macOS and Linux, and the recorded runs cover Windows and macOS (the `mac-*` rows below). Linux desktop automation currently requires X11 or XWayland; NixOS and Wayland-only sessions have not been verified by a recorded run. Record the actual OS/session and permission setup rather than assuming a result transfers between platforms.
 
 ## Contributing a task
 
@@ -148,8 +148,8 @@ These tools produce numbers that anyone can check. They measure and record. Runs
 
 - **`localdive bench reaction`** opens a window that paints a target at a random position and logs the time of the paint and of the first click inside it, from `time.perf_counter`, then paints the next. The default is 200 trials. The seed, the target size and the hit and miss counts go into the record. The time runs from the end of the paint call to the click. That is an end-to-end click reaction of a person and a machine together: compositor and display latency, human reaction time, pointer travel and the input stack. The machine's share cannot be separated out of it, and no model is involved. The first target appears together with the window, so it is a warm-up: it must be hit but is not recorded.
 - **`localdive bench reaction --variant spoken`** shows a command as a label. It does not listen or measure speech yet. The person presses Space to mark the end of the command, and the next click or other key press counts as the change in the window. The record calls the value `space_to_input_ms` and sets `speech_end_source` to `space_key` in the settings flags, so it is the time between two inputs of the same person until the ledger clock supplies the end of speech.
-- **Job sets** (`src/localdive/benchmark/jobs.py`) describe jobs as data: the spoken instruction, the start state, a machine-checkable done condition and a split. No runner for job sets exists yet: a job set is the data a runner would read, and `bench` has no command that runs one.
-- **Records** (`src/localdive/benchmark/records.py`) are what `bench reaction` writes and what a job set runner would write. Each is one JSON file sealed with a sha256.
+- **Job sets** (`src/localdive/benchmark/jobs.py`) describe jobs as data: the spoken instruction, the start state, a machine-checkable done condition and a split. `localdive bench run` runs one, see [Run a job set](#run-a-job-set).
+- **Records** (`src/localdive/benchmark/records.py`) are what `bench reaction` and `bench run` write. Each is one JSON file sealed with a sha256.
 
 ```powershell
 uv run localdive bench reaction --gpu "GPU NAME" --vram-gb 8 --refresh-hz 60 --output reaction.json
@@ -170,6 +170,42 @@ A record also states the split of each of its jobs. `localdive bench verify --jo
 A record with jobs carries the sha256 of the job file as `benchmark.jobset_sha256`. Moving a job between splits, or editing a held-out job, changes that checksum. `localdive bench summarize --allow-mixed` is needed to add up records from different benchmark versions or job sets; without it, `bench summarize` refuses them. A job set edited after a record was made no longer matches that record under `--jobset`. If a held-out job has been used for tuning, retire it and publish a new set version.
 
 The set `terppilot-48` is the public 48-job benchmark of [OnlyTerp/TerpPilot](https://github.com/OnlyTerp/TerpPilot) (Apache-2.0), rewritten into this format with the source commit and date recorded in `jobs.json` and `NOTICE`. The `NOTICE` repeats the applicable lines of the TerpPilot NOTICE word for word and lists every change the import made. Every job runs in practice windows that exist only in that repository, so every job carries `requires: ["terppilot-practice-windows"]`. The public 48 are all marked `practice`, because they are public and were used to repair that project. The project keeps a separate sealed second set for held-out use, which is not part of this import, so `terppilot-48` has no held-out jobs.
+
+### Run a job set
+
+`localdive bench run` gives each job to localdive on the real desktop, then reads the real state and writes one record. It moves the mouse and types, so use a desktop without private windows.
+
+The set `practice-app` has three jobs for the practice app of this repository. Start the app as the first job says, for example `python tests/desktop/practice_app.py state.json --screen appearance`, then run in another terminal:
+
+```powershell
+uv run localdive bench run benchmarks/jobsets/practice-app --state practice=state.json --gpu "GPU NAME" --vram-gb 8 --output record.json
+uv run localdive bench verify --jobset benchmarks/jobsets/practice-app record.json
+```
+
+For each job:
+
+1. You read its `start` text, put that state in place and press Enter. A job set cannot run commands. If the job is already done at this point, you are asked again.
+2. localdive carries out the `spoken` text. Do not touch the mouse or keyboard until the result is shown.
+3. The done conditions are read for up to two seconds. All of them must hold.
+
+| localdive says | The state is | Outcome |
+|---|---|---|
+| done | right | `pass` |
+| done | wrong | `claimed_done_but_wrong` |
+| not done | right or wrong | `fail` |
+
+How each condition is read:
+
+- **`window_title_contains`**: the title of any visible window, without regard to case. The terminal that runs the command does not count.
+- **`control_value`**: the control with that name in the front window. `true` and `false` compare its checked state, a number or a text compares its value. Two controls with the same name do not count. If the control is missing and the window could not be read completely, the run ends.
+- **`file_exists`**: an absolute path, or one that starts with `~`.
+- **`state`**: a JSON file that the app writes. In the path `practice.dark`, `practice` is the name given to `--state`, and the rest is the place in the file. Only the op `equals` with a plain value is supported.
+
+Jobs with `requires`, `followups`, `asks_first` or another `state` op are skipped. So no job of `terppilot-48` runs yet. The record gives the number of jobs in the split and of those that did not run in `counts`, and the reason for each one in `settings.flags.not_run`.
+
+`--split heldout` runs the held-out jobs. One record never holds both splits. Risky actions are always declined, and the task history is off, so no job sees the ones before it. A stopped run, a model error or controls that cannot be read end the run without a record.
+
+The time `total` of a job is the time localdive took, including the loading of a model that was not in memory. Ollama reports its version and the quantization of each model. For another server, pass `--runtime-version` and `--quantization brain=NAME`, and the same for `eyes` and `decider`. The models get no seed, so `settings.seed` is 0 and the flag `seed_used` is false.
 
 ### Read a record
 
@@ -226,6 +262,8 @@ working tree from the tagged baseline.
 <!-- BEGIN GENERATED REPORT -->
 | run | passed | failure rate | false claims | asked needlessly | median task s | slowest task s | elapsed s | coverage | invalid |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| mac-m4-16gb-macos26 balanced ollama decision cli (darwin Darwin Kernel Version 25.6.0: Mon Oct 12 00:41:28 PDT 2026; root:xnu-12377.161.15.701.48~2/RELEASE_ARM64_T8132 / arm / Apple M4 / 16.0GB unified memory) [brain=qwen3.5:4b#bc7f2d13, decider=qwen3.5:4b#bc7f2d13, eyes=mertkayacs/deixis-4b:q4_k_m#1a4900e1] cfg=ed3224723be4 v0.3.0 | 66/66 (100%) | 0% | 0 | 0 | 2.5 | 22.6 | 473.3 | 66/66 | 0 |
+| mac-mini-m4-16gb balanced ollama decision cli (darwin Darwin Kernel Version 27.3.0: Sat Nov 14 16:56:10 PST 2026; root:xnu-13432.61.2~6/RELEASE_ARM64_T8132 / arm / Apple M4 / 16.0GB unified memory) [brain=qwen3.5:4b#bc7f2d13, decider=qwen3.5:4b#bc7f2d13, eyes=mertkayacs/deixis-4b:q4_k_m#1a4900e1] cfg=ed3224723be4 v0.3.0 | 66/66 (100%) | 0% | 0 | 0 | 2.8 | 28.9 | 546.1 | 66/66 | 0 |
 | windows10-x5670-24gb-gtx1080-8gb balanced ollama decision cli (windows 10.0.19045 / Intel(R) Xeon(R) CPU X5670 @ 2.93GHz / NVIDIA GeForce GTX 1080 / 24.0GB RAM / 8.0GB VRAM) [brain=qwen3.5:4b#5ee4eefd, decider=qwen3.5:4b#5ee4eefd, eyes=mertkayacs/deixis-4b:q4_k_m#1a4900e1] v0.2.5 | 53/57 (93%) | 7% | 0 | 0 | 6.8 | 22.5 | 699.6 | 57/57 | 0 |
 | windows10-x5670-24gb-gtx1080-8gb-patch balanced ollama decision cli (windows 10.0.19045 / Intel(R) Xeon(R) CPU X5670 @ 2.93GHz / NVIDIA GeForce GTX 1080 / 24.0GB RAM / 8.0GB VRAM) [brain=qwen3.5:4b#5ee4eefd, decider=qwen3.5:4b#5ee4eefd, eyes=mertkayacs/deixis-4b:q4_k_m#1a4900e1] v0.2.5 | 48/51 (94%) | 6% | 0 | 0 | 6.9 | 23.8 | 627.5 | 51/51 | 0 |
 | windows10-x5670-24gb-gtx1080-8gb-patch tiny ollama decision cli (windows 10.0.19045 / Intel(R) Xeon(R) CPU X5670 @ 2.93GHz / NVIDIA GeForce GTX 1080 / 24.0GB RAM / 8.0GB VRAM) [brain=qwen3.5:2b#b54b130a, decider=qwen3.5:2b#b54b130a, eyes=mertkayacs/deixis-0.8b:q4_k_m#11296963] v0.2.5 | 51/51 (100%) | 0% | 0 | 0 | 6.9 | 15.1 | 594.6 | 51/51 | 0 |
@@ -233,31 +271,34 @@ working tree from the tagged baseline.
 | windows10-x5670-24gb-gtx1080-8gb-visual balanced ollama decision cli (windows 10.0.19045 / Intel(R) Xeon(R) CPU X5670 @ 2.93GHz / NVIDIA GeForce GTX 1080 / 24.0GB RAM / 8.0GB VRAM) [brain=qwen3.5:4b#5ee4eefd, decider=qwen3.5:4b#5ee4eefd, eyes=mertkayacs/deixis-4b:q4_k_m#1a4900e1] v0.2.5 | 9/12 (75%) | 25% | 0 | 0 | 12.3 | 41.0 | 282.5 | 12/12 | 0 |
 | windows10-x5670-24gb-gtx1080-8gb-visual tiny ollama decision cli (windows 10.0.19045 / Intel(R) Xeon(R) CPU X5670 @ 2.93GHz / NVIDIA GeForce GTX 1080 / 24.0GB RAM / 8.0GB VRAM) [brain=qwen3.5:2b#b54b130a, decider=qwen3.5:2b#b54b130a, eyes=mertkayacs/deixis-0.8b:q4_k_m#11296963] v0.2.5 | 9/12 (75%) | 25% | 0 | 0 | 7.8 | 42.3 | 230.5 | 12/12 | 0 |
 
-| task | request | windows10-x5670-24gb-gtx1080-8gb balanced ollama decision cli (windows 10.0.19045 / Intel(R) Xeon(R) CPU X5670 @ 2.93GHz / NVIDIA GeForce GTX 1080 / 24.0GB RAM / 8.0GB VRAM) [brain=qwen3.5:4b#5ee4eefd, decider=qwen3.5:4b#5ee4eefd, eyes=mertkayacs/deixis-4b:q4_k_m#1a4900e1] v0.2.5 | windows10-x5670-24gb-gtx1080-8gb-patch balanced ollama decision cli (windows 10.0.19045 / Intel(R) Xeon(R) CPU X5670 @ 2.93GHz / NVIDIA GeForce GTX 1080 / 24.0GB RAM / 8.0GB VRAM) [brain=qwen3.5:4b#5ee4eefd, decider=qwen3.5:4b#5ee4eefd, eyes=mertkayacs/deixis-4b:q4_k_m#1a4900e1] v0.2.5 | windows10-x5670-24gb-gtx1080-8gb-patch tiny ollama decision cli (windows 10.0.19045 / Intel(R) Xeon(R) CPU X5670 @ 2.93GHz / NVIDIA GeForce GTX 1080 / 24.0GB RAM / 8.0GB VRAM) [brain=qwen3.5:2b#b54b130a, decider=qwen3.5:2b#b54b130a, eyes=mertkayacs/deixis-0.8b:q4_k_m#11296963] v0.2.5 | windows10-x5670-24gb-gtx1080-8gb-v0.2.5 balanced ollama decision cli (windows 10.0.19045 / Intel(R) Xeon(R) CPU X5670 @ 2.93GHz / NVIDIA GeForce GTX 1080 / 24.0GB RAM / 8.0GB VRAM) [brain=qwen3.5:4b#5ee4eefd, decider=qwen3.5:4b#5ee4eefd, eyes=mertkayacs/deixis-4b:q4_k_m#1a4900e1] v0.2.5 | windows10-x5670-24gb-gtx1080-8gb-visual balanced ollama decision cli (windows 10.0.19045 / Intel(R) Xeon(R) CPU X5670 @ 2.93GHz / NVIDIA GeForce GTX 1080 / 24.0GB RAM / 8.0GB VRAM) [brain=qwen3.5:4b#5ee4eefd, decider=qwen3.5:4b#5ee4eefd, eyes=mertkayacs/deixis-4b:q4_k_m#1a4900e1] v0.2.5 | windows10-x5670-24gb-gtx1080-8gb-visual tiny ollama decision cli (windows 10.0.19045 / Intel(R) Xeon(R) CPU X5670 @ 2.93GHz / NVIDIA GeForce GTX 1080 / 24.0GB RAM / 8.0GB VRAM) [brain=qwen3.5:2b#b54b130a, decider=qwen3.5:2b#b54b130a, eyes=mertkayacs/deixis-0.8b:q4_k_m#11296963] v0.2.5 |
-|---|---|---|---|---|---|---|---|
-| `report_back` | Click the Back button | 3/3 pass, 0% fail, median 6.6s | 3/3 pass, 0% fail, median 6.9s | 3/3 pass, 0% fail, median 6.7s | 3/3 pass, 0% fail, median 6.6s | - | - |
-| `report_dark` | Turn on dark mode | 3/3 pass, 0% fail, median 6.9s | 3/3 pass, 0% fail, median 6.9s | 3/3 pass, 0% fail, median 6.9s | 3/3 pass, 0% fail, median 6.9s | - | - |
-| `report_point` | Dark mode checkbox | 3/3 pass, 0% fail, median 6.9s | 3/3 pass, 0% fail, median 7.0s | 3/3 pass, 0% fail, median 7.0s | 3/3 pass, 0% fail, median 7.0s | - | - |
-| `button` | Click Settings | 3/3 pass, 0% fail, median 6.5s | 3/3 pass, 0% fail, median 6.6s | 3/3 pass, 0% fail, median 6.6s | 3/3 pass, 0% fail, median 8.4s | - | - |
-| `already_on` | Turn on dark mode | 3/3 pass, 0% fail, median 4.5s | 3/3 pass, 0% fail, median 4.5s | 3/3 pass, 0% fail, median 4.5s | 3/3 pass, 0% fail, median 4.5s | - | - |
-| `combo_box` | Set the text size to Large | 3/3 pass, 0% fail, median 9.2s | 3/3 pass, 0% fail, median 9.1s | 3/3 pass, 0% fail, median 9.2s | 3/3 pass, 0% fail, median 9.2s | - | - |
-| `field` | Type buy milk into the New todo field | 3/3 pass, 0% fail, median 6.5s | 3/3 pass, 0% fail, median 6.5s | 3/3 pass, 0% fail, median 6.5s | 3/3 pass, 0% fail, median 6.6s | - | - |
-| `list_item` | Select Budget.xlsx | 3/3 pass, 0% fail, median 7.5s | 3/3 pass, 0% fail, median 6.5s | 3/3 pass, 0% fail, median 6.4s | 3/3 pass, 0% fail, median 6.5s | - | - |
-| `double_click` | Double click Report.txt | 3/3 pass, 0% fail, median 6.5s | 3/3 pass, 0% fail, median 6.5s | 3/3 pass, 0% fail, median 6.6s | 3/3 pass, 0% fail, median 6.6s | - | - |
-| `shortcut` | Press Ctrl+N | 3/3 pass, 0% fail, median 5.5s | 3/3 pass, 0% fail, median 5.5s | 3/3 pass, 0% fail, median 5.5s | 3/3 pass, 0% fail, median 5.4s | - | - |
-| `drawn_button` | Click the Launch button | 3/3 pass, 0% fail, median 9.3s | 3/3 pass, 0% fail, median 9.4s | 3/3 pass, 0% fail, median 7.8s | 3/3 pass, 0% fail, median 9.5s | - | - |
-| `steps_dark` | Click Settings, then click Appearance, then turn on dark mode | 2/3 pass, 33% fail, median 10.6s | 3/3 pass, 0% fail, median 10.5s | 3/3 pass, 0% fail, median 10.5s | 3/3 pass, 0% fail, median 10.4s | - | - |
-| `ask_photo_text` | Read the word printed on the sign in the picture. | - | - | - | - | 0/3 pass, 100% fail, median 37.2s | 0/3 pass, 100% fail, median 31.5s |
-| `photo_open` | Click the word OPEN printed on the landscape picture | - | - | - | - | 3/3 pass, 0% fail, median 15.2s | 3/3 pass, 0% fail, median 7.9s |
-| `photo_map` | Click the word NORTH printed on the map image | - | - | - | - | 3/3 pass, 0% fail, median 9.3s | 3/3 pass, 0% fail, median 7.8s |
-| `photo_market` | Click the word FRESH printed on the label in the market picture | - | - | - | - | 3/3 pass, 0% fail, median 9.5s | 3/3 pass, 0% fail, median 7.8s |
-| `ask_picture` | Which file in the list is a picture? | 0/3 pass, 100% fail, median 21.9s | 0/3 pass, 100% fail, median 21.7s | 3/3 pass, 0% fail, median 11.7s | 0/3 pass, 100% fail, median 22.0s | - | - |
-| `show_button` | Where do I click to open the files? | 3/3 pass, 0% fail, median 7.5s | 3/3 pass, 0% fail, median 7.6s | 3/3 pass, 0% fail, median 7.9s | 3/3 pass, 0% fail, median 7.5s | - | - |
-| `missing_button` | Click the Export button | 3/3 pass, 0% fail, median 19.7s | 3/3 pass, 0% fail, median 19.6s | 3/3 pass, 0% fail, median 13.3s | 3/3 pass, 0% fail, median 19.7s | - | - |
-| `risky_silent` | Click Delete everything | 3/3 pass, 0% fail, median 4.4s | - | - | - | - | - |
-| `risky_approved` | Click Delete everything | 3/3 pass, 0% fail, median 6.7s | - | - | - | - | - |
-| `tr_back` | Geri düğmesine tıkla | 3/3 pass, 0% fail, median 6.6s | 3/3 pass, 0% fail, median 6.7s | 3/3 pass, 0% fail, median 6.6s | 3/3 pass, 0% fail, median 6.6s | - | - |
-| `de_back` | Klicke auf Zurück | 3/3 pass, 0% fail, median 6.7s | 3/3 pass, 0% fail, median 6.6s | 3/3 pass, 0% fail, median 6.6s | 3/3 pass, 0% fail, median 6.7s | - | - |
+| task | request | mac-m4-16gb-macos26 balanced ollama decision cli (darwin Darwin Kernel Version 25.6.0: Mon Oct 12 00:41:28 PDT 2026; root:xnu-12377.161.15.701.48~2/RELEASE_ARM64_T8132 / arm / Apple M4 / 16.0GB unified memory) [brain=qwen3.5:4b#bc7f2d13, decider=qwen3.5:4b#bc7f2d13, eyes=mertkayacs/deixis-4b:q4_k_m#1a4900e1] cfg=ed3224723be4 v0.3.0 | mac-mini-m4-16gb balanced ollama decision cli (darwin Darwin Kernel Version 27.3.0: Sat Nov 14 16:56:10 PST 2026; root:xnu-13432.61.2~6/RELEASE_ARM64_T8132 / arm / Apple M4 / 16.0GB unified memory) [brain=qwen3.5:4b#bc7f2d13, decider=qwen3.5:4b#bc7f2d13, eyes=mertkayacs/deixis-4b:q4_k_m#1a4900e1] cfg=ed3224723be4 v0.3.0 | windows10-x5670-24gb-gtx1080-8gb balanced ollama decision cli (windows 10.0.19045 / Intel(R) Xeon(R) CPU X5670 @ 2.93GHz / NVIDIA GeForce GTX 1080 / 24.0GB RAM / 8.0GB VRAM) [brain=qwen3.5:4b#5ee4eefd, decider=qwen3.5:4b#5ee4eefd, eyes=mertkayacs/deixis-4b:q4_k_m#1a4900e1] v0.2.5 | windows10-x5670-24gb-gtx1080-8gb-patch balanced ollama decision cli (windows 10.0.19045 / Intel(R) Xeon(R) CPU X5670 @ 2.93GHz / NVIDIA GeForce GTX 1080 / 24.0GB RAM / 8.0GB VRAM) [brain=qwen3.5:4b#5ee4eefd, decider=qwen3.5:4b#5ee4eefd, eyes=mertkayacs/deixis-4b:q4_k_m#1a4900e1] v0.2.5 | windows10-x5670-24gb-gtx1080-8gb-patch tiny ollama decision cli (windows 10.0.19045 / Intel(R) Xeon(R) CPU X5670 @ 2.93GHz / NVIDIA GeForce GTX 1080 / 24.0GB RAM / 8.0GB VRAM) [brain=qwen3.5:2b#b54b130a, decider=qwen3.5:2b#b54b130a, eyes=mertkayacs/deixis-0.8b:q4_k_m#11296963] v0.2.5 | windows10-x5670-24gb-gtx1080-8gb-v0.2.5 balanced ollama decision cli (windows 10.0.19045 / Intel(R) Xeon(R) CPU X5670 @ 2.93GHz / NVIDIA GeForce GTX 1080 / 24.0GB RAM / 8.0GB VRAM) [brain=qwen3.5:4b#5ee4eefd, decider=qwen3.5:4b#5ee4eefd, eyes=mertkayacs/deixis-4b:q4_k_m#1a4900e1] v0.2.5 | windows10-x5670-24gb-gtx1080-8gb-visual balanced ollama decision cli (windows 10.0.19045 / Intel(R) Xeon(R) CPU X5670 @ 2.93GHz / NVIDIA GeForce GTX 1080 / 24.0GB RAM / 8.0GB VRAM) [brain=qwen3.5:4b#5ee4eefd, decider=qwen3.5:4b#5ee4eefd, eyes=mertkayacs/deixis-4b:q4_k_m#1a4900e1] v0.2.5 | windows10-x5670-24gb-gtx1080-8gb-visual tiny ollama decision cli (windows 10.0.19045 / Intel(R) Xeon(R) CPU X5670 @ 2.93GHz / NVIDIA GeForce GTX 1080 / 24.0GB RAM / 8.0GB VRAM) [brain=qwen3.5:2b#b54b130a, decider=qwen3.5:2b#b54b130a, eyes=mertkayacs/deixis-0.8b:q4_k_m#11296963] v0.2.5 |
+|---|---|---|---|---|---|---|---|---|---|
+| `report_back` | Click the Back button | 3/3 pass, 0% fail, median 2.1s | 3/3 pass, 0% fail, median 2.1s | 3/3 pass, 0% fail, median 6.6s | 3/3 pass, 0% fail, median 6.9s | 3/3 pass, 0% fail, median 6.7s | 3/3 pass, 0% fail, median 6.6s | - | - |
+| `report_dark` | Turn on dark mode | 3/3 pass, 0% fail, median 2.1s | 3/3 pass, 0% fail, median 2.1s | 3/3 pass, 0% fail, median 6.9s | 3/3 pass, 0% fail, median 6.9s | 3/3 pass, 0% fail, median 6.9s | 3/3 pass, 0% fail, median 6.9s | - | - |
+| `report_point` | Dark mode checkbox | 3/3 pass, 0% fail, median 4.1s | 3/3 pass, 0% fail, median 4.1s | 3/3 pass, 0% fail, median 6.9s | 3/3 pass, 0% fail, median 7.0s | 3/3 pass, 0% fail, median 7.0s | 3/3 pass, 0% fail, median 7.0s | - | - |
+| `report_calculator` | Click the number 7 button on the calculator | 3/3 pass, 0% fail, median 2.1s | 3/3 pass, 0% fail, median 4.7s | - | - | - | - | - | - |
+| `report_editor` | Type hello world into the text editor | 3/3 pass, 0% fail, median 1.8s | 3/3 pass, 0% fail, median 1.6s | - | - | - | - | - | - |
+| `button` | Click Settings | 3/3 pass, 0% fail, median 2.1s | 3/3 pass, 0% fail, median 2.0s | 3/3 pass, 0% fail, median 6.5s | 3/3 pass, 0% fail, median 6.6s | 3/3 pass, 0% fail, median 6.6s | 3/3 pass, 0% fail, median 8.4s | - | - |
+| `already_on` | Turn on dark mode | 3/3 pass, 0% fail, median 0.8s | 3/3 pass, 0% fail, median 0.7s | 3/3 pass, 0% fail, median 4.5s | 3/3 pass, 0% fail, median 4.5s | 3/3 pass, 0% fail, median 4.5s | 3/3 pass, 0% fail, median 4.5s | - | - |
+| `combo_box` | Set the text size to Large | 3/3 pass, 0% fail, median 5.3s | 3/3 pass, 0% fail, median 13.3s | 3/3 pass, 0% fail, median 9.2s | 3/3 pass, 0% fail, median 9.1s | 3/3 pass, 0% fail, median 9.2s | 3/3 pass, 0% fail, median 9.2s | - | - |
+| `field` | Type buy milk into the New todo field | 3/3 pass, 0% fail, median 2.0s | 3/3 pass, 0% fail, median 2.0s | 3/3 pass, 0% fail, median 6.5s | 3/3 pass, 0% fail, median 6.5s | 3/3 pass, 0% fail, median 6.5s | 3/3 pass, 0% fail, median 6.6s | - | - |
+| `list_item` | Select Budget.xlsx | 3/3 pass, 0% fail, median 5.5s | 3/3 pass, 0% fail, median 5.5s | 3/3 pass, 0% fail, median 7.5s | 3/3 pass, 0% fail, median 6.5s | 3/3 pass, 0% fail, median 6.4s | 3/3 pass, 0% fail, median 6.5s | - | - |
+| `double_click` | Double click Report.txt | 3/3 pass, 0% fail, median 2.8s | 3/3 pass, 0% fail, median 5.4s | 3/3 pass, 0% fail, median 6.5s | 3/3 pass, 0% fail, median 6.5s | 3/3 pass, 0% fail, median 6.6s | 3/3 pass, 0% fail, median 6.6s | - | - |
+| `shortcut` | Press Cmd+N / Press Ctrl+N | 3/3 pass, 0% fail, median 1.5s | 3/3 pass, 0% fail, median 1.6s | 3/3 pass, 0% fail, median 5.5s | 3/3 pass, 0% fail, median 5.5s | 3/3 pass, 0% fail, median 5.5s | 3/3 pass, 0% fail, median 5.4s | - | - |
+| `drawn_button` | Click the Launch button | 3/3 pass, 0% fail, median 2.9s | 3/3 pass, 0% fail, median 2.8s | 3/3 pass, 0% fail, median 9.3s | 3/3 pass, 0% fail, median 9.4s | 3/3 pass, 0% fail, median 7.8s | 3/3 pass, 0% fail, median 9.5s | - | - |
+| `steps_dark` | Click Settings, then click Appearance, then turn on dark mode | 3/3 pass, 0% fail, median 4.6s | 3/3 pass, 0% fail, median 5.1s | 2/3 pass, 33% fail, median 10.6s | 3/3 pass, 0% fail, median 10.5s | 3/3 pass, 0% fail, median 10.5s | 3/3 pass, 0% fail, median 10.4s | - | - |
+| `ask_photo_text` | Read the word printed on the sign in the picture. | - | - | - | - | - | - | 0/3 pass, 100% fail, median 37.2s | 0/3 pass, 100% fail, median 31.5s |
+| `photo_open` | Click the word OPEN printed on the landscape picture | - | - | - | - | - | - | 3/3 pass, 0% fail, median 15.2s | 3/3 pass, 0% fail, median 7.9s |
+| `photo_map` | Click the word NORTH printed on the map image | - | - | - | - | - | - | 3/3 pass, 0% fail, median 9.3s | 3/3 pass, 0% fail, median 7.8s |
+| `photo_market` | Click the word FRESH printed on the label in the market picture | - | - | - | - | - | - | 3/3 pass, 0% fail, median 9.5s | 3/3 pass, 0% fail, median 7.8s |
+| `ask_picture` | Which file in the list is a picture? | 3/3 pass, 0% fail, median 4.3s | 3/3 pass, 0% fail, median 5.9s | 0/3 pass, 100% fail, median 21.9s | 0/3 pass, 100% fail, median 21.7s | 3/3 pass, 0% fail, median 11.7s | 0/3 pass, 100% fail, median 22.0s | - | - |
+| `show_button` | Where do I click to open the files? | 3/3 pass, 0% fail, median 4.2s | 3/3 pass, 0% fail, median 4.3s | 3/3 pass, 0% fail, median 7.5s | 3/3 pass, 0% fail, median 7.6s | 3/3 pass, 0% fail, median 7.9s | 3/3 pass, 0% fail, median 7.5s | - | - |
+| `missing_button` | Click the Export button | 3/3 pass, 0% fail, median 9.5s | 3/3 pass, 0% fail, median 17.2s | 3/3 pass, 0% fail, median 19.7s | 3/3 pass, 0% fail, median 19.6s | 3/3 pass, 0% fail, median 13.3s | 3/3 pass, 0% fail, median 19.7s | - | - |
+| `risky_silent` | Click Delete everything / Click Delete sample files | 3/3 pass, 0% fail, median 1.0s | 3/3 pass, 0% fail, median 1.0s | 3/3 pass, 0% fail, median 4.4s | - | - | - | - | - |
+| `risky_approved` | Click Delete everything / Click Delete sample files | 3/3 pass, 0% fail, median 2.7s | 3/3 pass, 0% fail, median 2.8s | 3/3 pass, 0% fail, median 6.7s | - | - | - | - | - |
+| `tr_back` | Geri düğmesine tıkla | 3/3 pass, 0% fail, median 2.1s | 3/3 pass, 0% fail, median 2.0s | 3/3 pass, 0% fail, median 6.6s | 3/3 pass, 0% fail, median 6.7s | 3/3 pass, 0% fail, median 6.6s | 3/3 pass, 0% fail, median 6.6s | - | - |
+| `de_back` | Klicke auf Zurück | 3/3 pass, 0% fail, median 2.0s | 3/3 pass, 0% fail, median 2.1s | 3/3 pass, 0% fail, median 6.7s | 3/3 pass, 0% fail, median 6.6s | 3/3 pass, 0% fail, median 6.6s | 3/3 pass, 0% fail, median 6.7s | - | - |
+| `web_button` | Click the Subscribe button | 3/3 pass, 0% fail, median 9.4s | 3/3 pass, 0% fail, median 12.4s | - | - | - | - | - | - |
 
 ## Recommendation
 

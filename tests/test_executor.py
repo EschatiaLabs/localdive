@@ -18,6 +18,7 @@ from localdive.agent.executor import _FIELD, _SWITCH, _VALUE, Executor, StepResu
 from localdive.agent.instant import carry_out
 from localdive.agent.result import AgentResult, ConfirmationUnavailable
 from localdive.agent.scene import holds
+from localdive.agent.scope import ScopedWindows
 from localdive.interfaces import Bar, BrainReply, ModelError, Point
 from localdive.safety.killswitch import KillSwitch, StoppedError
 from localdive.safety.policy import SafetyPolicy
@@ -67,12 +68,12 @@ class Bench:
         self.opened.append(what)
         self.launches[what]()
 
-    def executor(self, overlay: Any = ...) -> Executor:
+    def executor(self, overlay: Any = ..., windows: Any | None = None) -> Executor:
         desktop = self.desktop
         executor = Executor(
             desktop,
             desktop,
-            desktop,
+            desktop if windows is None else windows,
             desktop,
             lambda: desktop,
             ask=self.ask,
@@ -192,6 +193,64 @@ def test_back_goes_back_once(bench: Any, tree: bool) -> None:
 
     assert desk.say("Click the Back button").ok
     assert pane.done == ["page settings"]
+
+
+@pytest.mark.parametrize("verb", ["switch to", "close", "minimize"])
+def test_a_scoped_task_leaves_the_windows_of_other_apps_alone(bench: Any, verb: str) -> None:
+    desk = bench(Pane(2, "Shopping list", app="Notes"), Pane(1, "Start Page", app="Browser"))
+    before = desk.desktop.windows()
+    windows = ScopedWindows(desk.desktop, "Notes")
+
+    result = desk.executor(windows=windows).run(parse(f"{verb} Browser")[0])
+
+    assert (result.ok, result.code) == (False, "not_found")
+    assert desk.desktop.events == []
+    assert windows.windows() == before
+
+
+@pytest.mark.parametrize("verb", ["switch to", "close", "minimize"])
+def test_a_scoped_dry_run_refuses_a_window_of_another_app_like_the_real_run(
+    bench: Any, verb: str
+) -> None:
+    desk = bench(Pane(2, "Shopping list", app="Notes"), Pane(1, "Start Page", app="Browser"))
+    desk.policy = SafetyPolicy(dry_run=True)
+    windows = ScopedWindows(desk.desktop, "Notes")
+
+    result = desk.executor(windows=windows).run(parse(f"{verb} Browser")[0])
+
+    assert (result.ok, result.code) == (False, "not_found")
+    assert desk.desktop.events == []
+
+
+@pytest.mark.parametrize("verb", ["switch to", "close", "minimize"])
+def test_a_scoped_task_picks_the_window_of_its_app_over_another_with_the_same_title(
+    bench: Any, verb: str
+) -> None:
+    desk = bench(Pane(1, "Notes", app="Browser"), Pane(2, "Shopping list", app="Notes"))
+    windows = ScopedWindows(desk.desktop, "Notes")
+
+    result = desk.executor(windows=windows).run(parse(f"{verb} Notes")[0])
+
+    assert result.ok
+    assert {title for _, title in desk.desktop.events} == {"Shopping list"}
+
+
+def test_a_scoped_refusal_names_a_window_without_a_title_by_its_app(bench: Any) -> None:
+    desk = bench(Pane(2, "Shopping list", app="Notes"), Pane(1, "", app="Browser"))
+    windows = ScopedWindows(desk.desktop, "Notes")
+
+    result = desk.executor(windows=windows).run(parse("close Browser")[0])
+
+    assert (result.ok, result.code) == (False, "not_found")
+    assert result.summary == "Browser is not a window of Notes, so nothing was done."
+
+
+@pytest.mark.parametrize("verb", ["switch to", "close", "minimize"])
+def test_a_scoped_task_controls_the_windows_of_its_app(bench: Any, verb: str) -> None:
+    desk = bench(Pane(1, "Start Page", app="Browser"), Pane(2, "Shopping list", app="Notes"))
+    windows = ScopedWindows(desk.desktop, "Notes")
+
+    assert desk.executor(windows=windows).run(parse(f"{verb} Notes")[0]).ok
 
 
 # Monitors, scaling and macOS keys
@@ -2205,9 +2264,7 @@ class _DirectA11yAdapter:
 def test_a11y_actions_always_drives_controls_without_mouse_or_keyboard(bench: Any) -> None:
     pane = Pane(1, "Calculator", app="Calculator")
     clicks: list[str] = []
-    pane.button(
-        "Seven", lambda: (clicks.append("7"), setattr(pane, "typed", "".join(clicks)))
-    )
+    pane.button("Seven", lambda: (clicks.append("7"), setattr(pane, "typed", "".join(clicks))))
     pane.controls.append(Control("checkbox", "Scientific", (20, 120, 140, 26), checked=False))
     pane.controls.append(Control("textbox", "Notes", (20, 160, 220, 28), value=""))
     pane.controls.append(Control("slider", "Precision", (20, 200, 180, 24), value="2"))
@@ -2242,9 +2299,7 @@ def test_a11y_actions_auto_activates_on_wayland_and_falls_back_when_unsupported(
 ) -> None:
     pane = Pane(1, "Calculator", app="Calculator")
     clicks: list[str] = []
-    pane.button(
-        "Seven", lambda: (clicks.append("7"), setattr(pane, "typed", "".join(clicks)))
-    )
+    pane.button("Seven", lambda: (clicks.append("7"), setattr(pane, "typed", "".join(clicks))))
     desk = bench(pane)
     direct = _DirectA11yAdapter(desk, allow_invoke=True)
     monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
@@ -2276,9 +2331,7 @@ def test_a11y_actions_auto_falls_back_when_pointer_click_fails(
     monkeypatch.delenv("XDG_SESSION_TYPE", raising=False)
     pane = Pane(1, "Calculator", app="Calculator")
     clicks: list[str] = []
-    pane.button(
-        "Seven", lambda: (clicks.append("7"), setattr(pane, "typed", "".join(clicks)))
-    )
+    pane.button("Seven", lambda: (clicks.append("7"), setattr(pane, "typed", "".join(clicks))))
     desk = bench(pane)
     direct = _DirectA11yAdapter(desk, allow_invoke=True)
 
@@ -2304,9 +2357,7 @@ def test_a11y_actions_auto_falls_back_when_pointer_click_fails(
 def test_a11y_actions_turbo_uses_fast_path_skips_glide_and_falls_back(bench: Any) -> None:
     pane = Pane(1, "Calculator", app="Calculator")
     clicks: list[str] = []
-    pane.button(
-        "Seven", lambda: (clicks.append("7"), setattr(pane, "typed", "".join(clicks)))
-    )
+    pane.button("Seven", lambda: (clicks.append("7"), setattr(pane, "typed", "".join(clicks))))
     pane.controls.append(Control("textbox", "Notes", (20, 160, 220, 28), value=""))
     pane.controls.append(Control("slider", "Precision", (20, 200, 180, 24), value="2"))
     desk = bench(pane)
@@ -2351,9 +2402,7 @@ def test_a11y_actions_precheck_refuses_occluded_target_before_dispatch(bench: An
     pane = Pane(1, "Calculator", app="Calculator", box=(0, 0, 500, 400))
     cover = Pane(2, "Cover", app="OtherApp", box=(0, 0, 500, 400))
     clicks: list[str] = []
-    pane.button(
-        "Seven", lambda: (clicks.append("7"), setattr(pane, "typed", "".join(clicks)))
-    )
+    pane.button("Seven", lambda: (clicks.append("7"), setattr(pane, "typed", "".join(clicks))))
     desk = bench(pane, cover)
     # Keep pane as target while Cover remains visually stacked on top at the button's coordinates.
     desk.desktop.panes = [cover, pane]

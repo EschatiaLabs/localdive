@@ -4,9 +4,19 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Added
+
+- The release page gets a `SHA256SUMS` file with the SHA-256 sum of every file that is attached to it. [Check a download](docs/install.md#check-a-download) shows how to use it (#30).
+- `localdive history resume` finds the last unfinished task, asks, and runs it again from the beginning. It keeps the task in the same app, and it refuses a request with text that was left out of the history. New history lines also store the app and the number of steps (#414).
+- Control web pages through the Playwright MCP server. With a `[browser]` section in `config.toml`, the MCP server and the `llm` planner get `browser_navigate`, `browser_click` and `browser_type`, which find controls by name in the page and follow the same safety policy. The browser profile is temporary by default (#24, thanks @nexxucc).
+
 ### Fixed
 
 - `localdive do` in a terminal can click a control behind the empty part of the bar of a running `localdive up` (#430).
+- The question card in the bar has room for questions with two or more lines (#446).
+- Rows in macOS System Settings are named by the text inside them, so localdive can click them (#461).
+- A task that stays in one app with `--app` no longer switches to, closes or minimizes windows of other apps (#476).
+- With `--app`, a dry run of `switch to`, `close` and `minimize` refuses a window of another app as the real run does, a window of the chosen app wins over a window of another app with the same title, and a window without a title is named by its app (#481).
 - A control outside the visible part of its window is no longer clicked, which could hit the Dock on macOS. localdive says that it is not visible (#445).
 
 ## [0.3.0] - 2026-12-26

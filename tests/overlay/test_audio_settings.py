@@ -9,8 +9,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt
-from PySide6.QtGui import QFont, QPalette
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, Qt
+from PySide6.QtGui import QFont, QPalette, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
@@ -1597,3 +1597,144 @@ def test_general_tab_round_trips_settings_and_all_tabs_stay_idle_without_leaks(
     qapp.processEvents()
     gc.collect()
     assert dialog_ref() is None
+
+
+def _dispatch_wheel_down(qapp, target: QWidget) -> QWidget | None:
+    """Deliver a downward wheel event like QWidgetWindow: bubble ignored events to parents."""
+    widget: QWidget | None = target
+    while widget is not None:
+        event = QWheelEvent(
+            QPointF(widget.rect().center()),
+            QPointF(widget.mapToGlobal(widget.rect().center())),
+            QPoint(0, 0),
+            QPoint(0, -120),
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+            Qt.ScrollPhase.NoScrollPhase,
+            False,
+        )
+        qapp.sendEvent(widget, event)
+        if event.isAccepted():
+            return widget
+        widget = widget.parentWidget()
+    return None
+
+
+def test_settings_wheel_events_scroll_tab_without_changing_controls(qapp) -> None:
+    dialog = ModelSettingsDialog(
+        "en",
+        config=config.profile_config("balanced"),
+        runtimes=[
+            RuntimeInfo(
+                "ollama",
+                "http://127.0.0.1:11434/v1",
+                [
+                    "qwen3.5:4b",
+                    "nomic-embed-text:latest",
+                    "mertkayacs/deixis-4b:q4_k_m",
+                ],
+            )
+        ],
+    )
+    dialog.resize(680, 420)
+    dialog.show()
+    qapp.processEvents()
+
+    # Models tab: wheel over profile and editable brain combobox (even focused) scrolls the tab.
+    dialog.tabs.setCurrentIndex(0)
+    qapp.processEvents()
+    models_bar = dialog.models_scroll.verticalScrollBar()
+    assert models_bar.maximum() > 0
+    models_bar.setValue(0)
+
+    initial_profile = dialog.profile.currentData()
+    initial_brain = dialog.models["brain"].currentText()
+    dialog.models["brain"].setFocus(Qt.FocusReason.MouseFocusReason)
+    qapp.processEvents()
+
+    brain_edit = dialog.models["brain"].lineEdit()
+    assert brain_edit is not None
+    for target in (dialog.profile, brain_edit, dialog.models["brain"]):
+        assert _dispatch_wheel_down(qapp, target) is dialog.models_scroll.viewport()
+    qapp.processEvents()
+
+    assert dialog.profile.focusPolicy() == Qt.FocusPolicy.StrongFocus
+    assert dialog.profile.currentData() == initial_profile
+    assert dialog.models["brain"].currentText() == initial_brain
+    assert models_bar.value() > 0
+
+    # Audio tab: wheel over comboboxes, sliders, and spinboxes scrolls without mutating them.
+    dialog.tabs.setCurrentIndex(1)
+    qapp.processEvents()
+    audio_bar = dialog.audio_scroll.verticalScrollBar()
+    assert audio_bar.maximum() > 0
+    audio_bar.setValue(0)
+
+    audio = dialog.audio_panel
+    initial_listen = audio.listen_mode.currentData()
+    initial_gain = audio.input_gain_spin.value()
+    initial_vad = audio.vad_threshold_spin.value()
+    audio.input_gain_slider.setFocus(Qt.FocusReason.MouseFocusReason)
+    qapp.processEvents()
+
+    for widget in (
+        audio.listen_mode,
+        audio.input_gain_slider,
+        audio.input_gain_spin,
+        audio.input_gain_spin.lineEdit(),
+        audio.vad_threshold_slider,
+        audio.vad_threshold_spin,
+    ):
+        assert widget is not None
+        assert _dispatch_wheel_down(qapp, widget) is dialog.audio_scroll.viewport()
+    qapp.processEvents()
+
+    assert audio.listen_mode.currentData() == initial_listen
+    assert audio.input_gain_spin.value() == pytest.approx(initial_gain)
+    assert audio.vad_threshold_spin.value() == pytest.approx(initial_vad)
+    assert audio_bar.value() > 0
+
+    # General tab: wheel over combobox, sliders, and spinboxes scrolls and leaves _dirty empty.
+    dialog.tabs.setCurrentIndex(2)
+    qapp.processEvents()
+    general_bar = dialog.general_scroll.verticalScrollBar()
+    assert general_bar.maximum() > 0
+    general_bar.setValue(0)
+
+    general = dialog.general_panel
+    initial_lang = general.language_combo.currentData()
+    initial_conf = general.confidence_spin.value()
+    initial_speed = general.cursor_speed_spin.value()
+    initial_steps = general.max_steps_spin.value()
+    initial_actions = general.max_actions_spin.value()
+
+    for widget in (
+        general.language_combo,
+        general.confidence_slider,
+        general.confidence_spin,
+        general.cursor_speed_slider,
+        general.cursor_speed_spin,
+        general.max_steps_spin,
+        general.max_steps_spin.lineEdit(),
+        general.max_actions_spin,
+    ):
+        assert widget is not None
+        assert _dispatch_wheel_down(qapp, widget) is dialog.general_scroll.viewport()
+    qapp.processEvents()
+
+    assert general.language_combo.currentData() == initial_lang
+    assert general.confidence_spin.value() == pytest.approx(initial_conf)
+    assert general.cursor_speed_spin.value() == pytest.approx(initial_speed)
+    assert general.max_steps_spin.value() == initial_steps
+    assert general.max_actions_spin.value() == initial_actions
+    assert general._dirty == set()
+    assert general_bar.value() > 0
+
+    # Keyboard stepping on focused controls still works normally.
+    general.max_steps_spin.setFocus(Qt.FocusReason.TabFocusReason)
+    QTest.keyClick(general.max_steps_spin, Qt.Key.Key_Up)
+    qapp.processEvents()
+    assert general.max_steps_spin.value() == initial_steps + 1
+
+    dialog.close()
+    dialog.deleteLater()
