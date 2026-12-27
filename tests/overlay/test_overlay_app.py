@@ -1426,7 +1426,7 @@ def test_takeover_end_to_end_from_watcher_through_duplex_session_to_overlay(
             lambda: (cursor[0], cursor[1]),
             bus=runtime_bus,
             poll_interval=0.01,
-            resume_after=0.06,
+            resume_after=0.5,
         ):
             task_started.set()
             # The test ends the task. The limit only stops a leaked thread.
