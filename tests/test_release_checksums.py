@@ -26,6 +26,7 @@ def test_every_file_in_dist_gets_a_checksum(tmp_path: Path) -> None:
     (tmp_path / ".gitignore").write_text("*", encoding="utf-8")  # uv build adds this one.
 
     subprocess.run(["bash", "-e", "-c", checksum_script()], cwd=tmp_path, check=True)
+    assert not (tmp_path / ".gitignore").exists()
 
     lines = (tmp_path / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
     assert dict(reversed(line.split("  ", 1)) for line in lines) == {

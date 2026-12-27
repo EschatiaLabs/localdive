@@ -64,6 +64,7 @@ jobs:
       - name: Write checksums
         working-directory: dist
         run: |
+          rm -f .gitignore  # uv build adds it, and the upload below takes hidden files too.
           sums="$(sha256sum -- *)"
           printf '%s\n' "$sums" > SHA256SUMS
           sha256sum --check --strict SHA256SUMS
