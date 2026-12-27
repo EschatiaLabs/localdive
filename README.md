@@ -458,7 +458,8 @@ No telemetry. No account. With local endpoints, screenshots, audio and model pro
 - [Duplex sessions](docs/duplex.md)
 - [Do and Show me](docs/modes.md)
 - [Configuration](docs/configuration.md)
-- [Desktop benchmark](docs/benchmark.md)
+- [Desktop benchmark](docs/benchmark.md) — end-to-end desktop task runs
+- [Grounding benchmark](docs/grounding-benchmark.md) — screenshot pointing accuracy (`localdive benchmark grounding`)
 - [Windows field reports](docs/windows-field-reports.md)
 - [MCP](docs/mcp.md) and [Hermes Agent](docs/hermes.md)
 - [Safety](docs/safety.md)
