@@ -10,7 +10,7 @@ from PIL import Image
 
 from fake_desktop import Clock, Desktop, Pane
 from localdive.agent.commands import Command
-from localdive.agent.executor import StepResult
+from localdive.agent.executor import Executor, StepResult
 from localdive.agent.loop import AgentLoop, parse_json_calls
 from localdive.agent.scope import ScopedWindows
 from localdive.agent.tools import tool_names, tool_schemas
@@ -987,6 +987,105 @@ def test_a_failed_executor_call_uses_the_existing_repeat_stop() -> None:
     assert len(executor.calls) == 1
     assert len(brain.calls) == 5
     assert "before repeating click" in result.reason
+
+
+def test_a_missed_target_can_be_clicked_once_it_appears(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = Clock(monkeypatch)
+    # The new button is far below the share of the window that makes it another screen.
+    pane = Pane(1, "Setup", box=(0, 0, 800, 600), app="Setup wizard")
+    pane.button("Help")
+
+    def go_on() -> None:
+        pane.title = "Next page"
+
+    clock.after(1.5, lambda: pane.button("OK", go_on))
+    desktop = Desktop(pane)
+    brain = FakeBrain(
+        [native("click", {"target": "OK"}) for _ in range(3)]
+        + [native("done", {"summary": "Clicked OK"})]
+    )
+    brain.vision = False
+    loop = AgentLoop(
+        brain,
+        desktop,
+        desktop,
+        desktop,
+        sleep=clock.sleep,
+        windows=desktop,
+        executor=Executor(desktop, desktop, desktop, desktop, lambda: desktop, ask=lambda _: False),
+    )
+
+    result = loop.run("Click OK")
+
+    assert result.ok
+    assert desktop.presses("OK") == 1
+    prompts = [messages[-1]["content"] for messages, _ in brain.calls]
+    assert ["These calls already failed" in prompt for prompt in prompts] == [
+        False,
+        True,
+        False,
+        False,
+    ]
+
+
+class FlickeringScreen(FakeScreen):
+    """A screen that looks different at every capture."""
+
+    def capture(self, monitor: int | None = None) -> Shot:
+        self.captures += 1
+        color = "white" if self.captures % 2 else "black"
+        return Shot(Image.new("RGB", (100, 100), color), 1, (0, 0), 1.0)
+
+
+class FailingClicks(FakeExecutor):
+    def __init__(self, code: str) -> None:
+        super().__init__()
+        self.code = code
+
+    def click_on(self, target: str, button: str = "left", double: bool = False) -> StepResult:
+        self.calls.append(("click", target, button, double))
+        fix = "Say it more exactly." if self.code == "needs_user" else ""
+        return StepResult(False, "Failed.", error="Failed.", code=self.code, fix=fix)
+
+
+@pytest.mark.parametrize(
+    ("code", "screen", "clicks"),
+    [
+        ("not_found", FlickeringScreen(), 4),
+        ("not_found", FakeScreen(), 1),
+        ("unverified", FlickeringScreen(), 1),
+        ("error", FlickeringScreen(), 1),
+        ("needs_user", FlickeringScreen(), 1),
+    ],
+)
+def test_only_a_missed_target_is_tried_again_and_only_on_a_new_screen(
+    code: str, screen: FakeScreen, clicks: int
+) -> None:
+    executor = FailingClicks(code)
+    brain = FakeBrain([native("click", {"target": "OK"}) for _ in range(6)])
+    loop, _, _ = make_loop(brain, screen=screen, executor=executor)
+
+    result = loop.run("Click OK")
+
+    assert (result.ok, result.code) == (False, code if clicks == 4 else "unverified")
+    assert len(executor.calls) == clicks
+
+
+def test_text_is_not_typed_again_when_enter_had_no_window() -> None:
+    class WindowGone(FakeExecutor):
+        def run(self, command: Any) -> StepResult:
+            self.calls.append(command.action)
+            if command.action == "type":
+                return StepResult(True, "Typed.", changed=True)
+            return StepResult(False, "No window.", error="No window.", code="not_found")
+
+    executor = WindowGone()
+    call = {"target": "Search", "text": "localdive", "enter": True}
+    brain = FakeBrain([native("type_text", call) for _ in range(6)])
+    loop, _, _ = make_loop(brain, screen=FlickeringScreen(), executor=executor)
+
+    assert not loop.run("Search for localdive").ok
+    assert executor.calls == ["type", "press"]
 
 
 def test_typing_failure_reobserves_before_another_planned_attempt(

@@ -35,7 +35,14 @@ from localdive.interfaces import (
     Screen,
     Shot,
 )
-from localdive.perception.change import ScreenSignature, motion, moved_on, sign, target_box
+from localdive.perception.change import (
+    ScreenSignature,
+    difference,
+    motion,
+    moved_on,
+    sign,
+    target_box,
+)
 from localdive.perception.screen import capture_for, downscale
 from localdive.perception.windows import Window, WindowSource, make_windows
 from localdive.providers.openai_compat import vision_message
@@ -183,6 +190,19 @@ def _boolean(value: object) -> bool:
 def _recoverable(result: StepResult) -> bool:
     ambiguity = result.code == "needs_user" and result.fix.startswith("Say it more exactly")
     return result.code in _RECOVERABLE or ambiguity
+
+
+def _nothing_done(call: "ToolCall", result: StepResult) -> bool:
+    """Only a target that was not found. With enter, the text may be typed before that."""
+    typed = call.name == "type_text" and _boolean(call.arguments.get("enter"))
+    return result.code == "not_found" and not typed
+
+
+def _looks_new(before: ScreenSignature, now: ScreenSignature) -> bool:
+    """Any change counts, since one new button is too small for moved_on()."""
+    if (before.app, before.title) != (now.app, now.title):
+        return True
+    return difference(before.shot, now.shot, now.box) > 0
 
 
 def _shown_arguments(name: str, arguments: dict[str, Any]) -> str:
@@ -358,7 +378,8 @@ class AgentLoop:
         executed = set().union(
             *(_command_fingerprints(command) for command in (prior_attempts or []))
         )
-        failed_calls: set[tuple[str, str]] = set()
+        failed_calls: dict[tuple[Any, ...], tuple[str, str]] = {}
+        missed: dict[tuple[Any, ...], ScreenSignature] = {}
         schemas = tool_schemas(normalized)
         allowed = tool_names(normalized)
         scope = self.windows if isinstance(self.windows, ScopedWindows) else None
@@ -387,6 +408,11 @@ class AgentLoop:
                 shot = capture_for(self.screen, front or self.windows.target())
                 self._shot = shot
                 window = self._window = front or self.windows.target()
+                seen = sign(window, shot)
+                # A target that was not found can be there now, and nothing was done to it yet.
+                for key in [key for key, before in missed.items() if _looks_new(before, seen)]:
+                    del missed[key], failed_calls[key]
+                    executed.discard(key)
                 from_plan = False
                 if pending:
                     calls = [pending.pop(0)]
@@ -403,7 +429,7 @@ class AgentLoop:
                     )
                     if failed_calls:
                         listed = "; ".join(
-                            f"{name} {args}" for name, args in sorted(failed_calls)
+                            f"{name} {args}" for name, args in sorted(set(failed_calls.values()))
                         )
                         prompt += (
                             "\nThese calls already failed. Choose a different tool or different "
@@ -513,7 +539,9 @@ class AgentLoop:
                             if _recoverable(result) and misses < _MAX_MISSES:
                                 arguments = _shown_arguments(call.name, call.arguments)
                                 executed.add(fingerprint)
-                                failed_calls.add((call.name, arguments))
+                                failed_calls[fingerprint] = (call.name, arguments)
+                                if _nothing_done(call, result):
+                                    missed[fingerprint] = seen
                                 details = " ".join(
                                     part
                                     for part in (result.error, result.reason, result.fix)
