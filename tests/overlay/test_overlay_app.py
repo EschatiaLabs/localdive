@@ -1311,7 +1311,7 @@ def test_takeover_watcher_thread_delivers_safely_via_application_bus(qapp, backd
             lambda: (cursor[0], cursor[1]),
             bus=bus,
             poll_interval=0.01,
-            resume_after=0.06,
+            resume_after=0.5,
         ):
             cursor[0] = 420
             wait_for(
