@@ -15,6 +15,7 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 - `localdive do` in a terminal can click a control behind the empty part of the bar of a running `localdive up` (#430).
 - The question card in the bar has room for questions with two or more lines (#446).
 - Rows in macOS System Settings are named by the text inside them, so localdive can click them (#461).
+- A task that stays in one app with `--app` no longer switches to, closes or minimizes windows of other apps (#476).
 
 ## [0.3.0] - 2026-12-26
 

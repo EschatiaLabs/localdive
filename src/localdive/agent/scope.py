@@ -57,13 +57,25 @@ class ScopedWindows:
         return next((window for window in found if window.focused), found[0] if found else None)
 
     def activate(self, window: Window) -> bool:
+        self._require(window)
         return self.source.activate(window)
 
     def close(self, window: Window) -> bool:
+        self._require(window)
         return self.source.close(window)
 
     def minimize(self, window: Window) -> bool:
+        self._require(window)
         return self.source.minimize(window)
+
+    def _require(self, window: Window) -> None:
+        if not self.matches(window):
+            raise CommandFailed(
+                f"{window.title} is not a window of {self.app}, so nothing was done.",
+                "not_found",
+                f"The task stays in {self.app}, and this window belongs to {window.app}.",
+                f"Name a window of {self.app}, or run the task without --app.",
+            )
 
     def bring_forward(self) -> Window:
         """Return the app's window in front, raising it first when another app is in front."""
