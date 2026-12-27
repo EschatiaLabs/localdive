@@ -222,7 +222,8 @@ class AxSource:
             role=role,
             name=name,
             value=value,
-            box=box,
+            # The middle of a control that is cut off can lie outside the window.
+            box=seen if shown else box,
             enabled=enabled is None or bool(enabled),
             focused=focused,
             checked=checked,

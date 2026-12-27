@@ -17,6 +17,7 @@ from localdive.agent.commands import Command, parse
 from localdive.agent.executor import _FIELD, _SWITCH, _VALUE, Executor, StepResult
 from localdive.agent.instant import carry_out
 from localdive.agent.result import AgentResult, ConfirmationUnavailable
+from localdive.agent.scene import holds
 from localdive.agent.scope import ScopedWindows
 from localdive.interfaces import Bar, BrainReply, ModelError, Point
 from localdive.safety.killswitch import KillSwitch, StoppedError
@@ -956,6 +957,64 @@ def test_a_window_that_stays_on_top_is_named(bench: Any) -> None:
     assert (result.ok, result.code) == (False, "needs_user")
     assert result.summary == "Crash report covers Back, so I did not click."
     assert desk.desktop.input() == []
+
+
+def hide_outside(desk: Bench, pane: Pane) -> None:
+    """Mark what lies outside the window as hidden, as the tree of a real system does."""
+    read = desk.desktop.snapshot
+
+    def snapshot(*args: Any, **kwargs: Any) -> Snapshot:
+        found = read(*args, **kwargs)
+        return replace(
+            found,
+            elements=tuple(replace(e, visible=holds(pane.box, e.center)) for e in found.elements),
+        )
+
+    desk.desktop.snapshot = snapshot
+
+
+@pytest.mark.parametrize("behind", [False, True], ids=["no window there", "same app behind"])
+def test_a_link_below_the_window_is_not_clicked(bench: Any, behind: bool) -> None:
+    pane = Pane(1, "Example page", app="Safari", pid=5)
+    pane.controls.append(Control("link", "Protocols", (20, 430, 57, 18)))
+    other = Pane(2, "Another page", (50, 300, 500, 250), app="Safari", pid=5)
+    desk = bench(pane, *([other] if behind else []))
+    hide_outside(desk, pane)
+
+    result = desk.say("Click Protocols")
+
+    assert desk.desktop.input() == []
+    assert (result.ok, result.code) == (False, "not_found")
+    assert result.summary == "Protocols is not visible in Example page, so I did not click."
+
+
+def test_a_menu_that_reaches_below_the_window_is_clicked(bench: Any) -> None:
+    pane = Pane(1, "Editor")
+    desk = bench(pane)
+    copy = Control("menuitem", "Copy", (10, 10, 160, 30), lambda: setattr(pane, "typed", "copied"))
+    desk.desktop.menu = Pane(90, "", (100, 450, 190, 60), controls=[copy])
+    hide_outside(desk, pane)
+
+    assert desk.say("Click Copy").ok
+    assert pane.typed == "copied"
+
+
+def test_a_list_that_opens_below_the_window_is_used(bench: Any) -> None:
+    pane = Pane(1, "Editor")
+    size = Control("combobox", "Text size", (20, 360, 200, 30), value="Small")
+    pane.controls.append(size)
+    desk = bench(pane)
+    hide_outside(desk, pane)
+    large = Control("listitem", "Large", (0, 10, 200, 28), lambda: setattr(size, "value", "Large"))
+
+    def unfold() -> None:
+        desk.desktop.menu = Pane(90, "", (70, 445, 200, 60), controls=[large])
+
+    size.act = unfold
+
+    result = desk.executor().run(Command("set", "Text size", text="Large"))
+
+    assert (result.ok, result.summary) == (True, "Text size is Large now.")
 
 
 def test_the_terminal_that_started_localdive_gets_no_text(bench: Any) -> None:

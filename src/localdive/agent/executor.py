@@ -47,6 +47,7 @@ from localdive.agent.scene import (
     desktop_box,
     dirty_box,
     distance,
+    holds,
 )
 from localdive.agent.scope import ActionBudget, check_scope, named_window
 from localdive.agent.targets import (
@@ -674,6 +675,22 @@ class Executor:
         )
         return updated, (after if updated else None)
 
+    def _out_of_sight(self, scene: Scene, spot: Spot) -> bool:
+        """Whether a control has to be scrolled into its window before a click can reach it."""
+        window, element = scene.window, spot.element
+        if window is None or element is None or element.visible or holds(window.box, spot.place):
+            return False
+        # An open menu may reach over the edge, and not every system lists it as a window.
+        if element.role == "menuitem":
+            return False
+        # A popup of the app lies in front of its window. What is behind it is something else.
+        for other in self.windows.windows():
+            if other.id == window.id:
+                break
+            if same_app(other, window) and holds(other.box, spot.place):
+                return False
+        return True
+
     def _hit_pointer(
         self, scene: Scene, spot: Spot, button: str = "left", double: bool = False
     ) -> Scene | None:
@@ -693,6 +710,13 @@ class Executor:
         ) and not self.windows.activate(scene.window):
             raise _unproven(
                 f"I could not bring {title(scene.window)} to the front to click it."
+            )
+        if self._out_of_sight(scene, spot):
+            raise CommandFailed(
+                f"{spot.name} is not visible in {title(scene.window)}, so I did not click.",
+                "not_found",
+                "It lies outside the window, and the click would go to something else.",
+                "Scroll until it is visible, then try again.",
             )
         top = self.finder.window_at(spot.place)
         if top is not None and scene.window is not None and not same_app(top, scene.window):
@@ -901,7 +925,8 @@ class Executor:
         known = {(e.role, e.name) for e in scene.elements}
         entries = [e for e in opened.elements if (e.role, e.name) not in known]
         named = exact(Reading(option), entries)
-        entry = spot_of(named[0]) if named else None
+        # The list has just opened, so its entry is in sight even past the edge of the window.
+        entry = spot_of(replace(named[0], visible=True)) if named else None
         if entry is None and (after or spot.element):
             entry = self.finder.seen(f"{option} in the list", opened)[0]
         if entry is None and spot.element is None:

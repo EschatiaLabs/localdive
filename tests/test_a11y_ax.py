@@ -297,6 +297,28 @@ def test_ax_keeps_a_control_outside_its_scroll_area_as_hidden(
     ]
 
 
+def test_ax_cuts_a_link_at_the_lower_edge_of_the_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    links = [
+        FakeElement(
+            AXRole="AXLink",
+            AXTitle=name,
+            AXPosition=FakeValueRef((20, top)),
+            AXSize=FakeValueRef((57, 18)),
+        )
+        for name, top in (("Domains", 594), ("Protocols", 618))
+    ]
+    window = FakeElement(AXRole="AXWindow", AXSize=FakeValueRef((800, 600)), AXChildren=links)
+
+    snapshot = make_source(monkeypatch, window).snapshot()
+
+    assert [(e.name, e.box, e.visible) for e in snapshot.elements] == [
+        ("Domains", (20, 594, 57, 6), True),
+        ("Protocols", (20, 618, 57, 18), False),
+    ]
+
+
 def test_ax_uses_a_sibling_scrollbar_as_the_content_viewport(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
