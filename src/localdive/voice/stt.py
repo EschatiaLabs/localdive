@@ -3,18 +3,21 @@
 from __future__ import annotations
 
 import logging
-import time
 from pathlib import Path
-from typing import Protocol
 
 import httpx
 import numpy as np
 import sherpa_onnx
 
 from localdive.voice.models import DEFAULT_STT, ModelInfo, Progress, ensure_model, get
+from localdive.voice.stt_base import (
+    PARTIAL_INTERVAL,
+    SAMPLE_RATE,
+    STTError,
+    Utterance,
+    _WholeUtterance,
+)
 
-SAMPLE_RATE = 16_000
-PARTIAL_INTERVAL = 0.6
 log = logging.getLogger(__name__)
 
 # Exact 99 language codes built into OpenAI Whisper tiny/base (sherpa-onnx calls
@@ -45,10 +48,6 @@ def whisper_language(language: str) -> str:
         language,
     )
     return ""
-
-
-class STTError(RuntimeError):
-    """A recognizer could not be built or decoding failed."""
 
 
 def _pick(model_dir: Path, pattern: str) -> Path:
@@ -140,18 +139,6 @@ def build_recognizer(
     )
 
 
-class Utterance(Protocol):
-    """One sentence of the user while it is spoken."""
-
-    def feed(self, samples: np.ndarray) -> str:
-        """Add 16 kHz audio and return the text so far, which may lag behind."""
-        ...
-
-    def text(self) -> str:
-        """The text of all audio so far. More audio may follow."""
-        ...
-
-
 class SherpaSTT:
     """Implements the STT protocol on top of a sherpa-onnx OfflineRecognizer.
 
@@ -182,36 +169,6 @@ class SherpaSTT:
             return str(getattr(stream.result, "text", "") or "").strip()
         except Exception as exc:
             raise STTError(f"transcription failed: {exc}") from exc
-
-
-class _WholeUtterance:
-    """Decodes all audio again for every new text, for models that cannot stream."""
-
-    def __init__(self, recognizer: SherpaSTT) -> None:
-        self._recognizer = recognizer
-        self._audio: list[np.ndarray] = []
-        self._new = 0
-        self._text = ""
-        self._cost = 0.0
-
-    def feed(self, samples: np.ndarray) -> str:
-        self._audio.append(samples)
-        self._new += samples.size
-        # A slow computer shows fewer partial texts and spends at most a third of its time here.
-        if self._new >= SAMPLE_RATE * max(self._recognizer.partial_interval, 2 * self._cost):
-            self._decode()
-        return self._text
-
-    def text(self) -> str:
-        if self._new:
-            self._decode()
-        return self._text
-
-    def _decode(self) -> None:
-        self._new = 0
-        started = time.monotonic()
-        self._text = self._recognizer.transcribe(np.concatenate(self._audio), SAMPLE_RATE)
-        self._cost = time.monotonic() - started
 
 
 def load_stt(

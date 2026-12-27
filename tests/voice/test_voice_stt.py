@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from localdive.voice import stt
+from localdive.voice import stt, stt_base
 from localdive.voice.models import ModelInfo
 from localdive.voice.stt import SherpaSTT, STTError, build_recognizer
 
@@ -257,7 +257,7 @@ def feed(sentence: stt.Utterance, blocks: int) -> list[str]:
 
 
 def test_an_unfinished_sentence_gets_a_new_text_at_every_interval(monkeypatch) -> None:
-    monkeypatch.setattr(stt, "time", clock)
+    monkeypatch.setattr(stt_base, "time", clock)
     recognizer = CountingRecognizer()
     sentence = SherpaSTT(recognizer, partial_interval=0.5).begin()
     assert feed(sentence, 12) == ["8000", "16000"]
@@ -267,7 +267,7 @@ def test_an_unfinished_sentence_gets_a_new_text_at_every_interval(monkeypatch) -
 
 
 def test_a_slow_computer_shows_fewer_texts(monkeypatch) -> None:
-    monkeypatch.setattr(stt, "time", clock)
+    monkeypatch.setattr(stt_base, "time", clock)
     recognizer = CountingRecognizer()
     recognizer.cost = 0.5
     sentence = SherpaSTT(recognizer, partial_interval=0.5).begin()

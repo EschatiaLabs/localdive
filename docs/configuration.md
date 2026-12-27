@@ -230,6 +230,9 @@ With the default `sherpa-onnx` engine, localdive resolves speech models from `la
 | Key | Type and default | Meaning |
 |---|---|---|
 | `listen.model` | String, unset | Explicit sherpa-onnx STT registry key (for example `stt-moonshine-tiny-en` or `stt-gigaam-v4`) or preset (`light`, `accurate`). When unset, `resolve_voice` picks `stt-moonshine-tiny-en` for an empty `language` or `en`, `stt-whisper-tiny` for `tiny` on other languages, and `stt-parakeet-tdt-0.6b-v3` (or `stt-sense-voice` for `zh`/`yue`, `stt-whisper-base` fallback) for other profiles. |
+| `listen.server` | String, empty | Address of a speech server on this computer, for example `http://127.0.0.1:8080`. It replaces the sherpa-onnx STT model. Only loopback addresses are accepted. See [Voice](voice.md#speech-server). |
+| `listen.server_api` | String, `openai` | `openai` for servers with `/v1/audio/transcriptions`, `fluidvoice` for the local API of FluidVoice. |
+| `listen.server_model` | String, empty | Model name sent to an `openai` server. Empty sends `whisper-1`. |
 | `reply.model` | String, unset | Explicit sherpa-onnx TTS registry key (for example `tts-kokoro-en` or `tts-supertonic-3`) or preset (`light`, `multilingual`). When unset, `resolve_voice` picks `tts-kokoro-en` for an empty `language` or `en`, and `tts-supertonic-3` for supported non-English languages such as `de`. |
 | `reply.voice_name` | String, unset | Speaker or voice name for the active sherpa-onnx TTS model (for example `M1` or `F2` on Supertonic 3). |
 | `stt.engine` | String, `sherpa-onnx` | Speech recognition engine |

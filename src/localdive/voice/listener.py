@@ -14,10 +14,11 @@ import numpy as np
 from localdive import ledger
 from localdive.voice.audio import SAMPLE_RATE, AudioError, Microphone, refresh_devices
 from localdive.voice.echo import EchoFilter
+from localdive.voice.stt_base import STTError
 
 if TYPE_CHECKING:
     from localdive.voice.macos import MacVoicePlayer
-    from localdive.voice.stt import Utterance
+    from localdive.voice.stt_base import Utterance
     from localdive.voice.wake import WakeGate
 
 BEFORE = 0.5
@@ -233,7 +234,8 @@ class Listener:
 
     ``on_event`` is called on that thread. Besides the events of Sentences it gets
     ``microphone`` with the reason when the device stops (and "" when it is back), and
-    ``mic.silent`` with True when active input stays digitally silent and False when audio resumes.
+    ``mic.silent`` with True when active input stays digitally silent and False when audio resumes,
+    and ``stt.failed`` with the reason when a sentence could not be turned into text.
     """
 
     def __init__(
@@ -373,10 +375,16 @@ class Listener:
                     if self._echo is not None and reference is not None
                     else [heard]
                 )
-                for block in blocks:
-                    if self._agc is not None:
-                        block = self._agc.process(block)
-                    self._sentences.feed(block)
+                try:
+                    for block in blocks:
+                        if self._agc is not None:
+                            block = self._agc.process(block)
+                        self._sentences.feed(block)
+                except STTError as error:
+                    # That sentence is lost, for example because the speech server stopped. The
+                    # next one gets a new try.
+                    self._sentences.reset()
+                    self._on_event("stt.failed", str(error))
 
     def _revive(self) -> None:
         """No sound arrives: the device was unplugged or the computer slept. Open it again."""

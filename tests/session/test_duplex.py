@@ -884,6 +884,21 @@ def test_a_lost_microphone_is_one_notice_and_its_return_is_visible() -> None:
         assert wait_for(lambda: log.state()["listening"] is True)
 
 
+def test_a_failed_sentence_is_a_notice_and_listening_goes_on() -> None:
+    voice = FakeVoice()
+    with live(voice=voice, reply_voice=False) as (_, log, _backend):
+        assert ready(log)
+        assert voice.listener_made is not None
+        voice.listener_made.on_event("start", 0.1)
+        voice.listener_made.on_event("stt.failed", "the server is gone")
+        assert wait_for(lambda: bool(log.of("notice")))
+        assert log.of("notice")[0]["code"] == "voice_server"
+        assert "the server is gone" in log.of("notice")[0]["message"]
+        assert log.state()["listening"] is True
+        voice.listener_made.say("hello")
+        assert wait_for(lambda: bool(log.of("transcript.final")))
+
+
 def test_muting_closes_the_microphone() -> None:
     voice = FakeVoice()
     with live(voice=voice, reply_voice=False) as (session, log, _):

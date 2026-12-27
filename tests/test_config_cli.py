@@ -248,6 +248,9 @@ def test_config_round_trip_and_deep_merge(tmp_path: Path) -> None:
         "input_gain_db": 0.0,
         "vad_threshold": 0.5,
         "echo_cancellation": True,
+        "server": "",
+        "server_api": "openai",
+        "server_model": "",
     }
     assert loaded["reply"] == {"voice": True, "output_device": ""}
 

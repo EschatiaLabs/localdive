@@ -12,6 +12,7 @@ from localdive.voice import listener as listener_module
 from localdive.voice.audio import AudioError
 from localdive.voice.echo import EchoFilter
 from localdive.voice.listener import Listener, Sentences
+from localdive.voice.stt_base import STTError
 from localdive.voice.wake import WakeGate
 
 BLOCK = 512
@@ -235,6 +236,31 @@ def test_listener_hears_mutes_and_closes(microphone: type[FakeMicrophone]) -> No
     listener.close()
     listener._thread.join(1)
     assert not listener._thread.is_alive()
+
+
+def test_a_failed_sentence_is_reported_and_the_next_one_is_heard(
+    microphone: type[FakeMicrophone], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events: queue.SimpleQueue = queue.SimpleQueue()
+    feed = FakeUtterance.feed
+
+    def broken(self: FakeUtterance, samples: np.ndarray) -> str:
+        raise STTError("the server is gone")
+
+    monkeypatch.setattr(FakeUtterance, "feed", broken)
+    listener = make_listener(events)
+    device = microphone.made[0]
+    device.on_block(np.full(BLOCK, 0.1, dtype=np.float32))
+    assert events.get(timeout=1)[0] == "start"
+    assert events.get(timeout=1) == ("stt.failed", "the server is gone")
+
+    monkeypatch.setattr(FakeUtterance, "feed", feed)
+    for value in [0.1] * 6 + [0.0] * 30:
+        device.on_block(np.full(BLOCK, value, dtype=np.float32))
+    assert events.get(timeout=1)[0] == "start"
+    assert events.get(timeout=1) == ("partial", "open")
+    assert events.get(timeout=1) == ("final", "open")
+    listener.close()
 
 
 def test_listener_without_a_microphone_says_so_at_once(microphone: type[FakeMicrophone]) -> None:
