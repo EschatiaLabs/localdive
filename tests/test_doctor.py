@@ -328,7 +328,7 @@ def test_models_only_checks_models_without_desktop_interaction(
 
 
 def test_doctor_names_a_qt_problem(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fail() -> None:
+    def fail(*, background: bool = False) -> None:
         raise ImportError("libEGL.so.1: cannot open shared object file")
 
     monkeypatch.setattr(cli, "_display_available", lambda: True)
