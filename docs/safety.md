@@ -114,7 +114,7 @@ The last three tasks go to the language model when a request needs it, and never
 
 History is information for the model. It never counts as a confirmation, and the safety policy is the same with it.
 
-`localdive history resume` takes the last unfinished task from this file without asking a model. It covers tasks started with `localdive do`, from the bar or over MCP, but not with `localdive run` or `--show`. A task that you declined or stopped is not offered, and neither is one that you did later.
+`localdive history resume` takes the last unfinished task from this file without asking a model. It covers tasks started with `localdive do`, from the bar or over MCP, but not with `localdive run` or `--show`. A task that you declined or stopped is not offered, and neither is one that was done later, also with `localdive run`.
 
 - It shows the whole request and always asks first. Your yes only starts the task. Risky actions in it still ask, also when the first run used `--yolo`.
 - A task kept in one app stays in that app. Lines from before localdive stored the app do not say whether there was one, and the question tells you so.

@@ -105,6 +105,23 @@ def test_the_last_try_of_a_goal_counts(later: dict[str, Any]) -> None:
     assert history.last_unfinished() is None
 
 
+def test_a_task_that_localdive_run_finished_later_is_not_offered() -> None:
+    keep("add a row for May", **LIMIT)
+    keep("add a row for May", mode="auto", ok=True, code="done")
+
+    assert history.last_unfinished() is None
+
+
+def test_an_unfinished_task_is_still_found_when_a_later_run_failed_too() -> None:
+    keep("add a row for May", app="Excel", **LIMIT)
+    keep("add a row for May", mode="auto", ok=False, code="not_found")
+
+    task = history.last_unfinished()
+
+    assert task is not None
+    assert (task["mode"], task["app"], task["code"]) == ("do", "Excel", "limit")
+
+
 @pytest.mark.parametrize("mode", ["show", "auto"])
 def test_only_tasks_that_act_are_offered(mode: str) -> None:
     keep("add a row for May", mode=mode, **LIMIT)

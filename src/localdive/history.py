@@ -125,16 +125,17 @@ def describe(task: dict[str, Any]) -> str:
 
 
 def last_unfinished() -> dict[str, Any] | None:
-    """The newest task that did not finish. Only the last try of the same goal counts."""
-    tried: set[str] = set()
+    """The newest task that did not finish and was not done or ended by the user later."""
+    ended: set[str] = set()
     for task in read_tasks(_TAIL)[::-1]:  # All that read_tasks reaches: a line has a byte.
         goal = task["goal"]
-        if task.get("mode") != "do" or not isinstance(goal, str):
+        if task.get("mode") == "show" or not isinstance(goal, str):
             continue
         same: str = " ".join(goal.casefold().split())
-        if same not in tried and not task.get("ok") and task.get("code") in UNFINISHED:
+        if task.get("ok") or task.get("code") not in UNFINISHED:
+            ended.add(same)  # localdive run counts here too: it may have done the task since.
+        elif task.get("mode") == "do" and same not in ended:
             return task
-        tried.add(same)
     return None
 
 
