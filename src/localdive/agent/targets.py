@@ -367,14 +367,20 @@ def sides(place: str) -> set[str]:
     return set() if None in found else {side for side in found if side}
 
 
-def window_named(name: str, windows: Iterable[Window]) -> Window | None:
-    """The front window with this title or of this app. "The calculator" is any calculator."""
+def window_named(name: str, windows: Iterable[Window], app: str = "") -> Window | None:
+    """The front window with this title or of this app. "The calculator" is any calculator.
+
+    With app, the windows of that app come first, so a window of another app with the same
+    title does not win over the app's own window.
+    """
     name = _ARTICLE.sub("", name)
     short, kind = split_kind(name)
     wanted = normal(short if short and kind in {"app", "window"} else name)
     programs = next((apps for words, apps in _APPS.items() if re.fullmatch(words, wanted)), "")
     # "The page" and "the window" name no window.
     listed = [w for w in windows if not w.own and wanted not in _SIDES[""].split("|")]
+    if app:
+        listed.sort(key=lambda w: w.app.strip().casefold() != app.strip().casefold())
 
     def exactly(window: Window) -> bool:
         return any(same_name(part, wanted) for part in (window.app, *_parts(window.title)))

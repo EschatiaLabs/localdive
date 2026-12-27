@@ -16,6 +16,7 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 - The question card in the bar has room for questions with two or more lines (#446).
 - Rows in macOS System Settings are named by the text inside them, so localdive can click them (#461).
 - A task that stays in one app with `--app` no longer switches to, closes or minimizes windows of other apps (#476).
+- A task that stays in one app with `--app` refuses a window of another app in the dry run as the real run does, prefers the app's own window over a window of another app with the same title, and names a window without a title by its app (#481).
 
 ## [0.3.0] - 2026-12-26
 

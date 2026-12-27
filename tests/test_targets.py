@@ -139,6 +139,12 @@ def test_no_window_is_better_than_a_wrong_one() -> None:
     assert window_named("calculator", [Window(1, "Notes on my calculator project")]) != Window(2)
 
 
+def test_the_app_of_the_task_wins_over_a_window_of_another_app_with_the_same_title() -> None:
+    others = [Window(1, "Notes", app="Browser"), Window(2, "Shopping list", app="Notes")]
+    assert window_named("Notes", others, app="Notes") == others[1]
+    assert window_named("Notes", others) == others[0]
+
+
 def test_the_place_is_kept_for_choosing_between_two() -> None:
     reading = next(r for r in readings("Save button next to Cancel") if r.place)
     assert (reading.name, reading.kind) == ("Save", "button")

@@ -215,6 +215,39 @@ def test_a_scoped_task_controls_the_windows_of_its_app(bench: Any, verb: str) ->
     assert desk.executor(windows=windows).run(parse(f"{verb} Notes")[0]).ok
 
 
+@pytest.mark.parametrize("verb", ["switch to", "close", "minimize"])
+def test_a_dry_run_refuses_what_the_real_run_refuses(bench: Any, verb: str) -> None:
+    desk = bench(Pane(2, "Shopping list", app="Notes"), Pane(1, "Start Page", app="Browser"))
+    desk.policy = SafetyPolicy(dry_run=True)
+    windows = ScopedWindows(desk.desktop, "Notes")
+
+    result = desk.executor(windows=windows).run(parse(f"{verb} Browser")[0])
+
+    assert (result.ok, result.code) == (False, "not_found")
+    assert "Start Page is not a window of Notes" in result.summary
+    assert desk.desktop.events == []
+
+
+def test_the_app_window_wins_over_a_window_of_another_app_with_the_same_title(bench: Any) -> None:
+    desk = bench(Pane(1, "Notes", app="Browser"), Pane(2, "Shopping list", app="Notes"))
+    windows = ScopedWindows(desk.desktop, "Notes")
+
+    result = desk.executor(windows=windows).run(parse("switch to Notes")[0])
+
+    assert result.ok
+    assert desk.desktop.events == [("activate", "Shopping list")]
+
+
+def test_a_window_without_a_title_is_named_by_its_app(bench: Any) -> None:
+    desk = bench(Pane(2, "Shopping list", app="Notes"), Pane(1, "", app="Browser"))
+    windows = ScopedWindows(desk.desktop, "Notes")
+
+    result = desk.executor(windows=windows).run(parse("close Browser")[0])
+
+    assert (result.ok, result.code) == (False, "not_found")
+    assert "Browser is not a window of Notes" in result.summary
+
+
 # Monitors, scaling and macOS keys
 
 

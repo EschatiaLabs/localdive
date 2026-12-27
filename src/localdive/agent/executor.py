@@ -8,7 +8,7 @@ import json
 import os
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -48,7 +48,7 @@ from localdive.agent.scene import (
     dirty_box,
     distance,
 )
-from localdive.agent.scope import ActionBudget
+from localdive.agent.scope import ActionBudget, ScopedWindows
 from localdive.agent.targets import (
     BACK,
     CONTROLS,
@@ -1009,7 +1009,7 @@ class Executor:
 
     def _do_type(self, command: Command) -> StepResult:
         scene, spot = self._look(), None
-        window = window_named(command.target, scene.windows) if command.target else None
+        window = self._pick(command.target, scene.windows) if command.target else None
         if window is not None and not window.launcher:
             self.windows.activate(window)
             scene = self._look()
@@ -1246,7 +1246,7 @@ class Executor:
         scene, spot, elsewhere = self._look(), None, ""
         if not app:
             spot = self.finder.named(target, scene)
-        window = window_named(name, scene.windows)
+        window = self._pick(name, scene.windows)
         if spot is None and window is not None:
             return self._bring(window)
         if not app and spot is None and scene.window and not scene.elements:
@@ -1301,7 +1301,19 @@ class Executor:
             "Wait a moment and look for its window.",
         )
 
+    def _pick(self, name: str, windows: Iterable[Window]) -> Window | None:
+        """The window to work on. With --app the app's own window wins over a window of
+        another app with the same title."""
+        app = self.windows.app if isinstance(self.windows, ScopedWindows) else ""
+        return window_named(name, windows, app=app)
+
+    def _scope(self, window: Window) -> None:
+        """Refuse a window of another app here, so a dry run says what the real run says."""
+        if isinstance(self.windows, ScopedWindows):
+            self.windows.require(window)
+
     def _bring(self, window: Window) -> StepResult:
+        self._scope(window)
         front = self.windows.target()
         if front is not None and front.id == window.id and front.focused:
             return StepResult(True, f"{title(window)} is already in front.", how="system")
@@ -1393,7 +1405,7 @@ class Executor:
 
     def _do_switch(self, command: Command) -> StepResult:
         windows = self.windows.windows()
-        window = window_named(command.target, windows)
+        window = self._pick(command.target, windows)
         if window is not None:
             return self._bring(window)
         scene = self._look()
@@ -1419,7 +1431,7 @@ class Executor:
         scene = self._look()
         window = scene.window
         if command.target:
-            window = window_named(command.target, scene.windows)
+            window = self._pick(command.target, scene.windows)
             if window is None and (spot := self.finder.named(command.target, scene)) is not None:
                 return self._press(scene, spot)
         if window is None:
@@ -1427,6 +1439,7 @@ class Executor:
                 f"I could not find a window to {action}.", "not_found",
                 _open_windows(scene.windows), "Name the window or bring it to the front.",
             )  # fmt: skip
+        self._scope(window)
         question = f"{action.capitalize()} {title(window)}"
         self._permit("close", replace(scene, window=window), question)
         if self.policy.dry_run:
