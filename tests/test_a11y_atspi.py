@@ -444,82 +444,130 @@ def test_a_window_that_counts_from_its_own_corner_is_placed_on_the_screen(buses:
     assert label.box == (150, 150, 90, 24)
 
 
-def test_a_window_that_reports_places_from_its_own_corner_is_placed_on_the_screen(
+def test_an_embedded_area_that_reports_an_old_window_place_is_corrected(
     buses: Buses,
 ) -> None:
-    """Qt Quick in KDE System Settings: the frame knows where it is, its controls do not.
+    """KDE System Settings, from the tree in the review of #471.
 
-    Every control answers the same window-relative box whether screen or window places are
-    asked for, so a search field near the top left reads as if the window stood at 0, 0.
+    The frame and its direct children report correct places. Below them, a Qt Quick area
+    embedded in the Qt Widgets window still reports the window place from before the last
+    move, 335,188 instead of 420,230, and answers the same box for screen and window
+    places. The correction comes from the first child of each embedded area's parent and
+    also covers the separator beside it, which does not start at the parent's corner.
     """
-    app = tree()
-    frame = app.children[0]
-    frame.inside = (0, 0, 800, 600)
-    for item in walk(frame):
-        if item is frame:
-            continue
-        x, y, width, height = item.box
-        item.box = item.inside = (x - 100, y - 100, width, height)
+    app = Item(ROOT, "application", "systemsettings", state=states(*SHOWN))
+    app.bus, app.pid = ":1.7", 4242
+    frame = Item(
+        f"{ROOT}/frame",
+        "frame",
+        "System Settings",
+        state=states("active", *SHOWN),
+        box=(420, 230, 1000, 700),
+        inside=(0, 0, 1000, 700),
+    )
+    sidebar = Item(
+        f"{ROOT}/frame/sidebar",
+        "filler",
+        "",
+        state=states(*SHOWN),
+        box=(420, 230, 271, 700),
+        inside=(0, 0, 271, 700),
+    )
+    embedded = Item(
+        f"{ROOT}/frame/sidebar/embedded",
+        "filler",
+        "",
+        state=states(*SHOWN),
+        box=(335, 188, 270, 700),
+        inside=(335, 188, 270, 700),
+    )
+    search = Item(
+        f"{ROOT}/frame/sidebar/embedded/search",
+        "entry",
+        "Search",
+        state=states("editable", *SHOWN),
+        box=(339, 193, 226, 32),
+        inside=(339, 193, 226, 32),
+        text="",
+    )
+    keyboard = Item(
+        f"{ROOT}/frame/sidebar/embedded/keyboard",
+        "push button",
+        "Keyboard",
+        state=states(*SHOWN),
+        box=(339, 240, 226, 36),
+        inside=(339, 240, 226, 36),
+    )
+    separator = Item(
+        f"{ROOT}/frame/sidebar/separator",
+        "separator",
+        "",
+        state=states(*SHOWN),
+        box=(605, 188, 1, 700),
+        inside=(605, 188, 1, 700),
+    )
+    content = Item(
+        f"{ROOT}/frame/content",
+        "filler",
+        "",
+        state=states(*SHOWN),
+        box=(691, 230, 729, 660),
+        inside=(271, 0, 729, 660),
+    )
+    embedded_content = Item(
+        f"{ROOT}/frame/content/embedded",
+        "filler",
+        "",
+        state=states(*SHOWN),
+        box=(606, 188, 729, 660),
+        inside=(606, 188, 729, 660),
+    )
+    breeze = Item(
+        f"{ROOT}/frame/content/embedded/breeze",
+        "push button",
+        "Breeze Dark",
+        state=states(*SHOWN),
+        box=(630, 250, 180, 120),
+        inside=(630, 250, 180, 120),
+    )
+    apply = Item(
+        f"{ROOT}/frame/apply",
+        "push button",
+        "Apply",
+        state=states(*SHOWN),
+        box=(1330, 890, 84, 34),
+        inside=(910, 660, 84, 34),
+    )
+    embedded.children = [search, keyboard]
+    sidebar.children = [embedded, separator]
+    embedded_content.children = [breeze]
+    content.children = [embedded_content]
+    frame.children = [sidebar, content, apply]
+    app.children = [frame]
     buses.use(app)
+    window = Window(
+        11, "System Settings", "systemsettings", 4242, (420, 230, 1000, 700), focused=True
+    )
 
-    snapshot = atspi.AtspiSource(FakeWindows()).snapshot()
+    snapshot = atspi.AtspiSource(FakeWindows(window)).snapshot()
 
     by_name = {element.name: element for element in snapshot.elements}
-    assert by_name["Search"].box == (150, 220, 200, 26)
-    assert by_name["File"].box == (102, 102, 40, 24)
-    check = next(element for element in snapshot.elements if element.role == "checkbox")
-    assert check.box == (150, 180, 20, 20)
-
-
-def test_a_menu_open_beside_a_window_that_counts_from_its_corner(buses: Buses) -> None:
-    """The menu stands where the screen says, its entries count from the menu's corner."""
-    app = tree()
-    frame = app.children[0]
-    frame.inside = (0, 0, 800, 600)
-    for item in walk(frame):
-        if item is frame:
-            continue
-        x, y, width, height = item.box
-        item.box = item.inside = (x - 100, y - 100, width, height)
-    menu = Item(f"{ROOT}/menu", "popup menu", "", state=states(*SHOWN), box=(102, 126, 180, 60))
-    menu.children = [
-        Item(f"{ROOT}/menu/1", "menu item", "New tab", state=states(*SHOWN), box=(0, 0, 180, 30)),
-        Item(
-            f"{ROOT}/menu/2",
-            "check menu item",
-            "Hidden files",
-            state=states("checked", *SHOWN),
-            box=(0, 30, 180, 30),
-        ),
+    assert by_name["Search"].box == (424, 235, 226, 32)
+    assert by_name["Search"].visible
+    assert by_name["Keyboard"].box == (424, 282, 226, 36)
+    assert by_name["Keyboard"].visible
+    assert by_name["Breeze Dark"].box == (715, 292, 180, 120)
+    # A correct control outside the embedded areas is left where it stands.
+    assert by_name["Apply"].box == (1330, 890, 84, 34)
+    # Only containers and their first child are asked for window places, not every
+    # control: the frame in _places, then frame, sidebar and content each ask for
+    # their own window box and their first child's.
+    asked = [
+        call
+        for call in buses.made[-1].calls
+        if call.header.fields.get(HeaderFields.member) == "GetExtents" and call.body == (1,)
     ]
-    app.children.append(menu)
-    buses.use(app)
-
-    snapshot = atspi.AtspiSource(FakeWindows()).snapshot()
-
-    assert [(e.name, e.box) for e in snapshot.elements[:2]] == [
-        ("New tab", (102, 126, 180, 30)),
-        ("Hidden files", (102, 156, 180, 30)),
-    ]
-
-
-def test_a_window_that_reports_screen_places_is_left_alone(buses: Buses) -> None:
-    """Kate and Firefox answer screen places for screen and window places for window."""
-    app = tree()
-    frame = app.children[0]
-    frame.inside = (0, 0, 800, 600)
-    for item in walk(frame):
-        if item is frame:
-            continue
-        x, y, width, height = item.box
-        item.inside = (x - 100, y - 100, width, height)
-    buses.use(app)
-
-    snapshot = atspi.AtspiSource(FakeWindows()).snapshot()
-
-    by_name = {element.name: element for element in snapshot.elements}
-    assert by_name["Search"].box == (150, 220, 200, 26)
-    assert by_name["File"].box == (102, 102, 40, 24)
+    assert len(asked) == 7
 
 
 def test_an_app_that_does_not_answer_is_named_and_costs_only_the_time_given(buses: Buses) -> None:

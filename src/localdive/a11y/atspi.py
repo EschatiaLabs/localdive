@@ -239,16 +239,11 @@ class _Look:
         self._register = register
         self._seconds = f"{max(0.0, deadline - clock()):.1f}"
         self._coordinates = _SCREEN
-        #: Whether the controls count from the corner of their window, not the screen.
-        self._relative = False
-        self._scale = 1.0
-        self._root_ids: set[int] = set()
-        self._popup_origins: dict[int, tuple[int, int]] = {}
         self._registry: list[_Object] | None = []
         #: Whether the app was found on the bus by its process number or by its title.
         self._found = False
-        self._hidden: list[tuple[int, _Object, Box]] = []
-        self._empty: list[tuple[_Object, Box]] = []
+        self._hidden: list[tuple[int, _Object, Box, tuple[int, int]]] = []
+        self._empty: list[tuple[_Object, Box, tuple[int, int]]] = []
 
     def read(self, window: Window, client: Box) -> tuple[list[Element], str]:
         self._bus.late = False
@@ -256,8 +251,6 @@ class _Look:
         if not roots:
             return [], self._why(window)
         place = self._places(roots[0], window, client)
-        self._root_ids = {id(root) for root in roots}
-        self._popup_origins = {id(root): root.box[:2] for root in roots[1:]}
         for root in roots:
             self._bus.start(self._visit(root, ANYWHERE))
         complete = self._bus.run(self._deadline)
@@ -265,15 +258,12 @@ class _Look:
             # A browser starts to describe its page when somebody asks for the first time.
             time.sleep(0.1)
             pages, self._empty = self._empty, []
-            for node, area in pages:
-                self._bus.start(self._visit(node, area))
+            for node, area, shift in pages:
+                self._bus.start(self._visit(node, area, shift=shift))
             complete = self._bus.run(self._deadline) and complete
         self._read_hidden()
         for root in roots:
-            # A menu open in a window of its own counts from that window's corner.
-            root.finish(
-                place if root is roots[0] else self._popup_place(root, place), self._register
-            )
+            root.finish(place, self._register)
         # A menu that is open lies on top, so it comes first.
         found = [element for root in (*roots[1:], roots[0]) for element in flatten(root)]
         if self._empty:
@@ -302,8 +292,8 @@ class _Look:
         self._hidden.sort(key=lambda found: found[0])
         deadline = min(self._deadline, self._clock() + _HIDDEN_S)
         for start in range(0, len(self._hidden), 50):
-            for _, node, area in self._hidden[start : start + 50]:
-                self._bus.start(self._visit(node, area, hidden=True))
+            for _, node, area, shift in self._hidden[start : start + 50]:
+                self._bus.start(self._visit(node, area, hidden=True, shift=shift))
             if not self._bus.run(deadline):
                 break
 
@@ -385,11 +375,6 @@ class _Look:
         if main.box[:2] == (0, 0):
             # GTK 4 does not know where its window is and calls every place on the screen 0, 0.
             self._coordinates = _WINDOW
-        elif self._window_relative(main):
-            # Qt Quick knows where its window is, but its controls count from the corner of
-            # the window even when screen places are asked for, as in KDE System Settings.
-            self._relative = True
-            origin = client
         elif inside:
             left, top = main.box[0] - inside[0], main.box[1] - inside[1]
             origin = client
@@ -397,8 +382,7 @@ class _Look:
         quarters = round(scale * 4) / 4
         # The window may count its title bar and border, which the client area leaves out.
         scale = quarters if quarters and abs(scale / quarters - 1) < 0.03 else scale
-        self._scale = scale
-        if scale == 1 and self._coordinates == _SCREEN and not self._relative:
+        if scale == 1 and self._coordinates == _SCREEN:
             return lambda box: box
         return lambda box: (
             round(origin[0] + scale * (box[0] - left)),
@@ -406,57 +390,6 @@ class _Look:
             round(scale * box[2]),
             round(scale * box[3]),
         )
-
-    def _popup_place(self, root: _Object, place: Callable[[Box], Box]) -> Callable[[Box], Box]:
-        """Place the controls of a menu open in a window of its own."""
-        if not self._relative:
-            return place
-        scale = self._scale
-        origin = self._popup_origins.get(id(root), root.box[:2])
-        return lambda box: (
-            round(origin[0] + scale * box[0]),
-            round(origin[1] + scale * box[1]),
-            round(scale * box[2]),
-            round(scale * box[3]),
-        )
-
-    def _window_relative(self, main: _Object) -> bool:
-        """Tell whether the controls count from the corner of the window, not the screen.
-
-        Such an app answers the same box whether screen or window places are asked for, and
-        that box fits inside the window counted from its own corner, not inside the window
-        where it stands on the screen. An app that answers screen places for both, or that
-        tells the two apart as Kate and Firefox do, is left as it is.
-        """
-        children = self._children([main], self._deadline) or []
-        if not children:
-            return False
-        answers = self._bus.ask(
-            [
-                question
-                for child in children
-                for question in (
-                    child.ask("GetState"),
-                    child.extents(_SCREEN),
-                    child.extents(_WINDOW),
-                )
-            ],
-            self._deadline,
-        )
-        from_corner = from_screen = False
-        for index in range(len(children)):
-            states, screen, window = answers[3 * index : 3 * index + 3]
-            if not screen or min(screen[2:]) <= 0 or not _bits(states) >> _SHOWING & 1:
-                continue
-            if screen != window:
-                return False
-            # A small control can fit both ways of counting, so only a box that fits one
-            # way and not the other tells which way the app counts.
-            corner = _fits(screen, (0, 0, main.box[2], main.box[3]))
-            standing = _fits(screen, main.box)
-            from_corner = from_corner or (corner and not standing)
-            from_screen = from_screen or (standing and not corner)
-        return from_corner and not from_screen
 
     def _visit(
         self,
@@ -467,6 +400,7 @@ class _Look:
         popup: bool = False,
         hidden: bool = False,
         title_bar: bool = False,
+        shift: tuple[int, int] = (0, 0),
     ) -> _Task:
         """Read one object and start a task for each child. area is where it can be seen."""
         if not node.states:
@@ -476,11 +410,11 @@ class _Look:
             node.extents(self._coordinates),
             node.get("ChildCount"),
         ]
+        if box and shift != (0, 0):
+            # Inside an embedded area that reports an old window place, every box is
+            # corrected before it is cut to the area where it can be seen.
+            box = (box[0] + shift[0], box[1] + shift[1], box[2], box[3])
         node.kind, node.box, node.area = kind or "", box or node.box, area
-        if self._relative and id(node) in self._root_ids:
-            # The window itself is told where it stands, its controls count from its corner,
-            # so the window is put in their counting before anything is cut to fit inside it.
-            node.box = (0, 0, node.box[2], node.box[3])
         node.in_title_bar = title_bar
         if hidden and (min(node.box) < ANYWHERE[0] or clip(node.box, area) == node.box):
             # Closed menus have no place, and what is in sight but not shown is on another page.
@@ -501,15 +435,53 @@ class _Look:
         if kind in _PAGES and not page:
             page = True
             if count == 0:
-                self._empty.append((node, node.area))
+                self._empty.append((node, node.area, shift))
         if count is None or count > 0:
             if (count or 0) > _MANY:
-                addresses = yield from self._seen_rows(node, area)
+                addresses = yield from self._seen_rows(node, area, shift)
             else:
                 [addresses] = yield [node.ask("GetChildren")]
             node.children = _objects(addresses)
             yield from _states(node.children)
             shown = [index for index, child in enumerate(node.children) if child.has(_SHOWING)]
+            child_shift = shift
+            if (
+                shift == (0, 0)
+                and self._coordinates == _SCREEN
+                and role == "other"
+                and not page
+                and shown
+            ):
+                # A Qt Quick area embedded in a Qt Widgets window, as in KDE System
+                # Settings, still reports the window place from before the last move.
+                # The sign is at the point where the area starts: this container tells
+                # screen and window places apart, but its first child answers the same
+                # box both ways. That child starts at this container's corner, so the
+                # difference of the corners corrects everything below it. The other
+                # children of this container, like a separator at its edge, get the
+                # same correction. Only containers are asked, and only about their
+                # first showing child, so a large window is not asked twice over.
+                first = node.children[shown[0]]
+                own_window, first_kind, first_screen, first_window = yield [
+                    node.extents(_WINDOW),
+                    first.ask("GetRoleName"),
+                    first.extents(_SCREEN),
+                    first.extents(_WINDOW),
+                ]
+                if (
+                    own_window
+                    and min(node.box[2:]) > 0
+                    and min(own_window[2:]) > 0
+                    and node.box[:2] != own_window[:2]
+                    and first_screen
+                    and first_screen == first_window
+                    and min(first_screen[2:]) > 0
+                    and normalize_role(first_kind, ATSPI_ROLES) == "other"
+                ):
+                    child_shift = (
+                        node.box[0] - first_screen[0],
+                        node.box[1] - first_screen[1],
+                    )
             child_title_bar = title_bar or is_title_bar_role(kind)
             for index, child in enumerate(node.children):
                 if child.has(_SHOWING) or hidden:
@@ -522,11 +494,12 @@ class _Look:
                             popup=popups,
                             hidden=hidden,
                             title_bar=child_title_bar,
+                            shift=child_shift,
                         )
                     )
                 elif child.has(_VISIBLE):
                     far = min((abs(index - other) for other in shown), default=index)
-                    self._hidden.append((far, child, area))
+                    self._hidden.append((far, child, area, child_shift))
         if role != "other" or node.has(_FOCUSED):
             yield from _describe(node)
         elif page:
@@ -536,12 +509,15 @@ class _Look:
             node.role = "text" if node.name else "other"
 
     def _seen_rows(
-        self, node: _Object, area: Box
+        self, node: _Object, area: Box, shift: tuple[int, int] = (0, 0)
     ) -> Generator[list[Message], Any, list[tuple[str, str]]]:
         """Return the rows of a very long list that are on the screen."""
         x, y, width, height = clip(node.box, area)
+        # The app is asked in the places it reports, so a correction is taken back off.
         points = [
-            (x + width * part // 6, y + down) for part in (1, 3, 5) for down in range(6, height, 12)
+            (x + width * part // 6 - shift[0], y + down - shift[1])
+            for part in (1, 3, 5)
+            for down in range(6, height, 12)
         ]
         if not points:
             return []
@@ -594,16 +570,6 @@ def _describe(node: _Object) -> _Task:
         hints = attributes or {}
         hint = hints.get("placeholder-text") or hints.get("placeholder")
         node.name = label or clean_name(hint) or node.description
-
-
-def _fits(box: Box, area: Box) -> bool:
-    """Tell whether a box lies wholly inside an area."""
-    return (
-        area[0] <= box[0]
-        and area[1] <= box[1]
-        and box[0] + box[2] <= area[0] + area[2]
-        and box[1] + box[3] <= area[1] + area[3]
-    )
 
 
 def _bits(states: list[int] | None) -> int:
