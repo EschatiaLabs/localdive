@@ -147,10 +147,12 @@ _KEY_SIGN = re.compile(
 )
 _STRAIGHT = str.maketrans("“”„‟«»‘’‚‛", "\"\"\"\"\"\"''''")
 _QUOTE = re.compile(r"\"([^\"]+)\"|(?<!\w)'(.+?)'(?!\w)|`([^`]+)`|「([^」]+)」|『([^』]+)』")
-_END = r"(?P<end>[\s.!?…。？！]*)"
+_END = r"(?P<end>[\s.!?…。？！।]*)"
 _JA_SCRIPT = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 _JA_KANA = re.compile(r"[\u3040-\u30ff]")
 _ZH_SCRIPT = re.compile(r"[\u4e00-\u9fff]")
+_HI_SCRIPT = re.compile(r"[\u0900-\u097f]")
+_BN_SCRIPT = re.compile(r"[\u0980-\u09ff]")
 # Questions, conditions and choices go to the model, wherever they stand in the request.
 _ZH_DOUBT = re.compile(r"[?？]|吗|呢|如果|要是|假如|除非|的话|万一|还是|或|要么|是否")
 # Without spaces a name can swallow the next step: "打开记事本输入你好", "点击确定关闭窗口".
@@ -185,10 +187,13 @@ _KIND_WORDS = re.compile("|".join(KINDS.values()))
 # Turkish words that look like they end with a possessive ending.
 _NO_ENDING = re.compile(r"(?:^| )(?:oyun|yayin|urun|gun|izin|sorun|butun|yakin|altin|bilin|kanun)$")
 _NEW = re.compile(r"(?:an?|bir|eine?n?|une?|una|uma?|yeni) ")
-_PERCENT = re.compile(r"(\d+(?:[.,]\d+)?) ?(?:%|percent|prozent|por ciento|pour cent)")
+_PERCENT = re.compile(
+    r"(\d+(?:[.,]\d+)?) ?(?:%|percent|prozent|por ciento|pour cent"
+    r"|प्रतिशत|परसेंट|শতাংশ|পার্সেন্ট|asilimia)"
+)
 _COMPUTER = re.compile(
     r"(?:computer|pc|laptop|mac|bilgisayar|rechner|ordenador|ordinateur|computador"
-    r"|パソコン|コンピューター?|电脑|计算机)"
+    r"|パソコン|コンピューター?|电脑|计算机|कंप्यूटर|कम्प्यूटर|लैपटॉप|पीसी|কম্পিউটার|ল্যাপটপ|পিসি|kompyuta)"
 )
 _CONTEXT_MENU = re.compile(r"(?:(?:context|right[- ]click|kontext) ?)?menu(?: context\w+)?")
 # "7 artı 5 yap" is a calculation and no setting.
@@ -222,7 +227,14 @@ class _Language:
             if code == "ja"
             else _CHINESE
             if code == "zh"
-            else (*(_GERMAN if code == "de" else ()), *_RULES)
+            else _HINDI
+            if code == "hi"
+            else _BENGALI
+            if code == "bn"
+            else (
+                *(_GERMAN if code == "de" else _SWAHILI if code == "sw" else ()),
+                *_RULES,
+            )
         )
         self.rules = [
             (re.compile(pattern + _END), make)
@@ -237,7 +249,7 @@ class _Language:
             self.thanks = self.compile(r"(?:[\s、，,]*@thanks)+(?=[\s.!?…。？！]*$)")
         else:
             self.start = self.compile(r"(?:[¿¡\s]*@please(?=[\s,:])[\s,:]*)*[¿¡\s]*")
-            self.thanks = self.compile(r"(?:[\s,]+@thanks)+(?=[\s.!?…]*$)")
+            self.thanks = self.compile(r"(?:[\s,]+@thanks)+(?=[\s.!?…।]*$)")
         self.articles = self.compile(r"@the+(?=\S)")
         # "Minimize" is also Portuguese, so the English words count everywhere.
         self.pronoun = self.compile(f"@pronoun|{LANGUAGES['en']['pronoun']}")
@@ -245,6 +257,8 @@ class _Language:
         self.unsure = self.compile(
             "@unsure"
             if code in ("ja", "zh")
+            else r"(?:(?<=^)|(?<=[\s,.;:!?।]))(?:@unsure|@not)(?=$|[\s,.;:!?।])"
+            if code in ("hi", "bn")
             else r"(?<!\w)@unsure(?!\w)|(?<=[\w,] )(?<!do )@not(?!\w)"
         )
         self.no_name = self.compile(r"@no_name|@no_name\s.*|@and(?:\s.*)?")
@@ -252,15 +266,15 @@ class _Language:
         self.no_note = self.compile("@no_note")
         self.bad_name = self.compile(_ZH_BAD_NAME if code == "zh" else "(?!)")
         self.field = self.compile(r"(?:^|.*[\s-])@field(?!\w).*")
-        # Turkish, Japanese and Chinese say these words first, every other language last.
-        sov = code in ("tr", "ja", "zh")
+        # Turkish, Japanese, Chinese, Hindi and Bengali say these words first, others last.
+        sov = code in ("tr", "ja", "zh", "hi", "bn")
         self.in_it = self.compile(
             r"@in_it[\s、,]*"
             if code == "ja"
             else r"@in_it[\s、，,]*"
             if code == "zh"
             else r"@in_it\s+"
-            if code == "tr"
+            if code in ("tr", "hi", "bn")
             else r"[\s,]+@in_it(?=[\s.!?…]*$)"
         )
         self.by_it = self.compile(
@@ -281,7 +295,7 @@ class _Language:
             else rf"(?:{steps}) ?.+"
             if code == "zh"
             else rf".+ (?:{steps})"
-            if code == "tr"
+            if code in ("tr", "hi", "bn")
             else rf"(?:@please )*(?:{steps})[ :].+"
         )
         if code == "ja":
@@ -306,7 +320,7 @@ class _Language:
             verbs = ("ac", "kapat", "tikla", "bas", "sec", "git", "gir", "gec") if stems else ()
             ended = "|".join(rf"(?<=[iuae] {verb})" for verb in verbs) or "(?!)"
             self.connector = self.compile(
-                rf"(?P<strong>[\s,]*(?:;|[-=]*>|→|(?<!\s)[.!?]+(?=\s)|(?<=[\s,])@then(?=[\s,])"
+                rf"(?P<strong>[\s,]*(?:;|[-=]*>|→|(?<!\s)[.!?।]+(?=\s)|(?<=[\s,])@then(?=[\s,])"
                 rf"|(?:{converb})y?[iu]p(?=\s)(?:\s+@then)?)[\s,]*)"
                 rf"|\s*,\s*(?:@and\s+)?|\s+@and\s+|(?:{ended})\s+"
             )
@@ -326,6 +340,10 @@ class _Language:
     def steps(self, text: str, before: tuple[Command, bool] | None = None) -> list[Command] | None:
         """Every command of a sentence, split where both sides are commands."""
         if self.code == "ar" and not re.search(r"[\u0600-\u06ff]", text):
+            return None
+        if self.code == "hi" and not _HI_SCRIPT.search(text):
+            return None
+        if self.code == "bn" and not _BN_SCRIPT.search(text):
             return None
         plain = self.folded(text)
         if self.code == "ar":
@@ -436,7 +454,11 @@ class _Language:
         begin = self.start.match(plain).end()  # type: ignore[union-attr]
         polite = self.thanks.search(plain, begin)
         end = polite.start() if polite else len(plain)
-        find = self.in_it.match if self.code in ("tr", "ja", "zh") else self.in_it.search
+        find = (
+            self.in_it.match
+            if self.code in ("tr", "ja", "zh", "hi", "bn")
+            else self.in_it.search
+        )
         if found := find(plain, begin, end):
             # "click the Name field and type Ada into it": the caret is there after the first step.
             without = text[: found.start()] + text[found.end() :]
@@ -459,12 +481,12 @@ class _Language:
         if self.code == "ar":
             # Require an explicit verb after ثم, never infer a click from a fragment.
             return None
-        return self.inherit(text[begin:end].rstrip(" .!?…。？！"), before) if before else None
+        return self.inherit(text[begin:end].rstrip(" .!?…。？！।"), before) if before else None
 
     @staticmethod
     def labelled(make: Command, text: str, before: tuple[Command, bool] | None) -> Command:
         """After "click Edit" a Copy that the window shows is meant, otherwise the shortcut."""
-        words = text.strip(" .!?…。？！")
+        words = text.strip(" .!?…。？！।")
         if make.action != "press" or not before or before[0].action != "click" or " " in words:
             return make
         return replace(make, target=words)
@@ -549,7 +571,7 @@ class _Language:
 
     def keys(self, raw: str) -> list[Command] | None:
         """ "ctrl and c" is one chord, "tab and enter" are two keys, anything else is None."""
-        plain = self.folded(raw.strip(" .,。、"))
+        plain = self.folded(raw.strip(" .,。、।"))
         if _ANY_SIGN.search(plain):
             plain = re.sub(f"-(?={_SIGN})", "+", plain).translate(_SIGN_KEYS)
         if self.code == "ja":
@@ -575,7 +597,7 @@ class _Language:
             if (
                 not key
                 and re.fullmatch(r".|f\d\d?", word)
-                and (self.code not in ("ja", "zh") or word.isascii())
+                and (self.code not in ("ja", "zh", "hi", "bn") or word.isascii())
             ):
                 key = word
             elif not key and word in NUMBERS:
@@ -778,6 +800,10 @@ def _type_free(lang: _Language, part: Part) -> Made:
     elif lang.code == "ar":
         # "اكتب مرحبا في مربع البحث" names a place the rules do not read.
         place = re.search(r" (?:في|داخل|على|إلى|الى|مع) \S+(?: \S+){0,2}$", text)
+    elif lang.code == "hi":
+        place = re.search(r" (?:में|पर|को|के अंदर) ", text)
+    elif lang.code == "bn":
+        place = re.search(r"(?:-এ|-তে| এ| তে| মধ্যে) ", text)
     else:
         place = re.search(
             rf" (?:{lang.words['in']}|{lang.words['into']}) ((?:{lang.words['the']})?)"
@@ -852,7 +878,7 @@ def _drag(lang: _Language, part: Part) -> Made:
 
 
 def _open(lang: _Language, part: Part) -> Made:
-    raw = part["target"].strip() + part["end"].strip(" .!…")
+    raw = part["target"].strip() + part["end"].strip(" .!…।")
     candidate = _without_case(raw, "dative") if lang.code == "tr" else raw
     address = (
         None
@@ -891,7 +917,9 @@ def _switch(lang: _Language, part: Part) -> Made:
 def _close(lang: _Language, part: Part) -> Made:
     name = lang.name(part["target"], part.get("case", "accusative"))
     if not name or re.search(
-        r"(?<!\w)(?:tab|sekme\w*|pestana|onglet|scheda|aba)$|タブ$|标签页?$", fold(name)
+        r"(?<!\w)(?:tab|sekme\w*|pestana|onglet|scheda|aba|kichupo)$"
+        r"|(?:^|\s)(?:टैब|ট্যাব(?:ে|টি|টা)?)$|タブ$|标签页?$",
+        fold(name),
     ):
         return None
     if _COMPUTER.fullmatch(fold(name)):
@@ -1309,6 +1337,207 @@ _CHINESE: tuple[tuple[str, Command | Callable[[_Language, Part], Made]], ...] = 
     ("@close ?@T", _close),
     ("@goto ?@T", _go),
     ("@open ?@T", _open),
+)
+
+
+_HINDI_HOW = r"(?:(?P<some>@some) |(?P<many>@many) |@N (?:(?P<times>@times)|(?P<pages>@pages)) )?"
+_HINDI: tuple[tuple[str, Command | Callable[[_Language, Part], Made]], ...] = (
+    *_SHORTCUTS,
+    ("@popup @close", Command("press", keys=("esc",))),
+    ("@window @close", Command("close")),
+    ("@T विंडो @close", _close),
+    ("@window @minimize", Command("minimize")),
+    ("@T (?:विंडो )?@minimize", _on("minimize")),
+    ("(?:@scroll_area (?:के|में) )?@bottom (?:तक )?@scroll_move", _scroll_end("down", "bottom")),
+    ("@T के @bottom (?:तक )?@scroll_move", _scroll_end("down", "bottom")),
+    ("(?:@scroll_area (?:के|में) )?@top (?:तक )?@scroll_move", _scroll_end("up", "top")),
+    ("@T के @top (?:तक )?@scroll_move", _scroll_end("up", "top")),
+    ("@T तक (?:(?:@down|@up) )?@scroll", _scroll_to),
+    *(
+        (rf"(?:@scroll_area (?:में|को) )?{_HINDI_HOW}@{word} @scroll", _scroll(direction))
+        for word, direction in (
+            ("down", "down"),
+            ("up", "up"),
+            ("left", "left"),
+            ("right_to", "right"),
+        )
+    ),
+    *(
+        (rf"(?:@scroll_area (?:में|को) )?@{word} {_HINDI_HOW}@scroll", _scroll(direction))
+        for word, direction in (
+            ("down", "down"),
+            ("up", "up"),
+            ("left", "left"),
+            ("right_to", "right"),
+        )
+    ),
+    *(
+        (rf"@T (?:में|को) {_HINDI_HOW}@{word} @scroll", _scroll(direction))
+        for word, direction in (
+            ("down", "down"),
+            ("up", "up"),
+            ("left", "left"),
+            ("right_to", "right"),
+        )
+    ),
+    *(
+        (rf"@T (?:में|को) @{word} {_HINDI_HOW}@scroll", _scroll(direction))
+        for word, direction in (
+            ("down", "down"),
+            ("up", "up"),
+            ("left", "left"),
+            ("right_to", "right"),
+        )
+    ),
+    ("@scroll", Command("scroll", direction="down", amount=5)),
+    ("@N @second @wait", _wait(1)),
+    ("@N @minute @wait", _wait(60)),
+    ("(?P<place>.+? (?:मेनू|मेन्यू)) (?:में|से) @T(?: (?:पर|को))? (?:@click|@pick)", _from_menu),
+    ("@T(?: (?:पर|को))? @double", _on("double_click")),
+    ("@T(?: (?:पर|को))? @right", _on("right_click")),
+    ("@T(?: (?:पर|को))? @N @times @click", _clicks),
+    ("@T(?: (?:पर|को))? @twice @click", _on("double_click")),
+    ("@T(?: (?:पर|को))? @click", _on("click")),
+    ("@T(?: को)? @pick", _on("click", on=True)),
+    ("@T (?P<key>@key)(?: को)? (?:@N @times |(?P<twice>@twice) )?@press", _press),
+    ("@T(?: को)? (?:@N @times |(?P<twice>@twice) )?@press", _press),
+    ("@T(?: को)? @turn_on", _toggle(True)),
+    ("@T(?: को)? @turn_off", _toggle(False)),
+    ("(?P<target>@toggles)(?: को)? @band", _toggle(False)),
+    ("@T(?: को)? @clear", _clear),
+    (r"@T (?:कहाँ|कहां) से (?:बदल|खोल|देख|सेट|ऑन|ऑफ)\S*", _point),
+    ("@T (?:कहाँ|कहां)(?: (?:है|हैं|स्थित है))?", _point),
+    ("@T(?: को)? @point_verb", _point),
+    ("@T(?: को)? @show", _point_control),
+    ("@T(?: को)? @N(?: ?%| प्रतिशत| परसेंट)?(?: पर)? @set", _set_number),
+    ("@T(?: को)? (?:@Q|@X)(?: (?:पर|में))? @set", _set),
+    ("@T में @Q (?:@type|@note|@enter)", _type),
+    ("(?P<target>.+?@field) में @X (?:@type|@note|@enter)", _type),
+    ("@Q (?:@type|@note|@enter)", _type),
+    ("@X @type", _type_free),
+    ("@X @note", _write),
+    ("@web (?:पर|में) (?:@Q|@X) @search", _search(WEB_SEARCH)),
+    ("@S (?:पर|में) (?:@Q|@X) @search", _search()),
+    ("@here (?:@Q|@X) @search", _search(here=True)),
+    ("(?:@Q|@X)(?: को)? @search", _search()),
+    ("(?P<target>.+? टैब) (?:पर|में) @switch", _on("click")),
+    ("@T(?: विंडो| ऐप)? (?:पर|में) @switch", _switch),
+    ("@T(?: को)? @close", _close),
+    ("@T (?:पर|में) @goto", _go),
+    ("@T(?: को)? @open", _open),
+)
+
+_BN_CASE = r"(?:-(?:এ|তে|য়|কে)| (?:এ|তে|উপর|উপরে))"
+_BENGALI_HOW = r"(?:(?P<some>@some) |(?P<many>@many) |@N (?:(?P<times>@times)|(?P<pages>@pages)) )?"
+_BENGALI: tuple[tuple[str, Command | Callable[[_Language, Part], Made]], ...] = (
+    *_SHORTCUTS,
+    ("@popup @close", Command("press", keys=("esc",))),
+    ("@window @close", Command("close")),
+    ("@T উইন্ডো(?:টি|টা)? @close", _close),
+    ("@window @minimize", Command("minimize")),
+    ("@T (?:উইন্ডো(?:টি|টা)? )?@minimize", _on("minimize")),
+    (
+        "(?:@scroll_area(?:ের|র|এর) )?@bottom (?:পর্যন্ত )?@scroll_move",
+        _scroll_end("down", "bottom"),
+    ),
+    ("@T(?:ের|এর|-এর) @bottom (?:পর্যন্ত )?@scroll_move", _scroll_end("down", "bottom")),
+    ("(?:@scroll_area(?:ের|র|এর) )?@top (?:পর্যন্ত )?@scroll_move", _scroll_end("up", "top")),
+    ("@T(?:ের|এর|-এর) @top (?:পর্যন্ত )?@scroll_move", _scroll_end("up", "top")),
+    ("@T পর্যন্ত (?:(?:@down|@up) )?@scroll", _scroll_to),
+    *(
+        (rf"(?:@scroll_area(?:ে|-এ| এ) )?{_BENGALI_HOW}@{word} @scroll", _scroll(direction))
+        for word, direction in (
+            ("down", "down"),
+            ("up", "up"),
+            ("left", "left"),
+            ("right_to", "right"),
+        )
+    ),
+    *(
+        (rf"(?:@scroll_area(?:ে|-এ| এ) )?@{word} {_BENGALI_HOW}@scroll", _scroll(direction))
+        for word, direction in (
+            ("down", "down"),
+            ("up", "up"),
+            ("left", "left"),
+            ("right_to", "right"),
+        )
+    ),
+    *(
+        (rf"@T(?:{_BN_CASE})? {_BENGALI_HOW}@{word} @scroll", _scroll(direction))
+        for word, direction in (
+            ("down", "down"),
+            ("up", "up"),
+            ("left", "left"),
+            ("right_to", "right"),
+        )
+    ),
+    *(
+        (rf"@T(?:{_BN_CASE})? @{word} {_BENGALI_HOW}@scroll", _scroll(direction))
+        for word, direction in (
+            ("down", "down"),
+            ("up", "up"),
+            ("left", "left"),
+            ("right_to", "right"),
+        )
+    ),
+    ("@scroll", Command("scroll", direction="down", amount=5)),
+    ("@N @second @wait", _wait(1)),
+    ("@N @minute @wait", _wait(60)),
+    (
+        f"(?P<place>.+? (?:মেনু|মেন্যু)) থেকে @T(?:{_BN_CASE})? (?:@click|@pick)",
+        _from_menu,
+    ),
+    (f"@T(?:{_BN_CASE})? @double", _on("double_click")),
+    (f"@T(?:{_BN_CASE})? @right", _on("right_click")),
+    (f"@T(?:{_BN_CASE})? @N @times @click", _clicks),
+    (f"@T(?:{_BN_CASE})? @twice @click", _on("double_click")),
+    (f"@T(?:{_BN_CASE})? @click", _on("click")),
+    ("@T(?:-কে)? @pick", _on("click", on=True)),
+    ("@T (?P<key>@key)(?:টি|টা)? (?:@N @times |(?P<twice>@twice) )?@press", _press),
+    ("@T (?:@N @times |(?P<twice>@twice) )?@press", _press),
+    ("@T @turn_on", _toggle(True)),
+    ("@T @turn_off", _toggle(False)),
+    ("(?P<target>@toggles) @bondho", _toggle(False)),
+    ("@T @clear", _clear),
+    ("@T @N(?: ?%| শতাংশ| পার্সেন্ট)?(?:ে|-এ| এ)? @set", _set_number),
+    ("@T (?:@Q|@X)(?:ে|-এ| এ)? @set", _set),
+    (f"@T(?:{_BN_CASE}| মধ্যে)? @Q (?:@type|@note|@enter)", _type),
+    (f"(?P<target>.+?@field)(?:{_BN_CASE}| মধ্যে)? @X (?:@type|@note|@enter)", _type),
+    ("@Q (?:@type|@note|@enter)", _type),
+    ("@X @type", _type_free),
+    ("@X @note", _write),
+    ("@web(?:ে|-এ| এ) (?:@Q|@X) @search", _search(WEB_SEARCH)),
+    ("@S(?:-এ| এ) (?:@Q|@X) @search", _search()),
+    ("@here (?:@Q|@X) @search", _search(here=True)),
+    ("(?:@Q|@X) @search", _search()),
+    ("(?P<target>.+? ট্যাব(?:ে)?) @switch", _on("click")),
+    (f"@T(?: উইন্ডো| অ্যাপ)?(?:{_BN_CASE})? @switch", _switch),
+    (r"@T কোথায় (?:পরিবর্তন|বদল|খোল|দেখ|সেট)\S*(?: \S+)?", _point),
+    ("@T কোথায়(?: আছে)?", _point),
+    ("@T @point_verb", _point),
+    ("@T @show", _point_control),
+    ("@T @close", _close),
+    (f"@T(?:{_BN_CASE}) @goto", _go),
+    ("@T @open", _open),
+)
+
+# Kiswahili puts numbers after the noun ("sekunde 3", "mara 3") and "wapi" after the subject.
+_SWAHILI: tuple[tuple[str, Command | Callable[[_Language, Part], Made]], ...] = (
+    ("@wait @second @N", _wait(1)),
+    ("@wait @minute @N", _wait(60)),
+    ("@click @T @times @N", _clicks),
+    ("@press @T @times @N", _press),
+    ("@back @times @N", _back),
+    *(
+        (
+            f"@scroll_{direction} (?:(?P<times>@times)|(?P<pages>@pages)) @N(?: @scroll_in @T)?",
+            _scroll(direction),
+        )
+        for direction in ("left", "right", "up", "down")
+    ),
+    ("@click @T @from (?P<place>(?:.+ )?menyu(?: .+)?)", _from_menu),
+    ("@pick @T @from (?P<place>(?:.+ )?menyu(?: .+)?)", _from_menu),
+    ("@T @where_is(?: @where_end)?", _point),
 )
 
 

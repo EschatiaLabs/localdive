@@ -1,4 +1,4 @@
-"""The words of the instant commands in ten languages.
+"""The words of the instant commands in thirteen languages.
 
 Every value is a regular expression for text without accents in lower case, because commands.fold
 prepares the request like that. commands.py puts the words into its sentence patterns.
@@ -1436,6 +1436,381 @@ ARABIC = {
     "where": "أشر إلى|اشر الى|حدّ?د موقع",
 }
 
+# Hindi puts the verb last and uses postpositions (पर, को, में, से, तक).
+HINDI = {
+    "the": "(?!)",
+    "please": r"कृपया|प्लीज़|प्लीज|ज़रा|जरा|पहले|अब|अभी|अच्छा|हे|सुनो|localdive",
+    "thanks": r"कृपया|प्लीज़|प्लीज|धन्यवाद|शुक्रिया|थैंक्स",
+    "then": r"(?:और )?(?:फिर|उसके बाद|इसके बाद|तब|अंत में|आखिर में)",
+    "and": "और|तथा|&",
+    "at": "(?!)",
+    "karo": r"(?:करो|करें|करिए|करिये|कीजिए|कीजिये|कर दो|कर दें|कर दीजिए|कर दीजिये|करना)",
+    "never": (
+        r"(?:^|[\s,.;:!?।])(?:मत|नहीं|कभी नहीं|बिना)(?=$|[\s,.;:!?।])"
+    ),
+    "pronoun": (
+        r"यह|वह|इसे|उसे|इस|उस|यहाँ|यहां|वहाँ|वहां|इसमें|उसमें|कुछ|सब|सब कुछ|कोई|मुझे|मैं|तुम|आप"
+    ),
+    "in_it": r"(?:इसमें|उसमें|यहाँ|यहां|वहाँ|वहां)",
+    "by_it": (
+        r"(?:इसके|उसके|इस|उस) (?:पास|बगल|नीचे|ऊपर|पीछे|आगे|अंदर) (?:का|की|के|वाला|वाली|वाले)"
+    ),
+    "over_there": r"यहाँ|यहां|वहाँ|वहां",
+    "unsure": (
+        r"अगर|यदि|जब तक|जब|या|अथवा|लेकिन|परंतु|मगर|क्योंकि|सिवाय|के अलावा|के बजाय|हर|सभी"
+        r"|प्रत्येक|कौन|कौनसा|कौनसी|क्या|कैसे|क्यों|कब|कल|मेरा|मेरी|मेरे|अपना|अपनी|अपने"
+    ),
+    "not": r"मत|नहीं",
+    "no_name": (
+        r"(?:बटन|लिंक|टैब|मेनू|मेन्यू|चेकबॉक्स|स्विच|बॉक्स|फ़ील्ड|फील्ड|आइकन|फ़ाइल|फाइल|फ़ोल्डर"
+        r"|फोल्डर|विंडो|ऐप|एप|पेज|पृष्ठ|लिस्ट|सूची|विकल्प|डायलॉग|कुंजी|की)$"
+    ),
+    "no_text": (
+        r"(?:यह|वह|इसे|उसे|कुछ|कहाँ|कहां|मेरा .+|मेरी .+|अपना .+|अपनी .+|पासवर्ड|यूज़रनेम"
+        r"|यूजरनेम|नाम|पता|तारीख|समय|कोड|जवाब|उत्तर|संदेश|ईमेल|कविता|कहानी|लेख|निबंध|पत्र)"
+    ),
+    "no_note": r"(?:एक |मुझे |.+ के बारे में|.*(?:कविता|कहानी|ईमेल|पत्र|लेख|निबंध|कोड|संदेश))",
+    "copy": r"(?:(?:इसे|यह|टेक्स्ट|चयन) )?(?:कॉपी|कापी)(?: @karo)?",
+    "paste": r"(?:(?:इसे|यह|टेक्स्ट|यहाँ|यहां) )?पेस्ट(?: @karo)?",
+    "cut": r"(?:(?:इसे|यह|टेक्स्ट) )?कट(?: @karo)?",
+    "undo": r"(?:(?:इसे|पिछला बदलाव) )?(?:अनडू|अंडू)(?: @karo)?",
+    "redo": r"रीडू(?: @karo)?",
+    "save": (
+        r"(?:(?:इसे|यह|फ़ाइल|फाइल|दस्तावेज़|दस्तावेज|बदलाव) )?"
+        r"(?:सेव|सुरक्षित)(?: @karo)?|(?:(?:इसे|यह|फ़ाइल|फाइल) )?सहेज(?:ो|ें|िए|िये)"
+    ),
+    "select_all": (
+        r"(?:सब|सभी|सब कुछ|पूरा टेक्स्ट|सारा टेक्स्ट) (?:सेलेक्ट|सिलेक्ट) @karo"
+        r"|(?:सब|सभी|सब कुछ) चुन(?:ो|ें|िए|िये)|सेलेक्ट ऑल(?: @karo)?"
+    ),
+    "new_tab": r"नया टैब(?: @open)?|नए टैब @open",
+    "close_tab": r"(?:यह |इस |मौजूदा )?टैब @close",
+    "next_tab": (
+        r"अगले टैब(?: (?:पर|में) (?:जाओ|जाएँ|जाएं|जाइए|स्विच @karo|बदलो|बदलें))?|अगला टैब"
+    ),
+    "previous_tab": (
+        r"पिछले टैब(?: (?:पर|में) (?:जाओ|जाएँ|जाएं|जाइए|वापस जाओ|स्विच @karo))?|पिछला टैब"
+    ),
+    "reload": (
+        r"(?:(?:यह |इस )?(?:पेज|पृष्ठ) )?(?:रीलोड|रिलोड|रिफ्रेश|रीफ्रेश|ताज़ा|ताजा)(?: @karo)?"
+    ),
+    "go_back": r"(?:वापस|पीछे) (?:जाओ|जाएँ|जाएं|जाइए|आओ|लौटो)",
+    "back": r"(?:पिछले (?:पेज|पृष्ठ|स्क्रीन) पर )?(?:@go_back|वापस|पीछे)",
+    "forward": (
+        r"(?:अगले (?:पेज|पृष्ठ|स्क्रीन) पर )?आगे(?: (?:जाओ|जाएँ|जाएं|जाइए|बढ़ो|बढ़ें))?"
+    ),
+    "click": r"(?:लेफ़्ट[- ]?|लेफ्ट[- ]?)?(?:क्लिक|टैप) @karo",
+    "double": r"(?:डबल[- ]?(?:क्लिक|टैप)|दो बार क्लिक) @karo",
+    "right": r"(?:राइट[- ]?क्लिक|दायाँ क्लिक|दायां क्लिक) @karo",
+    "pick": r"चुन(?:ो|ें|िए|िये)|(?:सेलेक्ट|सिलेक्ट) @karo",
+    "press": r"दबा(?:ओ|एँ|एं|इए|इये| दो| दें| दीजिए)|प्रेस @karo",
+    "key": r"की|कुंजी|बटन",
+    "turn_on": r"(?:चालू|ऑन|आन|सक्रिय|इनेबल) @karo",
+    "turn_off": r"(?:ऑफ़|ऑफ|निष्क्रिय|डिसेबल) @karo",
+    "band": r"बंद @karo",
+    "toggles": (
+        r".*(?:मोड|थीम|ब्लूटूथ|bluetooth|वाई-?फ़ाई|वाई-?फाई|wi-?fi|आवाज़|आवाज|साउंड"
+        r"|माइक|माइक्रोफ़ोन|इंटरनेट|नोटिफ़िकेशन|नोटिफिकेशन|सूचनाएँ|लोकेशन|चेकबॉक्स|स्विच)"
+    ),
+    "set": r"(?:सेट|बदल(?:ो|ें)|तय) @karo|बदलो|बदलें",
+    "clear": r"(?:साफ़|साफ|खाली) @karo",
+    "type": r"(?:टाइप|दर्ज) @karo",
+    "note": r"लिख(?:ो|ें|िए|िये| दो| दें| दीजिए)",
+    "enter": r"डाल(?:ो|ें|िए|िये)|दर्ज @karo",
+    "field": (
+        r"(?:बॉक्स|फ़ील्ड|फील्ड|बार|एडिटर|फ़ॉर्म|फॉर्म|दस्तावेज़|दस्तावेज|चैट|टर्मिनल|सर्च|नोटपैड)"
+    ),
+    "search": r"(?:सर्च @karo|खोज(?:ो|ें|िए|िये)|ढूँढ(?:ो|ें|िए|िये)|ढूंढ(?:ो|ें|िए|िये))",
+    "web": r"(?:इंटरनेट|वेब|ऑनलाइन)",
+    "here": r"(?:इस |यह )?(?:पेज|पृष्ठ|साइट|ऐप|विंडो|लिस्ट|सूची) (?:पर|में)",
+    "open": (
+        r"खोल(?:ो|ें|िए|िये|ना| दो| दें| दीजिए| दीजिये)"
+        r"|(?:शुरू|लॉन्च|ओपन) @karo|चला(?:ओ|एँ|एं|इए)"
+    ),
+    "goto": r"जा(?:ओ|एँ|एं|इए|इये)",
+    "switch": r"स्विच @karo|बदल(?:ो|ें)",
+    "close": r"(?:बंद|क्लोज़|क्लोज) @karo",
+    "minimize": r"(?:मिनिमाइज़|मिनिमाइज|छोटा) @karo",
+    "window": r"(?:यह |इस |मौजूदा |सक्रिय )?विंडो",
+    "popup": r"(?:मेनू|मेन्यू|डायलॉग|पॉपअप|पॉप-अप)",
+    "scroll": r"स्क्रॉल @karo|स्क्रोल @karo",
+    "scroll_move": r"स्क्रॉल @karo|स्क्रोल @karo|जा(?:ओ|एँ|एं|इए)",
+    "scroll_area": r"(?:यह |इस )?(?:पेज|पृष्ठ|लिस्ट|सूची|विंडो)",
+    "down": r"नीचे(?: की ओर)?",
+    "up": r"ऊपर(?: की ओर)?",
+    "left": r"बाएँ|बाएं|बाईं ओर|बायीं ओर",
+    "right_to": r"दाएँ|दाएं|दाईं ओर|दायीं ओर",
+    "bottom": r"सबसे नीचे|नीचे तक|अंत|आखिर",
+    "top": r"सबसे ऊपर|ऊपर तक|शुरू|शुरुआत",
+    "some": r"थोड़ा(?: सा| और)?|ज़रा(?: सा)?|जरा(?: सा)?|और",
+    "many": r"बहुत|काफ़ी|काफी|ज़्यादा|ज्यादा",
+    "times": r"बार",
+    "pages": r"पेज|पृष्ठ|स्क्रीन",
+    "wait": r"रुक(?:ो|ें|िए|िये)|(?:इंतज़ार|इंतजार|प्रतीक्षा) @karo",
+    "moment": r"(?:थोड़ा |थोड़ी देर |एक पल |ज़रा |जरा )?@wait|पेज लोड होने (?:तक|का) @wait",
+    "second": r"सेकंड|सेकेंड|सेकण्ड|से\.",
+    "minute": r"मिनट",
+    "twice": r"दो बार",
+    "point_verb": r"(?:हाइलाइट|इंगित) @karo",
+    "show": r"दिखा(?:ओ|एँ|एं|इए|इये| दो| दें)",
+}
+
+# Bengali puts the verb last and attaches case markers (-এ, -তে, -য়, -কে).
+BENGALI = {
+    "the": "(?!)",
+    "please": r"দয়া করে|দয়া করে|প্লিজ|অনুগ্রহ করে|প্রথমে|এখন|আচ্ছা|শোনো|localdive",
+    "thanks": r"দয়া করে|দয়া করে|প্লিজ|ধন্যবাদ",
+    "then": r"(?:এবং |আর )?(?:তারপর|এরপর|তখন|শেষে|অবশেষে)",
+    "and": "এবং|ও|আর|&",
+    "at": "(?!)",
+    "koro": r"(?:করো|করুন|কর|করে দাও|করে দিন)",
+    "never": (
+        r"(?:^|[\s,.;:!?।])(?:না|নয়|কখনো না|কখনই না|ছাড়া)(?=$|[\s,.;:!?।])"
+    ),
+    "pronoun": (
+        r"এটা|ওটা|এটি|ওটি|সেটা|সেটি|এখানে|ওখানে|সেখানে|এতে|ওতে|কিছু|সব|সবকিছু|কেউ"
+        r"|আমাকে|আমি|তুমি|আপনি"
+    ),
+    "in_it": r"(?:এতে|ওতে|সেটাতে|এখানে|ওখানে|সেখানে|এর মধ্যে|তার মধ্যে)",
+    "by_it": r"(?:এর|তার|এটার|ওটার) (?:পাশে|নিচে|উপরে|পেছনে|সামনে|ভেতরে)র?",
+    "over_there": r"এখানে|ওখানে|সেখানে",
+    "unsure": (
+        r"যদি|কিন্তু|তবে|অথবা|বা|কারণ|ছাড়া|বদলে|পরিবর্তে|প্রতিটি|সব|সমস্ত|কোন|কোনটি"
+        r"|কী|কি|কেমন|কেন|কখন|গতকাল|আমার|নিজের"
+    ),
+    "not": r"না|নয়",
+    "no_name": (
+        r"(?:বাটন|বাটনে|বোতাম|বোতামে|লিংক|লিঙ্ক|ট্যাব|ট্যাবে|মেনু|মেন্যু|চেকবক্স|সুইচ|বক্স|বক্সে"
+        r"|ফিল্ড|ফিল্ডে|আইকন|ফাইল|ফোল্ডার|উইন্ডো|অ্যাপ|পেজ|পৃষ্ঠা|তালিকা|লিস্ট|বিকল্প|ডায়ালগ"
+        r"|কী|কি)$"
+    ),
+    "no_text": (
+        r"(?:এটা|ওটা|এটি|ওটি|কিছু|আমার .+|তোমার .+|আপনার .+|পাসওয়ার্ড|ইউজারনেম|নাম|ঠিকানা"
+        r"|তারিখ|সময়|কোড|উত্তর|বার্তা|ইমেইল|ইমেল|কবিতা|গল্প|প্রবন্ধ|চিঠি)"
+    ),
+    "no_note": (
+        r"(?:একটি |একটা |আমাকে |.+ নিয়ে|.*(?:কবিতা|গল্প|ইমেইল|ইমেল|চিঠি|প্রবন্ধ|কোড|বার্তা))"
+    ),
+    "copy": r"(?:(?:এটা|এটি|টেক্সট|নির্বাচিত অংশ) )?কপি(?: @koro)?",
+    "paste": r"(?:(?:এটা|এটি|টেক্সট|এখানে) )?পেস্ট(?: @koro)?",
+    "cut": r"(?:(?:এটা|এটি|টেক্সট) )?কাট(?: @koro)?",
+    "undo": r"(?:(?:এটা|আগের কাজ) )?(?:আনডু|আন্ডু)(?: @koro)?",
+    "redo": r"রিডু(?: @koro)?",
+    "save": r"(?:(?:এটা|এটি|ফাইল|ডকুমেন্ট|পরিবর্তন) )?(?:সেভ|সংরক্ষণ)(?: @koro)?",
+    "select_all": (
+        r"(?:সব|সবকিছু|সমস্ত টেক্সট|পুরো টেক্সট) (?:সিলেক্ট|নির্বাচন) @koro|সিলেক্ট অল(?: @koro)?"
+    ),
+    "new_tab": r"নতুন ট্যাব(?: @open)?",
+    "close_tab": r"(?:এই |বর্তমান )?ট্যাব(?:টি|টা)? @close",
+    "next_tab": (
+        r"(?:পরের|পরবর্তী) ট্যাব(?:ে|-এ| এ)?(?: (?:যাও|যান|সুইচ @koro))?"
+    ),
+    "previous_tab": (
+        r"(?:আগের|পূর্ববর্তী) ট্যাব(?:ে|-এ| এ)?(?: (?:যাও|যান|ফিরে যাও|ফিরে যান|সুইচ @koro))?"
+    ),
+    "reload": (
+        r"(?:(?:এই )?(?:পেজ|পৃষ্ঠা)(?:টি|টা)? )?(?:রিলোড|রিফ্রেশ|পুনরায় লোড)(?: @koro)?"
+    ),
+    "go_back": r"(?:পেছনে|পিছনে|ফিরে) (?:যাও|যান|এসো|আসুন)",
+    "back": r"(?:আগের (?:পেজ|পৃষ্ঠা|স্ক্রিন)(?:ে|-এ| এ) )?(?:@go_back|পেছনে|পিছনে|ব্যাক(?: @koro)?)",
+    "forward": (
+        r"(?:পরের (?:পেজ|পৃষ্ঠা|স্ক্রিন)(?:ে|-এ| এ) )?"
+        r"(?:সামনে(?: (?:যাও|যান|এগিয়ে যাও|এগিয়ে যান))?|ফরওয়ার্ড(?: @koro)?)"
+    ),
+    "click": r"(?:লেফট[- ]?)?(?:ক্লিক|ট্যাপ) @koro",
+    "double": r"(?:ডাবল[- ]?(?:ক্লিক|ট্যাপ)|দুই বার ক্লিক|দুবার ক্লিক) @koro",
+    "right": r"(?:রাইট[- ]?ক্লিক|ডান ক্লিক) @koro",
+    "pick": r"(?:সিলেক্ট|নির্বাচন) @koro|বেছে (?:নাও|নিন)",
+    "press": r"চাপ(?:ো|ুন| দাও| দিন)|প্রেস @koro",
+    "key": r"কী|কি|বোতাম|বাটন",
+    "turn_on": r"(?:চালু|অন|সক্রিয়|এনাবল) @koro",
+    "turn_off": r"(?:অফ|নিষ্ক্রিয়|ডিসেবল) @koro",
+    "bondho": r"বন্ধ @koro",
+    "toggles": (
+        r".*(?:মোড|থিম|ব্লুটুথ|bluetooth|ওয়াই-?ফাই|ওয়াই-?ফাই|wi-?fi|সাউন্ড|শব্দ|মাইক"
+        r"|মাইক্রোফোন|ইন্টারনেট|বিজ্ঞপ্তি|নোটিফিকেশন|লোকেশন|চেকবক্স|সুইচ)"
+    ),
+    "set": r"(?:সেট|নির্ধারণ|পরিবর্তন) @koro",
+    "clear": r"(?:পরিষ্কার|খালি) @koro",
+    "type": r"টাইপ @koro|লিখে (?:দাও|দিন)",
+    "note": r"লিখ(?:ো|ুন)|লেখ(?:ো|ুন)",
+    "enter": r"প্রবেশ @koro|দিন|দাও",
+    "field": (
+        r"(?:বক্স|বক্সে|ফিল্ড|ফিল্ডে|বার|বারে|এডিটর|ফর্ম|ডকুমেন্ট|চ্যাট|টার্মিনাল|সার্চ|নোটপ্যাড)"
+    ),
+    "search": r"(?:সার্চ|অনুসন্ধান) @koro|খোঁজ(?:ো|ুন)|খুঁজ(?:ো|ুন)",
+    "web": r"(?:ইন্টারনেট|ওয়েব|অনলাইন)",
+    "here": r"(?:এই )?(?:পেজ|পৃষ্ঠা|সাইট|অ্যাপ|উইন্ডো|তালিকা|লিস্ট)(?:ে|-এ| এ)",
+    "open": r"খোল(?:ো)?|খুল(?:ুন)|খুলে (?:দাও|দিন)|(?:শুরু|লঞ্চ|ওপেন) @koro",
+    "goto": r"যা(?:ও|ন)",
+    "switch": r"সুইচ @koro|পরিবর্তন @koro",
+    "close": r"(?:বন্ধ|ক্লোজ) @koro",
+    "minimize": r"(?:মিনিমাইজ|ছোট) @koro",
+    "window": r"(?:এই |বর্তমান |সক্রিয় )?উইন্ডো(?:টি|টা)?",
+    "popup": r"(?:মেনু|মেন্যু|ডায়ালগ|পপআপ|পপ-আপ)",
+    "scroll": r"স্ক্রল @koro",
+    "scroll_move": r"স্ক্রল @koro|যা(?:ও|ন)",
+    "scroll_area": r"(?:এই )?(?:পেজ|পৃষ্ঠা|তালিকা|লিস্ট|উইন্ডো)",
+    "down": r"নিচে|নীচে",
+    "up": r"উপরে|ওপরে",
+    "left": r"বামে|বাঁয়ে|বাঁ দিকে|বাম দিকে",
+    "right_to": r"ডানে|ডান দিকে",
+    "bottom": r"একদম নিচে|সবার নিচে|শেষে|নিচে পর্যন্ত",
+    "top": r"একদম উপরে|সবার উপরে|শুরুতে|উপরে পর্যন্ত",
+    "some": r"একটু(?: বেশি| আরও| আরো)?|সামান্য|আরও|আরো",
+    "many": r"অনেক|অনেকটা|বেশি",
+    "times": r"বার",
+    "pages": r"পেজ|পৃষ্ঠা|স্ক্রিন",
+    "wait": r"অপেক্ষা @koro|থাম(?:ো|ুন)",
+    "moment": r"(?:একটু |কিছুক্ষণ |এক মুহূর্ত )?@wait|পেজ লোড হওয়া পর্যন্ত @wait",
+    "second": r"সেকেন্ড",
+    "minute": r"মিনিট",
+    "twice": r"দুই বার|দুবার",
+    "point_verb": r"(?:হাইলাইট|নির্দেশ) @koro",
+    "show": r"দেখা(?:ও|ন)|দেখিয়ে (?:দাও|দিন)",
+}
+
+# Kiswahili is SVO (verb first) in Latin script with post-nominal numbers and demonstratives.
+SWAHILI = {
+    "the": "(?!)",
+    "please": r"tafadhali|sasa|kwanza|sawa|localdive",
+    "thanks": r"tafadhali|asante",
+    "then": r"(?:na )?(?:kisha|halafu|baadaye|baada ya hapo|mwisho)",
+    "and": "na|&",
+    "at": "kwenye|katika|kwa",
+    "never": r"\b(?:usi|msi)\w+",
+    "pronoun": (
+        r"hii|hiyo|hiki|hicho|hili|hilo|hapa|pale|huko|kitu|chochote|vyote|yote|mimi|wewe|yeye"
+    ),
+    "vague": r"(?:wangu|yangu|langu|changu|vyangu|zangu|wako|yako|lako|chako)\b",
+    "in_it": r"ndani yake|humo|hapo",
+    "by_it": (
+        r"(?:kilicho |iliyo |uliyo )?(?:karibu|kando|chini|juu|nyuma|mbele) (?:nayo|nake|yake|yao)"
+    ),
+    "over_there": r"hapa|pale|huko",
+    "unsure": (
+        r"kama|ikiwa|isipokuwa|bila|badala ya|lakini|kwa sababu|kila|hadi|jana|nini|nani|lini"
+        r"|kwa nini|vipi|ikoje"
+    ),
+    "not": r"si|hapana|kamwe",
+    "no_name": (
+        r"(?:kwa|na|kutoka|hadi|au|bila)(?: .+)?|(?:kitufe|kiungo|kichupo|menyu|kisanduku"
+        r"|swichi|sehemu|ikoni|faili|folda|dirisha|programu|ukurasa|orodha|chaguo)$"
+    ),
+    "copy": r"nakili(?: (?:hiyo|hii|maandishi))?",
+    "paste": r"bandika(?: (?:hiyo|hii|hapa|maandishi))?",
+    "cut": r"kata(?: (?:hiyo|hii|maandishi))?",
+    "undo": r"tendua(?: (?:hiyo|hii|kitendo cha mwisho))?",
+    "redo": r"(?:fanya upya|rejesha)(?: (?:hiyo|hii))?",
+    "save": r"hifadhi(?: (?:hiyo|hii|faili|hati|mabadiliko))?",
+    "select_all": r"chagua (?:yote|vyote|maandishi yote)",
+    "new_tab": r"(?:fungua )?kichupo kipya",
+    "close_tab": r"funga kichupo(?: (?:hiki|hicho|cha sasa))?",
+    "next_tab": r"(?:(?:nenda|hamia)(?: kwenye)? )?kichupo kijacho",
+    "previous_tab": r"(?:(?:nenda|hamia|rudi)(?: kwenye)? )?kichupo kilichopita",
+    "reload": r"(?:pakia|onyesha) upya(?: ukurasa(?: huu)?)?",
+    "back": r"(?:rudi )?nyuma|rudi(?: kwenye ukurasa uliopita)?",
+    "forward": r"(?:nenda )?mbele",
+    "click": r"bofya(?: kwenye)?|gusa(?: kwenye)?",
+    "double": r"(?:bofya|gusa) mara mbili(?: kwenye)?",
+    "right": r"bofya(?: kwa kitufe cha)? kulia(?: kwenye)?",
+    "pick": r"chagua",
+    "from": r"kutoka(?: kwenye| katika)?|kwenye|katika",
+    "drag": r"buruta",
+    "shift": r"hamisha",
+    "folder": r"folda|takataka",
+    "onto": r"kwenye|katika|hadi|kwa",
+    "over": r"juu ya|kwenye",
+    "press": r"bonyeza(?: kwenye)?|finya(?: kwenye)?",
+    "press_at": "kwenye ",
+    "key": r"kitufe cha|ufunguo wa|ufunguo|vitufe",
+    "turn_on": r"washa|wezesha|amilisha",
+    "turn_off": r"zima|lemaza",
+    "turn": r"weka",
+    "on": r"wazi|imewashwa",
+    "off": r"imezimwa",
+    "flip": r"geuza",
+    "check": r"weka tiki(?: kwenye)?|tiki",
+    "tick": r"tiki",
+    "uncheck": r"ondoa tiki(?: kwenye| katika)?",
+    "box": r"kisanduku(?: cha tiki)?|chaguo",
+    "set": r"weka|badilisha|rekebisha",
+    "to": r"kuwa|iwe|hadi|kwa",
+    "move": r"weka|rekebisha|pandisha|shusha|ongeza|punguza",
+    "fill": r"jaza",
+    "with": r"kwa|na",
+    "replace": r"badilisha (?:maandishi|yaliyomo) (?:kwenye|katika|ya)",
+    "clear": r"safisha|futa maandishi(?: (?:kwenye|katika))?",
+    "type": r"andika|chapa",
+    "note": r"andika",
+    "enter": r"ingiza",
+    "into": r"ndani ya",
+    "in": r"kwenye|katika",
+    "field": (
+        r"kisanduku|sehemu|upau|kihariri|fomu|hati|dirisha|soga|terminali|utafutaji|daftari"
+    ),
+    "word": r"(?:neno|maneno|maandishi|sentensi|nambari)",
+    "no_text": (
+        r"(?:hii|hiyo|hiki|kitu|jina langu|anwani yangu|nenosiri|nywila|msimbo|tarehe|saa"
+        r"|shairi|hadithi|barua|barua pepe|ujumbe|makala|ripoti)\b.*"
+    ),
+    "no_note": r"(?:shairi|hadithi|barua|barua pepe|ujumbe|makala|ripoti)\b.*",
+    "search": r"tafuta",
+    "find": r"tafuta|pata",
+    "web": r"mtandaoni|kwenye (?:mtandao|intaneti|wavuti)",
+    "search_web": r"tafuta (?:mtandaoni|kwenye (?:mtandao|intaneti|wavuti))",
+    "here": r"(?:kwenye|katika) (?:ukurasa|tovuti|programu|dirisha|orodha|hati) (?:huu|hii|hili)",
+    "search_at": r"kwenye|katika|kwa",
+    "open": r"fungua|anzisha|endesha",
+    "goto": r"nenda(?: kwenye| kwa)?|tembelea",
+    "switch": r"hamia(?: kwenye)?|badilisha kwenda(?: kwenye)?",
+    "front": r"mbele",
+    "bring": r"leta",
+    "mode": r"hali ya \w+(?: \w+)?|mandhari ya \w+(?: \w+)?",
+    "tab": r"kichupo|ukurasa|sehemu",
+    "close": r"funga|ondoka(?: kwenye)?",
+    "minimize": r"punguza(?: ukubwa wa)?",
+    "window": r"dirisha(?: (?:hili|hilo|la sasa))?",
+    "window_of": r"dirisha la ",
+    "popup": r"menyu|kidukizo|sanduku la mazungumzo",
+    "app": r"programu|app",
+    "scroll_down": r"(?:sogeza|telezesha)(?: ukurasa)? chini|shuka(?: chini)?",
+    "scroll_up": r"(?:sogeza|telezesha)(?: ukurasa)? juu|panda(?: juu)?",
+    "scroll_left": r"(?:sogeza|telezesha)(?: upande wa)? kushoto",
+    "scroll_right": r"(?:sogeza|telezesha)(?: upande wa)? kulia",
+    "scroll_bottom": (
+        r"(?:sogeza|shuka|nenda)(?: chini)? hadi mwisho(?: wa (?:ukurasa|orodha|dirisha))?"
+        r"|(?:sogeza|shuka) chini kabisa"
+    ),
+    "scroll_top": (
+        r"(?:sogeza|panda|rudi|nenda)(?: juu)? hadi mwanzo(?: wa (?:ukurasa|orodha|dirisha))?"
+        r"|(?:sogeza|panda) juu kabisa"
+    ),
+    "scroll_to": r"(?:sogeza|shuka|panda)(?: (?:chini|juu))? hadi",
+    "scroll_in": r"kwenye|katika|ndani ya",
+    "some": r"kidogo(?: zaidi)?|zaidi",
+    "many": r"sana|mno",
+    "times": r"mara",
+    "pages": r"kurasa|ukurasa|skrini",
+    "wait": r"subiri|ngoja",
+    "moment": r"(?:subiri|ngoja)(?: (?:kidogo|muda mfupi|sekunde moja))?",
+    "second": r"sekunde",
+    "minute": r"dakika",
+    "where": r"elekeza(?: kwenye| kwa)?|angazia|onyesha mahali",
+    "where_is": r"(?:iko|kiko|liko|yako|viko|yuko|ipo|kipo|lipo|yapo) wapi",
+    "where_end": r"(?:kwenye|katika) skrini",
+    "show_where": r"nionyeshe mahali|onyesha mahali",
+    "is": r"iko|kiko|liko|yako|viko",
+    "show": r"onyesha|nionyeshe",
+    "once": r"mara moja",
+    "twice": r"mara mbili",
+    "of": r"ya|wa|la|cha|za|kwenye",
+    "for": r"kwa|ya|cha|karibu na",
+    "scroll": r"sogeza|telezesha",
+    "down": r"chini",
+    "up": r"juu",
+}
+
 LANGUAGES = {
     "ar": ARABIC,
     "en": ENGLISH,
@@ -1447,21 +1822,24 @@ LANGUAGES = {
     "pt": PORTUGUESE,
     "ja": JAPANESE,
     "zh": CHINESE,
+    "hi": HINDI,
+    "bn": BENGALI,
+    "sw": SWAHILI,
 }
 
 NUMBERS = {
     word: value
     for value, words in {
-        1: "one a an bir ein eine einen uno una un une um uma 一",
-        2: "two iki zwei dos deux due dois duas 二 两",
-        3: "three uc drei tres trois tre 三",
-        4: "four dort vier cuatro quatre quattro quatro 四",
-        5: "five bes funf cinco cinq cinque 五",
-        6: "six alti sechs seis sei 六",
-        7: "seven yedi sieben siete sept sette sete 七",
-        8: "eight sekiz acht ocho huit otto oito 八",
-        9: "nine dokuz neun nueve neuf nove 九",
-        10: "ten on zehn diez dix dieci dez 十",
+        1: "one a an bir ein eine einen uno una un une um uma 一 एक এক moja",
+        2: "two iki zwei dos deux due dois duas 二 两 दो দুই mbili",
+        3: "three uc drei tres trois tre 三 तीन তিন tatu",
+        4: "four dort vier cuatro quatre quattro quatro 四 चार চার nne",
+        5: "five bes funf cinco cinq cinque 五 पाँच पांच পাঁচ tano",
+        6: "six alti sechs seis sei 六 छह छे ছয় ছয় sita",
+        7: "seven yedi sieben siete sept sette sete 七 सात সাত saba",
+        8: "eight sekiz acht ocho huit otto oito 八 आठ আট nane",
+        9: "nine dokuz neun nueve neuf nove 九 नौ নয় নয় tisa",
+        10: "ten on zehn diez dix dieci dez 十 दस দশ kumi",
         15: "fifteen fifteen funfzehn quince quinze quindici",
         20: "twenty yirmi zwanzig veinte vingt venti vinte",
         30: "thirty otuz dreissig dreißig treinta trente trenta trinta",
@@ -1473,23 +1851,24 @@ NUMBERS = {
 KEYS = {
     word: key
     for key, words in {
-        "ctrl": "ctrl control كنترول كونترول strg steuerung kontrol コントロール",
-        "shift": "shift شيفت umschalt umschalttaste mayus maiusc シフト",
-        "alt": "alt option opt オルト",
-        "cmd": "cmd command kommando comando commande コマンド",
-        "win": "win windows super meta ウィンドウズ",
+        "ctrl": "ctrl control كنترول كونترول strg steuerung kontrol コントロール कंट्रोल কন্ট্রোল",
+        "shift": "shift شيفت umschalt umschalttaste mayus maiusc シフト शिफ्ट शिफ़्ट শিফট",
+        "alt": "alt option opt オルト ऑल्ट अल्ट অল্ট",
+        "cmd": "cmd command kommando comando commande コマンド कमांड কমান্ড",
+        "win": "win windows super meta ウィンドウズ विंडोज़ विंडोज উইন্ডোজ",
         "mod": "mod",
         "enter": (
             "enter return eingabe eingabetaste entertaste intro entree invio giris"
-            " エンター リターン 改行 回车"
+            " エンター リターン 改行 回车 एंटर एण्टर এন্টার"
         ),
-        "esc": "esc escape echap kacis エスケープ",
-        "tab": "tab tabulator tabulatortaste tabulador tabulation タブ",
+        "esc": "esc escape echap kacis エスケープ एस्केप এস্কেপ",
+        "tab": "tab tabulator tabulatortaste tabulador tabulation タブ टैब ট্যাব",
         "space": (
             "space spacebar leertaste leerzeichen espacio espace spazio espaco bosluk スペース 空格"
+            " स्पेस স্পেস"
         ),
-        "backspace": "backspace rucktaste retroceso バックスペース 退格",
-        "delete": "delete del entf entfernen suprimir supr suppr canc デリート",
+        "backspace": "backspace rucktaste retroceso バックスペース 退格 बैकस्पेस ব্যাকস্পেস",
+        "delete": "delete del entf entfernen suprimir supr suppr canc デリート डिलीट ডিলিট",
         "insert": "insert ins einfg",
         "home": "home pos1 ホーム",
         "end": "end ende fin fine エンド",
