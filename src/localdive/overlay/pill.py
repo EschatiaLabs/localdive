@@ -1276,6 +1276,13 @@ class Pill(QWidget):
         """Show a session notice without replacing the request attached to a running task."""
         self._set_bar_text(text, partial=False)
 
+    def set_draft(self, text: str) -> None:
+        """Put a text into the field, selected: typing replaces it and Return sends it."""
+        self._set_bar_text("", partial=False)
+        self._field.setText(text)
+        self._field.setFocus(Qt.FocusReason.ShortcutFocusReason)
+        self._field.selectAll()
+
     def begin_response(self, response_id: str, route: str) -> None:
         self.expand_from_orb()
         self.reply.begin(response_id, route, self._last_request)

@@ -77,6 +77,7 @@ voice = "af_heart"
 [hotkeys]
 push_to_talk = "ctrl+alt+space"
 text_box = "ctrl+alt+l"
+lips = ""
 stop = "escape escape"
 ```
 
@@ -248,6 +249,7 @@ See [voice](voice.md) for registry behavior and [models](models.md) for the reso
 |---|---|---|
 | `hotkeys.push_to_talk` | `ctrl+alt+space` | Talk key in push-to-talk mode; mute control in always-listening mode |
 | `hotkeys.text_box` | `ctrl+alt+l` | Open the overlay text box |
+| `hotkeys.lips` | empty, off | Hold to read lips. `localdive setup --lips` sets `ctrl+alt+m`. See [voice](voice.md#lip-reading) |
 | `hotkeys.stop` | `escape escape` | Stop with a double Escape press |
 
 On macOS, the voice session names the push-to-talk chord `ctrl+option+space`. The listener treats Option as Alt. Stop uses a 600 ms double-tap window.

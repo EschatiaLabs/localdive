@@ -119,6 +119,34 @@ You can still speak over a reply. During native playback, automatic interruption
 
 You can adjust microphone sensitivity and gain in `config.toml` or from the **Audio & Microphone** tab in the desktop settings dialog: `listen.vad_threshold` tunes Silero VAD sensitivity (`0.05` to `0.95`), `listen.input_gain_db` applies static gain (`-12.0` to `+24.0` dB), and `listen.agc = true` enables software automatic gain control with a noise-floor gate so quiet voices are boosted without amplifying background silence. See [configuration](configuration.md) for all settings.
 
+## Lip reading
+
+Optional, and off until you turn it on. Hold a key, mouth the task without a sound and let go: the text appears in the bar, selected. Check it, then press Return. localdive never runs a reading by itself. English only.
+
+It needs PyTorch and OpenCV, so it is an extra of its own and not part of `all`:
+
+```sh
+uv tool install "localdive[all,lips] @ git+https://github.com/EschatiaLabs/localdive"
+localdive setup --lips
+```
+
+The setup downloads 1.6 GB of [FLARE](https://github.com/jxzhanggg/FLARE) from its authors' page, keeps 0.8 GB, and sets `hotkeys.lips` to `ctrl+alt+m`. `localdive setup --yes` offers the same as its last step, and Enter skips it. `localdive setup --no-lips` turns it off.
+
+Then it offers a practice, which you can skip: mouth 60 short sentences, about ten minutes. It learns your face from 48 of them, tests itself with the other 12, and keeps the result only when it reads no worse than before. `localdive lips practice` does it later or goes on where you stopped.
+
+How well it reads, measured with recordings of one person on an M3 Max:
+
+| | Words right before the practice | After |
+|---|---|---|
+| The 12 test sentences | 33 % | 60 % |
+| 24 other sentences in a brighter room | 39 % | 67 % |
+
+8 of those 24 were right to the last word, so check the text before you send it. On the graphics chip of that Mac a reading takes about 0.2 seconds and learning a little over a minute. On its processor alone a reading takes about 3 seconds and learning about 20 minutes. It has not been tried with a camera on Windows or Linux yet.
+
+The camera is on only while you hold the key, for ten seconds at most, and the microphone is muted meanwhile. Pictures are never saved, except the cut-out mouths of the practice sentences. Those stay in localdive's data folder, and `localdive lips forget` deletes them. Nothing is sent anywhere.
+
+Windows, Linux and Macs with Apple silicon can use it. Intel Macs cannot, because PyTorch no longer supports them. On Linux, PyTorch brings its CUDA packages, which are several gigabytes.
+
 ## Model downloads and cache
 
 Download the speech models before the first use:

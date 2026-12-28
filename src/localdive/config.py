@@ -80,6 +80,8 @@ _DEFAULTS: dict[str, Any] = {
     "hotkeys": {
         "push_to_talk": "ctrl+alt+space",
         "text_box": "ctrl+alt+l",
+        # Hold it to read lips. Empty: off. 'localdive setup --lips' sets it.
+        "lips": "",
         "stop": "escape escape",
     },
 }

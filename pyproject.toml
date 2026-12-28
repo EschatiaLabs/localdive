@@ -72,6 +72,13 @@ voice = [
   "soxr>=0.5; sys_platform == 'darwin'",
 ]
 voxcpm = ["voxcpm>=2.0.3"]
+# No PyTorch wheels exist for Intel Macs.
+lips = [
+  "torch>=2.6; sys_platform != 'darwin' or platform_machine == 'arm64'",
+  "opencv-python-headless>=4.10; sys_platform != 'darwin' or platform_machine == 'arm64'",
+  "sentencepiece>=0.2.1; sys_platform != 'darwin' or platform_machine == 'arm64'",
+  "pyobjc-framework-AVFoundation>=10.0; sys_platform == 'darwin'",
+]
 ui = ["PySide6>=6.7"]
 a11y = [
   "comtypes>=1.4; sys_platform == 'win32'",

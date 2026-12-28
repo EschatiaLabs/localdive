@@ -24,6 +24,7 @@ TOP_LEVEL = {
     "history",
     "report",
     "models",
+    "lips",
     "config",
     "version",
 }
@@ -32,6 +33,7 @@ SUBCOMMANDS = {
     "bench": {"run", "verify", "summarize", "reaction"},
     "benchmark": {"duplex", "grounding"},
     "models": {"list", "pull"},
+    "lips": {"practice", "learn", "forget"},
     "config": {"path", "show", "edit"},
     "history": {"clear", "resume"},
 }

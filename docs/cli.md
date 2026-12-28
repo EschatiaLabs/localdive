@@ -132,9 +132,14 @@ It accepts `--max-steps`, `--max-seconds`, `--max-actions` and `--verbose`. Limi
 |---|---|
 | `localdive setup` | Names the profile for this computer and the missing models. Changes nothing |
 | `localdive setup --yes` | Downloads the missing models, saves the profile and runs the doctor. With `listen.wake_word` set it also downloads the speech models |
+| `localdive setup --lips` | Turns [lip reading](voice.md#lip-reading) on, gets its model and offers the practice. `--no-lips` turns it off |
 | `localdive models list` | Lists the profiles and the models on your servers |
 | `localdive models pull balanced` | Downloads, selects and checks one profile |
 | `localdive models pull voice` | Downloads the speech models |
+| `localdive models pull lips` | Downloads the lip reading model |
+| `localdive lips practice` | Records 60 short sentences and learns your face from them |
+| `localdive lips learn` | Learns again from the recorded sentences |
+| `localdive lips forget` | Deletes the recordings and what was learnt |
 | `localdive doctor` | Uses every part once and says what works |
 | `localdive doctor --quick` | The same without asking the models |
 | `localdive doctor --models-only` | Checks the configured models without interacting with the desktop |
