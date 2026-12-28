@@ -242,7 +242,7 @@ def up(
         typer.echo(_describe_error(error), err=True)
         raise typer.Exit(1) from None
     if not owned:
-        typer.echo("localdive is already running; brought its bar forward.")
+        typer.echo("localdive is already running; brought its bar forward.", err=headless)
         return
 
     def apply_up_overrides(cfg: dict[str, Any]) -> None:

@@ -724,8 +724,9 @@ class FakeInstanceControl:
         self.closed = True
 
 
+@pytest.mark.parametrize("headless", [False, True])
 def test_second_up_notifies_the_running_instance_and_exits(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, headless: bool
 ) -> None:
     control = FakeInstanceControl(owned=False)
     monkeypatch.setattr(cli, "_instance_control", lambda: control)
@@ -735,10 +736,15 @@ def test_second_up_notifies_the_running_instance_and_exits(
         lambda: pytest.fail("a secondary instance must exit before loading configuration"),
     )
 
-    result = CliRunner().invoke(cli.app, ["up", "--headless"])
+    result = CliRunner().invoke(cli.app, ["up", "--headless"] if headless else ["up"])
 
     assert result.exit_code == 0
-    assert "already running" in result.output
+    if headless:
+        assert result.stdout == ""
+        assert "already running" in result.stderr
+    else:
+        assert "already running" in result.stdout
+        assert result.stderr == ""
 
 
 def test_owned_instance_is_released_after_headless_exit(monkeypatch: pytest.MonkeyPatch) -> None:

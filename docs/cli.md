@@ -27,7 +27,7 @@ Headless example:
 localdive up --headless --listen always --no-voice
 ```
 
-Each output line is a JSON object with `type`, `data` and monotonic `ts` fields. See the [duplex event contract](duplex.md#event-contract).
+Each output line is a JSON object with `type`, `data` and monotonic `ts` fields. If a session is already running, `localdive up --headless` writes a notice to standard error and leaves standard output empty. See the [duplex event contract](duplex.md#event-contract).
 
 Only one desktop or headless session runs for the current user. Running `localdive up` again brings the existing desktop bar forward and exits. Stop the running session with:
 
