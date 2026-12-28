@@ -112,6 +112,17 @@ def test_a_task_that_localdive_run_finished_later_is_not_offered() -> None:
     assert history.last_unfinished() is None
 
 
+def test_a_later_run_matches_the_same_goal_with_a_decomposed_accent() -> None:
+    keep("Open Cafe", **LIMIT)
+    keep("Open Café", **LIMIT)
+    keep("Open Cafe\u0301", mode="auto", ok=True, code="done")
+
+    task = history.last_unfinished()
+
+    assert task is not None
+    assert task["goal"] == "Open Cafe"
+
+
 def test_an_unfinished_task_is_still_found_when_a_later_run_failed_too() -> None:
     keep("add a row for May", app="Excel", **LIMIT)
     keep("add a row for May", mode="auto", ok=False, code="not_found")
