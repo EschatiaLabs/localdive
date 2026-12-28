@@ -120,6 +120,28 @@ def test_every_condition_has_to_hold(tmp_path: Path) -> None:
     assert outcomes(record) == {"a": "claimed_done_but_wrong"}
 
 
+@pytest.mark.parametrize(
+    ("actual", "wanted", "outcome"),
+    [
+        ([{"parking": 1}], [{"parking": True}], "claimed_done_but_wrong"),
+        ({"seats": [False]}, {"seats": [0]}, "claimed_done_but_wrong"),
+        ([{"parking": True, "seats": 1}], [{"seats": 1.0, "parking": True}], "pass"),
+    ],
+)
+def test_state_equals_distinguishes_nested_booleans_from_numbers(
+    tmp_path: Path, actual: object, wanted: object, outcome: str
+) -> None:
+    signup = Signup(tmp_path, {})
+    condition = {"kind": "state", "path": "signup.booking", "op": "equals", "value": wanted}
+
+    def book(spoken: str) -> dict[str, bool]:
+        signup.file.write_text(json.dumps({"booking": actual}), encoding="utf-8")
+        return {"ok": True}
+
+    record = signup.run(jobset(tmp_path, job("a", condition)), do=book)
+    assert outcomes(record) == {"a": outcome}
+
+
 def test_a_job_that_is_already_done_is_prepared_again(tmp_path: Path) -> None:
     signup = Signup(tmp_path, {"do a": ("done", False)})
     prepare = signup.ready
