@@ -237,11 +237,11 @@ _TEXT_ONLY_FAMILIES = (
 _CANDIDATE_CHECK_SCRIPT = (
     "import sys; "
     "from pathlib import Path; "
-    "from localdive import api, cli, config, doctor, report; "
+    "from localdive import api, cli, config, report; "
     "report.use_safe_output(); "
     "runtime = api.Runtime(config.load_config(Path(sys.argv[1]))); "
     "report.print_events(runtime.bus, cli.typer.echo); "
-    "cli._report(doctor.prove_models(runtime))"
+    "cli._report(cli.settings_checks(runtime))"
 )
 
 

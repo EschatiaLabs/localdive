@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 import threading
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -229,6 +230,52 @@ def test_a_damaged_keyword_model_is_named(
     with pytest.raises(VoiceUnavailable, match="Zipformer keyword spotter.*no encoder") as info:
         VoiceSetup({"listen": {"wake_word": "hey computer"}}).listener(print)
     assert info.value.code == "voice_broken"
+
+
+@pytest.fixture
+def spotter_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A downloaded keyword spotter that knows "hey" and "computer" and holds no model."""
+    (tmp_path / "en.phone").write_text("HEY HH EY1\nCOMPUTER K AH0 M\n", encoding="utf-8")
+    (tmp_path / "tokens.txt").write_text("HH 0\nEY1 1\nK 2\nAH0 3\nM 4\n", encoding="utf-8")
+    monkeypatch.setattr(
+        models,
+        "model_path",
+        lambda key, cache=None: tmp_path if key == models.DEFAULT_KWS else None,
+    )
+    return tmp_path
+
+
+def test_a_wake_word_is_checked_without_starting_the_model(
+    spotter_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        wake, "KeywordSpotter", lambda *parts, **options: pytest.fail("the model was started")
+    )
+
+    assert VoiceSetup({"listen": {"wake_word": "Hey computer"}}).check_wake_word()
+    with pytest.raises(VoiceUnavailable, match="'zorblax' of the wake word") as info:
+        VoiceSetup({"listen": {"wake_word": "hey zorblax"}}).check_wake_word()
+    assert info.value.code == "wake_word"
+    assert info.value.values["phrase"] == "hey zorblax"
+    assert "listen.wake_word" in str(info.value)
+
+
+@pytest.mark.parametrize(
+    "listen",
+    [{}, {"wake_word": "  "}, {"wake_word": "hey zorblax", "mode": "push_to_talk"}],
+)
+def test_a_wake_word_that_is_not_waited_for_is_not_checked(
+    spotter_folder: Path, listen: dict[str, str]
+) -> None:
+    assert not VoiceSetup({"listen": listen}).check_wake_word()
+
+
+def test_a_wake_word_is_not_checked_before_its_model_is_downloaded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(models, "model_path", lambda key, cache=None: None)
+
+    assert not VoiceSetup({"listen": {"wake_word": "hey zorblax"}}).check_wake_word()
 
 
 @pytest.mark.parametrize("options", [{"hands_free": False}, {"wake": False}])

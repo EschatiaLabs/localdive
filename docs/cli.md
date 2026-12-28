@@ -137,10 +137,10 @@ It accepts `--max-steps`, `--max-seconds`, `--max-actions` and `--verbose`. Limi
 | `localdive models pull voice` | Downloads the speech models |
 | `localdive doctor` | Uses every part once and says what works |
 | `localdive doctor --quick` | The same without asking the models |
-| `localdive doctor --models-only` | Checks the configured models without interacting with the desktop |
+| `localdive doctor --models-only` | Checks the configured models without interacting with the desktop. With a wake word set and its model downloaded, it also checks that the model knows every word of the phrase |
 | `localdive doctor --ping` | Sends one tiny request to each configured provider. Warns first, and can incur charges |
 | `localdive doctor --json` | Prints the whole report as JSON for scripts and AI agents. Never contains key values |
-| `localdive doctor --voice` | Checks speech models, audio devices and the echo cancellation setting without recording |
+| `localdive doctor --voice` | Checks speech models, the wake word, audio devices and the echo cancellation setting without recording |
 | `localdive doctor --audio-latency` | Includes the voice checks and records 50 ms of microphone input to measure latency |
 | `localdive config show` | Prints the settings in use |
 

@@ -1273,6 +1273,45 @@ def _reply_voice_check(config: dict[str, Any]) -> Check:
     return check_cls("Reply voice", "ok", f"language {language} uses {model}")
 
 
+def _wake_word_check(config: dict[str, Any]) -> Check | None:
+    """Whether the wake word model can spot the phrase. None when there is nothing to check."""
+    from localdive.voice.setup import VoiceSetup, VoiceUnavailable
+
+    check_cls = _check_type()
+    setup = VoiceSetup(config)
+    phrase = setup.wake_word
+    try:
+        if not setup.check_wake_word():
+            return None
+    except VoiceUnavailable as error:
+        return check_cls(
+            "Wake word",
+            "fix",
+            f"{phrase!r} cannot be used: {error.values['reason']}",
+            f"Set listen.wake_word in {_attr('config_path')()} to another phrase, or to an "
+            "empty text to turn it off.",
+        )
+    except (OSError, ValueError) as error:
+        # A lexicon that cannot be read stops the listener too, and no other phrase helps.
+        from localdive.voice import models
+
+        return check_cls(
+            "Wake word",
+            "fix",
+            f"The lexicon of the wake word model cannot be read: {_describe_error(error)}",
+            f"Delete the folder {models.cache_root() / models.DEFAULT_KWS} and run "
+            "'localdive models pull voice'.",
+        )
+    return check_cls("Wake word", "ok", f"{phrase!r} can be spoken")
+
+
+def settings_checks(runtime: api_module.Runtime) -> Iterator[Check]:
+    """What Save and check in the settings reports: the wake word, then every model once."""
+    if wake_word := _wake_word_check(runtime.config):
+        yield wake_word
+    yield from _attr("prove_models")(runtime)
+
+
 def _voice_checks(config: dict[str, Any], *, latency: bool = False) -> Iterator[Check]:
     from localdive.voice.setup import VoiceSetup, VoiceUnavailable, microphone_unavailable
 
@@ -1292,6 +1331,8 @@ def _voice_checks(config: dict[str, Any], *, latency: bool = False) -> Iterator[
         f"Missing: {names}" if missing else "Downloaded",
         "Run 'localdive models pull voice'." if missing else "",
     )
+    if wake_word := _wake_word_check(config):
+        yield wake_word
     yield _reply_voice_check(config)
     yield echo
     from localdive.voice import audio
@@ -1533,7 +1574,7 @@ def doctor_checks(
         yield from _attr("ping_models")(runtime)
         return
     if models_only:
-        yield from _attr("prove_models")(runtime)
+        yield from settings_checks(runtime)
         return
     yield from _attr("prove")(runtime, models=not quick)
     if voice or latency:

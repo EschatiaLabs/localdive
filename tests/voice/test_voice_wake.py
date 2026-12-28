@@ -11,7 +11,7 @@ import pytest
 
 from localdive.voice import models, wake
 from localdive.voice.listener import Sentences
-from localdive.voice.wake import KeywordSpotter, PhraseError, WakeGate, phones
+from localdive.voice.wake import KeywordSpotter, PhraseError, WakeGate, check_phrase, phones
 
 BLOCK = 512
 SECOND = 16_000 / BLOCK
@@ -283,6 +283,15 @@ def test_a_phrase_the_model_cannot_say_is_rejected(
     lexicon, tokens = _model(tmp_path)
     with pytest.raises(PhraseError, match=message):
         phones(phrase, lexicon, tokens)
+
+
+def test_a_phrase_is_checked_with_the_files_of_the_model_alone(tmp_path: Path) -> None:
+    # The folder holds the lexicon and the tokens, and none of the files that a model needs.
+    _model(tmp_path)
+
+    check_phrase(tmp_path, "hey computer")
+    with pytest.raises(PhraseError, match="'zebra' of the wake word is not in the lexicon"):
+        check_phrase(tmp_path, "hey zebra")
 
 
 def test_the_spotter_gets_the_phones_and_the_small_quick_files(

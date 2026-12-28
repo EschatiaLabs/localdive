@@ -141,6 +141,11 @@ def phones(phrase: str, lexicon: Path, tokens: Path) -> list[str]:
     return result
 
 
+def check_phrase(folder: Path, phrase: str) -> None:
+    """Raise PhraseError when the model in ``folder`` cannot spot ``phrase``. Starts no model."""
+    phones(phrase, folder / "en.phone", folder / "tokens.txt")
+
+
 class KeywordSpotter:
     """The sherpa-onnx keyword spotter, listening for one phrase."""
 
