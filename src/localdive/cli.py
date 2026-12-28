@@ -1011,7 +1011,7 @@ def latency_report(
 ) -> None:
     """Print how long each stage of the last tasks took: count, p50 and p95."""
     ledger_module = _attr("ledger")
-    path = log or _attr("api").action_log(_attr("load_config")())
+    path = log or _attr("api").action_log(_load_cli_config())
     summary = ledger_module.summarize(ledger_module.load(path), last)
     if as_json:
         import json
@@ -1037,7 +1037,7 @@ def mcp(
     from localdive.mcp_server import main
 
     try:
-        config = _attr("load_config")()
+        config = _load_cli_config()
         _start_hosted(config, err=True)
         _attr("api").configure(config)
         main(http, allow_risky)

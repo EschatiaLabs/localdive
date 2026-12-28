@@ -14,6 +14,7 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 
 - `localdive do` in a terminal can click a control behind the empty part of the bar of a running `localdive up` (#430).
 - The question card in the bar has room for questions with two or more lines (#446).
+- `localdive mcp` and `localdive report` name the file and the fix when `config.toml` is broken. `mcp` used to blame `--http`, and `report` ended with a traceback.
 - Rows in macOS System Settings are named by the text inside them, so localdive can click them (#461).
 - A task that stays in one app with `--app` no longer switches to, closes or minimizes windows of other apps (#476).
 - With `--app`, a dry run of `switch to`, `close` and `minimize` refuses a window of another app as the real run does, a window of the chosen app wins over a window of another app with the same title, and a window without a title is named by its app (#481).
