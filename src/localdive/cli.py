@@ -33,8 +33,10 @@ _LAZY_IMPORTS: dict[str, tuple[str, str | None]] = {
     "ledger": ("localdive.ledger", None),
     "ConfirmationUnavailable": ("localdive.agent.result", "ConfirmationUnavailable"),
     "available_profiles": ("localdive.config", "available_profiles"),
+    "TRACE_ENGINE_KEY_ENV": ("localdive.config", "TRACE_ENGINE_KEY_ENV"),
     "config_path": ("localdive.config", "config_path"),
     "configured_secrets": ("localdive.config", "configured_secrets"),
+    "env_api_key": ("localdive.config", "env_api_key"),
     "hosted_banner": ("localdive.config", "hosted_banner"),
     "hosted_config": ("localdive.config", "hosted_config"),
     "hosted_host": ("localdive.config", "hosted_host"),
@@ -1464,7 +1466,7 @@ def _key_state(settings: dict[str, Any]) -> tuple[str, str]:
     env = str(settings.get("api_key_env") or "").strip()
     if not env:
         return "not needed", ""
-    return ("set", env) if os.environ.get(env, "").strip() else ("not set", env)
+    return ("set", env) if _attr("env_api_key")(env) else ("not set", env)
 
 
 def _key_checks(config: dict[str, Any]) -> Iterator[Check]:
@@ -1485,6 +1487,17 @@ def _key_checks(config: dict[str, Any]) -> Iterator[Check]:
         seen.add(model)
         state, env = _key_state(settings)
         name = f"Key of {model}"
+        if env == _attr("TRACE_ENGINE_KEY_ENV"):
+            if state == "set":
+                yield check_type(name, "ok", "Connected to Trace Engine")
+            else:
+                yield check_type(
+                    name,
+                    "fix",
+                    "Not connected to Trace Engine",
+                    "Open Model settings, select Trace Engine and choose Connect Trace.",
+                )
+            continue
         if state == "set":
             where = f" the environment variable {env}" if env else " the config file"
             yield check_type(name, "ok", f"API key is set in{where}")

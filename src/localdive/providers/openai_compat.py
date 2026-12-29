@@ -212,6 +212,7 @@ class OpenAICompatBrain:
         on_event: ModelEvent | None = None,
         transport: httpx.BaseTransport | None = None,
         prefer_ipv4: bool = False,
+        forwards: bool = False,
     ) -> None:
         url = httpx.URL(base_url.rstrip("/"))
         self.base_url = str(url) if url.path.strip("/") else f"{str(url).rstrip('/')}/v1"
@@ -222,6 +223,7 @@ class OpenAICompatBrain:
         self.timeout = timeout
         self.load_timeout = load_timeout
         self._on_event = on_event
+        self._forwards = forwards
         self._rejected: set[str] = set()
         self._last_answer = -math.inf
         self._secrets: list[str] = sorted(
@@ -247,7 +249,7 @@ class OpenAICompatBrain:
 
     def runs_here(self) -> bool:
         """Whether what this model is sent stays on this machine."""
-        if not on_loopback(self.base_url, self.model):
+        if self._forwards or not on_loopback(self.base_url, self.model):
             return False
         # The server may be Ollama behind its /v1 address. Other servers have no such list.
         root = self.base_url.removesuffix("/v1")

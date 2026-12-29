@@ -253,6 +253,19 @@ The language and grounding server must accept `/chat/completions` under the conf
 
 Use a loopback endpoint to keep screenshots and prompts on your machine. A remote endpoint receives the data you send it.
 
+### Trace Engine
+
+[Trace Engine](https://github.com/YourTraceApps/trace-engine) is a free, open source app that connects your Mac, Windows and Linux computers and runs AI models on whichever of them is free. localdive reaches it on this computer, at `http://127.0.0.1:47631/v1`.
+
+1. Install [Trace Engine](https://www.yourtraceapp.com/engine/), open it and add a model that can see images.
+2. In localdive, open **Settings**, then **Models**. Under **API & provider endpoints**, select **Trace Engine** and choose **Connect Trace**.
+3. Check that Trace Engine shows the same code as localdive, and approve it there.
+4. Choose the models, then save.
+
+`default` is the model you chose in Trace Engine. localdive stores the key in `trace-engine.key`, next to `config.toml`, in a file that only your user account can read. To use another key, set `TRACE_ENGINE_API_KEY`, which wins over the file.
+
+Screenshots and prompts go to Trace Engine on this computer. It runs the model on one of the computers you connected to it, or sends the request to an online model if you chose one there.
+
 ### Terminus 1 on llama.cpp
 
 [Terminus 1](https://huggingface.co/compactintelligence-ai/Terminus-1-GGUF) is a language model for English and Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati and Kannada. It has no vision input, so it fills the language model role only. Start llama.cpp's server with the GGUF and an alias:

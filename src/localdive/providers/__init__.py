@@ -1,9 +1,8 @@
-import os
 from typing import Any
 
 import httpx
 
-from localdive.config import CONTEXTS
+from localdive.config import CONTEXTS, env_api_key
 from localdive.interfaces import Brain
 from localdive.providers.detect import RuntimeInfo, detect_runtimes
 from localdive.providers.ollama import OllamaBrain, OllamaClient
@@ -21,6 +20,7 @@ RUNTIME_URLS = {
     "mlx-vlm": "http://127.0.0.1:8080/v1",
     "vllm": "http://127.0.0.1:8000/v1",
     "rapid-mlx": "http://127.0.0.1:8000/v1",
+    "trace-engine": "http://127.0.0.1:47631/v1",
 }
 _LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
@@ -36,7 +36,7 @@ def _resolve_api_key(settings: dict[str, Any], role: str) -> tuple[str | None, l
     env_name = str(settings.get("api_key_env") or "").strip()
     env_key: str | None = None
     if env_name:
-        env_val = os.environ.get(env_name, "").strip()
+        env_val = env_api_key(env_name)
         if env_val:
             env_key = env_val
             secrets.append(env_val)
@@ -109,6 +109,8 @@ def make_brain(
         api_key=api_key,
         secrets=secrets,
         prefer_ipv4=bool(settings.get("prefer_ipv4", False)),
+        # Trace Engine answers on this address and may run the model on another computer.
+        forwards=runtime == "trace-engine",
         **options,
     )
 

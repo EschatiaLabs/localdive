@@ -106,6 +106,24 @@ def config_path() -> Path:
     return Path(user_config_dir("localdive")) / "config.toml"
 
 
+TRACE_ENGINE_KEY_ENV = "TRACE_ENGINE_API_KEY"
+
+
+def trace_engine_key_path() -> Path:
+    return config_path().with_name("trace-engine.key")
+
+
+def env_api_key(name: str) -> str:
+    """The key in this environment variable. Connect Trace keeps its key in a file instead."""
+    value = os.environ.get(name, "").strip()
+    if value or name != TRACE_ENGINE_KEY_ENV:
+        return value
+    try:
+        return trace_engine_key_path().read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
 @lru_cache(maxsize=1)
 def _profile_data() -> dict[str, Any]:
     resource = files("localdive").joinpath("models.toml")
@@ -314,7 +332,7 @@ def configured_secrets(config: dict[str, Any]) -> list[str]:
             elif key == "api_key" and isinstance(value, str) and value.strip():
                 found.add(value.strip())
             elif key == "api_key_env" and isinstance(value, str) and value.strip():
-                env_val = os.environ.get(value.strip(), "").strip()
+                env_val = env_api_key(value.strip())
                 if env_val:
                     found.add(env_val)
 
