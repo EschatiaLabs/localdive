@@ -17,6 +17,7 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 - Rows in macOS System Settings are named by the text inside them, so localdive can click them (#461).
 - A task that stays in one app with `--app` no longer switches to, closes or minimizes windows of other apps (#476).
 - With `--app`, a dry run of `switch to`, `close` and `minimize` refuses a window of another app as the real run does, a window of the chosen app wins over a window of another app with the same title, and a window without a title is named by its app (#481).
+- Moving the mouse before the first step of a task pauses the task. It no longer ends it with "The user took over".
 
 ## [0.3.0] - 2026-12-26
 

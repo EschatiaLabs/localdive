@@ -390,8 +390,17 @@ class DecisionLoop:
         except StoppedError as exc:
             return self._end(failure(exc))
 
+    def _uninterrupted(self, work: Callable[[], Any]) -> Any:
+        """Do work that belongs to no step. It starts again when the user took over meanwhile."""
+        while True:
+            self.stop.wait()
+            try:
+                return work()
+            except PausedError:
+                continue
+
     def _run_actions(self, goal: str, mode: str, max_steps: int) -> AgentResult:
-        text_to_type = self._text_to_type(goal)
+        text_to_type = self._uninterrupted(lambda: self._text_to_type(goal))
         for step in range(1, max_steps + 1):
             # A yes holds for the step it was given in, never for a later one.
             self._approval = None
@@ -713,14 +722,16 @@ class DecisionLoop:
 
     def _route(self, request: str, max_steps: int) -> AgentResult:
         try:
-            intent = self.stop.during(
-                lambda: route(
-                    request,
-                    self._context,
-                    self.decider,
-                    self.bus,
-                    can_answer=self.brain is not None,
-                    decision_log=self._decision_log,
+            intent = self._uninterrupted(
+                lambda: self.stop.during(
+                    lambda: route(
+                        request,
+                        self._context,
+                        self.decider,
+                        self.bus,
+                        can_answer=self.brain is not None,
+                        decision_log=self._decision_log,
+                    )
                 )
             )
             # Routing can use up the time. Then no branch may start more model work.
@@ -729,7 +740,9 @@ class DecisionLoop:
             if intent in ("act", "show"):
                 return self._run_actions(request, "do" if intent == "act" else "show", max_steps)
             if intent == "answer":
-                return self._answer(request, self._snapshot(self._scoped_window()))
+                return self._uninterrupted(
+                    lambda: self._answer(request, self._snapshot(self._scoped_window()))
+                )
             unclear = "I am not sure what you want. Please say it in other words."
             return self._finish(False, unclear, 1, code="needs_user")
         except Exception as exc:

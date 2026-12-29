@@ -1300,6 +1300,59 @@ def test_a_pause_starts_the_step_again_from_a_fresh_look(
     assert desk.presses("OK") == 1
 
 
+@pytest.mark.parametrize("stopped", [False, True])
+@pytest.mark.parametrize(
+    ("mode", "slow"), [("do", "text"), ("auto", "route"), ("auto", "answer")]
+)
+def test_a_pause_before_the_first_step_asks_the_model_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, slow: str, stopped: bool
+) -> None:
+    desk = desktop_runtime(tmp_path, monkeypatch)
+    runtime = api._get_runtime()
+    release = threading.Event()
+    calls: list[str] = []
+
+    def work(call: str) -> None:
+        """The user takes over during the first slow call, which answers much later."""
+        calls.append(call)
+        if call == slow and calls.count(call) == 1:
+            runtime.stop.pause()
+            after = runtime.stop.stop if stopped else runtime.stop.resume
+            threading.Timer(0.3, after).start()
+            release.wait(5)
+
+    class SlowBrain:
+        vision = False
+
+        def step(self, messages: list[dict], tools: list[dict], **options: Any) -> BrainReply:
+            work("text" if mode == "do" else "answer")
+            return BrainReply(content="NONE" if mode == "do" else "OK is open.")
+
+    class SlowDecider(ActionThenComplete):
+        def decide(
+            self, state: dict[str, object], questions: dict[str, Any], **options: Any
+        ) -> Decision:
+            if "intent" in questions:
+                work("route")
+            return super().decide(state, questions, **options)
+
+    runtime._brain = SlowBrain()
+    runtime._decider = SlowDecider()
+    try:
+        result = api.run_task("Finish the current operation", mode=mode)
+    finally:
+        release.set()
+
+    if stopped:
+        assert (result["ok"], result["code"]) == (False, "stopped")
+        assert calls.count(slow) == 1
+        assert desk.input() == []
+    else:
+        assert result["ok"], result
+        assert calls.count(slow) == 2
+        assert desk.presses("OK") == (1 if mode == "do" else 0)
+
+
 def test_the_default_action_log_is_kept_in_the_folder_of_the_test(tmp_path: Path) -> None:
     """conftest.py sends every folder localdive keeps for the user into the folder of the test."""
     expected = tmp_path / "home" / "data" / "localdive" / "actions.jsonl"
