@@ -376,8 +376,19 @@ class _Look:
             # GTK 4 does not know where its window is and calls every place on the screen 0, 0.
             self._coordinates = _WINDOW
         elif inside:
-            left, top = main.box[0] - inside[0], main.box[1] - inside[1]
-            origin = client
+            client_left, client_top = main.box[0] - inside[0], main.box[1] - inside[1]
+            # Firefox leaves the shadow out of its frame; pick whichever box fits it best.
+            if (
+                client != window.box
+                and main.box[2]
+                and main.box[3]
+                and _fit(window.box, main.box, main.box[0], main.box[1])
+                <= _fit(client, main.box, client_left, client_top)
+            ):
+                left, top = main.box[0], main.box[1]
+            else:
+                left, top = client_left, client_top
+                origin = client
         scale = origin[2] / main.box[2] if main.box[2] else 1.0
         quarters = round(scale * 4) / 4
         # The window may count its title bar and border, which the client area leaves out.
@@ -574,6 +585,16 @@ def _describe(node: _Object) -> _Task:
 
 def _bits(states: list[int] | None) -> int:
     return sum(part << 32 * index for index, part in enumerate(states or ()))
+
+
+def _fit(origin: Box, frame: Box, left: int, top: int) -> float:
+    """Return how far a uniformly scaled frame misses a window box in x, y and height."""
+    scale = origin[2] / frame[2]
+    return (
+        abs(scale * left - origin[0])
+        + abs(scale * top - origin[1])
+        + abs(scale * frame[3] - origin[3])
+    )
 
 
 def _choose_action(names: list[str], role: str) -> int | None:

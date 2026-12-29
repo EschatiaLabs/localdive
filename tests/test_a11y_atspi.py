@@ -333,14 +333,17 @@ def walk(item: Item) -> list[Item]:
 
 
 class FakeWindows:
-    def __init__(self, window: Window | None = WINDOW) -> None:
+    def __init__(
+        self, window: Window | None = WINDOW, client: tuple[int, int, int, int] | None = None
+    ) -> None:
         self.window = window
+        self.client = client
 
     def target(self) -> Window | None:
         return self.window
 
     def client_box(self, window: Window) -> tuple[int, int, int, int]:
-        return window.box
+        return window.box if self.client is None else self.client
 
 
 class Buses:
@@ -442,6 +445,105 @@ def test_a_window_that_counts_from_its_own_corner_is_placed_on_the_screen(buses:
     )
     assert check.box == (150, 180, 20, 20)
     assert label.box == (150, 150, 90, 24)
+
+
+def test_a_window_whose_frame_excludes_its_shadow_is_not_scaled(buses: Buses) -> None:
+    """Firefox on X11 with Plasma 6.3.6 reports its frame without _GTK_FRAME_EXTENTS."""
+    app = Item(ROOT, "application", "firefox", state=states(*SHOWN))
+    app.bus, app.pid = ":1.7", 4242
+    frame = Item(
+        f"{ROOT}/frame",
+        "frame",
+        "Mozilla Firefox",
+        state=states("active", *SHOWN),
+        box=(226, 143, 948, 648),
+        inside=(26, 23, 948, 648),
+    )
+    account = Item(
+        f"{ROOT}/frame/account",
+        "push button",
+        "Account",
+        state=states(*SHOWN),
+        box=(1060, 187, 32, 32),
+    )
+    frame.children = [account]
+    app.children = [frame]
+    buses.use(app)
+    window = Window(11, "Mozilla Firefox", "firefox", 4242, (226, 143, 948, 648), focused=True)
+
+    snapshot = atspi.AtspiSource(FakeWindows(window, client=(200, 120, 1000, 700))).snapshot()
+
+    by_name = {element.name: element for element in snapshot.elements}
+    assert by_name["Account"].box == (1060, 187, 32, 32)
+
+
+@pytest.mark.parametrize(
+    ("window_box", "client_box", "frame_box", "inside_box", "button_box", "expected"),
+    [
+        # Shadow present, app reports frame without shadow in half-size units.
+        (
+            (226, 143, 948, 648),
+            (200, 120, 1000, 700),
+            (113, 72, 474, 324),
+            (13, 12, 474, 324),
+            (530, 94, 16, 16),
+            (1060, 187, 32, 32),
+        ),
+        # Shadow present, app reports frame with shadow in half-size units.
+        (
+            (226, 143, 948, 648),
+            (200, 120, 1000, 700),
+            (100, 60, 500, 350),
+            (0, 0, 500, 350),
+            (530, 94, 16, 16),
+            (1060, 188, 32, 32),
+        ),
+        # No shadow (title bar only), app reports client area in half-size units.
+        (
+            (100, 100, 800, 628),
+            (100, 128, 800, 600),
+            (50, 64, 400, 300),
+            (0, 0, 400, 300),
+            (200, 100, 40, 20),
+            (400, 200, 80, 40),
+        ),
+    ],
+)
+def test_a_scaled_window_is_corrected_with_and_without_a_shadow(
+    buses: Buses,
+    window_box: tuple[int, int, int, int],
+    client_box: tuple[int, int, int, int],
+    frame_box: tuple[int, int, int, int],
+    inside_box: tuple[int, int, int, int],
+    button_box: tuple[int, int, int, int],
+    expected: tuple[int, int, int, int],
+) -> None:
+    app = Item(ROOT, "application", "app", state=states(*SHOWN))
+    app.bus, app.pid = ":1.7", 4242
+    frame = Item(
+        f"{ROOT}/frame",
+        "frame",
+        "App",
+        state=states("active", *SHOWN),
+        box=frame_box,
+        inside=inside_box,
+    )
+    button = Item(
+        f"{ROOT}/frame/button",
+        "push button",
+        "Account",
+        state=states(*SHOWN),
+        box=button_box,
+    )
+    frame.children = [button]
+    app.children = [frame]
+    buses.use(app)
+    window = Window(11, "App", "app", 4242, window_box, focused=True)
+
+    snapshot = atspi.AtspiSource(FakeWindows(window, client=client_box)).snapshot()
+
+    by_name = {element.name: element for element in snapshot.elements}
+    assert by_name["Account"].box == expected
 
 
 def test_an_embedded_area_that_reports_an_old_window_place_is_corrected(
