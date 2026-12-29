@@ -35,6 +35,9 @@ Open example.com                                     => go to https://example.co
 go to example.com                                    => go to https://example.com
 Go to https://example.com/docs?a=1.                  => go to https://example.com/docs?a=1
 open localhost:8000                                  => go to http://localhost:8000
+open "localhost:3000/docs"                           => go to http://localhost:3000/docs
+open "example.com"                                   => go to https://example.com
+open "Firefox"                                       => open Firefox
 open https://localhost:8443                          => go to https://localhost:8443
 open https://127.0.0.1/docs                          => go to https://127.0.0.1/docs
 open 127.0.0.1:8000                                  => go to http://127.0.0.1:8000
@@ -853,6 +856,7 @@ GitHub Desktopを開いて                               => open GitHub Desktop
 report.txtを開いて                                   => open report.txt
 「My Notes」を開いて                                 => open My Notes
 example.comを開いて                                  => go to https://example.com
+「example.com」を開いて                              => go to https://example.com
 example.comに移動して                                => go to https://example.com
 https://example.com/docs?a=1を開いて                 => go to https://example.com/docs?a=1
 localhost:8000を開いて                               => go to http://localhost:8000

@@ -208,6 +208,7 @@ class _Language:
         self.code = code
         self.memo: dict[tuple[str, tuple[Command, bool] | None], tuple[Command, ...] | None] = {}
         self.folds: dict[str, str] = {}
+        self.quotes: list[str] = []
         self.words = LANGUAGES[code]
         # For keys(), which reads many clauses of a long request.
         self.key_the = re.compile(rf"^(?:{self.words['the']})(?=\S\S)")
@@ -387,14 +388,18 @@ class _Language:
         again = re.search(rf"(?:[，；。、,]|{then})\s*(?:(?:{then})\s*)?在", body[mark.start() :])
         return not (whole and body.startswith("在") and not again)
 
-    def fresh(self, folds: dict[str, str] | None = None) -> "_Language":
+    def fresh(
+        self, folds: dict[str, str] | None = None, quotes: list[str] | None = None
+    ) -> "_Language":
         """This language with an empty memo, for one parse() call and one thread only.
 
         folds is shared by the languages of that call: folding does not depend on the language.
+        quotes holds the hidden quoted texts of that call, for the checks that must read them.
         """
         lang = copy.copy(self)
         lang.memo = {}
         lang.folds = {} if folds is None else folds
+        lang.quotes = [] if quotes is None else quotes
         return lang
 
     def folded(self, text: str) -> str:
@@ -853,7 +858,12 @@ def _drag(lang: _Language, part: Part) -> Made:
 
 def _open(lang: _Language, part: Part) -> Made:
     raw = part["target"].strip() + part["end"].strip(" .!…")
+    if lang.quotes:
+        # Quoted text stands as one hidden character until parse() shows it again, so
+        # open "example.com" would look for an app unless the address check reads it here.
+        raw = re.sub(_HIDDEN, lambda char: lang.quotes[ord(char[0]) - 0xE000], raw)
     candidate = _without_case(raw, "dative") if lang.code == "tr" else raw
+    candidate = candidate.rstrip(" .!…。？！")
     address = (
         None
         if (lang.code in ("ja", "zh") and _JA_SCRIPT.search(candidate))
@@ -1345,7 +1355,9 @@ def parse(text: str) -> list[Command] | None:
     hidden = _KEY_SIGN.sub(lambda sign: sign[0][:-1] + chr(0xF000 + ord(sign[1])), hidden)
     folds: dict[str, str] = {}
     by_code = {
-        code: steps for code in LANGUAGES if (steps := _language(code).fresh(folds).steps(hidden))
+        code: steps
+        for code in LANGUAGES
+        if (steps := _language(code).fresh(folds, quotes).steps(hidden))
     }
     if not by_code:
         return None
