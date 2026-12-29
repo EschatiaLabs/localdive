@@ -1929,6 +1929,9 @@ class ModelSettingsDialog(QDialog):
         used_keys: set[str] = set()
         for fav in self._favorites:
             matched = self._match_installed(fav, installed, runtime) if installed else None
+            if matched is None:
+                key = _favorite_key(fav)
+                matched = next((name for name in installed if _favorite_key(name) == key), None)
             display_name = matched or fav
             fav_key = _favorite_key(display_name)
             if fav_key in used_keys:

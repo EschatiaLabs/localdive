@@ -657,6 +657,34 @@ def test_model_settings_applies_stylesheet_once_on_open(qapp, monkeypatch) -> No
         dialog.deleteLater()
 
 
+def test_favorite_uses_installed_spelling_once_when_case_differs(qapp) -> None:
+    current = config.profile_config("balanced")
+    current["favorite_models"] = ["Custom:7B"]
+    installed = ["custom:7b", "custom:13b"]
+    sizes = {"custom:7b": 2 * 1024**3}
+    dialog = ModelSettingsDialog(
+        "en",
+        config=current,
+        runtimes=[RuntimeInfo("ollama", "http://127.0.0.1:11434/v1", installed, sizes)],
+        hardware=(16.0, 8.0, False),
+    )
+    try:
+        combo = dialog.models["brain"]
+        assert combo.itemData(1, _MODEL_NAME_ROLE) == "custom:7b"
+        assert combo.itemData(1, _MODEL_FAVORITE_ROLE) is True
+        assert combo.itemData(1, _MODEL_META_ROLE) == "2.0 GB"
+        rows = [combo.itemData(i, _MODEL_NAME_ROLE) for i in range(combo.count())]
+        assert rows.count("custom:7b") == 1
+        assert "Custom:7B" not in rows
+        names = dialog._completer_models["brain"].stringList()
+        assert names.count("custom:7b") == 1
+        assert "Custom:7B" not in names
+        assert "custom:13b" in names
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+
+
 def test_model_settings_favorites_pin_group_and_persist(qapp, monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(QMessageBox, "information", lambda *args: QMessageBox.StandardButton.Ok)
     runtimes = [
