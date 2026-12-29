@@ -9,7 +9,7 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 - The release page gets a `SHA256SUMS` file with the SHA-256 sum of every file that is attached to it. [Check a download](docs/install.md#check-a-download) shows how to use it (#30).
 - `localdive history resume` finds the last unfinished task, asks, and runs it again from the beginning. It keeps the task in the same app, and it refuses a request with text that was left out of the history. New history lines also store the app and the number of steps (#414).
 - Control web pages through the Playwright MCP server. With a `[browser]` section in `config.toml`, the MCP server and the `llm` planner get `browser_navigate`, `browser_click` and `browser_type`, which find controls by name in the page and follow the same safety policy. The browser profile is temporary by default (#24, thanks @nexxucc).
-- Ask without a sound: hold a key, mouth the task, and the text appears in the bar for you to check. The camera is read on your own computer with [FLARE](https://github.com/jxzhanggg/FLARE), on Windows, Linux and Macs with Apple silicon. Optional and off by default: the last step of `localdive setup --yes` offers it, and it needs the new extra `lips`. See [lip reading](docs/voice.md#lip-reading).
+- Ask without a sound: hold a key, mouth the task, and the text appears in the bar for you to check, in orange when the decider doubts it. The camera is read on your own computer with [FLARE](https://github.com/jxzhanggg/FLARE), on Windows, Linux and Macs with Apple silicon. Optional and off by default: the last step of `localdive setup --yes` offers it, and it needs the new extra `lips`. See [lip reading](docs/voice.md#lip-reading).
 
 ### Fixed
 

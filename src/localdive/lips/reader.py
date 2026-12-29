@@ -18,6 +18,7 @@ import torch.nn.functional as F
 from torch import Tensor, nn
 
 from localdive.lips import weights
+from localdive.lips.check import Guess
 from localdive.lips.model import EOS, UNKNOWN, Flare, positions, search
 
 DATA = Path(__file__).parent / "data"
@@ -135,19 +136,23 @@ class Reader:
 
         return add
 
-    def read(self, mouth: np.ndarray) -> list[str]:
+    def read(self, mouth: np.ndarray) -> list[Guess]:
         """What the clip may say, best first."""
         with torch.inference_mode():
             seen = self._encoder.look(_picture(mouth).to(self._device))
             encoded = self._encoder.think(seen).cpu()
-        texts = (self._words.decode(found.tokens) for found in search(self._decoder, encoded))
-        return list(dict.fromkeys(text for text in texts if text))
+        scores: dict[str, float] = {}
+        for found in search(self._decoder, encoded):
+            if text := self._words.decode(found.tokens):
+                scores.setdefault(text, found.score)
+        return [Guess(text, score) for text, score in scores.items()]
 
     def right(self, takes: Sequence[Take]) -> float:
         """The share of the words that it reads right."""
         wrong = 0
         for take in takes:
-            wrong += wrong_words(take.text, next(iter(self.read(take.mouth)), ""))
+            guesses = self.read(take.mouth)
+            wrong += wrong_words(take.text, guesses[0].text if guesses else "")
         return 1 - wrong / sum(len(take.text.split()) for take in takes)
 
     def learn(

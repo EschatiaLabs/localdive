@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING, Any
 
 from platformdirs import user_data_dir
 
+from localdive.lips.check import Check, Guess, choose
+
 if TYPE_CHECKING:
     from localdive.lips.camera import Clip
     from localdive.lips.reader import Reader
@@ -106,7 +108,7 @@ class Lips:
         self._idle.start()
         return self._reader
 
-    def read(self, mouth: Any) -> list[str]:
+    def read(self, mouth: Any) -> list[Guess]:
         with self._lock:
             return self._load().read(mouth)
 
@@ -151,7 +153,7 @@ class LipCall:
         except Exception:
             log.debug("the model did not load, reading will say why", exc_info=True)
 
-    def stop(self) -> list[str]:
+    def stop(self) -> list[Guess]:
         """What it read, best first."""
         assert self._clip is not None
         return self._lips.read(self._clip.stop())
@@ -166,14 +168,19 @@ class LipCall:
 class LipHold:
     """The camera records while the key is down. Letting go gives the reading to ``tell``.
 
-    ``tell`` gets ("starting" | "recording" | "reading" | "text" | "problem" | "idle", text) on a
-    thread of the hold. The text is a guess: show it to the user, never run it by itself.
+    ``tell`` gets ("starting" | "recording" | "reading" | "text" | "doubt" | "problem" | "idle",
+    text) on a thread of the hold. The text is a guess: show it to the user, never run it by itself.
+    "doubt" is a text that makes little sense to the decider.
     """
 
     def __init__(
-        self, tell: Callable[[str, str], None], call: Callable[[], LipCall] | None = None
+        self,
+        tell: Callable[[str, str], None],
+        call: Callable[[], LipCall] | None = None,
+        check: Check | None = None,
     ) -> None:
         self._tell = tell
+        self._check = check
         lips = Lips()
         self._call = call or (lambda: LipCall(lips))
         self._lock = threading.Lock()
@@ -213,13 +220,16 @@ class LipHold:
             self._tell("starting", "")
             call.start()
             recording.set()
+            if self._check is not None:
+                self._check.warm()
             if not released.is_set():
                 self._tell("recording", "")
                 released.wait()
                 self._tell("reading", "")
-                readings = call.stop()
-                if readings and self._is_current(call):
-                    self._tell("text", readings[0])
+                if guesses := call.stop():
+                    text, sure = choose(guesses, self._check)
+                    if self._is_current(call):
+                        self._tell("text" if sure else "doubt", text)
         except Exception as error:  # The camera and the model have errors of their own.
             if self._is_current(call) and (recording.is_set() or not released.is_set()):
                 log.warning("lip reading: %s", error)

@@ -141,9 +141,9 @@ How well it reads, measured with recordings of one person on an M3 Max:
 | The 12 test sentences | 33 % | 60 % |
 | 24 other sentences in a brighter room | 39 % | 67 % |
 
-8 of those 24 were right to the last word, so check the text before you send it. On the graphics chip of that Mac a reading takes about 0.2 seconds and learning a little over a minute. On its processor alone a reading takes about 3 seconds and learning about 20 minutes. It has not been tried with a camera on Windows or Linux yet.
+Many words look the same on the lips, so the reader makes up to five guesses. The decider, the model that localdive already uses, says how much sense each one makes, and the best one is shown. It never writes a word. When it doubts the result, the text is orange. With `gemma4:12b` on the 36 sentences above, 13 were right to the last word instead of 11, and none of the 10 it doubted was. The rest can be wrong too, so check the text before you send it. It gets three seconds; without an answer by then, simple rules choose. On the graphics chip of that Mac a reading takes about 0.2 seconds and learning a little over a minute. On its processor alone a reading takes about 3 seconds and learning about 20 minutes. It has not been tried with a camera on Windows or Linux yet.
 
-The camera is on only while you hold the key, for ten seconds at most, and the microphone is muted meanwhile. Pictures are never saved, except the cut-out mouths of the practice sentences. Those stay in localdive's data folder, and `localdive lips forget` deletes them. Nothing is sent anywhere.
+The camera is on only while you hold the key, for ten seconds at most, and the microphone is muted meanwhile. Pictures are never saved, except the cut-out mouths of the practice sentences. Those stay in localdive's data folder, and `localdive lips forget` deletes them. No picture is sent anywhere. The guesses go to the server of your decider, which is on this computer unless you set another one.
 
 Windows, Linux and Macs with Apple silicon can use it. Intel Macs cannot, because PyTorch no longer supports them. On Linux, PyTorch brings its CUDA packages, which are several gigabytes.
 

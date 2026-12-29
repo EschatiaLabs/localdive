@@ -8,7 +8,7 @@ from __future__ import annotations
 import io
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +19,7 @@ from typer.testing import CliRunner
 from localdive import cli, config, lips
 from localdive.config import load_config
 from localdive.lips import weights
+from localdive.lips.check import Check, Guess, choose, yes
 
 runner = CliRunner()
 
@@ -50,21 +51,22 @@ class FakeCall:
             if self.closed.is_set():
                 raise lips.LipError("cancelled")
 
-    def stop(self) -> list[str]:
+    def stop(self) -> list[Guess]:
         if isinstance(self.readings, Exception):
             raise self.readings
-        return self.readings
+        return [Guess(text, -0.1 * rank) for rank, text in enumerate(self.readings, 1)]
 
     def close(self) -> None:
         self.closed.set()
 
 
 class Hold:
-    def __init__(self, call: FakeCall) -> None:
+    def __init__(self, call: FakeCall, check: Check | None = None) -> None:
         self.told: list[tuple[str, str]] = []
         self.hold = lips.LipHold(
             lambda kind, text: self.told.append((kind, text)),
             lambda: call,  # type: ignore[arg-type, return-value]
+            check,
         )
 
     def wait(self, kind: str) -> None:
@@ -128,6 +130,92 @@ def test_a_problem_is_told_and_the_next_hold_works() -> None:
     until(lambda: hold.told[-1] == ("recording", ""), "the second hold did not start")
     hold.hold.release()
     hold.wait("text")
+
+
+# ---------------------------------------------------------------- the second check
+
+
+def test_the_sentence_that_makes_sense_wins_a_close_race() -> None:
+    guesses = [
+        Guess("find a resume for apple pie", -0.50),
+        Guess("find a recipe for apple pie", -0.55),
+    ]
+    assert choose(guesses, lambda texts: [0.2, 0.999]) == ("find a recipe for apple pie", True)
+    assert choose(guesses, lambda texts: [0.2, 0.3]) == ("find a recipe for apple pie", False)
+
+
+def test_a_clear_first_guess_is_one_question() -> None:
+    asked: list[list[str]] = []
+
+    def sense(texts: Any) -> list[float]:
+        asked.append(list(texts))
+        return [1.0] * len(texts)
+
+    guesses = [Guess("scroll up", -0.1), Guess("scroll out", -0.9)]
+    assert choose(guesses, sense) == ("scroll up", True)
+    assert asked == [["scroll up"]]
+
+
+def test_without_a_model_the_first_request_wins() -> None:
+    guesses = [Guess("oh but the mail", -0.3), Guess("open the mail", -0.4)]
+    assert choose(guesses) == ("open the mail", True)
+    assert choose(guesses, lambda texts: None) == ("open the mail", True)
+    assert choose([Guess("what time is it", -0.3)]) == ("what time is it", True)
+
+
+def test_yes_is_read_from_all_its_spellings() -> None:
+    assert yes({"Yes": -0.7, " yes": -0.7, "No": -50.0}) == pytest.approx(1.0)
+    assert yes({"No": -0.1, "Maybe": -3.0}) == 0.0
+    assert yes({"Maybe": -0.1}) is None
+    assert yes({}) is None
+
+
+def test_nobody_waits_for_a_model_that_loads() -> None:
+    loaded = threading.Event()
+
+    def ask(texts: Any) -> Iterator[float]:
+        loaded.wait(5)
+        yield from [0.1] * len(texts)
+
+    check = Check(ask, patience=0.05)
+    check.warm()
+    assert check(["open safari"]) is None
+    loaded.set()
+    until(lambda: check(["open safari"]) == [0.1], "the check did not come back")
+
+
+def test_a_slow_model_decides_with_the_answers_that_came() -> None:
+    def ask(texts: Any) -> Iterator[float]:
+        yield 0.2
+        yield 0.999
+        time.sleep(1)
+        yield 1.0
+
+    guesses = [Guess("open the manor", -0.5), Guess("open the manual", -0.52), Guess("a", -0.53)]
+    assert choose(guesses, Check(ask, patience=0.2)) == ("open the manual", True)
+
+
+def test_a_check_that_fails_leaves_the_reading() -> None:
+    def ask(texts: Any) -> Iterator[float]:
+        raise OSError("no server")
+
+    call = FakeCall(["open safari"])
+    hold = Hold(call, Check(ask))
+    hold.hold.press()
+    hold.wait("recording")
+    hold.hold.release()
+    hold.wait("idle")
+    assert ("text", "open safari") in hold.told
+
+
+def test_a_doubted_reading_is_told_as_a_doubt() -> None:
+    call = FakeCall(["bring a throw up"])
+    hold = Hold(call, Check(lambda texts: iter([0.1] * len(texts))))
+    hold.hold.press()
+    hold.wait("recording")
+    hold.hold.release()
+    hold.wait("idle")
+    assert ("doubt", "bring a throw up") in hold.told
 
 
 # ---------------------------------------------------------------- the download

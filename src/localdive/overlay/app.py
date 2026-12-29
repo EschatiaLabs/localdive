@@ -19,7 +19,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
 from localdive.hotkeys import DOUBLE_TAP_SECONDS, GlobalHotkeys
 from localdive.interfaces import Bar, Point
-from localdive.lips import LipHold
+from localdive.lips import Check, LipHold
 from localdive.lips import available as lips_available
 from localdive.overlay import strings, theme
 from localdive.overlay.pill import Pill
@@ -484,7 +484,7 @@ class OverlayApp(QObject):
         self._hotkeys_factory = hotkeys_factory
         self._lip_news: queue.SimpleQueue[tuple[str, str]] = queue.SimpleQueue()
         news = self._lip_news
-        self._lips = LipHold(lambda kind, text: news.put((kind, text)))
+        self._lips = LipHold(lambda kind, text: news.put((kind, text)), check=Check())
         self._lips_muted = False
         self.hotkeys: Any | None = None
         self._hotkey_stop: threading.Event | None = None
@@ -886,11 +886,11 @@ class OverlayApp(QObject):
             elif kind == "idle" and self._lips_muted:
                 self._lips_muted = False
                 self.session.set_mic_muted(False)
-            if kind == "text":
+            if kind in ("text", "doubt"):
                 # A guess. The user checks it and presses Return.
                 self._notice_timer.stop()
                 self.show_bar()
-                self.pill.set_draft(text)
+                self.pill.set_draft(text, doubtful=kind == "doubt")
             elif message := text or _LIP_NOTICES.get(kind, ""):
                 self._dispatch("notice", {"message": message})
 

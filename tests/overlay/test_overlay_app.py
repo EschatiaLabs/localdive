@@ -2026,7 +2026,14 @@ def test_a_lip_reading_waits_in_the_field_for_the_user(qapp, backdrop, pump) -> 
         wait_for(lambda: session.mic_muted == [True, False], pump, "the microphone stayed muted")
         assert app.pill._field.text() == "open safari"
         assert app.pill._field.selectedText() == "open safari"
+        assert not app.pill._field.property("doubtful")
         assert session.submitted_text == []
+
+        app._lip_news.put(("doubt", "open so far"))
+        wait_for(lambda: app.pill._field.text() == "open so far", pump, "no second reading")
+        assert app.pill._field.property("doubtful")
+        app.pill._field.setText("open safari")
+        assert not app.pill._field.property("doubtful")
 
         app._lip_news.put(("problem", "The camera gives no picture."))
         wait_for(
