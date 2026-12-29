@@ -401,6 +401,7 @@ class _Look:
         hidden: bool = False,
         title_bar: bool = False,
         shift: tuple[int, int] = (0, 0),
+        in_focusable_list: bool = False,
     ) -> _Task:
         """Read one object and start a task for each child. area is where it can be seen."""
         if not node.states:
@@ -420,8 +421,13 @@ class _Look:
             # Closed menus have no place, and what is in sight but not shown is on another page.
             return
         role = normalize_role(kind, ATSPI_ROLES)
-        if role == "listitem" and not node.has(_SELECTABLE, _FOCUSABLE):
-            # Pages and toolbars are full of cells and pictures that cannot be used.
+        # Pages and toolbars are full of cells and pictures that cannot be used.
+        # A named row directly in a focusable list outside a web page is the
+        # exception: KDE System Settings marks only the list focusable, so its
+        # sidebar entries would otherwise never be listed. Unnamed rows are
+        # still dropped later, and cells and icons keep the old rule.
+        sidebar_row = in_focusable_list and not page and kind in {"list item", "listitem"}
+        if role == "listitem" and not sidebar_row and not node.has(_SELECTABLE, _FOCUSABLE):
             role = "other"
         if self._coordinates == _WINDOW and (kind == "menu" or popup and role == "other"):
             # GTK 4 gives wrong places for what is open in a popup.
@@ -495,6 +501,7 @@ class _Look:
                             hidden=hidden,
                             title_bar=child_title_bar,
                             shift=child_shift,
+                            in_focusable_list=kind == "list" and node.has(_FOCUSABLE),
                         )
                     )
                 elif child.has(_VISIBLE):
