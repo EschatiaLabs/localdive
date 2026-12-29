@@ -6,6 +6,7 @@ import httpx
 from localdive.config import CONTEXTS
 from localdive.interfaces import Brain
 from localdive.providers.detect import RuntimeInfo, detect_runtimes
+from localdive.providers.litellm import LiteLLMBrain
 from localdive.providers.ollama import OllamaBrain, OllamaClient
 from localdive.providers.openai_compat import (
     ModelEvent,
@@ -72,12 +73,26 @@ def make_brain(
             f"No model is configured for the {role}.", "missing", "Run 'localdive setup'."
         )
     runtime = str(settings.get("runtime", "ollama"))
+    options: dict[str, Any] = {
+        "role": role,
+        "vision": bool(settings.get("vision", True)),
+        "timeout": float(settings.get("timeout", 60.0)),
+        "load_timeout": float(settings.get("load_timeout", 600.0)),
+        "on_event": on_event,
+    }
+    if runtime == "litellm":
+        # The provider in front of the model gives LiteLLM the address, so base_url is optional.
+        api_key, secrets = _resolve_api_key(settings, role)
+        api_base = str(settings.get("base_url") or "") or None
+        return LiteLLMBrain(
+            str(model), api_base=api_base, api_key=api_key, secrets=secrets, **options
+        )
     base_url = str(settings.get("base_url") or RUNTIME_URLS.get(runtime, ""))
     if not base_url:
         raise ProviderError(
             f"The runtime {runtime} of the {role} is unknown and has no address.",
             "unreachable",
-            f"Set base_url, or choose one of: {', '.join(RUNTIME_URLS)}.",
+            f"Set base_url, or choose one of: {', '.join([*RUNTIME_URLS, 'litellm'])}.",
         )
     if "://" not in base_url:
         host = base_url.split("/", 1)[0].split("@")[-1].split(":")[0].strip().lower()
@@ -89,15 +104,8 @@ def make_brain(
                 "so the API key is not sent in the clear.",
             )
         base_url = f"http://{base_url}"
-    options: dict[str, Any] = {
-        "role": role,
-        "vision": bool(settings.get("vision", True)),
-        "context": int(settings.get("context", CONTEXTS[role])),
-        "timeout": float(settings.get("timeout", 60.0)),
-        "load_timeout": float(settings.get("load_timeout", 600.0)),
-        "on_event": on_event,
-        "transport": transport,
-    }
+    options["context"] = int(settings.get("context", CONTEXTS[role]))
+    options["transport"] = transport
     if runtime == "ollama":
         if "num_gpu" in settings and settings["num_gpu"] is not None:
             options["num_gpu"] = int(settings["num_gpu"])
@@ -115,6 +123,7 @@ def make_brain(
 
 __all__ = [
     "RUNTIME_URLS",
+    "LiteLLMBrain",
     "ModelEvent",
     "OllamaBrain",
     "OllamaClient",
