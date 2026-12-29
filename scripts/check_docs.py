@@ -38,6 +38,7 @@ SUBCOMMANDS = {
 INLINE_CODE = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
 MARKDOWN_LINK = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
 HTML_LINK = re.compile(r"(?:href|src)=[\"']([^\"']+)[\"']")
+LONG_FLAG = re.compile(r"(?<![A-Za-z0-9-])--[A-Za-z0-9][A-Za-z0-9-]*")
 Command = tuple[tuple[str, ...], tuple[str, ...], str]
 
 
@@ -93,6 +94,11 @@ def parse_command(candidate: str, source: str) -> Command | None:
     return path, flags, source
 
 
+def extract_help_flags(help_text: str) -> set[str]:
+    """Return whole long-option names declared in a command's --help output."""
+    return set(LONG_FLAG.findall(help_text))
+
+
 def check_commands(files: list[Path]) -> list[str]:
     commands: dict[tuple[tuple[str, ...], tuple[str, ...]], str] = {}
     errors: list[str] = []
@@ -107,9 +113,9 @@ def check_commands(files: list[Path]) -> list[str]:
             if parsed is not None:
                 path, flags, origin = parsed
                 commands.setdefault((path, flags), origin)
-    helps: dict[tuple[str, ...], str] = {}
+    help_flags: dict[tuple[str, ...], set[str]] = {}
     for (path, flags), source in sorted(commands.items()):
-        if path not in helps:
+        if path not in help_flags:
             result = subprocess.run(
                 ["uv", "run", "localdive", *path, "--help"],
                 cwd=ROOT,
@@ -121,12 +127,13 @@ def check_commands(files: list[Path]) -> list[str]:
             output = result.stdout + result.stderr
             if result.returncode != 0:
                 errors.append(f"{source}: localdive {' '.join(path)} --help failed: {output}")
-                helps[path] = ""
+                help_flags[path] = set()
             else:
-                helps[path] = output
+                help_flags[path] = extract_help_flags(output)
                 print(f"OK localdive {' '.join(path)} --help".replace("  ", " "))
         for flag in flags:
-            if flag not in helps[path]:
+            flag_name = flag.split("=", 1)[0]
+            if flag_name not in help_flags[path]:
                 errors.append(f"{source}: {flag} is missing from localdive {' '.join(path)} --help")
     print(f"Checked {len(commands)} documented localdive command forms")
     return errors
