@@ -35,6 +35,7 @@ def shot() -> Shot:
         '{"x": 0.5, "y": 0.5}',
         '<think>Maybe {"x": 1, "y": 2}</think>\n{"x": 500, "y": 500}',
         "The button is in the toolbar on a grid of [0, 1000], so the answer is [500, 500].",
+        "The answer is [500, 500] on the [0,1000] grid.",
         '<answer>{"coordinate": [500, 500]}</answer>',
     ],
 )
@@ -75,6 +76,7 @@ def test_box_becomes_position_and_size(answer: str) -> None:
         '{"found": false}',
         "[-1, -1]",
         "The element is not visible in the screenshot.",
+        "The element is not visible. Coordinates use a [0,1000] grid.",
     ],
 )
 def test_refusal_is_not_found(answer: str) -> None:

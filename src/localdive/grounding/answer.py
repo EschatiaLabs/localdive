@@ -43,7 +43,9 @@ def read_answer(text: str) -> list[float] | None:
         values = [float(value) for value in pairs[-1]]
         if all(math.isfinite(value) for value in values):
             return values
-    if groups := [group for group in _GROUP.findall(text) if group != "0, 1000"]:
+    # A bracketed scale such as [0, 1000] names the grid, whatever its spacing. It is not a
+    # position, and read as one it would click the bottom left corner.
+    if groups := [group for group in _GROUP.findall(text) if _numbers(group) != [0.0, 1000.0]]:
         return _numbers(groups[-1])
     if match := _TAGGED.fullmatch(text):
         return _numbers(match[1])
