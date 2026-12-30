@@ -147,6 +147,14 @@ pipx upgrade localdive
 
 ## Uninstall
 
+Before uninstalling, disable start at login if you enabled it, then stop any
+running localdive session. Run these commands while localdive is still installed.
+
+```sh
+localdive autostart disable
+localdive stop
+```
+
 ### Any OS with npm
 
 ```sh
