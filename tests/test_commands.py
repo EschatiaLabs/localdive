@@ -1588,10 +1588,10 @@ def fastest(text: str) -> float:
     ],
 )
 def test_chinese_typing_steps_take_no_noticeable_time(step: str) -> None:
-    # 12 steps: still seconds if every split were read again (2^k), far below the limit if not.
+    # 4x the steps must stay near 4x the time, not 2^k if every split were read again.
     # The ASCII comma also splits in the other eight languages, which read every part too.
     assert parse(step * 12 + "按住Shift") is None
-    assert fastest(step * 12 + "按住Shift") < 0.05
+    assert fastest(step * 12 + "按住Shift") < fastest(step * 3 + "按住Shift") * 10
 
 
 def test_the_parser_keeps_nothing_between_requests() -> None:
