@@ -88,10 +88,18 @@ def run() -> None:
     box.pack_start(panels[1], True, True, 0)
     window.add(box)
     moves: list[float] = []
-    entry.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
+    entry.add_events(
+        Gdk.EventMask.POINTER_MOTION_MASK
+        | Gdk.EventMask.ENTER_NOTIFY_MASK
+        | Gdk.EventMask.LEAVE_NOTIFY_MASK
+    )
     entry.connect("leave-notify-event", lambda *_: moves.clear())
     entry.connect("focus-out-event", lambda *_: moves.clear())
-    entry.connect("motion-notify-event", lambda _, event: moves.append(event.x))
+    # A jump of the pointer onto the field arrives as an enter event, without any motion.
+    # event.x counts from the text inside the field, which the padding of the theme shifts. The
+    # window is fullscreen and the field as wide as it, so x_root is the place in the field.
+    for signal in ("enter-notify-event", "motion-notify-event"):
+        entry.connect(signal, lambda _, event: moves.append(event.x_root))
     clicks: list[int] = []
     entry.connect("button-press-event", lambda _, event: clicks.append(event.button))
 
