@@ -40,6 +40,7 @@ class Desktop:
         self.filters: list[tuple[Any, deque[Any]]] = []
         self.ended = False
         self.pointer = (0.0, 0.0)
+        self.kwin = ""
 
     def __enter__(self) -> "Desktop":
         return self
@@ -92,6 +93,10 @@ class Desktop:
             places = [(x, y, scale, 0, True, [], {}) for x, y, scale in self.gnome[0]]
             state = (1, [], places, {"layout-mode": ("u", self.gnome[1])})
             return new_method_return(message, "uasa(iiduba(ssss)a{sv})a{sv}", state)
+        if name == "supportInformation":
+            if not self.kwin:
+                return new_error(message, "org.freedesktop.DBus.Error.ServiceUnknown")
+            return new_method_return(message, "s", (f"Version\nKWin version: {self.kwin}\nQt",))
         self.calls.append((name, *message.body))
         if name.startswith("Notify"):
             if self.ended:
@@ -227,6 +232,27 @@ def test_double_click_drag_and_scroll() -> None:
         ("PointerAxisDiscrete", 1, -1),
         ("PointerAxisDiscrete", 1, 1),
     ]
+
+
+@pytest.mark.parametrize(
+    ("desktop_name", "kwin", "step"),
+    [
+        ("KDE", "6.6.7", 10),
+        ("KDE", "6.8.4", 10),
+        ("KDE", "6.8.80", 1),
+        ("KDE", "7.0.0", 1),
+        ("KDE", "", 1),
+        ("ubuntu:GNOME", "6.6.7", 1),
+    ],
+)
+def test_plasma_up_to_6_8_needs_ten_units_for_a_step_of_the_wheel(
+    monkeypatch: pytest.MonkeyPatch, desktop_name: str, kwin: str, step: int
+) -> None:
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", desktop_name)
+    desktop = Desktop()
+    desktop.kwin = kwin
+    hands(make(desktop)).scroll("down", 2)
+    assert desktop.events == [("PointerAxisDiscrete", 0, step)] * 2
 
 
 def test_keys_and_characters_are_sent_as_key_symbols() -> None:

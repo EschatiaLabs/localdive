@@ -11,6 +11,7 @@ share the screen as well. localdive never opens the stream: no picture is read h
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import time
 import unicodedata
@@ -38,6 +39,7 @@ _CAST = "org.freedesktop.portal.ScreenCast"
 _REQUEST = "org.freedesktop.portal.Request"
 _SESSION = "org.freedesktop.portal.Session"
 _GNOME = "org.gnome.Mutter.DisplayConfig"
+_KWIN = "org.kde.KWin"
 _KEYBOARD, _POINTER = 1, 2
 _DEVICES = _KEYBOARD | _POINTER
 _MONITOR = 1
@@ -182,7 +184,7 @@ def _caps_lock(lights: Path = Path("/sys/class/leds")) -> bool:
     return False
 
 
-def _types_everything() -> bool:
+def _on_kde() -> bool:
     """KDE types every character. GNOME types what the active layout has and drops the rest."""
     return "kde" in os.environ.get("XDG_CURRENT_DESKTOP", "").casefold().split(":")
 
@@ -216,6 +218,7 @@ class PortalBackend:
         self._ended: deque[Any] = deque()
         self._streams: list[Stream] = []
         self._scale = 1.0
+        self._wheel_step = 1
         # The last place that was sent, in units of the desktop, and whether a button is down.
         self._place: tuple[float, float] | None = None
         self._held = False
@@ -272,6 +275,7 @@ class PortalBackend:
             )
         self._streams = _streams(answer.get("streams", ("", []))[1], self._gnome_scales())
         self._scale = _scale(self._streams, self._monitors())
+        self._wheel_step = self._kde_wheel_step() if _on_kde() else 1
         self._session = session
         self._sleep(_SETTLE_S)
 
@@ -289,6 +293,22 @@ class PortalBackend:
         if options.get("layout-mode", ("u", _LOGICAL))[1] != _LOGICAL:
             return {}
         return {(x, y): scale for x, y, scale, *_ in monitors}
+
+    def _kde_wheel_step(self) -> int:
+        """Return the number that KDE needs for one step of the wheel.
+
+        The portal of Plasma up to 6.8 takes a step for a unit of scrolling, and programs take ten
+        of these for a step.
+        """
+        address = DBusAddress("/KWin", _KWIN, _KWIN)
+        try:
+            (text,) = self._call(new_method_call(address, "supportInformation"))
+        except (DBusErrorResponse, TimeoutError):
+            return 1
+        version = re.search(r"KWin version: (\d+)\.(\d+)\.(\d+)", text)
+        # 6.8.80 is the first number of the development of 6.9.
+        old = version is not None and tuple(map(int, version.groups())) < (6, 8, 80)
+        return 10 if old else 1
 
     def _watch(self, session: str) -> None:
         """Notice when the desktop or the user ends the session."""
@@ -450,10 +470,13 @@ class PortalBackend:
         self._let_go("PointerButton", "iu", _BUTTONS[button], 0)
 
     def scroll_by(self, dx: int, dy: int) -> None:
-        # The portal counts down and right as positive, localdive up and right.
-        for axis, steps in ((_VERTICAL, -dy), (_HORIZONTAL, dx)):
-            if steps:
-                self._notify("PointerAxisDiscrete", "ui", axis, steps)
+        with self._lock:
+            if not self._session:
+                self.open()  # It tells the size of a step.
+            # The portal counts down and right as positive, localdive up and right.
+            for axis, steps in ((_VERTICAL, -dy), (_HORIZONTAL, dx)):
+                if steps:
+                    self._notify("PointerAxisDiscrete", "ui", axis, steps * self._wheel_step)
 
     def key_down(self, key: str) -> None:
         self._notify("KeyboardKeysym", "iu", self._symbol(key)[0], 1)
@@ -471,13 +494,13 @@ class PortalBackend:
         """Return the key symbol of a named key or of a character, and its level on the key."""
         if len(key) != 1:
             return _KEYSYMS[key], 0
-        if _types_everything() or not self._layout.has(key):
+        if _on_kde() or not self._layout.has(key):
             return _keysym(key), 0
         return self._layout.symbol(key, caps_lock=caps_lock)
 
     def check_text(self, text: str) -> None:
         """Refuse a text with characters that the desktop would leave out without a word."""
-        if _types_everything():
+        if _on_kde():
             return
         lost = [
             character

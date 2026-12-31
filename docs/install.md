@@ -239,7 +239,7 @@ Use a standard PowerShell window for ordinary work. Windows blocks input to an e
 
 X11 is fully supported. Make sure `DISPLAY` is set and run localdive inside the graphical session.
 
-In a Wayland session, the mouse and the keyboard go through the RemoteDesktop portal of the desktop, which GNOME and KDE have. So far this has been tested on GNOME 50, and not yet on KDE. Screenshots and the window list still show only X11 programs that run through XWayland. `localdive doctor` shows both as `Display` and `Input`. An X11 session has none of these limits, if your desktop still offers one.
+In a Wayland session, the mouse and the keyboard go through the RemoteDesktop portal of the desktop, which GNOME and KDE have. So far this has been tested on GNOME 50, and on KDE Plasma 6.6 only in a headless session. Screenshots and the window list still show only X11 programs that run through XWayland. `localdive doctor` shows both as `Display` and `Input`. An X11 session has none of these limits, if your desktop still offers one.
 
 ### Input on Wayland
 
