@@ -91,6 +91,7 @@ class Sentences:
         self._native_playing = native_playing
         self._before: deque[np.ndarray] = deque()
         self._held = False
+        self._failed = False
         self._utterance: Utterance | None = None
         self._partial = ""
         self._text: str | None = None
@@ -108,6 +109,11 @@ class Sentences:
         self._on_event("level", loudness)
         speech = self._detector.is_speech(block)
         self._voiced = self._voiced + block.size / SAMPLE_RATE if speech else 0.0
+        if self._failed:
+            # The key is still down or somebody still speaks: this belongs to the lost sentence.
+            self._quiet = 0.0 if speech or self._held else self._quiet + block.size / SAMPLE_RATE
+            self._failed = self._quiet < LONG_PAUSE
+            return
         if self._utterance is None:
             self._before.append(block)
             _keep(self._before, BEFORE)
@@ -147,12 +153,21 @@ class Sentences:
         """The talk key went down or up."""
         self._held = active
         if active and self._utterance is None:
+            self._failed = False
             _keep(self._before, BEFORE_KEY)
             self._begin()
 
+    def fail(self) -> None:
+        """The recognizer lost this sentence. What is left of it must not become a request of its
+        own: "do not delete it" would end up as "delete it"."""
+        self._failed = True
+        self._utterance = None
+        self._before.clear()
+        self.sleep()
+
     def reset(self) -> None:
         """Forget what was heard, for example because the microphone was muted."""
-        self._held = False
+        self._held = self._failed = False
         self._utterance = None
         self._before.clear()
         self._detector.reset()
@@ -383,7 +398,7 @@ class Listener:
                 except STTError as error:
                     # That sentence is lost, for example because the speech server stopped. The
                     # next one gets a new try.
-                    self._sentences.reset()
+                    self._sentences.fail()
                     self._on_event("stt.failed", str(error))
 
     def _revive(self) -> None:

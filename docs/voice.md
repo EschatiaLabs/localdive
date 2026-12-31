@@ -75,7 +75,7 @@ server_model = ""
 - `openai` is any server with the `/v1/audio/transcriptions` endpoint.
 - `fluidvoice` is the local API of FluidVoice, a dictation app for macOS. Turn the API on in FluidVoice and set `server = "http://127.0.0.1:47733"`. The speech model selected there is used.
 
-The audio is only sent to this computer: other addresses are refused, and redirects are not followed. What the server does with it is up to that server. localdive does not download its own STT model then, but still uses the VAD model to notice speech. If the server stops, localdive says so and tries again with the next sentence.
+The audio is only sent to this computer: other addresses are refused, and redirects are not followed. What the server does with it is up to that server. localdive does not download its own STT model then, but still uses the VAD model to notice speech. If the server stops while you speak, localdive says so, drops that whole sentence and tries again with the next one.
 
 ## Spoken replies
 
