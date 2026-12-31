@@ -39,6 +39,7 @@ class Desktop:
         self.calls: list[tuple[Any, ...]] = []
         self.filters: list[tuple[Any, deque[Any]]] = []
         self.ended = False
+        self.pointer = (0.0, 0.0)
 
     def __enter__(self) -> "Desktop":
         return self
@@ -95,6 +96,8 @@ class Desktop:
         if name.startswith("Notify"):
             if self.ended:
                 return new_error(message, "org.freedesktop.DBus.Error.AccessDenied")
+            if not self.moved(name, *message.body[2:]):
+                return new_error(message, "org.freedesktop.DBus.Error.Failed")
             return new_method_return(message)
         if name == "Close":
             return new_method_return(message)
@@ -112,6 +115,22 @@ class Desktop:
             request = "org.freedesktop.portal.Request"
             self.signal(handle, request, "Response", "ua{sv}", code, data)
         return new_method_return(message, "o", (handle,))
+
+    def moved(self, name: str, *values: Any) -> bool:
+        """Move the pointer like GNOME. False for a position that the portal refuses."""
+        if name == "NotifyPointerMotion":
+            self.pointer = (self.pointer[0] + values[0], self.pointer[1] + values[1])
+        if name == "NotifyPointerMotionAbsolute":
+            node, *place = values
+            box = dict(self.streams)[node]
+            if any(not 0 <= n < size for n, size in zip(place, box["size"][1], strict=True)):
+                return False
+            corner = box["position"][1]
+            monitors, layout = self.gnome or ([], 1)
+            scales = {(x, y): scale for x, y, scale in monitors} if layout == 1 else {}
+            scale = scales.get(corner, 1.0)
+            self.pointer = (corner[0] + place[0] / scale, corner[1] + place[1] / scale)
+        return True
 
     def recv_until_filtered(self, queue: deque[Any], *, timeout: float) -> Any:
         if not queue:
@@ -386,19 +405,42 @@ def test_x_units_become_units_of_the_desktop(
     assert desktop.events == [("PointerMotionAbsolute", *sent)]
 
 
-def test_gnome_takes_a_position_in_pixels_of_the_monitor() -> None:
+@pytest.mark.parametrize("layout", [1, 2])
+def test_every_place_on_scaled_gnome_monitors_is_reached(layout: int) -> None:
+    """GNOME divides an absolute position, and the portal refuses a larger one."""
     desktop = Desktop(TWO)
-    desktop.gnome = ([(0, 0, 2.0), (1920, 0, 1.5)], 1)
+    desktop.gnome = ([(0, 0, 2.0), (1920, 0, 1.5)], layout)
     backend = make(desktop, monitors=lambda: [(0, 0, 3840, 2160), (3840, 0, 2560, 2048)])
-    backend.move_to(100, 60)
-    backend.move_to(3860, 40)
-    assert [event[1:] for event in desktop.events] == [(7, 100, 60), (8, 15, 30)]
+    for x, y in ((100, 60), (3838, 60), (100, 2158), (3838, 2158), (3860, 40), (6398, 2046)):
+        backend.move_to(x, y)
+        assert desktop.pointer == pytest.approx((x / 2, y / 2))
+    relative = desktop.count("NotifyPointerMotion")
+    assert relative == (4 if layout == 1 else 0)  # Only where the absolute position ends.
 
-    desktop.calls.clear()
-    backend.close()
-    desktop.gnome = (desktop.gnome[0], 2)  # The boxes of the monitors are in pixels already.
-    backend.move_to(3860, 40)
-    assert desktop.events[-1][1:] == (8, 10, 20)
+
+def test_a_drag_on_a_scaled_gnome_monitor_never_leaves_its_way() -> None:
+    desktop = Desktop()
+    desktop.gnome = ([(0, 0, 2.0)], 1)
+    actuator = hands(make(desktop))
+    seen: list[tuple[float, float]] = []
+    moved = desktop.moved
+
+    def watch(name: str, *values: Any) -> bool:
+        done = moved(name, *values)
+        seen.append(desktop.pointer)
+        return done
+
+    actuator.move(1800, 1000)
+    desktop.moved = watch  # type: ignore[method-assign]
+    actuator.drag((1800, 1000), (1200, 700))
+    pressed = desktop.events.index(("PointerButton", 0x110, 1))
+    assert len(desktop.events) - pressed > 5
+    way = seen[seen.index((1800, 1000)) :]
+    assert way == sorted(way, reverse=True)
+    assert way[-1] == pytest.approx((1200, 700))
+
+    actuator.move(1800, 1000)  # The pointer may have been moved by hand since.
+    assert desktop.events[-2][0] == "PointerMotionAbsolute"
 
 
 def test_monitors_that_do_not_fit_are_refused_instead_of_missed() -> None:

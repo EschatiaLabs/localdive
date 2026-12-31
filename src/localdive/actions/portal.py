@@ -97,7 +97,7 @@ _KEYSYMS = {
 class Stream:
     """One shared monitor: its number in the session and its place in the units of the desktop.
 
-    scale tells how many units of a pointer position make one unit of the box.
+    scale is the number by which the desktop divides an absolute pointer position.
     """
 
     node: int
@@ -216,6 +216,9 @@ class PortalBackend:
         self._ended: deque[Any] = deque()
         self._streams: list[Stream] = []
         self._scale = 1.0
+        # The last place that was sent, in units of the desktop, and whether a button is down.
+        self._place: tuple[float, float] | None = None
+        self._held = False
 
     # The session
 
@@ -239,6 +242,7 @@ class PortalBackend:
         with self._lock:
             connection, session = self._connection, self._session
             self._connection, self._session, self._streams = None, "", []
+            self._place, self._held = None, False
             self._ended.clear()
             if connection is None:
                 return
@@ -275,7 +279,7 @@ class PortalBackend:
         """Return the scale of every monitor by its place. Empty on other desktops.
 
         The portal takes a position in the units of the desktop. GNOME takes it in pixels of the
-        monitor instead: it divides what it gets by the scale.
+        monitor instead: it divides an absolute position by the scale, but not a relative one.
         """
         address = DBusAddress("/org/gnome/Mutter/DisplayConfig", _GNOME, _GNOME)
         try:
@@ -410,8 +414,7 @@ class PortalBackend:
             for stream in self._streams:
                 stream_x, stream_y, width, height = stream.box
                 if 0 <= left - stream_x < width and 0 <= top - stream_y < height:
-                    place = (left - stream_x) * stream.scale, (top - stream_y) * stream.scale
-                    self._notify("PointerMotionAbsolute", "udd", stream.node, *place)
+                    self._move_on(stream, (left, top))
                     return
         raise CommandFailed(
             f"The place {x},{y} is on a monitor that is not shared with localdive.",
@@ -420,10 +423,30 @@ class PortalBackend:
             "Restart localdive and share every monitor in the dialog of the desktop.",
         )
 
+    def _move_on(self, stream: Stream, target: tuple[float, float]) -> None:
+        sent, start = [], []
+        for place, corner, size in zip(target, stream.box[:2], stream.box[2:], strict=True):
+            number = (place - corner) * stream.scale
+            # The portal refuses a number beyond the size, also where GNOME divides it. A relative
+            # move is not divided, so it goes the rest of the way from the nearest place.
+            reached = number < size
+            sent.append(number if reached else size - 1)
+            start.append(place if reached else corner + (size - 1) / stream.scale)
+        if self._held and self._place and tuple(start) != target:
+            # A program would see a drag jump to the nearest place and back.
+            start = [*self._place]
+        else:
+            self._notify("PointerMotionAbsolute", "udd", stream.node, *sent)
+        if tuple(start) != target:
+            self._notify("PointerMotion", "dd", target[0] - start[0], target[1] - start[1])
+        self._place = target
+
     def mouse_down(self, button: str, clicks: int = 1) -> None:
         self._notify("PointerButton", "iu", _BUTTONS[button], 1)
+        self._held = True
 
     def mouse_up(self, button: str, clicks: int = 1) -> None:
+        self._held = False
         self._let_go("PointerButton", "iu", _BUTTONS[button], 0)
 
     def scroll_by(self, dx: int, dy: int) -> None:
