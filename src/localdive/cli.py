@@ -66,6 +66,7 @@ _LAZY_IMPORTS: dict[str, tuple[str, str | None]] = {
     "too_large": ("localdive.install", "too_large"),
     "Point": ("localdive.interfaces", "Point"),
     "NO_DESKTOP": ("localdive.linux_session", "NO_DESKTOP"),
+    "linux_backend": ("localdive.actions.input", "linux_backend"),
     "x11_compositor_running": ("localdive.overlay.compositor", "x11_compositor_running"),
     "OllamaClient": ("localdive.providers", "OllamaClient"),
     "ProviderError": ("localdive.providers", "ProviderError"),
@@ -1402,6 +1403,30 @@ def _voice_checks(config: dict[str, Any], *, latency: bool = False) -> Iterator[
         )
 
 
+def _input_check(access: str) -> Check:
+    """Tell which way the mouse and the keyboard take on Linux, and why."""
+    check_cls = _check_type()
+    try:
+        wanted = str(_attr("load_config")().get("input_backend", "auto"))
+    except (OSError, ValueError):
+        wanted = "auto"  # The check of the configuration tells what is wrong with it.
+    try:
+        way, reason = _attr("linux_backend")(wanted)
+    except ValueError as error:
+        return check_cls("Input", "fix", str(error), 'Set input_backend = "auto".')
+    if way == "portal":
+        detail = f"RemoteDesktop portal: {reason}. The desktop asks for consent once per session"
+        return check_cls("Input", "ok", detail)
+    if access == "X11":
+        return check_cls("Input", "ok", f"pynput (X11): {reason}")
+    return check_cls(
+        "Input",
+        "note",
+        f"pynput ({access}): {reason}. Native windows get no input",
+        "Use a desktop with the RemoteDesktop portal, such as GNOME or KDE, or an X11 session.",
+    )
+
+
 def _system_checks() -> Iterator[Check]:
     import platform
 
@@ -1429,11 +1454,13 @@ def _system_checks() -> Iterator[Check]:
                 "Display",
                 "note",
                 f"Wayland ({name}). Default capture: MSS ({access}). "
-                f"Default input: pynput ({access}). Native control not verified.",
-                "Choose an X11 session at the login screen.",
+                "Native windows are not seen yet.",
+                "Choose an X11 session at the login screen, if your desktop has one.",
             )
+            yield _input_check(access)
         elif os.environ.get("DISPLAY"):
             yield check_cls("Display", "ok", "X11")
+            yield _input_check("X11")
             compositor = _attr("x11_compositor_running")()
             if compositor is None:
                 yield check_cls(

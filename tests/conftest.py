@@ -98,3 +98,6 @@ def _no_real_desktop(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(mss, "mss", _blocked_screen)
     monkeypatch.setattr(mss, "MSS", _blocked_screen)
     monkeypatch.setattr("localdive.actions.input.make_backend", _blocked_input)
+    monkeypatch.setattr("localdive.actions.portal.missing", _blocked_input)
+    # The session of the developer decides nothing. A test about Wayland says so itself.
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)

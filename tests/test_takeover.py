@@ -187,6 +187,11 @@ def test_api_watch_takeover_respects_config_mode_and_dry_run() -> None:
     rt_fake = api.Runtime(profile_config("tiny"), actuator=SimpleNamespace())  # type: ignore[arg-type]
     assert not isinstance(api._watch_takeover(rt_fake, "do"), TakeoverWatcher)
 
+    # Disabled where the system does not tell the position, as on Wayland.
+    blind = SimpleNamespace(backend=SimpleNamespace(position=lambda: None))
+    rt_blind = api.Runtime(profile_config("tiny"), actuator=blind)  # type: ignore[arg-type]
+    assert not isinstance(api._watch_takeover(rt_blind, "do"), TakeoverWatcher)
+
     # Disabled gracefully if reading the cursor position raises (e.g. headless CI).
     cursor.fail = True
     rt_headless = api.Runtime(profile_config("tiny"), actuator=actuator)  # type: ignore[arg-type]

@@ -28,7 +28,8 @@ The last line sums it up. The exit code is `1` when there is something to fix.
 | Check | What it proves, and what to do |
 |---|---|
 | `System` | Your system, Python and localdive version. Put this line in a bug report. |
-| `Display` | Linux only. Use an X11 session. Wayland lets localdive see and control only a part of the desktop. |
+| `Display` | Linux only. On Wayland, localdive sees only X11 programs that run through XWayland. |
+| `Input` | Linux only. The way of the mouse and the keyboard, and why it was chosen. A `NOTE` means that native Wayland windows get no input. See [input on Wayland](install.md#input-on-wayland). |
 | `X11 compositor` | Linux/X11 only. Install and start a compositing manager such as `picom` or `xcompmgr` for translucent overlay windows. |
 | `Model of the brain`, `Model of the eyes`, `Model of the decider` | With `--quick`, a missing model is not installed. Run `localdive models pull <profile>` to install the configured profile. |
 | `Voice` | Only checked with `--voice`. Run `localdive doctor --voice` to check voice models and microphone. |
@@ -39,7 +40,7 @@ The last line sums it up. The exit code is `1` when there is something to fix.
 | `Accessibility permission`, `Screen & System Audio Recording permission` | macOS only. The line names the app that needs the permission. Switch it on, quit that app and open it again. |
 | `Screenshot` | A picture of the screen arrived. One single color means that the screen is locked or asleep. |
 | `Controls of the front window` | localdive can read buttons and fields by name. A `NOTE` means that this app shows none, and the vision model takes over there. |
-| `Mouse` | The pointer moved and came back. |
+| `Mouse` | The pointer moved and came back. Wayland does not tell where the pointer is, so it is `NOT CHECKED` there. |
 | `Language model` | The model answered with a tool call. |
 | `Decision model` | The model gave probabilities and chose the right one of two actions. |
 | `Vision model` | The model found a button in a test picture. A `FIX` here with a model of your own often means that `eyes.adapter` does not fit it. |
@@ -95,7 +96,16 @@ Check whether that app runs as administrator. A standard localdive process canno
 
 ## Linux display problems
 
-For X11, confirm that `DISPLAY` is set inside the desktop session. For Wayland, use an X11 session or XWayland. A headless SSH session has no screen or input desktop by default. Native Wayland backends remain on the roadmap.
+For X11, confirm that `DISPLAY` is set inside the desktop session. A headless SSH session has no screen or input desktop by default. Native Wayland capture remains on the roadmap.
+
+### No click or text arrives on Wayland
+
+Run `localdive doctor` and read the `Input` line. With the RemoteDesktop portal:
+
+- "localdive may not use the mouse and the keyboard" means that the dialog of the desktop was closed, or that the screen was shared without **Allow Remote Interaction**. Run the task again.
+- "is on a monitor that is not shared with localdive" means that you chose fewer monitors than the task needs. Restart localdive and share all of them.
+- "The keyboard layout has no key for" names the characters that GNOME cannot type with the active layout. Switch the layout or paste the text yourself.
+- Nothing is typed although the task goes on: with several keyboard layouts, localdive may take the wrong one for the active one. Put the layout you need first in the keyboard settings and switch to it.
 
 ### NixOS
 
@@ -169,5 +179,5 @@ The portal grants control of the desktop during the check. Deny the prompt to ca
 The probe checks a fullscreen test field, clicks it and types eight random hexadecimal characters
 through RemoteDesktop. Only an exact match changes the colour checked in a fresh PipeWire frame.
 No frames are saved. There is no automatic retry. Report the desktop, input and capture results
-without sharing a screenshot. A pass applies only to this probe. Normal tasks still use the default
-backends shown by `localdive doctor`.
+without sharing a screenshot. A pass applies only to this probe. Normal tasks use the backends shown by
+`localdive doctor`.

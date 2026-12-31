@@ -129,6 +129,18 @@ def results(used: Runtime, **options: Any) -> dict[str, doctor.Check]:
     return {check.name: check for check in doctor.prove(used, **options)}
 
 
+def test_a_mouse_whose_place_is_a_secret_is_not_judged() -> None:
+    class Hidden(Mouse):
+        def position(self) -> None:  # type: ignore[override]
+            return None
+
+    mouse = Hidden()
+    check = doctor._mouse(runtime(actuator=mouse))
+    assert check.status == "not checked"
+    assert "Wayland" in check.detail
+    assert mouse.places == []
+
+
 def test_a_working_system_proves_every_part_and_puts_the_mouse_back() -> None:
     mouse = Mouse()
 

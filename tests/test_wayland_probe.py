@@ -28,11 +28,44 @@ def test_wayland_doctor(
         monkeypatch.setenv("DISPLAY", ":0")
     else:
         monkeypatch.delenv("DISPLAY", raising=False)
-    check = next(c for c in cli._system_checks() if c.name == "Display")
-    assert check.status == "note"
-    assert label in check.detail
-    assert "MSS" in check.detail and "pynput" in check.detail
-    assert ("XWayland only" if x11 else "no X display") in check.detail
+    monkeypatch.setattr("localdive.actions.portal.missing", lambda: "")
+    monkeypatch.setattr(cli, "load_config", lambda: {"input_backend": "auto"})
+    checks = {check.name: check for check in cli._system_checks()}
+    assert checks["Display"].status == "note"
+    assert label in checks["Display"].detail and "MSS" in checks["Display"].detail
+    assert ("XWayland only" if x11 else "no X display") in checks["Display"].detail
+    assert checks["Input"].status == "ok"
+    assert "RemoteDesktop portal: this is a Wayland session" in checks["Input"].detail
+
+
+@pytest.mark.parametrize(
+    ("wayland", "lacks", "wanted", "status", "words"),
+    [
+        (True, "the desktop has no portal", "auto", "note", ("pynput", "XWayland", "no portal")),
+        (True, "", "x11", "note", ("pynput", 'input_backend = "x11"')),
+        (False, "", "auto", "ok", ("pynput (X11)", "not a Wayland session")),
+        (False, "", "ydotool", "fix", ("auto, x11, portal",)),
+    ],
+)
+def test_doctor_tells_the_input_and_why(
+    monkeypatch: pytest.MonkeyPatch,
+    wayland: bool,
+    lacks: str,
+    wanted: str,
+    status: str,
+    words: tuple[str, ...],
+) -> None:
+    monkeypatch.setattr(cli.sys, "platform", "linux")
+    monkeypatch.setattr(cli, "x11_compositor_running", lambda: True)
+    monkeypatch.setattr("localdive.actions.portal.missing", lambda: lacks)
+    monkeypatch.setattr(cli, "load_config", lambda: {"input_backend": wanted})
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    if wayland:
+        monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    check = next(check for check in cli._system_checks() if check.name == "Input")
+    assert check.status == status
+    assert all(word in check.detail for word in words)
 
 
 @pytest.mark.parametrize(

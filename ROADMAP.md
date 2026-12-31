@@ -23,7 +23,7 @@ This roadmap records planned phases and dependencies. Items move only after thei
 
 ## Next: desktop coverage
 
-- Add native Wayland capture and input through the XDG RemoteDesktop portal and a ydotool backend.
+- Add native Wayland capture, and a ydotool backend for desktops without the XDG RemoteDesktop portal.
 - Expand display testing for scaling, rotation, multiple monitors and keyboard layouts.
 - Add more recorded integration workflows for standard and elevated Windows apps.
 - Test reduced-motion behavior and additional accessibility configurations in the overlay.

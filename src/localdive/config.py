@@ -41,6 +41,8 @@ _DEFAULTS: dict[str, Any] = {
     "planner": "decision",
     "act_min_confidence": 0.6,
     "cursor_speed": 0.2,
+    # How input reaches a Linux desktop: "auto", "x11" or "portal" (Wayland, asks for consent).
+    "input_backend": "auto",
     # Pause when the user moves the mouse during a task, then resume once still.
     "takeover": True,
     # Direct accessibility actions (AT-SPI2 DoAction/EditableText/Value):

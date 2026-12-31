@@ -129,7 +129,10 @@ class Runtime:
 
             speed = float(self.config.get("cursor_speed", 0.2))
             self._actuator = PynputActuator(
-                stop=self.stop, cursor_speed=speed, allowed=_input_allowed
+                stop=self.stop,
+                cursor_speed=speed,
+                allowed=_input_allowed,
+                input_backend=str(self.config.get("input_backend", "auto")),
             )
         return self._actuator
 
@@ -467,10 +470,33 @@ def _failed(error: Exception, **details: Any) -> dict[str, Any]:
     }
 
 
-def _act(work: Callable[[Executor], StepResult], **details: Any) -> dict[str, Any]:
-    """Let the executor do one thing and tell the caller what came of it."""
+def _prepare_input(runtime: Runtime) -> None:
+    """Let the user agree to the input before the screen is read, where the desktop asks for it."""
+    from localdive.actions.input import needs_consent
+
+    if runtime.config.get("dry_run"):
+        return
+    # Elsewhere the mouse and the keyboard are created only once a step needs them: what works
+    # through the accessibility tree alone also works without them.
+    wanted = str(runtime.config.get("input_backend", "auto"))
+    if runtime._actuator is None and not needs_consent(wanted):
+        return
+    prepare = getattr(runtime.get_actuator(), "prepare", None)
+    if callable(prepare):
+        prepare()
+
+
+def _act(
+    work: Callable[[Executor], StepResult], *, hands: bool = True, **details: Any
+) -> dict[str, Any]:
+    """Let the executor do one thing and tell the caller what came of it.
+
+    hands is False for what needs neither the mouse nor the keyboard.
+    """
     try:
         _refuse_while_asking()
+        if hands:
+            _prepare_input(_get_runtime())
         with ledger.task():
             result = work(_executor())
     except Exception as exc:
@@ -621,7 +647,7 @@ def open(what: str) -> dict[str, Any]:
     from localdive.agent.commands import Command
 
     command = Command("goto" if urlsplit(what).scheme in {"http", "https"} else "open", what)
-    return _act(lambda executor: executor.run(command), what=what)
+    return _act(lambda executor: executor.run(command), hands=False, what=what)
 
 
 def point(target: str, note: str = "") -> dict[str, Any]:
@@ -638,7 +664,7 @@ def point(target: str, note: str = "") -> dict[str, Any]:
     from localdive.agent.commands import Command
 
     command = Command("point", target, text=note)
-    return _act(lambda executor: executor.run(command), x=0, y=0, note=note)
+    return _act(lambda executor: executor.run(command), hands=False, x=0, y=0, note=note)
 
 
 def _names_browser(config: dict[str, Any]) -> bool:
@@ -774,7 +800,9 @@ def _watch_takeover(runtime: Runtime, mode: str) -> AbstractContextManager[Any]:
         position = getattr(backend, "position", None)
         if not callable(position):
             return nullcontext()
-        position()
+        if position() is None:
+            # Nothing tells that the user moves the mouse. Wayland keeps that to itself.
+            return nullcontext()
     except Exception:
         return nullcontext()
     from localdive.safety.takeover import TakeoverWatcher
@@ -836,6 +864,8 @@ def run_task(
             if isinstance(windows, ScopedWindows):
                 # Before any model starts: an app without a window ends the task at once.
                 windows.bring_forward()
+            if mode != "show":
+                _prepare_input(runtime)
             commands = follow_up(goal)
             if commands is None:
                 commands = parse(goal)

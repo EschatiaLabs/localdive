@@ -1496,6 +1496,7 @@ def test_input_that_was_already_on_its_way_stops_at_the_next_press_once_a_questi
 
     class Keys:
         keys = {"enter", "ctrl"}
+        check_text = None
 
         def __init__(self) -> None:
             self.events: list[tuple[Any, ...]] = []
@@ -1511,7 +1512,7 @@ def test_input_that_was_already_on_its_way_stops_at_the_next_press_once_a_questi
     runtime._actuator = None
     runtime.config["cursor_speed"] = 0
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr("localdive.actions.input.make_backend", lambda: keys)
+        patch.setattr("localdive.actions.input.make_backend", lambda *_: keys)
         actuator = runtime.get_actuator()
     opened, answered = threading.Event(), threading.Event()
 
@@ -1574,3 +1575,83 @@ def test_task_replays_provider_replies_on_mock_desktop(
     assert answered["summary"] == "A short reply"
     assert desk.presses("Send") == 0
     transport.verify_consumed()
+
+
+class AskingActuator(FakeActuator):
+    """An actuator of a desktop that asks the user before the first input."""
+
+    def __init__(self, refuse: bool = False) -> None:
+        super().__init__()
+        self.refuse = refuse
+
+    def prepare(self) -> None:
+        self.events.append(("prepare",))
+        if self.refuse:
+            raise CommandFailed("No consent.", "needs_user", "", "Allow it.")
+
+
+def asking_runtime(tmp_path: Path, actuator: AskingActuator, **config: Any) -> list[str]:
+    """Install a runtime and return the list that notes when the screen is read."""
+    install_runtime(tmp_path)
+    runtime = api._get_runtime()
+    runtime.config.update(config)
+    captures: list[str] = []
+
+    class Screen(FakeScreen):
+        def capture(self, monitor: int | None = None) -> Shot:
+            captures.append("prepared" if ("prepare",) in actuator.events else "too early")
+            return super().capture(monitor)
+
+    runtime._actuator, runtime.screen = actuator, Screen()
+    return captures
+
+
+def test_the_user_agrees_to_the_input_before_the_screen_is_read(tmp_path: Path) -> None:
+    actuator = AskingActuator()
+    captures = asking_runtime(tmp_path, actuator)
+
+    api.click("OK")
+    assert actuator.events[0] == ("prepare",)
+    assert captures and set(captures) == {"prepared"}
+
+    actuator.events.clear()
+    captures.clear()
+    api.run_task("say that you are finished")
+    assert actuator.events == [("prepare",)]
+    assert set(captures) <= {"prepared"}
+
+
+def test_without_consent_nothing_is_done(tmp_path: Path) -> None:
+    actuator = AskingActuator(refuse=True)
+    captures = asking_runtime(tmp_path, actuator)
+
+    result = api.click("OK")
+    assert result["ok"] is False and result["code"] == "needs_user"
+    assert api.run_task("say that you are finished")["code"] == "needs_user"
+    assert captures == []
+    assert set(actuator.events) == {("prepare",)}
+
+
+@pytest.mark.parametrize("consent", [True, False])
+def test_the_input_is_created_early_only_where_the_desktop_asks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, consent: bool
+) -> None:
+    install_runtime(tmp_path)
+    runtime = api._get_runtime()
+    runtime._actuator = None
+    actuator = AskingActuator()
+    monkeypatch.setattr("localdive.actions.input.needs_consent", lambda wanted: consent)
+    monkeypatch.setattr("localdive.actions.input.PynputActuator", lambda **_: actuator)
+    api._prepare_input(runtime)
+    assert (runtime._actuator is actuator) is consent
+    assert actuator.events == ([("prepare",)] if consent else [])
+
+
+def test_what_needs_no_hands_does_not_ask_for_them(tmp_path: Path) -> None:
+    actuator = AskingActuator()
+    asking_runtime(tmp_path, actuator)
+    api.point("OK")
+    api.run_task("say that you are finished", mode="show")
+    asking_runtime(tmp_path, actuator, dry_run=True)
+    api.click("OK")
+    assert actuator.events == []

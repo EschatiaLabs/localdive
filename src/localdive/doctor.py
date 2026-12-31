@@ -207,6 +207,13 @@ def _controls(runtime: Runtime) -> Check:
 def _mouse(runtime: Runtime) -> Check:
     actuator: Any = runtime.get_actuator()
     position = actuator.backend.position
+    if position() is None:
+        return Check(
+            "Mouse",
+            "not checked",
+            "Wayland does not tell where the pointer is, so a move cannot be proven here",
+            'Open a text editor and run \'localdive do "type hello"\' to try the input.',
+        )
     for _ in range(3):  # The user may move the mouse at the same time.
         started = time.monotonic()
         x, y = position()
@@ -220,7 +227,8 @@ def _mouse(runtime: Runtime) -> Check:
             )
     fix = {
         "darwin": "Check the Accessibility permission.",
-        "linux": "Use an X11 session. Wayland does not let programs move the mouse.",
+        "linux": "Use a desktop with the RemoteDesktop portal, such as GNOME or KDE, or an X11 "
+        "session.",
     }
     return Check(
         "Mouse",

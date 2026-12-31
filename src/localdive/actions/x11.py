@@ -98,6 +98,16 @@ class X11Keyboard:
                 self.read_layout()
         return character in self._characters
 
+    def symbol(self, character: str, *, caps_lock: bool = False) -> tuple[int, int]:
+        """Return the key symbol that types a character of the keyboard, and its level on the key.
+
+        A layout has names of its own for many letters, such as Cyrillic_a. A desktop that is
+        asked for the symbol of a key knows only that name.
+        """
+        code, shift, alt_gr, swapped = self._characters[character]
+        level = 2 * alt_gr + (shift != (caps_lock and swapped))
+        return self._xkb(code, self._group() % self._groups(code), level), level
+
     def press(self, character: str, *, typing: bool = False) -> None:
         """Press a character down, with Shift and AltGr where the layout needs them.
 
