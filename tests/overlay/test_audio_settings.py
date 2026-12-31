@@ -1213,7 +1213,7 @@ def test_api_endpoint_settings_persist_env_name_and_warn_on_literal_secret(
     dialog.deleteLater()
 
 
-@pytest.mark.parametrize("hosted_name", ["ollama", "hf"])
+@pytest.mark.parametrize("hosted_name", ["ollama", "hf", "gemini"])
 def test_api_hosted_preset_switches_models_and_restores_local_defaults(
     qapp, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, hosted_name: str
 ) -> None:

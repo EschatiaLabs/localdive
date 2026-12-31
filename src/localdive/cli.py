@@ -1183,7 +1183,7 @@ def setup(
         False, "--yes", help="Download the models, save the profile and check everything."
     ),
     hosted: str | None = typer.Option(
-        None, "--hosted", help="Test with hosted API models: hf or ollama."
+        None, "--hosted", help="Test with hosted API models: gemini, hf or ollama."
     ),
 ) -> None:
     """Recommend a profile for this computer and install its models with --yes."""

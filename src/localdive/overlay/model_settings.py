@@ -177,6 +177,13 @@ _API_PRESETS: tuple[tuple[str, str, str, str, str], ...] = (
         "https://router.huggingface.co/v1",
         "HF_TOKEN",
     ),
+    (
+        "hosted:gemini",
+        "Google Gemini (https://generativelanguage.googleapis.com/v1beta/openai)",
+        "openai",
+        "https://generativelanguage.googleapis.com/v1beta/openai",
+        "GEMINI_API_KEY",
+    ),
     ("openai", "settings_api_provider_custom", "openai", "", "OPENAI_API_KEY"),
 )
 
@@ -207,6 +214,7 @@ _VISION_FAMILIES = (
     "llama3.2-vision",
     "gemma3",
     "gemma4",
+    "gemini",
     "internvl",
     "molmo",
     "omni",
@@ -1394,7 +1402,7 @@ class ModelSettingsDialog(QDialog):
         hosted = str(self._config.get("hosted") or "").strip()
 
         preset_id = ""
-        if hosted in {"ollama", "hf"}:
+        if hosted in {"ollama", "hf", "gemini"}:
             preset_id = f"hosted:{hosted}"
         elif initial_runtime == "openai" or initial_url or initial_key_env:
             for pid, _lbl, _rt, url, _env in _API_PRESETS:

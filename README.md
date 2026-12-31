@@ -333,6 +333,8 @@ More open models that fit 8 GB, 16 GB and 24 GB machines are listed in the [mode
 
 You can also point the brain and eyes at any OpenAI-compatible server. A custom decider endpoint must return first-token logprobs. See [models](docs/models.md) and [configuration](docs/configuration.md) for endpoint, decider and adapter settings.
 
+No GPU? `localdive setup --hosted gemini` tries localdive with Google Gemini and your own API key. Screenshots and typed text then go to Google. See [hosted test mode](docs/hosted.md#google-gemini).
+
 <a id="use-it-from-your-agent"></a>
 
 ## Use it from your AI agent

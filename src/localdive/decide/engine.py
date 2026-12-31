@@ -14,8 +14,10 @@ import httpx
 from PIL import Image
 
 from localdive.providers import OllamaBrain, OpenAICompatBrain, make_brain, vision_message
+from localdive.providers.gemini import GeminiDecisions
 
 from .calibrate import load_calibration, rescale, temperature_for
+from .gemini import GeminiDecider
 from .prompt import (
     DECISION_TOKEN,
     CompiledField,
@@ -187,6 +189,8 @@ def make_decider(
         on_event=on_event,
         transport=transport,
     )
+    if isinstance(client, GeminiDecisions):
+        return GeminiDecider(client, language=cast("Language", language))
     return JevDecider(
         cast("OllamaBrain | OpenAICompatBrain", client),
         prompt=cast("Literal['chat', 'jev']", prompt),

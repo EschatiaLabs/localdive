@@ -17,9 +17,10 @@ from PIL import Image
 from localdive.agent.tools import tool_schemas
 from localdive.api import Runtime
 from localdive.config import resolve_decider
+from localdive.decide import make_decider
 from localdive.decide.types import Question
 from localdive.interfaces import Shot
-from localdive.providers import RUNTIME_URLS, make_brain
+from localdive.providers import RUNTIME_URLS, is_decision_model, make_brain
 from localdive.report import describe_error, fix_for
 
 # doctor.png shows an Export button here: left, top, right, bottom.
@@ -89,8 +90,11 @@ def ping_models(runtime: Runtime) -> Iterator[Check]:
 
 
 def _ping(settings: dict[str, Any], role: str, name: str) -> Check:
-    brain = make_brain(settings, role=role)
     started = time.monotonic()
+    if role == "decider" and is_decision_model(settings["model"]):
+        make_decider(settings).decide({"text": "ping"}, {"is_ping": Question("noul")})
+        return Check(name, "ok", f"answered in {time.monotonic() - started:.1f} s")
+    brain = make_brain(settings, role=role)
     reply = brain.step([{"role": "user", "content": "ping"}], [], max_tokens=8)
     seconds = time.monotonic() - started
     said = (reply.content or "").strip()[:40]

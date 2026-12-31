@@ -99,6 +99,14 @@ _HOSTED: dict[str, dict[str, Any]] = {
         "eyes": "gemma4:31b",
         "decider": "gemma4:31b",
     },
+    "gemini": {
+        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "api_key_env": "GEMINI_API_KEY",
+        "brain": "gemini-3.5-flash-lite",
+        "eyes": "gemini-3.5-flash-lite",
+        # Gemini chat models return no logprobs. This one returns option probabilities.
+        "decider": "gemini-decision-2",
+    },
 }
 
 
@@ -130,7 +138,7 @@ def hosted_config(name: str) -> dict[str, Any]:
     try:
         preset = _HOSTED[name]
     except KeyError as error:
-        raise ValueError("hosted must be hf or ollama") from error
+        raise ValueError("hosted must be gemini, hf or ollama") from error
     config = profile_config("balanced")
     shared = {
         "runtime": "openai",
@@ -173,7 +181,7 @@ def require_hosted_consent(config: dict[str, Any]) -> None:
     if not saved and not environment:
         raise ValueError(
             "Hosted test mode needs consent. Fix: set LOCALDIVE_HOSTED_CONSENT=1 or run "
-            "'localdive setup --hosted hf --yes'."
+            f"'localdive setup --hosted {config['hosted']} --yes'."
         )
 
 

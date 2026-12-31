@@ -97,10 +97,17 @@ def error_text(response: httpx.Response) -> str:
     """The message of an error answer. Servers put it in different places."""
     try:
         data = response.json()
+        if isinstance(data, list):  # Google wraps the error of its OpenAI address in a list.
+            data = data[0]
         error = data.get("error") or data.get("detail") or data.get("message")
         return str(error["message"] if isinstance(error, dict) else error)
-    except (ValueError, KeyError, AttributeError):
+    except (ValueError, KeyError, IndexError, AttributeError):
         return response.text[:300].strip()
+
+
+def _names_key(lowered: str) -> bool:
+    # Google words it differently on its two addresses; both end like this.
+    return "valid api key" in lowered or "invalid authorization header" in lowered
 
 
 def model_error(detail: str, model: str, role: str, status: str) -> ProviderError:
@@ -191,6 +198,9 @@ _NO_REASONING: dict[str, Any] = {
     "chat_template_kwargs": {"enable_thinking": False},
     "enable_thinking": False,
 }
+# Gemini 3 and newer cannot switch thinking off. This is the least they accept.
+_GOOGLE_HOST = "generativelanguage.googleapis.com"
+_LEAST_REASONING: dict[str, Any] = {"reasoning_effort": "minimal"}
 _OPTIONAL = (*_NO_REASONING, "response_format", "logprobs", "top_logprobs", "seed")
 
 
@@ -223,6 +233,7 @@ class OpenAICompatBrain:
         self.load_timeout = load_timeout
         self._on_event = on_event
         self._rejected: set[str] = set()
+        self._reasoning = _LEAST_REASONING if url.host == _GOOGLE_HOST else _NO_REASONING
         self._last_answer = -math.inf
         self._secrets: list[str] = sorted(
             {
@@ -369,7 +380,7 @@ class OpenAICompatBrain:
         self._emit("call", time.monotonic() - started)
 
     def _payload(self, messages: list[dict], max_tokens: int | None) -> dict[str, Any]:
-        optional = {k: v for k, v in _NO_REASONING.items() if k not in self._rejected}
+        optional = {k: v for k, v in self._reasoning.items() if k not in self._rejected}
         return {
             "model": self.model,
             "messages": messages,
@@ -394,7 +405,10 @@ class OpenAICompatBrain:
                 f"{self.base_url}/{path}", json=payload, timeout=timeout or self._client.timeout
             )
             if response.status_code in (400, 422):
-                refused = [k for k in _OPTIONAL if k in payload and k in response.text]
+                said = response.text.lower()
+                if self._reasoning is _LEAST_REASONING and "thinking" in said:
+                    said += " reasoning_effort"  # Google names its own field, not the one sent.
+                refused = [k for k in _OPTIONAL if k in payload and k in said]
                 if refused:
                     self._rejected.update(refused)
                     continue
@@ -431,7 +445,8 @@ class OpenAICompatBrain:
         detail = self._scrub(error_text(response))
         lowered = detail.lower()
         status = response.status_code
-        if status == 401:
+        # Google answers a wrong key with 400.
+        if status == 401 or (status == 400 and _names_key(lowered)):
             return ProviderError(
                 f"The model server at {self.base_url} rejected the API key.",
                 "error",
@@ -443,6 +458,20 @@ class OpenAICompatBrain:
                 "error",
                 "The API key may be valid, but the server does not allow it; check the server's "
                 "access list or the key's permissions.",
+            )
+        if status == 402:
+            return ProviderError(
+                f"The account at {self.base_url} has no credit left: "
+                f"{detail.partition(chr(10))[0]}",
+                "error",
+                "Add credit at the provider, or use another key or model.",
+            )
+        if status == 429:
+            return ProviderError(
+                f"The model server at {self.base_url} has reached a limit for {self.model}: "
+                f"{detail.partition(chr(10))[0]}",
+                "error",
+                "Wait a minute and try again. If it repeats, check the quota of the API key.",
             )
         if "model" in lowered and (status == 404 or "not found" in lowered):
             served = ", ".join(self._served()) or "no model"

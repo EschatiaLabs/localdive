@@ -28,6 +28,39 @@ name. The key value stays in the environment.
 Without `--yes`, setup asks before saving either preset. Each run prints the remote host. MCP and
 Hermes runs can record consent with `LOCALDIVE_HOSTED_CONSENT=1`.
 
+## Google Gemini
+
+Create an API key in [Google AI Studio](https://aistudio.google.com/apikey), set `GEMINI_API_KEY`
+in the environment, then save the preset:
+
+```sh
+localdive setup --hosted gemini --yes
+```
+
+In the overlay, choose **Google Gemini** under **Settings > Models > API & provider endpoints**.
+
+| Role | Model | What it does |
+| --- | --- | --- |
+| Brain and eyes | [`gemini-3.5-flash-lite`](https://ai.google.dev/gemini-api/docs/models) | Writes replies and finds controls in the screenshot |
+| Decider | [`gemini-decision-2`](https://aistudio.google.com/docs/decisions-api) | Picks each action and returns a probability for every option |
+
+Gemini chat models return no logprobs, so the decider uses Google's Decisions API at the same
+address with the same key. It is a beta API. It receives the task, the window title, the names of
+the controls and the recent steps as text, never the screenshot.
+
+**Before you use it:**
+
+- On the free tier, Google may use what you send to improve its products, and human reviewers may
+  read it. Google asks you not to send sensitive, confidential or personal information there. Use a
+  test account or a clean desktop, or a paid key. See the
+  [Gemini API terms](https://ai.google.dev/gemini-api/terms), which also set a minimum age of 18
+  and separate rules for the European Economic Area, Switzerland and the United Kingdom.
+- The free tier has request limits per minute and per day, and one step can need several requests.
+  localdive says so when a limit is reached. Your limits are in
+  [Google AI Studio](https://aistudio.google.com/rate-limit).
+
+localdive is not affiliated with Google.
+
 ## Other OpenAI-compatible providers
 
 Any OpenAI-compatible endpoint can be configured directly in `config.toml` by setting
@@ -43,11 +76,6 @@ on a local runtime (such as Ollama) while using the hosted endpoint for `[brain]
   as `openrouter/auto`, because different models return click coordinates in different formats).
   Review your OpenRouter account's data-logging and provider-routing settings before sending
   screenshots.
-- **Google AI Studio (Gemini)** (`https://generativelanguage.googleapis.com/v1beta/openai/`,
-  `GEMINI_API_KEY`): **Warning — on Google's free tier, Google may use sent prompts and
-  screenshots to improve its products and human reviewers may read them** (see the
-  [Gemini API terms](https://ai.google.dev/gemini-api/terms)). Do not send private desktop screens
-  on the free tier; use a paid tier with data-use protections or a local profile instead.
 
 Example hybrid `config.toml` using a fixed, named vision model on OpenRouter for `brain` and
 `eyes` while keeping `decider` local on Ollama:
@@ -86,11 +114,16 @@ pending synthetic settings.
 | --- | --- | --- | --- | ---: | ---: | --- |
 | Hugging Face | `Qwen/Qwen3.5-9B` (text), `Qwen/Qwen3-VL-8B-Instruct` (vision) | Blocked by HTTP 402 | Blocked by HTTP 402 | 0/6 | 0.142 s to rejection | 2026-12-26 |
 | Ollama Cloud | `gemma4:31b` | Pass | `apply` | 6/6 | 0.466 s | 2026-12-26 |
+| Google Gemini, through OpenRouter | `gemini-3.5-flash-lite` | Pass | Not tested | 6/6 | 1.07 s | 2026-12-27 |
 
 Both `GET /v1/models` calls succeeded and advertised the model IDs above. Ollama Cloud returned the
 requested tool call, selected `apply` and placed all six points inside their targets. The Hugging
 Face preset remains unproven: all eight inference attempts were rejected during the client's load
 request with HTTP 402 before the tool, decision or image payload could run.
+
+The Gemini row used a similar generated window with six buttons and the `click` tool of localdive.
+The model ran through OpenRouter, not at Google's own address. `gemini-decision-2` and the Google
+address are covered by tests with simulated answers, not by a live run yet.
 
 ## Privacy
 

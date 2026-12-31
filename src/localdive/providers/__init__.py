@@ -6,6 +6,7 @@ import httpx
 from localdive.config import CONTEXTS
 from localdive.interfaces import Brain
 from localdive.providers.detect import RuntimeInfo, detect_runtimes
+from localdive.providers.gemini import GeminiDecisions, is_decision_model
 from localdive.providers.ollama import OllamaBrain, OllamaClient
 from localdive.providers.openai_compat import (
     ModelEvent,
@@ -103,7 +104,16 @@ def make_brain(
             options["num_gpu"] = int(settings["num_gpu"])
         return OllamaBrain(base_url, str(model), **options)
     api_key, secrets = _resolve_api_key(settings, role)
-    return OpenAICompatBrain(
+    client = OpenAICompatBrain
+    if is_decision_model(model):
+        if role != "decider":
+            raise ProviderError(
+                f"{model} only makes decisions and cannot be the {role}.",
+                "unsupported",
+                f"Choose a Gemini model such as gemini-3.5-flash-lite for the {role}.",
+            )
+        client = GeminiDecisions
+    return client(
         base_url,
         str(model),
         api_key=api_key,
@@ -122,6 +132,7 @@ __all__ = [
     "ProviderError",
     "RuntimeInfo",
     "detect_runtimes",
+    "is_decision_model",
     "make_brain",
     "vision_message",
 ]
