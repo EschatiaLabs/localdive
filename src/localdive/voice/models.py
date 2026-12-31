@@ -165,6 +165,18 @@ _MODELS = (
         engine="supertonic",
     ),
     ModelInfo(
+        key="tts-kokoro-zh",
+        kind="tts",
+        name="Kokoro v1.0 multi-lang, Chinese and English, int8, 54 voices",
+        url=f"{RELEASE}/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2",
+        size=132_371_493,
+        sha256="986f8279096a8feeba7debbb229c9d878cb52caed46ad53279b2a0557bf121d7",
+        license="Apache-2.0",
+        languages="zh en",
+        engine="kokoro",
+        # Chinese/English lexicons and Chinese rule FSTs are bundled in the archive.
+    ),
+    ModelInfo(
         key="vad-silero",
         kind="vad",
         name="Silero VAD",
@@ -219,6 +231,7 @@ DEFAULT_STT_MULTILINGUAL_FALLBACK = "stt-whisper-base"
 DEFAULT_TTS = "tts-kokoro-en"
 DEFAULT_TTS_LIGHT = "tts-piper-amy"
 DEFAULT_TTS_MULTILINGUAL = "tts-supertonic-3"
+DEFAULT_TTS_ZH = "tts-kokoro-zh"
 DEFAULT_VAD = "vad-silero"
 DEFAULT_KWS = "kws-zipformer-zh-en"
 

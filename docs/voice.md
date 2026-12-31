@@ -68,6 +68,9 @@ Profile metadata in `src/localdive/models.toml` also records the multilingual pr
 | `tts-kokoro-en` | Kokoro v0.19, int8, 11 voices | 98 MB | English (default) | Apache-2.0 |
 | `tts-piper-amy` | Piper amy, low quality, int8 | 20 MB | English (light) | MIT (package); see model card for dataset |
 | `tts-supertonic-3` | Supertonic 3, int8, 10 voices (`F1`–`F5`, `M1`–`M5`) | 123 MB | 31 languages (matching multilingual default) | OpenRAIL-M |
+| `tts-kokoro-zh` | Kokoro v1.0 multi-lang, int8, 54 voices | 126 MB | Chinese and English (default for `zh`) | Apache-2.0 |
+
+When `language` is set to `"zh"` (including tags such as `"zh-CN"`) and `reply.model` is unset, localdive selects `tts-kokoro-zh` (126 MB, Apache-2.0), a Chinese and English Kokoro model whose lexicons and text normalisation rules ship in the same archive. The default speaker is `zf_xiaoxiao`; set `reply.voice_name` (for example `"zf_xiaobei"` or `"zm_yunxi"`) to pick another speaker from the model.
 
 When `language` is set to a non-English language supported by Supertonic 3 (including German, Turkish, French, Spanish, Italian, Portuguese, Dutch, Polish, Russian, Arabic, Hindi, Japanese and Korean), localdive selects `tts-supertonic-3` automatically without needing external phonemizers or lexicons. With `language = "auto"`, localdive keeps English Kokoro TTS unless you set `reply.model = "multilingual"` explicitly. Note that while Supertonic-3's sample code is MIT, the model weights are licensed under BigScience Open RAIL-M (which carries use restrictions; see the model card's `LICENSE`). Set `reply.model` (or `reply.voice_name`, such as `"M1"` or `"F2"`) to override the voice explicitly.
 

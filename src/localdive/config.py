@@ -195,9 +195,10 @@ def normalize_language(language: object) -> str:
 def resolve_voice(config: dict[str, Any]) -> dict[str, str]:
     """Select the sherpa-onnx STT and TTS registry keys for ``language`` and explicit overrides.
 
-    Empty or ``en`` keeps the fast English defaults. Any other language (or ``auto``) switches to
-    multilingual models (light for the ``tiny`` profile and accurate for larger profiles) unless
-    ``listen.model`` or ``reply.model`` overrides a role explicitly.
+    Empty or ``en`` keeps the fast English defaults, ``zh`` selects the Chinese Kokoro voice.
+    Any other language (or ``auto``) switches to multilingual models (light for the ``tiny``
+    profile and accurate for larger profiles) unless ``listen.model`` or ``reply.model``
+    overrides a role explicitly.
     """
     from localdive.voice import models as voice_models
 
@@ -252,6 +253,8 @@ def resolve_voice(config: dict[str, Any]) -> dict[str, str]:
         tts_key = voice_models.DEFAULT_TTS_LIGHT
     elif explicit_tts:
         tts_key = explicit_tts
+    elif language == "zh":
+        tts_key = voice_models.DEFAULT_TTS_ZH
     elif language in {"", "en"}:
         tts_key = voice_models.DEFAULT_TTS
     else:

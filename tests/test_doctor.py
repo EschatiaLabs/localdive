@@ -498,7 +498,13 @@ def test_the_settings_check_is_unchanged_without_a_wake_word_model(
 @pytest.mark.parametrize(
     ("config", "status", "detail", "fix"),
     [
-        ({"language": "zh"}, "note", "zh", "reply.voice = false"),
+        ({"language": "zh"}, "ok", "tts-kokoro-zh", ""),
+        (
+            {"language": "zh", "reply": {"model": "tts-kokoro-en"}},
+            "note",
+            "zh",
+            "reply.voice = false",
+        ),
         ({"language": "de"}, "ok", "tts-supertonic-3", ""),
         ({}, "ok", "tts-kokoro-en", ""),
         ({"language": "zh", "tts": {"engine": "voxcpm"}}, "ok", "VoxCPM", ""),

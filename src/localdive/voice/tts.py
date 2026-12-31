@@ -11,7 +11,14 @@ import numpy as np
 import sherpa_onnx
 
 from localdive.voice.audio import AudioPlayer
-from localdive.voice.models import DEFAULT_TTS, ModelInfo, Progress, ensure_models, get
+from localdive.voice.models import (
+    DEFAULT_TTS,
+    DEFAULT_TTS_ZH,
+    ModelInfo,
+    Progress,
+    ensure_models,
+    get,
+)
 
 KOKORO_V0_19_VOICES = (
     "af",
@@ -27,6 +34,67 @@ KOKORO_V0_19_VOICES = (
     "bm_lewis",
 )
 """Speaker ids of the Kokoro v0.19 voices.bin file, in file order."""
+
+KOKORO_V1_0_VOICES = (
+    "af_alloy",
+    "af_aoede",
+    "af_bella",
+    "af_heart",
+    "af_jessica",
+    "af_kore",
+    "af_nicole",
+    "af_nova",
+    "af_river",
+    "af_sarah",
+    "af_sky",
+    "am_adam",
+    "am_echo",
+    "am_eric",
+    "am_fenrir",
+    "am_liam",
+    "am_michael",
+    "am_onyx",
+    "am_puck",
+    "am_santa",
+    "bf_alice",
+    "bf_emma",
+    "bf_isabella",
+    "bf_lily",
+    "bm_daniel",
+    "bm_fable",
+    "bm_george",
+    "bm_lewis",
+    "ef_dora",
+    "em_alex",
+    "ff_siwis",
+    "hf_alpha",
+    "hf_beta",
+    "hm_omega",
+    "hm_psi",
+    "if_sara",
+    "im_nicola",
+    "jf_alpha",
+    "jf_gongitsune",
+    "jf_nezumi",
+    "jf_tebukuro",
+    "jm_kumo",
+    "pf_dora",
+    "pm_alex",
+    "pm_santa",
+    "zf_xiaobei",
+    "zf_xiaoni",
+    "zf_xiaoxiao",
+    "zf_xiaoyi",
+    "zm_yunjian",
+    "zm_yunxi",
+    "zm_yunxia",
+    "zm_yunyang",
+    "em_santa",
+)
+"""Speaker ids of the Kokoro multi-lang v1.0 voices.bin file, in file order."""
+
+DEFAULT_KOKORO_ZH_VOICE = "zf_xiaoxiao"
+"""Default Mandarin speaker for the Chinese Kokoro voice when none is configured."""
 
 SUPERTONIC_VOICES = ("F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5")
 """Speaker ids of the Supertonic voice.bin file, sorted by style JSON name."""
@@ -50,14 +118,27 @@ def _pick(model_dir: Path, pattern: str) -> Path:
     return (quantized or matches)[0]
 
 
-def _or_empty(path: Path | None) -> str:
-    return str(path) if path is not None and path.exists() else ""
+def _joined_paths(paths: Path | tuple[Path, ...] | None) -> str:
+    """Format one or more existing paths as the comma-separated list sherpa-onnx expects."""
+    if paths is None:
+        return ""
+    items = (paths,) if isinstance(paths, Path) else paths
+    return ",".join(str(p) for p in items if p.exists())
 
 
-def voice_sid(model_dir: Path, engine: str, voice: str | None, default: int) -> int:
+def voice_sid(
+    model_dir: Path,
+    engine: str,
+    voice: str | None,
+    default: int,
+    *,
+    voice_names: tuple[str, ...] | None = None,
+) -> int:
     """Translate a voice name into the speaker id sherpa-onnx expects."""
     if voice is None:
         return default
+    if voice_names is not None and voice in voice_names:
+        return voice_names.index(voice)
     if engine == "kokoro" and voice in KOKORO_V0_19_VOICES:
         return KOKORO_V0_19_VOICES.index(voice)
     if engine == "supertonic" and voice.upper() in SUPERTONIC_VOICES:
@@ -72,8 +153,8 @@ def build_tts(
     info: ModelInfo,
     model_dir: Path,
     *,
-    lexicon: Path | None = None,
-    text_normalisation: Path | None = None,
+    lexicon: Path | tuple[Path, ...] | None = None,
+    text_normalisation: Path | tuple[Path, ...] | None = None,
     num_threads: int = 1,
 ) -> object:
     """Create the sherpa-onnx synthesizer for a registry entry."""
@@ -87,7 +168,7 @@ def build_tts(
                 model=str(_pick(model_dir, "model*.onnx")),
                 voices=str(voices),
                 tokens=str(tokens),
-                lexicon=_or_empty(lexicon),
+                lexicon=_joined_paths(lexicon),
             ),
             num_threads=num_threads,
             provider="cpu",
@@ -99,7 +180,7 @@ def build_tts(
             vits=sherpa_onnx.OfflineTtsVitsModelConfig(
                 model=str(_pick(model_dir, "*.onnx")),
                 tokens=str(tokens),
-                lexicon=_or_empty(lexicon),
+                lexicon=_joined_paths(lexicon),
             ),
             num_threads=num_threads,
             provider="cpu",
@@ -130,7 +211,7 @@ def build_tts(
 
     config = sherpa_onnx.OfflineTtsConfig(
         model=model_config,
-        rule_fsts=_or_empty(text_normalisation),
+        rule_fsts=_joined_paths(text_normalisation),
     )
     if not config.validate():
         raise TTSError(f"{info.key}: sherpa-onnx rejected the TTS configuration")
@@ -263,12 +344,22 @@ def load_tts(
         raise TTSError(f"{key} is a {info.kind} model, expected tts")
     paths = ensure_models([key], cache=cache, progress=progress, client=client)
     model_dir = paths[key]
-    tn_dir = paths.get("tn-en")
+    is_zh_kokoro = info.key == DEFAULT_TTS_ZH
+    lexicon: Path | tuple[Path, ...] | None
+    text_norm: Path | tuple[Path, ...] | None
+    if is_zh_kokoro:
+        # Multi-lang v1.0 bundles its own Chinese/English lexicons and rule FSTs in the archive.
+        lexicon = (model_dir / "lexicon-us-en.txt", model_dir / "lexicon-zh.txt")
+        text_norm = (model_dir / "date-zh.fst", model_dir / "number-zh.fst")
+    else:
+        lexicon = paths.get("lexicon-en-us")
+        tn_dir = paths.get("tn-en")
+        text_norm = tn_dir / "english_tn.fst" if tn_dir is not None else None
     tts = build_tts(
         info,
         model_dir,
-        lexicon=paths.get("lexicon-en-us"),
-        text_normalisation=tn_dir / "english_tn.fst" if tn_dir is not None else None,
+        lexicon=lexicon,
+        text_normalisation=text_norm,
         num_threads=num_threads,
     )
     lang = ""
@@ -277,10 +368,16 @@ def load_tts(
         supported = set(info.languages.split())
         lang = language if language in supported else "en"
         num_steps = SUPERTONIC_STEPS
+    default_sid = sid
+    voice_names: tuple[str, ...] | None = None
+    if is_zh_kokoro:
+        voice_names = KOKORO_V1_0_VOICES
+        if voice is None and sid == 0:
+            default_sid = KOKORO_V1_0_VOICES.index(DEFAULT_KOKORO_ZH_VOICE)
     return SherpaTTS(
         tts,
         player=player if player is not None else AudioPlayer(),
-        sid=voice_sid(model_dir, info.engine, voice, sid),
+        sid=voice_sid(model_dir, info.engine, voice, default_sid, voice_names=voice_names),
         speed=speed,
         language=lang,
         num_steps=num_steps,
