@@ -204,6 +204,24 @@ class VoiceSetup:
             return ""
         return str(self._listen.get("wake_word") or "").strip()
 
+    def check_wake_word(self) -> bool:
+        """Look the wake word up in the lexicon of its model, without starting the model.
+
+        False when there is nothing to check: no phrase is wanted, or the model is not
+        downloaded yet. Raises VoiceUnavailable when the model cannot spot the phrase.
+        """
+        from localdive.voice.wake import PhraseError, check_phrase
+
+        phrase = self.wake_word
+        folder = models.model_path(models.DEFAULT_KWS) if phrase else None
+        if folder is None:
+            return False
+        try:
+            check_phrase(folder, phrase)
+        except PhraseError as error:
+            raise _wake_word_unusable(phrase, error) from error
+        return True
+
     @property
     def _voxcpm(self) -> bool:
         return self._engine.get("engine") == "voxcpm"
@@ -299,14 +317,7 @@ class VoiceSetup:
         try:
             spotter = KeywordSpotter(models.ensure_model(models.DEFAULT_KWS), phrase)
         except PhraseError as error:
-            raise VoiceUnavailable(
-                "wake_word",
-                f"The wake word {phrase!r} cannot be used: {error}. Set listen.wake_word in "
-                f"{config_path()} to another phrase, or to an empty text to turn it off, and "
-                "start localdive again.",
-                phrase=phrase,
-                reason=str(error),
-            ) from error
+            raise _wake_word_unusable(phrase, error) from error
         return WakeGate(spotter, phrase)
 
     def _load_speaker(self):
@@ -328,6 +339,17 @@ class VoiceSetup:
             language=resolved["language"],
             player=player,
         )
+
+
+def _wake_word_unusable(phrase: str, error: Exception) -> VoiceUnavailable:
+    return VoiceUnavailable(
+        "wake_word",
+        f"The wake word {phrase!r} cannot be used: {error}. Set listen.wake_word in "
+        f"{config_path()} to another phrase, or to an empty text to turn it off, and "
+        "start localdive again.",
+        phrase=phrase,
+        reason=str(error),
+    )
 
 
 def microphone_unavailable(reason: str) -> VoiceUnavailable:

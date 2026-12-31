@@ -150,3 +150,15 @@ def test_arabic_control_names() -> None:
     assert same_name("حفظ", "Save")
     assert same_name("الإعدادات", "Settings")
     assert not same_name("حفظ", "إلغاء")
+
+
+def test_hindi_bengali_swahili_control_names() -> None:
+    assert split_kind("सेव बटन") == ("सेव", "button")
+    assert same_name("सेटिंग", "Settings")
+    assert same_name("सेव", "Save")
+    assert split_kind("সেভ বাটন") == ("সেভ", "button")
+    assert same_name("সেটিংস", "Settings")
+    assert same_name("সেভ", "Save")
+    assert split_kind("kitufe cha Hifadhi") == ("Hifadhi", "button")
+    assert same_name("Mipangilio", "Settings")
+    assert same_name("Hifadhi", "Save")

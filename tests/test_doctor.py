@@ -1,6 +1,7 @@
 import json
 import re
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -256,15 +257,22 @@ def test_memory_is_what_the_server_kept(
         assert "reuse it to reduce memory and reloads" in checks[0].fix
 
 
-def run_doctor(monkeypatch: pytest.MonkeyPatch, *options: str, **parts: Any) -> Any:
+def run_doctor(
+    monkeypatch: pytest.MonkeyPatch,
+    *options: str,
+    config: dict[str, Any] | None = None,
+    **parts: Any,
+) -> Any:
     monkeypatch.setattr(cli, "_system_checks", lambda: iter(()))
     monkeypatch.setattr(cli, "_overlay_check", lambda: doctor.Check("Overlay", "ok", "Qt starts"))
-    monkeypatch.setattr(cli, "load_config", lambda: profile_config("balanced"))
+    monkeypatch.setattr(cli, "load_config", lambda: config or profile_config("balanced"))
     models = ["qwen3.5:4b"]
     monkeypatch.setattr(
         cli, "detect_runtimes", lambda: [RuntimeInfo("ollama", "http://127.0.0.1:11434/v1", models)]
     )
     used = runtime(**parts)
+    if config is not None:
+        used.config = config
     monkeypatch.setattr(api, "Runtime", lambda config: used)
     return CliRunner().invoke(cli.app, ["doctor", *options])
 
@@ -357,6 +365,134 @@ def test_doctor_names_an_audio_problem(monkeypatch: pytest.MonkeyPatch) -> None:
     assert reply_voice.name == "Reply voice"
     assert devices.status == "fix"
     assert "PulseAudio_Initialize failed" in devices.detail and "audio service" in devices.fix
+
+
+@pytest.fixture
+def wake_word_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    """A keyword spotter that knows "hey" and "computer". Clear the list and it is not there."""
+    from localdive.voice import audio, models, wake
+    from localdive.voice.setup import VoiceSetup
+
+    (tmp_path / "en.phone").write_text("HEY HH EY1\nCOMPUTER K AH0 M\n", encoding="utf-8")
+    (tmp_path / "tokens.txt").write_text("HH 0\nEY1 1\nK 2\nAH0 3\nM 4\n", encoding="utf-8")
+    downloaded = [True]
+    kws = models.get(models.DEFAULT_KWS)
+    monkeypatch.setattr(
+        models,
+        "model_path",
+        lambda key, cache=None: tmp_path if key == models.DEFAULT_KWS and downloaded else None,
+    )
+    monkeypatch.setattr(VoiceSetup, "missing", lambda self: [] if downloaded else [kws])
+    monkeypatch.setattr(audio, "list_devices", lambda: [audio.Device(0, "Mic", 1, 1, 48_000)])
+    monkeypatch.setattr(
+        wake, "KeywordSpotter", lambda *parts, **options: pytest.fail("the model was started")
+    )
+    return downloaded
+
+
+def _listen(phrase: str, **listen: str) -> dict[str, Any]:
+    return {**profile_config("balanced"), "listen": {"wake_word": phrase, **listen}}
+
+
+def test_doctor_voice_names_the_word_that_the_wake_word_model_does_not_know(
+    monkeypatch: pytest.MonkeyPatch, wake_word_model: list[bool]
+) -> None:
+    result = run_doctor(monkeypatch, "--voice", config=_listen("hey zorblax"))
+
+    assert result.exit_code == 1
+    assert (
+        "FIX Wake word: 'hey zorblax' cannot be used: the word 'zorblax' of the wake word is "
+        "not in the lexicon" in result.output
+    )
+    assert "Fix: Set listen.wake_word in" in result.output
+    assert "To fix: Wake word" in result.output
+
+
+def test_doctor_voice_says_that_the_wake_word_can_be_spoken(
+    monkeypatch: pytest.MonkeyPatch, wake_word_model: list[bool]
+) -> None:
+    result = run_doctor(monkeypatch, "--voice", config=_listen("Hey computer"))
+
+    assert result.exit_code == 0
+    assert "OK Wake word: 'Hey computer' can be spoken" in result.output
+
+
+@pytest.mark.parametrize("listen", [{}, {"wake_word": "hey zorblax", "mode": "push_to_talk"}])
+def test_doctor_voice_has_no_wake_word_line_when_none_is_waited_for(
+    wake_word_model: list[bool], listen: dict[str, str]
+) -> None:
+    names = [check.name for check in cli._voice_checks({"listen": listen})]
+
+    assert names == ["Speech models", "Reply voice", "Echo cancellation", "Microphone", "Speaker"]
+
+
+@pytest.mark.parametrize("damage", ["missing", "blank line", "not text"])
+def test_doctor_voice_names_a_wake_word_lexicon_that_cannot_be_read(
+    tmp_path: Path, wake_word_model: list[bool], damage: str
+) -> None:
+    lexicon = tmp_path / "en.phone"
+    if damage == "missing":
+        lexicon.unlink()
+    else:
+        lexicon.write_bytes(b"HEY HH EY1\n\n" if damage == "blank line" else b"\xff\xfe")
+
+    wake_word = next(c for c in cli._voice_checks(_listen("hey computer")) if c.name == "Wake word")
+
+    assert wake_word.status == "fix"
+    assert "lexicon of the wake word model cannot be read" in wake_word.detail
+    assert "kws-zipformer-zh-en" in wake_word.fix and "models pull voice" in wake_word.fix
+
+
+def test_a_missing_wake_word_model_is_reported_as_before(wake_word_model: list[bool]) -> None:
+    wake_word_model.clear()
+
+    checks = list(cli._voice_checks(_listen("hey zorblax")))
+
+    assert [check.name for check in checks][:2] == ["Speech models", "Reply voice"]
+    assert checks[0].status == "fix" and "Zipformer keyword spotter" in checks[0].detail
+    assert checks[0].fix == "Run 'localdive models pull voice'."
+
+
+@pytest.mark.parametrize(
+    ("phrase", "line", "code"),
+    [
+        ("hey zorblax", "FIX Wake word: 'hey zorblax' cannot be used: the word 'zorblax'", 1),
+        ("hey computer", "OK Wake word: 'hey computer' can be spoken", 0),
+    ],
+)
+def test_the_settings_check_reports_the_wake_word_before_the_models(
+    monkeypatch: pytest.MonkeyPatch,
+    wake_word_model: list[bool],
+    phrase: str,
+    line: str,
+    code: int,
+) -> None:
+    monkeypatch.setattr(
+        cli,
+        "prove_models",
+        lambda _runtime: iter([doctor.Check("Language model", "ok", "answered in 0.8 s")]),
+    )
+
+    result = run_doctor(monkeypatch, "--models-only", config=_listen(phrase))
+
+    assert result.exit_code == code
+    assert result.output.index(line) < result.output.index("OK Language model")
+
+
+def test_the_settings_check_is_unchanged_without_a_wake_word_model(
+    monkeypatch: pytest.MonkeyPatch, wake_word_model: list[bool]
+) -> None:
+    wake_word_model.clear()
+    monkeypatch.setattr(
+        cli,
+        "prove_models",
+        lambda _runtime: iter([doctor.Check("Language model", "ok", "answered in 0.8 s")]),
+    )
+
+    result = run_doctor(monkeypatch, "--models-only", config=_listen("hey zorblax"))
+
+    assert result.exit_code == 0
+    assert "Wake word" not in result.output
 
 
 @pytest.mark.parametrize(

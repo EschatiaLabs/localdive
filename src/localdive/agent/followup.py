@@ -70,6 +70,33 @@ _FOLLOWUP = re.compile(
             r"مرة أخرى",
             r"كرر(?: ذلك)?",
             r"أعدها",
+            # Hindi
+            r"और",
+            r"(?:थोड़ा|ज़रा|जरा)(?: सा)? और",
+            r"एक बार और",
+            r"एक और बार",
+            r"(?:फिर से|दोबारा|दुबारा)(?: (?:करो|करें|कीजिए|कर दो))?",
+            r"(?:(?:इसे|यह|वही) )?दोहरा(?:ओ|एँ|एं|इए|इये)",
+            # Bengali
+            r"আরও",
+            r"আরো",
+            r"আরেকটু",
+            r"আর একটু",
+            r"একটু(?: বেশি)?(?: আরও| আরো)?",
+            r"আরেকবার",
+            r"আর একবার",
+            r"একবার (?:আরও|আরো)",
+            r"(?:(?:এটা|এটি) )?(?:আবার|পুনরায়)(?: (?:করো|করুন|কর))?",
+            r"(?:(?:এটা|এটি) )?পুনরাবৃত্তি (?:করো|করুন)",
+            # Kiswahili
+            r"zaidi",
+            r"kidogo(?: tu)? zaidi",
+            r"zaidi kidogo",
+            r"tena",
+            r"mara moja zaidi",
+            r"mara nyingine(?: tena)?",
+            r"rudia(?: (?:hiyo|tena|hilo))?",
+            r"fanya(?: hivyo)? tena",
         ]
     ),
     re.IGNORECASE,
@@ -86,7 +113,7 @@ def follow_up(request: str) -> list[Command] | None:
     model task always interrupts the follow-up window.
     """
     global _last, _last_at
-    text = " ".join(request.split()).strip().strip(".!?。？！").lower()
+    text = " ".join(request.split()).strip().strip(".!?。？！।").lower()
     if _last is not None and time.monotonic() - _last_at < WINDOW and _FOLLOWUP.fullmatch(text):
         return list(_last)
     _last = None

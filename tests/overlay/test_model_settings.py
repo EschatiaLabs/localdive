@@ -210,6 +210,29 @@ def test_model_check_cancel_and_close_terminate_running_process(qapp, monkeypatc
     assert dialog._process is None
 
 
+def test_model_check_of_unsaved_settings_reports_what_save_and_check_reports(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    from localdive import cli, doctor
+    from localdive.overlay import model_settings
+
+    candidate = config.profile_config("tiny")
+    saved = config.save_config(candidate, tmp_path / "config.toml")
+    seen: list[dict] = []
+
+    def checks(runtime):
+        seen.append(runtime.config)
+        return iter([doctor.Check("Wake word", "ok", "'hey computer' can be spoken")])
+
+    monkeypatch.setattr(cli, "settings_checks", checks)
+    monkeypatch.setattr(sys, "argv", ["-c", str(saved)])
+
+    exec(model_settings._CANDIDATE_CHECK_SCRIPT, {})
+
+    assert seen[0]["brain"]["model"] == candidate["brain"]["model"]
+    assert "OK Wake word: 'hey computer' can be spoken" in capsys.readouterr().out
+
+
 def test_model_check_closing_real_subprocess_leaves_no_running_process(qapp) -> None:
     dialog = ModelCheckDialog("en", config=config.profile_config("tiny"))
     # Replace with a quiet sleeping python child to test real OS teardown cleanly.

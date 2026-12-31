@@ -1144,7 +1144,355 @@ CHINESE_NONE = """
 退出全屏
 """
 
-TABLES = (ENGLISH, TURKISH, GERMAN, SPANISH, FRENCH, ITALIAN, PORTUGUESE, JAPANESE, CHINESE)
+HINDI = """
+सेटिंग खोलो                                           => open सेटिंग
+सेटिंग खोलो।                                          => open सेटिंग
+सेटिंग खोल दो                                         => open सेटिंग
+सेटिंग्स खोल दीजिए                                    => open सेटिंग्स
+सेटिंग खोलो धन्यवाद।                                  => open सेटिंग
+कृपया सेटिंग्स खोलें                                   => open सेटिंग्स
+प्लीज़ Firefox खोलिए                                   => open Firefox
+कैलकुलेटर शुरू करो                                     => open कैलकुलेटर
+example.com खोलो                                     => go to https://example.com
+example.com पर जाओ                                   => go to https://example.com
+https://example.com/docs?a=1 खोलो                    => go to https://example.com/docs?a=1
+सेटिंग खोलो, फिर दिखावट पर क्लिक करो और डार्क मोड चालू करो => open सेटिंग | click दिखावट | turn on डार्क मोड
+सेटिंग खोलो। गोपनीयता पर क्लिक करो। वापस जाओ।          => open सेटिंग | click गोपनीयता | go back
+OK पर क्लिक करो                                       => click OK
+सेव बटन पर क्लिक करें                                 => click सेव बटन
+जारी रखें पर टैप करो                                  => click जारी रखें
+अगला पर 3 बार क्लिक करो                               => click अगला | click अगला | click अगला
+report.txt पर डबल क्लिक करो                           => double click report.txt
+डेस्कटॉप पर राइट क्लिक करो                             => right click डेस्कटॉप
+report.txt पर राइट क्लिक करो और नाम बदलें चुनो         => right click report.txt | select नाम बदलें
+फ़ाइल मेनू से नया नोट क्लिक करो                         => click फ़ाइल मेनू | click नया नोट
+एंटर दबाओ                                             => press enter
+Enter दबाएँ                                           => press enter
+Ctrl+C दबाओ                                           => press ctrl+c
+कंट्रोल और C दबाओ                                     => press ctrl+c
+कंट्रोल + शिफ्ट + T दबाओ                              => press ctrl+shift+t
+Tab 3 बार दबाओ                                        => press tab 3 times
+7 दबाओ                                                => press 7
+सेव बटन दबाओ                                         => click सेव बटन
+डार्क मोड चालू करो                                    => turn on डार्क मोड
+डार्क मोड ऑन करें                                     => turn on डार्क मोड
+ब्लूटूथ बंद करो                                       => turn off ब्लूटूथ
+वाई-फ़ाई ऑफ करो                                       => turn off वाई-फ़ाई
+ब्लूटूथ और वाई-फ़ाई बंद करो                           => turn off ब्लूटूथ | turn off वाई-फ़ाई
+नमस्ते टाइप करो                                       => type "नमस्ते"
+"नमस्ते दुनिया" टाइप करो                               => type "नमस्ते दुनिया"
+सर्च बॉक्स में "बिल्ली और कुत्ता" टाइप करो             => type "बिल्ली और कुत्ता" into सर्च बॉक्स
+मैसेज फ़ील्ड में नमस्ते लिखो                           => type "नमस्ते" into मैसेज फ़ील्ड
+नमस्ते टाइप करो और Enter दबाओ                         => type "नमस्ते" | press enter
+नाम फ़ील्ड पर क्लिक करो और उसमें Ada टाइप करो           => click नाम फ़ील्ड | type "Ada"
+बिल्ली खोजो                                           => search for "बिल्ली"
+YouTube पर बिल्ली सर्च करो                            => go to https://www.youtube.com/results?search_query=%E0%A4%AC%E0%A4%BF%E0%A4%B2%E0%A5%8D%E0%A4%B2%E0%A5%80
+इंटरनेट पर स्थानीय मॉडल खोजो                           => go to https://duckduckgo.com/?q=%E0%A4%B8%E0%A5%8D%E0%A4%A5%E0%A4%BE%E0%A4%A8%E0%A5%80%E0%A4%AF+%E0%A4%AE%E0%A5%89%E0%A4%A1%E0%A4%B2
+इस पेज पर त्रुटि खोजो                                 => search for "त्रुटि" in page
+नीचे स्क्रॉल करो                                       => scroll down 5
+थोड़ा नीचे स्क्रॉल करें                                => scroll down 3
+ऊपर थोड़ा स्क्रॉल करो                                  => scroll up 3
+बहुत नीचे स्क्रॉल करो                                  => scroll down 15
+नीचे 3 बार स्क्रॉल करो                                 => scroll down 15
+नीचे 2 पेज स्क्रॉल करो                                 => scroll down 20
+बाएँ स्क्रॉल करो                                       => scroll left 5
+दाएँ स्क्रॉल करो                                       => scroll right 5
+सबसे नीचे स्क्रॉल करो                                  => scroll to the bottom
+पेज के सबसे ऊपर जाओ                                   => scroll to the top
+समीक्षा तक स्क्रॉल करो                                 => scroll to समीक्षा
+साइडबार में नीचे स्क्रॉल करो                           => scroll down 5 in साइडबार
+वॉल्यूम 50% पर सेट करो                                => set वॉल्यूम to "50"
+सर्च बॉक्स साफ़ करो                                    => clear सर्च बॉक्स
+वापस जाओ                                              => go back
+आगे जाओ                                               => go forward
+कॉपी करो                                              => press mod+c
+पेस्ट करो                                             => press mod+v
+कट करो                                                => press mod+x
+अनडू करो                                              => press mod+z
+सब कुछ सेलेक्ट करो                                    => press mod+a
+सब कुछ सेलेक्ट करो और कॉपी करो                        => press mod+a | press mod+c
+सेव करो                                               => press Save or mod+s
+नया टैब खोलो                                          => press mod+t
+यह टैब बंद करो                                        => press mod+w
+अगले टैब पर जाओ                                       => press ctrl+tab
+पिछले टैब पर जाओ                                      => press ctrl+shift+tab
+पेज रिफ्रेश करो                                       => press mod+r
+विंडो बंद करो                                         => close the window
+Firefox बंद करो                                       => close Firefox
+मेनू बंद करो                                          => press esc
+विंडो मिनिमाइज़ करो                                   => minimize the window
+Firefox पर स्विच करो                                  => switch to Firefox
+गोपनीयता टैब पर स्विच करो                             => click गोपनीयता टैब
+3 सेकंड रुको                                          => wait 3 seconds
+३ सेकंड रुको                                          => wait 3 seconds
+2 मिनट इंतज़ार करो                                    => wait 120 seconds
+थोड़ा रुको                                            => wait
+सेव बटन कहाँ है?                                      => point at सेव बटन
+सेव बटन दिखाओ                                        => point at सेव बटन
+सर्च बॉक्स हाइलाइट करो                                => point at सर्च बॉक्स
+भाषा कहाँ से बदलें?                                   => point at भाषा
+"""
+
+HINDI_NONE = """
+आज मौसम कैसा है?
+समुद्र पर एक कविता लिखो
+अन्ना को एक ईमेल लिखो
+मेरा नाम टाइप करो
+पासवर्ड टाइप करो
+इसे टाइप करो
+OK पर क्लिक मत करो
+सेटिंग मत खोलो
+सेटिंग्स नहीं खोलो
+बटन पर क्लिक करो
+इसे क्लिक करो
+सभी चेकबॉक्स पर क्लिक करो
+कल संपादित फ़ाइल खोलो
+अगर बॉक्स चेक है तो अनचेक करो
+कंप्यूटर बंद करो
+समाचार दिखाओ
+मैं कहाँ हूँ?
+नमस्ते
+धन्यवाद
+सेटिंग
+Word में नमस्ते लिखो
+उसमें नमस्ते टाइप करो
+इसके पास का बटन क्लिक करो
+"""
+
+BENGALI = """
+সেটিংস খোলো                                           => open সেটিংস
+সেটিংস খুলুন।                                         => open সেটিংস
+সেটিংস খুলে দাও                                       => open সেটিংস
+সেটিংস খোলো ধন্যবাদ।                                  => open সেটিংস
+দয়া করে Firefox খুলুন                                 => open Firefox
+ক্যালকুলেটর শুরু করো                                   => open ক্যালকুলেটর
+example.com খোলো                                     => go to https://example.com
+example.com-এ যাও                                    => go to https://example.com
+https://example.com/docs?a=1 খোলো                    => go to https://example.com/docs?a=1
+সেটিংস খোলো, তারপর চেহারা-তে ক্লিক করো এবং ডার্ক মোড চালু করো => open সেটিংস | click চেহারা | turn on ডার্ক মোড
+সেটিংস খোলো। গোপনীয়তা-য় ক্লিক করো। পেছনে যাও।        => open সেটিংস | click গোপনীয়তা | go back
+OK-এ ক্লিক করো                                        => click OK
+সেভ বাটনে ক্লিক করুন                                  => click সেভ বাটনে
+চালিয়ে যান-এ ট্যাপ করো                                => click চালিয়ে যান
+পরবর্তী-তে 3 বার ক্লিক করো                             => click পরবর্তী | click পরবর্তী | click পরবর্তী
+report.txt-এ ডাবল ক্লিক করো                           => double click report.txt
+ডেস্কটপে রাইট ক্লিক করো                               => right click ডেস্কটপে
+ফাইল মেনু থেকে নতুন নোট ক্লিক করো                      => click ফাইল মেনু | click নতুন নোট
+এন্টার চাপো                                           => press enter
+Enter চাপুন                                           => press enter
+Ctrl+C চাপো                                           => press ctrl+c
+কন্ট্রোল এবং C চাপো                                    => press ctrl+c
+কন্ট্রোল + শিফট + T চাপো                              => press ctrl+shift+t
+Tab 3 বার চাপো                                        => press tab 3 times
+7 চাপো                                                => press 7
+সেভ বাটন চাপো                                         => click সেভ বাটন
+ডার্ক মোড চালু করো                                    => turn on ডার্ক মোড
+ডার্ক মোড অন করুন                                     => turn on ডার্ক মোড
+ব্লুটুথ বন্ধ করো                                      => turn off ব্লুটুথ
+ওয়াই-ফাই অফ করো                                      => turn off ওয়াই-ফাই
+ব্লুটুথ এবং ওয়াই-ফাই বন্ধ করো                         => turn off ব্লুটুথ | turn off ওয়াই-ফাই
+হ্যালো টাইপ করো                                       => type "হ্যালো"
+"হ্যালো পৃথিবী" টাইপ করো                               => type "হ্যালো পৃথিবী"
+সার্চ বক্সে "বিড়াল ও কুকুর" টাইপ করো                  => type "বিড়াল ও কুকুর" into সার্চ বক্সে
+মেসেজ ফিল্ডে হ্যালো লিখো                              => type "হ্যালো" into মেসেজ ফিল্ডে
+হ্যালো টাইপ করো এবং Enter চাপো                        => type "হ্যালো" | press enter
+নাম ফিল্ডে ক্লিক করো এবং এতে Ada টাইপ করো              => click নাম ফিল্ডে | type "Ada"
+বিড়াল খুঁজুন                                         => search for "বিড়াল"
+YouTube-এ বিড়াল সার্চ করো                            => go to https://www.youtube.com/results?search_query=%E0%A6%AC%E0%A6%BF%E0%A6%A1%E0%A6%BC%E0%A6%BE%E0%A6%B2
+ইন্টারনেটে স্থানীয় মডেল খুঁজুন                         => go to https://duckduckgo.com/?q=%E0%A6%B8%E0%A7%8D%E0%A6%A5%E0%A6%BE%E0%A6%A8%E0%A7%80%E0%A6%AF%E0%A6%BC+%E0%A6%AE%E0%A6%A1%E0%A7%87%E0%A6%B2
+এই পেজে ত্রুটি খুঁজুন                                 => search for "ত্রুটি" in page
+নিচে স্ক্রল করো                                       => scroll down 5
+একটু নিচে স্ক্রল করুন                                 => scroll down 3
+উপরে একটু স্ক্রল করো                                  => scroll up 3
+অনেক নিচে স্ক্রল করো                                  => scroll down 15
+নিচে 3 বার স্ক্রল করো                                 => scroll down 15
+নিচে 2 পেজ স্ক্রল করো                                 => scroll down 20
+বামে স্ক্রল করো                                       => scroll left 5
+ডানে স্ক্রল করো                                       => scroll right 5
+একদম নিচে স্ক্রল করো                                  => scroll to the bottom
+পেজের একদম উপরে যাও                                   => scroll to the top
+রিভিউ পর্যন্ত স্ক্রল করো                               => scroll to রিভিউ
+সাইডবারে নিচে স্ক্রল করো                              => scroll down 5 in সাইডবারে
+ভলিউম 50% সেট করো                                     => set ভলিউম to "50"
+সার্চ বক্স পরিষ্কার করো                               => clear সার্চ বক্স
+পেছনে যাও                                             => go back
+সামনে যাও                                             => go forward
+কপি করো                                               => press mod+c
+পেস্ট করো                                             => press mod+v
+কাট করো                                               => press mod+x
+আনডু করো                                              => press mod+z
+সবকিছু সিলেক্ট করো                                    => press mod+a
+সবকিছু সিলেক্ট করো এবং কপি করো                        => press mod+a | press mod+c
+সেভ করো                                               => press Save or mod+s
+নতুন ট্যাব খোলো                                       => press mod+t
+এই ট্যাব বন্ধ করো                                     => press mod+w
+পরের ট্যাবে যাও                                       => press ctrl+tab
+আগের ট্যাবে যাও                                       => press ctrl+shift+tab
+পেজ রিফ্রেশ করো                                       => press mod+r
+উইন্ডো বন্ধ করো                                       => close the window
+Firefox বন্ধ করো                                      => close Firefox
+মেনু বন্ধ করো                                         => press esc
+উইন্ডো মিনিমাইজ করো                                  => minimize the window
+Firefox-এ সুইচ করো                                    => switch to Firefox
+গোপনীয়তা ট্যাবে সুইচ করো                             => click গোপনীয়তা ট্যাবে
+3 সেকেন্ড অপেক্ষা করো                                 => wait 3 seconds
+৩ সেকেন্ড অপেক্ষা করো                                 => wait 3 seconds
+2 মিনিট অপেক্ষা করুন                                  => wait 120 seconds
+একটু অপেক্ষা করো                                      => wait
+সেভ বাটন কোথায়?                                      => point at সেভ বাটন
+সেভ বাটন দেখাও                                        => point at সেভ বাটন
+সার্চ বক্স হাইলাইট করো                                => point at সার্চ বক্স
+ভাষা কোথায় পরিবর্তন করবো?                            => point at ভাষা
+"""
+
+BENGALI_NONE = """
+আজ আবহাওয়া কেমন?
+সমুদ্র নিয়ে একটি কবিতা লিখো
+আন্নাকে একটি ইমেইল লিখো
+আমার নাম টাইপ করো
+পাসওয়ার্ড টাইপ করো
+এটা টাইপ করো
+OK-এ ক্লিক করো না
+সেটিংস খোলো না
+বাটনে ক্লিক করো
+এটা ক্লিক করো
+সব চেকবক্সে ক্লিক করো
+গতকাল সম্পাদনা করা ফাইল খোলো
+যদি বক্স চেক করা থাকে তবে আনচেক করো
+কম্পিউটার বন্ধ করো
+খবর দেখাও
+আমি কোথায়?
+হ্যালো
+ধন্যবাদ
+সেটিংস
+Word-এ হ্যালো লিখো
+এতে হ্যালো টাইপ করো
+এর পাশের বাটনে ক্লিক করো
+"""
+
+SWAHILI = """
+fungua Mipangilio                                    => open Mipangilio
+fungua mipangilio                                    => open mipangilio
+fungua Mipangilio tafadhali                          => open Mipangilio
+Tafadhali fungua Mipangilio.                         => open Mipangilio
+fungua Firefox                                       => open Firefox
+anzisha kikokotoo                                    => open kikokotoo
+fungua example.com                                   => go to https://example.com
+nenda kwenye example.com                             => go to https://example.com
+fungua https://example.com/docs?a=1                  => go to https://example.com/docs?a=1
+fungua Mipangilio, kisha bofya Mwonekano na washa hali ya giza => open Mipangilio | click Mwonekano | turn on hali ya giza
+Fungua Mipangilio. Bofya Faragha. Rudi nyuma.        => open Mipangilio | click Faragha | go back
+bofya Sawa                                           => click Sawa
+bofya kwenye kitufe cha Hifadhi                      => click kitufe cha Hifadhi
+gusa Endelea                                         => click Endelea
+bofya Ijayo mara 3                                   => click Ijayo | click Ijayo | click Ijayo
+bofya mara mbili report.txt                          => double click report.txt
+bofya kulia eneo-kazi                                => right click eneo-kazi
+bofya kulia report.txt na chagua Badili jina         => right click report.txt | select Badili jina
+chagua Hifadhi kutoka kwenye menyu ya Faili          => click menyu ya Faili | click Hifadhi
+bonyeza Enter                                        => press enter
+bonyeza Ctrl+C                                       => press ctrl+c
+bonyeza Ctrl na C                                    => press ctrl+c
+bonyeza Ctrl + Shift + T                             => press ctrl+shift+t
+bonyeza Tab mara 3                                   => press tab 3 times
+bonyeza 7                                            => press 7
+bonyeza kitufe cha Hifadhi                           => click kitufe cha Hifadhi
+washa hali ya giza                                   => turn on hali ya giza
+wezesha hali ya giza                                 => turn on hali ya giza
+zima Bluetooth                                       => turn off Bluetooth
+zima Wi-Fi na Bluetooth                              => turn off Wi-Fi | turn off Bluetooth
+andika habari                                        => type "habari"
+chapa habari dunia                                   => type "habari dunia"
+andika "habari, dunia."                              => type "habari, dunia."
+andika "paka na mbwa" kwenye kisanduku cha utafutaji => type "paka na mbwa" into kisanduku cha utafutaji
+andika habari kwenye sehemu ya ujumbe                => type "habari" into sehemu ya ujumbe
+andika habari na bonyeza Enter                       => type "habari" | press enter
+bofya sehemu ya Jina na andika Ada ndani yake        => click sehemu ya Jina | type "Ada"
+tafuta paka                                          => search for "paka"
+tafuta paka kwenye YouTube                           => go to https://www.youtube.com/results?search_query=paka
+tafuta modeli za ndani mtandaoni                     => go to https://duckduckgo.com/?q=modeli+za+ndani
+tafuta hitilafu kwenye ukurasa huu                   => search for "hitilafu" in page
+sogeza chini                                         => scroll down 5
+sogeza chini kidogo                                  => scroll down 3
+sogeza juu kidogo                                    => scroll up 3
+sogeza chini sana                                    => scroll down 15
+sogeza chini mara 3                                  => scroll down 15
+sogeza chini kurasa 2                                => scroll down 20
+sogeza kushoto                                       => scroll left 5
+sogeza kulia                                         => scroll right 5
+sogeza hadi mwisho                                   => scroll to the bottom
+sogeza hadi mwanzo wa ukurasa                        => scroll to the top
+sogeza hadi Maoni                                    => scroll to Maoni
+sogeza chini kwenye upau wa pembeni                  => scroll down 5 in upau wa pembeni
+weka sauti kuwa 50%                                  => set sauti to "50"
+safisha kisanduku cha utafutaji                      => clear kisanduku cha utafutaji
+rudi nyuma                                           => go back
+nenda mbele                                          => go forward
+nakili                                               => press mod+c
+bandika                                              => press mod+v
+kata                                                 => press mod+x
+tendua                                               => press mod+z
+chagua yote                                          => press mod+a
+chagua yote na nakili                                => press mod+a | press mod+c
+hifadhi                                              => press Save or mod+s
+fungua kichupo kipya                                 => press mod+t
+funga kichupo hiki                                   => press mod+w
+kichupo kijacho                                      => press ctrl+tab
+kichupo kilichopita                                  => press ctrl+shift+tab
+pakia upya ukurasa                                   => press mod+r
+funga dirisha                                        => close the window
+funga Firefox                                        => close Firefox
+funga menyu                                          => press esc
+punguza dirisha                                      => minimize the window
+hamia Firefox                                        => switch to Firefox
+hamia kwenye kichupo cha Faragha                     => click kichupo cha Faragha
+subiri sekunde 3                                     => wait 3 seconds
+subiri dakika 2                                      => wait 120 seconds
+subiri kidogo                                        => wait
+kitufe cha Hifadhi kiko wapi?                        => point at kitufe cha Hifadhi
+onyesha kitufe cha Hifadhi                           => point at kitufe cha Hifadhi
+angazia kisanduku cha utafutaji                      => point at kisanduku cha utafutaji
+"""
+
+SWAHILI_NONE = """
+Hali ya hewa ikoje leo?
+andika shairi kuhusu bahari
+andika barua pepe kwa Anna
+andika jina langu
+andika nenosiri
+andika hii
+usibofye Sawa
+usifungue Mipangilio
+bofya kitufe
+bofya hiyo
+bofya kila kisanduku
+fungua faili la jana
+kama kisanduku kimechaguliwa kiondoe
+zima kompyuta
+onyesha habari
+niko wapi?
+habari
+asante
+Mipangilio
+andika habari katika Word
+andika habari ndani yake
+bofya kitufe kilicho karibu nayo
+"""
+
+TABLES = (
+    ENGLISH,
+    TURKISH,
+    GERMAN,
+    SPANISH,
+    FRENCH,
+    ITALIAN,
+    PORTUGUESE,
+    JAPANESE,
+    CHINESE,
+    HINDI,
+    BENGALI,
+    SWAHILI,
+)
 UNCLEAR = (
     ENGLISH_NONE,
     TURKISH_NONE,
@@ -1155,6 +1503,9 @@ UNCLEAR = (
     PORTUGUESE_NONE,
     JAPANESE_NONE,
     CHINESE_NONE,
+    HINDI_NONE,
+    BENGALI_NONE,
+    SWAHILI_NONE,
 )
 CASES = [
     tuple(part.strip() for part in line.split(" => "))
@@ -1204,27 +1555,24 @@ def test_the_parser_takes_no_noticeable_time() -> None:
 
 
 def test_a_long_chinese_request_takes_no_noticeable_time() -> None:
-    parse("点击确定")
-    started = time.process_time()
-    parse("点击确定，" * 40 + "嗯")
-    assert time.process_time() - started < 0.05
+    unit, tail = "点击确定，", "嗯"
+    parse(unit * 40 + tail)
+    assert fastest(unit * 40 + tail) < fastest(unit * 10 + tail) * 10
 
 
 def test_a_long_chinese_typing_request_takes_no_noticeable_time() -> None:
-    parse("点击确定")
-    started = time.process_time()
-    assert parse("在搜索框中输入你好，" * 20 + "按住Shift") is None
-    assert time.process_time() - started < 0.05
-    started = time.process_time()
-    parse("在搜索框中输入你好，" * 20 + "嗯")
-    assert time.process_time() - started < 0.05
+    unit = "在搜索框中输入你好，"
+    assert parse(unit * 20 + "按住Shift") is None
+    assert fastest(unit * 20 + "按住Shift") < fastest(unit * 5 + "按住Shift") * 10
+    parse(unit * 20 + "嗯")
+    assert fastest(unit * 20 + "嗯") < fastest(unit * 5 + "嗯") * 10
 
 
 def fastest(text: str) -> float:
-    """The fastest of three parses: a busy runner may pause once, a slow parser is always slow."""
+    """The fastest of five parses: a busy runner may pause, a slow parser is always slow."""
     parse("点击确定")
     times = []
-    for _ in range(3):
+    for _ in range(5):
         started = time.perf_counter()
         parse(text)
         times.append(time.perf_counter() - started)

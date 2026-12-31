@@ -1152,6 +1152,8 @@ def test_up_qt_platform_failure_exits_cleanly(monkeypatch: pytest.MonkeyPatch) -
         ["point", "x", "--dry-run"],
         ["models", "pull", "voice"],
         ["benchmark", "duplex", "--real"],
+        ["mcp"],
+        ["report"],
         ["up"],
     ],
 )
@@ -1166,6 +1168,7 @@ def test_unreadable_config_reports_path_and_fix(
     monkeypatch.setattr(
         "localdive.benchmark.live.live_run", lambda *a, **kw: pytest.fail("ran live benchmark")
     )
+    monkeypatch.setattr("localdive.mcp_server.main", lambda *a: pytest.fail("started MCP server"))
     path = config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(contents, encoding="utf-8")
