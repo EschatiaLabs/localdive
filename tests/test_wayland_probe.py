@@ -101,3 +101,35 @@ def test_probe_requires_both_input_and_a_new_frame(case: str) -> None:
     if case in {"lost-focus", "no-click", "missed-move", "lost-after-click"}:
         assert not any(call[0] == "KeyboardKeysym" for call in calls)
     assert len(calls) <= 9
+
+
+@pytest.mark.parametrize(("layout", "scale"), [(1, 1.0), (1, 1.25), (1, 2.0), (2, 2.0)])
+def test_probe_reaches_the_middle_of_a_scaled_gnome_monitor(layout: int, scale: float) -> None:
+    state = (1, [], [(0, 0, scale, 0, True, [], {})], {"layout-mode": layout})
+    divisor = scale if layout == 1 else 1.0
+    pointer = (0.0, 0.0)
+
+    def send(method: str, sig: str, *args: Any) -> None:
+        nonlocal pointer
+        if method == "PointerMotionAbsolute":
+            _, x, y = args
+            assert 0 <= x < 800 and 0 <= y < 600  # The portal refuses anything else.
+            pointer = (x / divisor, y / divisor)
+        else:
+            assert method == "PointerMotion"
+            pointer = (pointer[0] + args[0], pointer[1] + args[1])
+
+    with pytest.raises(RuntimeError, match="Lost target"):
+        probe.exercise(
+            send,
+            lambda index: True,
+            lambda: True,
+            lambda: False,
+            lambda: False,
+            str,
+            41,
+            (800, 600),
+            "bb7",
+            probe.gnome_scale(state),
+        )
+    assert pointer == pytest.approx((400, 300))
