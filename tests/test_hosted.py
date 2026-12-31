@@ -173,6 +173,21 @@ def test_consent_gate_accepts_saved_or_environment_consent(
     require_hosted_consent({**config, "hosted_consent": True})
 
 
+def test_doctor_reports_missing_consent_instead_of_failing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = hosted_config("hf")
+    config.pop("hosted_consent")
+    monkeypatch.delenv("LOCALDIVE_HOSTED_CONSENT", raising=False)
+    monkeypatch.setenv("HF_TOKEN", "hf-test-secret-value")
+    monkeypatch.setattr(cli, "load_config", lambda: config)
+    monkeypatch.setattr(cli.api, "Runtime", lambda config: pytest.fail("Runtime was built"))
+
+    checks = list(cli.doctor_checks(ping=True))
+
+    assert [(check.name, check.status) for check in checks][-1] == ("Consent", "fix")
+
+
 def test_doctor_reports_hosted_mode_and_host(monkeypatch: pytest.MonkeyPatch) -> None:
     config = hosted_config("ollama")
     monkeypatch.setattr(cli, "load_config", lambda: config)

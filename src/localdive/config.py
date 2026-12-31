@@ -166,15 +166,33 @@ def hosted_banner(config: dict[str, Any]) -> str | None:
 
 def require_hosted_consent(config: dict[str, Any]) -> None:
     """Refuse hosted inference unless setup or the caller recorded explicit consent."""
-    if not config.get("hosted"):
-        return
     saved = config.get("hosted_consent") is True
     environment = os.environ.get("LOCALDIVE_HOSTED_CONSENT") == "1"
-    if not saved and not environment:
+    if saved or environment:
+        return
+    if config.get("hosted"):
         raise ValueError(
             "Hosted test mode needs consent. Fix: set LOCALDIVE_HOSTED_CONSENT=1 or run "
             "'localdive setup --hosted hf --yes'."
         )
+    from localdive.providers import LiteLLMBrain, make_brain
+
+    roles: dict[str, dict[str, Any] | None] = {
+        "brain": config.get("brain"),
+        "eyes": config.get("eyes"),
+        "decider": resolve_decider(config),
+    }
+    for role, settings in roles.items():
+        if not settings or settings.get("runtime") != "litellm":
+            continue
+        client = make_brain(settings, role=role)
+        # A LiteLLM model can be a cloud provider's, even behind a proxy on this machine.
+        if isinstance(client, LiteLLMBrain) and not client.runs_here():
+            raise ValueError(
+                f"The {role} model {settings.get('model')} does not run on this machine, "
+                "so screen captures would leave it. Fix: set LOCALDIVE_HOSTED_CONSENT=1 or "
+                "hosted_consent = true in the configuration."
+            )
 
 
 def available_voice_presets() -> dict[str, Any]:

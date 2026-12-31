@@ -1520,6 +1520,11 @@ def doctor_checks(
     if not models_only and not ping:
         yield from _runtime_checks(config, quick)
     yield from _key_checks(config)
+    try:
+        _attr("require_hosted_consent")(config)
+    except ValueError as error:
+        yield _check_type()("Consent", "fix", str(error))
+        return
     runtime = _attr("api").Runtime(config)
     # JSON on stdout must stay valid JSON, so events go to stderr in that mode.
     events = (lambda text: typer.echo(text, err=True)) if as_json else typer.echo

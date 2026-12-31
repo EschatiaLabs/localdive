@@ -83,6 +83,7 @@ macos = [
   "pyobjc-framework-ApplicationServices>=10.0; sys_platform == 'darwin'",
 ]
 windows = ["comtypes>=1.4; sys_platform == 'win32'"]
+litellm = ["litellm>=1.97.0,<1.104.0"]
 all = [
   "sherpa-onnx>=2.0.4",
   "sounddevice>=0.5",
