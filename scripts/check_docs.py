@@ -60,12 +60,14 @@ def candidates(text: str) -> list[str]:
         if stripped.startswith("```"):
             in_fence = not in_fence
             continue
-        if in_fence and (stripped == "localdive" or stripped.startswith("localdive ")):
+        command = stripped.removeprefix("uv run ")
+        if in_fence and (command == "localdive" or command.startswith("localdive ")):
             found.append(stripped)
     return found
 
 
 def parse_command(candidate: str, source: str) -> Command | None:
+    candidate = candidate.removeprefix("uv run ")
     if candidate.startswith("uvx ") and " localdive mcp" in candidate:
         candidate = candidate[candidate.index(" localdive mcp") + 1 :]
     if candidate != "localdive" and not candidate.startswith("localdive "):
