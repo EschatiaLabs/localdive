@@ -16,7 +16,7 @@ from localdive.a11y.types import Element, Snapshot
 from localdive.agent.commands import Command, parse
 from localdive.agent.executor import _FIELD, _SWITCH, _VALUE, Executor, StepResult
 from localdive.agent.instant import carry_out
-from localdive.agent.result import AgentResult, ConfirmationUnavailable
+from localdive.agent.result import AgentResult, CommandFailed, ConfirmationUnavailable
 from localdive.agent.scope import ScopedWindows
 from localdive.interfaces import Bar, BrainReply, ModelError, Point
 from localdive.safety.killswitch import KillSwitch, StoppedError
@@ -2457,4 +2457,294 @@ def test_a11y_actions_never_types_again_after_unverified_direct_write(bench: Any
     assert not result.ok
     assert result.code == "unverified"
     assert direct.texts == [("Notes", "hello", False)]
+    assert desk.desktop.input() == []
+
+
+# macOS focus, activation, menus and shortcut dispatch
+
+
+def test_click_on_unfocused_window_activates_and_ignores_focus_only_change(bench: Any) -> None:
+    """When clicking only raises a background app, it must not be reported as done."""
+    localdive = Pane(1, "localdive", (10, 10, 200, 50), own=True)
+    safari = Pane(2, "Example", app="Safari", pid=20)
+    safari.button("Models", role="link")  # does nothing when clicked
+    desk = bench(localdive, safari)
+    desk.desktop.active = safari
+
+    real_activate = desk.desktop.activate
+
+    def activate_with_redraw(window: Any) -> bool:
+        ok = real_activate(window)
+        # Simulate macOS changing window chrome/shadow when the app becomes active.
+        safari.title = "Example (active)"
+        return ok
+
+    desk.desktop.activate = activate_with_redraw
+    executor = desk.executor()
+    original_look = executor._look
+
+    def slip_after_look() -> Any:
+        scene = original_look()
+        desk.desktop.active = localdive
+        return scene
+
+    executor._look = slip_after_look  # type: ignore[method-assign]
+
+    result = executor.run(parse("Click Models")[0])
+
+    assert ("activate", "Example") in desk.desktop.events
+    assert (result.ok, result.code, result.changed) == (False, "unverified", False)
+
+
+def test_click_on_unfocused_safari_link_succeeds_after_activation(bench: Any) -> None:
+    localdive = Pane(1, "localdive", (10, 10, 200, 50), own=True)
+    safari = Pane(2, "Example", app="Safari", pid=20)
+    safari.button("Models", lambda: setattr(safari, "title", "Models Page"), role="link")
+    desk = bench(localdive, safari)
+    desk.desktop.active = safari
+    executor = desk.executor()
+    original_look = executor._look
+    snapshots: list[int] = []
+    snapshots_at_click: list[int] = []
+    real_snapshot = desk.desktop.snapshot
+    real_click = desk.desktop.click
+
+    def counting_snapshot(*args: Any, **kwargs: Any) -> Snapshot:
+        snapshots.append(1)
+        return real_snapshot(*args, **kwargs)
+
+    def recording_click(*args: Any, **kwargs: Any) -> Any:
+        snapshots_at_click.append(len(snapshots))
+        return real_click(*args, **kwargs)
+
+    # Focus slips back right after _look() so _hit_pointer() itself performs activation.
+    def slip_after_look() -> Any:
+        scene = original_look()
+        desk.desktop.active = localdive
+        snapshots.clear()
+        return scene
+
+    desk.desktop.snapshot = counting_snapshot
+    desk.desktop.click = recording_click
+    executor._look = slip_after_look  # type: ignore[method-assign]
+
+    result = executor.run(parse("Click Models")[0])
+
+    assert ("activate", "Example") in desk.desktop.events
+    assert (result.ok, result.changed) == (True, True)
+    assert safari.title == "Models Page"
+    # Non-menuitem refresh should not trigger an extra AX snapshot before clicking.
+    # (settle() takes one snapshot only if moving the pointer changes pixels.)
+    assert snapshots_at_click[0] <= 1
+
+
+def test_click_stops_when_activation_returns_true_without_focusing_window(bench: Any) -> None:
+    localdive = Pane(1, "localdive", (10, 10, 200, 50), own=True)
+    safari = Pane(2, "Example", app="Safari", pid=20)
+    safari.button("Models", lambda: setattr(safari, "title", "Models Page"), role="link")
+    desk = bench(localdive, safari)
+    desk.desktop.active = safari
+    executor = desk.executor()
+    scene = executor._look()
+    spot = executor.finder.named("Models", scene)
+    assert spot is not None
+
+    def lying_activate(window: Any) -> bool:
+        desk.desktop.events.append(("activate", window.title))
+        return True
+
+    # Focus moves back to localdive right before the click, and activate() lies by returning True.
+    desk.desktop.active = localdive
+    desk.desktop.activate = lying_activate
+
+    with pytest.raises(CommandFailed, match="could not bring Example to the front") as exc_info:
+        executor._hit_pointer(scene, spot)
+
+    assert exc_info.value.code == "unverified"
+    assert desk.desktop.input() == []
+    assert safari.title == "Example"
+
+
+def test_menu_item_dismissed_by_activation_is_not_clicked(bench: Any) -> None:
+    localdive = Pane(1, "localdive", (10, 10, 200, 50), own=True)
+    editor = Pane(2, "Untitled", app="TextEdit", pid=30)
+    desk = bench(localdive, editor)
+    copy = Control(
+        "menuitem", "Copy", (10, 10, 120, 24), lambda: setattr(editor, "typed", "copied")
+    )
+    desk.desktop.menu = Pane(90, "", (100, 100, 140, 60), controls=[copy])
+    desk.desktop.active = editor
+    executor = desk.executor()
+    scene = executor._look()
+    spot = executor.finder.named("Copy", scene)
+    assert spot is not None
+
+    # Losing focus before clicking causes _hit_pointer to activate TextEdit, dismissing the menu.
+    desk.desktop.active = localdive
+
+    with pytest.raises(CommandFailed, match="closed before I could click it") as exc_info:
+        executor._hit_pointer(scene, spot)
+
+    assert exc_info.value.code == "not_found"
+    assert desk.desktop.input() == []
+    assert editor.typed == ""
+
+
+def test_menu_item_click_proceeds_when_refreshed_tree_is_incomplete(bench: Any) -> None:
+    localdive = Pane(1, "localdive", (10, 10, 200, 50), own=True)
+    editor = Pane(2, "Untitled", app="TextEdit", pid=30)
+    desk = bench(localdive, editor)
+    copy = Control(
+        "menuitem", "Copy", (10, 10, 120, 24), lambda: setattr(editor, "typed", "copied")
+    )
+    desk.desktop.menu = Pane(90, "", (100, 100, 140, 60), controls=[copy])
+    desk.desktop.active = editor
+    executor = desk.executor()
+    scene = executor._look()
+    spot = executor.finder.named("Copy", scene)
+    assert spot is not None
+
+    real_activate = desk.desktop.activate
+    real_snapshot = desk.desktop.snapshot
+
+    def activate_keeping_menu(window: Any) -> bool:
+        menu = desk.desktop.menu
+        ok = real_activate(window)
+        desk.desktop.menu = menu
+        return ok
+
+    def partial_snapshot(*args: Any, **kwargs: Any) -> Snapshot:
+        found = real_snapshot(*args, **kwargs)
+        # Simulate an incomplete post-activation AX read missing the menu item.
+        return replace(found, elements=(), note="snapshot timed out")
+
+    desk.desktop.active = localdive
+    desk.desktop.activate = activate_keeping_menu
+    desk.desktop.snapshot = partial_snapshot
+
+    after = executor._hit_pointer(scene, spot)
+
+    assert after is not None
+    assert editor.typed == "copied"
+
+
+@pytest.mark.parametrize(
+    "shortcut",
+    [
+        "Cmd+Space",
+        "Cmd+Tab",
+        "Cmd+Shift+3",
+        "Cmd+Shift+4",
+        "Cmd+Shift+5",
+        "Alt+Tab",
+        "Win+D",
+        "Win+E",
+        "Win+Shift+S",
+        "Ctrl+Shift+Esc",
+    ],
+)
+def test_system_wide_chords_do_not_require_window_focus(bench: Any, shortcut: str) -> None:
+    localdive = Pane(1, "localdive", (10, 10, 200, 50), own=True)
+    editor = Pane(2, "Untitled", app="TextEdit", pid=30)
+    desk = bench(localdive, editor)
+    desk.desktop.active = editor
+    desk.desktop.stubborn.add(2)
+    executor = desk.executor()
+    original_look = executor._look
+
+    def slip_after_look() -> Any:
+        scene = original_look()
+        desk.desktop.active = localdive
+        return scene
+
+    executor._look = slip_after_look  # type: ignore[method-assign]
+
+    result = executor.run(parse(f"Press {shortcut}")[0])
+
+    assert ("activate", "Untitled") not in desk.desktop.events
+    assert desk.desktop.input() == [("keys", *tuple(k.lower() for k in shortcut.split("+")))]
+    assert result.code != "needs_user"
+
+
+@pytest.mark.parametrize(
+    ("keys", "expected"),
+    [
+        (("Cmd", "Space"), False),
+        (("CMD", "TAB"), False),
+        (("Cmd", "Shift", "3"), False),
+        (("CMD", "SHIFT", "4"), False),
+        (("cmd", "shift", "5"), False),
+        (("Alt", "Tab"), False),
+        (("Win", "Space"), False),
+        (("Win", "D"), False),
+        (("WIN", "d"), False),
+        (("Win", "E"), False),
+        (("win", "e"), False),
+        (("Win", "Shift", "S"), False),
+        (("WIN", "SHIFT", "s"), False),
+        (("Ctrl", "Alt", "Delete"), False),
+        (("Ctrl", "Alt", "Del"), False),
+        (("Ctrl", "Shift", "Esc"), False),
+        (("CTRL", "SHIFT", "ESC"), False),
+        (("Cmd",), False),
+        (("Cmd", "Z"), True),
+        (("Cmd", "Shift", "T"), True),
+        (("Cmd", "N"), True),
+    ],
+)
+def test_needs_window_focus_normalizes_case_and_system_chords(
+    keys: tuple[str, ...], expected: bool
+) -> None:
+    from localdive.agent.executor import _needs_window_focus
+
+    assert _needs_window_focus(keys) is expected
+
+
+@pytest.mark.parametrize("shortcut", ["Cmd+Z", "Cmd+Shift+T", "Cmd+N"])
+def test_shortcut_activates_target_window_before_sending_keys(bench: Any, shortcut: str) -> None:
+    localdive = Pane(1, "localdive", (10, 10, 200, 50), own=True)
+    editor = Pane(2, "Untitled", app="TextEdit", pid=30)
+    editor.on_key = lambda keys: setattr(editor, "typed", "+".join(keys))
+    desk = bench(localdive, editor)
+    desk.desktop.active = localdive
+    executor = desk.executor()
+    original_look = executor._look
+
+    # Even if focus slips back to localdive right after _look(), _ensure_focused activates first.
+    def slip_after_look() -> Any:
+        scene = original_look()
+        desk.desktop.active = localdive
+        return scene
+
+    executor._look = slip_after_look  # type: ignore[method-assign]
+
+    result = executor.run(parse(f"Press {shortcut}")[0])
+
+    assert desk.desktop.events.count(("activate", "Untitled")) == 2
+    assert (result.ok, result.changed) == (True, True)
+    assert desk.desktop.active is editor
+
+
+@pytest.mark.parametrize("shortcut", ["Cmd+Z", "Cmd+Shift+T", "Cmd+N"])
+def test_shortcut_fails_without_keys_when_target_cannot_be_focused(
+    bench: Any, shortcut: str
+) -> None:
+    localdive = Pane(1, "localdive", (10, 10, 200, 50), own=True)
+    editor = Pane(2, "Untitled", app="TextEdit", pid=30)
+    desk = bench(localdive, editor)
+    desk.desktop.active = editor
+    desk.desktop.stubborn.add(2)
+    executor = desk.executor()
+    original_look = executor._look
+
+    def slip_after_look() -> Any:
+        scene = original_look()
+        desk.desktop.active = localdive
+        return scene
+
+    executor._look = slip_after_look  # type: ignore[method-assign]
+
+    result = executor.run(parse(f"Press {shortcut}")[0])
+
+    assert (result.ok, result.code, result.changed) == (False, "needs_user", False)
     assert desk.desktop.input() == []

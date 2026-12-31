@@ -1788,6 +1788,94 @@ def test_up_tells_other_processes_where_its_bar_is(monkeypatch: pytest.MonkeyPat
     assert seen == [None, bar]
 
 
+def test_qt_application_keeps_macos_cli_in_background(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen_env: list[str | None] = []
+    policies: list[int] = []
+
+    class FakeQApplication:
+        @staticmethod
+        def instance() -> Any:
+            return None
+
+        def __init__(self, argv: list[str]) -> None:
+            seen_env.append(os.environ.get("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM"))
+
+    fake_ns_app = SimpleNamespace(
+        setActivationPolicy_=lambda policy: policies.append(policy) or True
+    )
+    fake_appkit = SimpleNamespace(
+        NSApplication=SimpleNamespace(sharedApplication=lambda: fake_ns_app),
+        NSApplicationActivationPolicyAccessory=1,
+    )
+    monkeypatch.setattr(cli.sys, "platform", "darwin")
+    monkeypatch.delenv("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM", raising=False)
+    monkeypatch.setitem(
+        sys.modules, "PySide6.QtWidgets", SimpleNamespace(QApplication=FakeQApplication)
+    )
+    monkeypatch.setitem(sys.modules, "AppKit", fake_appkit)
+
+    app = cli._qt_application(background=True)
+
+    assert isinstance(app, FakeQApplication)
+    assert seen_env == ["1"]
+    assert "QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM" not in os.environ
+    assert policies == [1]
+
+
+def test_qt_application_default_does_not_apply_background_policy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen_env: list[str | None] = []
+    policies: list[int] = []
+
+    class FakeQApplication:
+        @staticmethod
+        def instance() -> Any:
+            return None
+
+        def __init__(self, argv: list[str]) -> None:
+            seen_env.append(os.environ.get("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM"))
+
+    fake_ns_app = SimpleNamespace(
+        setActivationPolicy_=lambda policy: policies.append(policy) or True
+    )
+    fake_appkit = SimpleNamespace(
+        NSApplication=SimpleNamespace(sharedApplication=lambda: fake_ns_app),
+        NSApplicationActivationPolicyAccessory=1,
+    )
+    monkeypatch.setattr(cli.sys, "platform", "darwin")
+    monkeypatch.delenv("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM", raising=False)
+    monkeypatch.setitem(
+        sys.modules, "PySide6.QtWidgets", SimpleNamespace(QApplication=FakeQApplication)
+    )
+    monkeypatch.setitem(sys.modules, "AppKit", fake_appkit)
+
+    app = cli._qt_application()
+
+    assert isinstance(app, FakeQApplication)
+    assert seen_env == [None]
+    assert policies == []
+
+
+def test_up_does_not_request_background_qt_application(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[bool] = []
+    control = FakeInstanceControl()
+    monkeypatch.setattr(api, "_runtime", None)
+    monkeypatch.setattr(cli, "_instance_control", lambda: control)
+    monkeypatch.setattr(cli, "_display_available", lambda: True)
+    monkeypatch.setattr(
+        cli,
+        "_qt_application",
+        lambda *, background=False: calls.append(background),
+    )
+    monkeypatch.setitem(sys.modules, "localdive.overlay.app", SimpleNamespace(run_up=lambda _: 0))
+
+    result = CliRunner().invoke(cli.app, ["up", "--no-voice"])
+
+    assert result.exit_code == 0, result.output
+    assert calls == [False]
+
+
 def test_report_command_works_in_fresh_process_without_preimported_ledger(tmp_path: Path) -> None:
     log_path = tmp_path / "actions.jsonl"
     log_path.write_text(

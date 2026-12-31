@@ -282,3 +282,58 @@ def test_missing_permission_says_where_to_allow_it(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(Quartz, "CGRequestPostEventAccess", lambda: False)
     with pytest.raises(PermissionError, match="Privacy & Security > Accessibility"):
         MacBackend()
+
+
+def test_front_pid_ignores_zero_size_transparent_and_own_windows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    own_pid = macos.os.getpid()
+
+    def entry(
+        pid: int, *, layer: int = 0, width: float = 800, height: float = 600, alpha: float = 1.0
+    ) -> dict[str, object]:
+        return {
+            "kCGWindowLayer": layer,
+            "kCGWindowOwnerPID": pid,
+            "kCGWindowAlpha": alpha,
+            "kCGWindowBounds": {"X": 0, "Y": 0, "Width": width, "Height": height},
+        }
+
+    entries = [
+        entry(own_pid),
+        entry(10, layer=25),
+        entry(20, width=0),
+        entry(30, height=0),
+        entry(40, alpha=0.0),
+        entry(50),
+        entry(60),
+    ]
+    monkeypatch.setattr(Quartz, "CGWindowListCopyWindowInfo", lambda *args: entries)
+
+    assert macos._front_pid() == 50
+
+
+def test_on_main_thread_times_out_and_skips_late_callback(monkeypatch: pytest.MonkeyPatch) -> None:
+    queued: list[Callable[[], None]] = []
+    ran: list[str] = []
+    monkeypatch.setattr(macos.AppHelper, "callAfter", lambda work: queued.append(work))
+    errors: list[BaseException] = []
+
+    def invoke() -> None:
+        try:
+            macos.on_main_thread(lambda: ran.append("executed"), timeout=0.05)
+        except BaseException as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=invoke, daemon=True)
+    thread.start()
+    thread.join(timeout=2.0)
+
+    assert not thread.is_alive()
+    assert len(errors) == 1
+    assert isinstance(errors[0], TimeoutError)
+    assert len(queued) == 1
+
+    # Running the queued callback after timeout must not perform the stale work.
+    queued[0]()
+    assert ran == []

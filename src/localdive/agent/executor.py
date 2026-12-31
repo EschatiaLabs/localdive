@@ -110,6 +110,22 @@ _FIELD = "the text field for {}"
 _PASSIVE = {"point", "wait"}
 #: Shortcuts that work without a window.
 _GLOBAL_KEYS = {"win", "cmd", "alt", "mod", "print_screen"}
+#: Multi-key system shortcuts handled by the OS rather than the focused window.
+_SYSTEM_CHORDS = {
+    frozenset(("cmd", "space")),
+    frozenset(("cmd", "tab")),
+    frozenset(("cmd", "shift", "3")),
+    frozenset(("cmd", "shift", "4")),
+    frozenset(("cmd", "shift", "5")),
+    frozenset(("alt", "tab")),
+    frozenset(("win", "space")),
+    frozenset(("win", "d")),
+    frozenset(("win", "e")),
+    frozenset(("win", "shift", "s")),
+    frozenset(("ctrl", "alt", "delete")),
+    frozenset(("ctrl", "alt", "del")),
+    frozenset(("ctrl", "shift", "esc")),
+}
 _YES_NO = {
     "type": "object",
     "properties": {"answer": {"type": "string", "enum": ["yes", "no", "unclear"]}},
@@ -678,8 +694,10 @@ class Executor:
         self, scene: Scene, spot: Spot, button: str = "left", double: bool = False
     ) -> Scene | None:
         """Click a control with the mouse, after making sure that the click lands in its window."""
+        target_window = scene.window
         front = self.windows.target()
-        if scene.window is not None and (
+        activated = False
+        if target_window is not None and (
             (
                 button == "left"
                 and spot.how == "eyes"
@@ -688,22 +706,58 @@ class Executor:
                 and not self._approved
             )
             or front is None
-            or front.id != scene.window.id
+            or front.id != target_window.id
             or not front.focused
-        ) and not self.windows.activate(scene.window):
-            raise _unproven(
-                f"I could not bring {title(scene.window)} to the front to click it."
-            )
+        ):
+            if not self.windows.activate(target_window):
+                raise _unproven(
+                    f"I could not bring {title(target_window)} to the front to click it."
+                )
+            activated = True
         top = self.finder.window_at(spot.place)
-        if top is not None and scene.window is not None and not same_app(top, scene.window):
-            self.windows.activate(scene.window)
+        if top is not None and target_window is not None and not same_app(top, target_window):
+            if self.windows.activate(target_window):
+                activated = True
             top = self.finder.window_at(spot.place)
-            if top is not None and not same_app(top, scene.window):
+            if top is not None and not same_app(top, target_window):
                 raise CommandFailed(
                     f"{title(top)} covers {spot.name}, so I did not click.",
                     "needs_user",
                     "The click would go into the wrong window.",
                     f"Move or close {title(top)}, then try again.",
+                )
+        if activated and target_window is not None:
+            # Refresh after activation so a focus-only redraw isn't reported as the click effect.
+            self.finder.invalidate()
+            if spot.element is not None and spot.element.role == "menuitem":
+                scene = self.finder.now()
+            else:
+                front = self.windows.target()
+                scene = replace(
+                    scene,
+                    window=front,
+                    windows=tuple(self.windows.windows()),
+                    shot=self.finder.capture(),
+                )
+            if (
+                scene.window is None
+                or not scene.window.focused
+                or not same_app(scene.window, target_window)
+            ):
+                raise _unproven(
+                    f"I could not bring {title(target_window)} to the front to click it."
+                )
+            if (
+                spot.element is not None
+                and spot.element.role == "menuitem"
+                and not scene.tree.note
+                and self._again(spot, scene) is None
+            ):
+                raise CommandFailed(
+                    f"{spot.name} closed before I could click it.",
+                    "not_found",
+                    "Bringing the window to the front dismissed the open menu.",
+                    "Open the menu again, then try again.",
                 )
         return self._effect(
             scene, lambda: self.hands.click(*spot.place, button, double), spot.place
@@ -1149,13 +1203,17 @@ class Executor:
             named = [e for e in exact(Reading(command.target), scene.elements) if e.enabled]
             if len(named) == 1 and named[0].role in CONTROLS:
                 return self._press(scene, spot_of(named[0]))
-        if scene.window is None and not set(command.keys) & _GLOBAL_KEYS:
+        if scene.window is None and not (
+            {key.strip().lower() for key in command.keys} & _GLOBAL_KEYS
+        ):
             raise _no_window(f"press {shown}", "The key")
         focus = next((spot_of(e) for e in scene.elements if e.focused), None)
         question = f"Press {shown} in {title(scene.window)}"
         self._permit("keys", scene, question, focus, keys=command.keys)
         if self.policy.dry_run:
             return StepResult(True, f"Would press {shown}.", how="keyboard")
+        if scene.window is not None and _needs_window_focus(command.keys):
+            scene = self._ensure_focused(scene, shown)
 
         def press() -> None:
             # What was pressed before a pause is not pressed again after it.
@@ -1172,6 +1230,30 @@ class Executor:
                 "Check that the right window is active, then try again.",
             )
         return StepResult(True, f"Pressed {shown}{times}.", changed=True, how="keyboard")
+
+    def _ensure_focused(self, scene: Scene, shown: str) -> Scene:
+        """Make sure the target window is active before sending keyboard shortcuts."""
+        target_window = scene.window
+        if target_window is None:
+            return scene
+        front = self.windows.target()
+        if front is not None and front.id == target_window.id and front.focused:
+            return scene
+        if self.windows.activate(target_window):
+            self.finder.invalidate()
+            refreshed = self.finder.now()
+            if (
+                refreshed.window is not None
+                and refreshed.window.focused
+                and same_app(refreshed.window, target_window)
+            ):
+                return refreshed
+        raise CommandFailed(
+            f"I did not press {shown}, because {title(target_window)} is not in front.",
+            "needs_user",
+            "The keys would go into another window.",
+            "Click the window yourself, then try again.",
+        )
 
     def _do_scroll(self, command: Command) -> StepResult:
         scene = self._look()
@@ -1619,6 +1701,16 @@ def _open_windows(windows: list[Window] | tuple[Window, ...]) -> str:
 
 def _is_browser(window: Window) -> bool:
     return bool(_BROWSER.search(f"{window.app} {window.title}"))
+
+
+def _needs_window_focus(keys: tuple[str, ...]) -> bool:
+    """Whether a key sequence targets the focused window rather than the OS itself."""
+    normalized = tuple(key.strip().lower() for key in keys if key.strip())
+    if not normalized:
+        return False
+    if len(normalized) == 1 and normalized[0] in _GLOBAL_KEYS:
+        return False
+    return frozenset(normalized) not in _SYSTEM_CHORDS
 
 
 def _keys(keys: list[str] | tuple[str, ...]) -> str:

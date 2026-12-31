@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import logging
 import math
 import os
 import shutil
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
     from localdive.session.autostart import AutostartManager
     from localdive.session.instance import InstanceControl
 
+log = logging.getLogger(__name__)
 _MISSING = object()
 _LAZY_IMPORTS: dict[str, tuple[str, str | None]] = {
     "api": ("localdive.api", None),
@@ -538,10 +540,40 @@ def _display_available() -> bool:
     return any(os.environ.get(name) for name in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM"))
 
 
-def _qt_application() -> Any:
+def _keep_macos_cli_background() -> None:
+    """Keep the temporary pointer overlay from activating as a regular foreground app."""
+    try:
+        from AppKit import NSApplication, NSApplicationActivationPolicyAccessory
+
+        app = NSApplication.sharedApplication()
+        if app is not None and not app.setActivationPolicy_(NSApplicationActivationPolicyAccessory):
+            log.debug("macOS declined NSApplicationActivationPolicyAccessory for CLI overlay")
+    except Exception as error:
+        log.debug("Could not set macOS CLI overlay activation policy: %s", error)
+
+
+def _qt_application(*, background: bool = False) -> Any:
     from PySide6.QtWidgets import QApplication
 
-    return QApplication.instance() or QApplication([])
+    existing = QApplication.instance()
+    if existing is not None:
+        return existing
+    if not background or sys.platform != "darwin":
+        return QApplication([])
+    # Keep the CLI process out of the Dock and foreground app switcher during Qt init so typing
+    # stays with the target app; this accessory policy does not keep transient menus open.
+    env_key = "QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM"
+    previous = os.environ.get(env_key)
+    os.environ[env_key] = "1"
+    try:
+        application = QApplication([])
+    finally:
+        if previous is None:
+            os.environ.pop(env_key, None)
+        else:
+            os.environ[env_key] = previous
+    _keep_macos_cli_background()
+    return application
 
 
 def _qt_fix(detail: str) -> str:
@@ -661,7 +693,7 @@ def _attach_temporary_overlay(runtime: api_module.Runtime) -> _TemporaryOverlay 
     if runtime.overlay is not None or not _display_available():
         return None
     try:
-        application = _qt_application()
+        application = _qt_application(background=True)
         from localdive.overlay.pointer import PointerOverlay
 
         pointer = PointerOverlay()
@@ -1246,7 +1278,7 @@ def _overlay_check() -> Check:
             )
         if not _display_available():
             return check_cls("Overlay", "not checked", "Qt needs a display to start")
-        _qt_application()
+        _qt_application(background=True)
     except Exception as error:
         detail = _describe_error(error)
         return check_cls("Overlay", "fix", f"Qt could not start: {detail}", _qt_fix(detail))

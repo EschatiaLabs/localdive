@@ -66,20 +66,30 @@ _BUTTONS = {
 }
 
 
-def on_main_thread(work: Callable[[], T]) -> T:
+_MAIN_THREAD_TIMEOUT_S = 5.0
+
+
+def on_main_thread(work: Callable[[], T], *, timeout: float | None = _MAIN_THREAD_TIMEOUT_S) -> T:
     """Run it there and return the result. Another thread needs the event loop of the overlay."""
     if threading.current_thread() is threading.main_thread():
         return work()
     done: Future[T] = Future()
 
     def run() -> None:
+        # Skip work if the caller already timed out and cancelled the future.
+        if not done.set_running_or_notify_cancel():
+            return
         try:
             done.set_result(work())
         except Exception as exc:
             done.set_exception(exc)
 
     AppHelper.callAfter(run)
-    return done.result()
+    try:
+        return done.result(timeout=timeout)
+    except TimeoutError:
+        done.cancel()
+        raise
 
 
 def _app_is_running() -> bool:
@@ -95,7 +105,10 @@ def _front_pid() -> int:
         (
             int(entry["kCGWindowOwnerPID"])
             for entry in listed
-            if not entry["kCGWindowLayer"] and int(entry["kCGWindowOwnerPID"]) != os.getpid()
+            if not entry["kCGWindowLayer"]
+            and int(entry["kCGWindowOwnerPID"]) != os.getpid()
+            and all(round(entry["kCGWindowBounds"][side]) > 0 for side in ("Width", "Height"))
+            and entry.get("kCGWindowAlpha", 1)
         ),
         0,
     )
