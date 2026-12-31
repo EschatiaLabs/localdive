@@ -242,7 +242,7 @@ class _Look:
         self._registry: list[_Object] | None = []
         #: Whether the app was found on the bus by its process number or by its title.
         self._found = False
-        self._hidden: list[tuple[int, _Object, Box, tuple[int, int]]] = []
+        self._hidden: list[tuple[int, _Object, Box, tuple[int, int], bool, bool]] = []
         self._empty: list[tuple[_Object, Box, tuple[int, int]]] = []
 
     def read(self, window: Window, client: Box) -> tuple[list[Element], str]:
@@ -292,8 +292,17 @@ class _Look:
         self._hidden.sort(key=lambda found: found[0])
         deadline = min(self._deadline, self._clock() + _HIDDEN_S)
         for start in range(0, len(self._hidden), 50):
-            for _, node, area, shift in self._hidden[start : start + 50]:
-                self._bus.start(self._visit(node, area, hidden=True, shift=shift))
+            for _, node, area, shift, page, in_focusable_list in self._hidden[start : start + 50]:
+                self._bus.start(
+                    self._visit(
+                        node,
+                        area,
+                        page=page,
+                        hidden=True,
+                        shift=shift,
+                        in_focusable_list=in_focusable_list,
+                    )
+                )
             if not self._bus.run(deadline):
                 break
 
@@ -489,6 +498,7 @@ class _Look:
                         node.box[1] - first_screen[1],
                     )
             child_title_bar = title_bar or is_title_bar_role(kind)
+            child_in_focusable_list = kind == "list" and node.has(_FOCUSABLE)
             for index, child in enumerate(node.children):
                 if child.has(_SHOWING) or hidden:
                     popups = node.has(_HAS_POPUP)
@@ -501,12 +511,14 @@ class _Look:
                             hidden=hidden,
                             title_bar=child_title_bar,
                             shift=child_shift,
-                            in_focusable_list=kind == "list" and node.has(_FOCUSABLE),
+                            in_focusable_list=child_in_focusable_list,
                         )
                     )
                 elif child.has(_VISIBLE):
                     far = min((abs(index - other) for other in shown), default=index)
-                    self._hidden.append((far, child, area, child_shift))
+                    self._hidden.append(
+                        (far, child, area, child_shift, page, child_in_focusable_list)
+                    )
         if role != "other" or node.has(_FOCUSED):
             yield from _describe(node)
         elif page:

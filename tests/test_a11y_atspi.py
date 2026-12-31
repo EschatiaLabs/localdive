@@ -447,6 +447,14 @@ def test_sidebar_rows_of_a_focusable_list_are_listed(buses: Buses) -> None:
         Item(
             f"{ROOT}/frame/20/4", "table cell", "Cell", state=states(*SHOWN), box=(110, 250, 80, 24)
         ),
+        Item(
+            f"{ROOT}/frame/20/5",
+            "list item",
+            "Bluetooth",
+            state=states("enabled", "sensitive", "visible"),
+            box=(110, 690, 180, 32),
+            actions=["click"],
+        ),
     ]
     page = Item(
         f"{ROOT}/frame/21", "document web", "", state=states(*SHOWN), box=(320, 128, 500, 400)
@@ -465,7 +473,14 @@ def test_sidebar_rows_of_a_focusable_list_are_listed(buses: Buses) -> None:
             "Web row",
             state=states(*SHOWN),
             box=(340, 150, 180, 32),
-        )
+        ),
+        Item(
+            f"{ROOT}/frame/21/1/2",
+            "list item",
+            "Offscreen web row",
+            state=states("enabled", "sensitive", "visible"),
+            box=(340, 690, 180, 32),
+        ),
     ]
     page.children = [web_list]
     frame.children += [sidebar, page]
@@ -476,9 +491,11 @@ def test_sidebar_rows_of_a_focusable_list_are_listed(buses: Buses) -> None:
     listed = {(e.role, e.name): e for e in snapshot.elements}
     assert listed[("listitem", "Keyboard")].box == (110, 140, 180, 32)
     assert ("listitem", "Display & Monitor") in listed
+    assert listed[("listitem", "Bluetooth")].visible is False
     assert ("text", "Input & Output") in listed
     assert "Cell" not in names(snapshot)
     assert "Web row" not in names(snapshot)
+    assert "Offscreen web row" not in names(snapshot)
 
 
 def test_the_app_is_found_by_its_title_when_a_sandbox_hides_its_process(buses: Buses) -> None:
