@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import re
 import shutil
 import subprocess
 import sys
@@ -342,6 +343,45 @@ def _gnome_animations_disabled() -> bool:
     return result.returncode == 0 and result.stdout.strip() == "false"
 
 
+_square_corners = False
+_BORDER_RADIUS = re.compile(r"(border(?:-[a-z]+)*-radius\s*:\s*)[^;}]+")
+
+
+def set_square_corners(value: bool) -> None:
+    global _square_corners
+    _square_corners = bool(value)
+
+
+def corner(radius: float) -> float:
+    """The radius to paint with: zero when the user asked for square corners."""
+    return 0 if _square_corners else radius
+
+
+def stylesheet(qss: str) -> str:
+    """A Qt stylesheet with its corners squared when the user asked for that."""
+    return _BORDER_RADIUS.sub(r"\g<1>0px", qss) if _square_corners else qss
+
+
+def square_window(widget) -> None:
+    """Ask Windows 11 not to round a top-level window. Older Windows ignores the request."""
+    # winId() is a real window only on the native platform.
+    if not _square_corners or QGuiApplication.platformName() != "windows":
+        return
+    try:
+        import ctypes
+
+        window_corner_preference = 33
+        do_not_round = ctypes.c_int(1)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            ctypes.c_void_p(int(widget.winId())),
+            window_corner_preference,
+            ctypes.byref(do_not_round),
+            ctypes.sizeof(do_not_round),
+        )
+    except Exception:
+        return
+
+
 def draw_shadow(painter: QPainter, body: QRect, radius: int, color: QColor) -> None:
     """Paint a compact stack of tinted shadow passes."""
     painter.setPen(Qt.PenStyle.NoPen)
@@ -352,19 +392,19 @@ def draw_shadow(painter: QPainter, body: QRect, radius: int, color: QColor) -> N
         painter.setBrush(shadow)
         painter.drawRoundedRect(
             body.adjusted(-grow, -grow + 4, grow, grow + 7),
-            radius + grow,
-            radius + grow,
+            corner(radius + grow),
+            corner(radius + grow),
         )
 
 
 def draw_glass(painter: QPainter, body: QRect, radius: int, bg: QColor, border: QColor) -> None:
     painter.setBrush(bg)
     painter.setPen(QPen(border, 1.0))
-    painter.drawRoundedRect(body.adjusted(0, 0, -1, -1), radius, radius)
+    painter.drawRoundedRect(body.adjusted(0, 0, -1, -1), corner(radius), corner(radius))
     highlight = QColor(255, 255, 255, 22 if bg.lightness() < 128 else 95)
     painter.setBrush(Qt.BrushStyle.NoBrush)
     painter.setPen(QPen(highlight, 1.0))
-    painter.drawRoundedRect(body.adjusted(1, 1, -2, -2), radius - 1, radius - 1)
+    painter.drawRoundedRect(body.adjusted(1, 1, -2, -2), corner(radius - 1), corner(radius - 1))
 
 
 def placeholder_color(widget, color: QColor) -> None:

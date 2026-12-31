@@ -60,7 +60,7 @@ class GeneralSettingsPanel(QWidget):
         self.setMinimumWidth(560)
         apply_high_contrast_palette(self, self._palette)
         if apply_stylesheet:
-            self.setStyleSheet(settings_dialog_stylesheet(self._palette))
+            self.setStyleSheet(theme.stylesheet(settings_dialog_stylesheet(self._palette)))
 
         root = QVBoxLayout(self)
         root.setContentsMargins(8, 4, 8, 4)
@@ -86,6 +86,7 @@ class GeneralSettingsPanel(QWidget):
         self.takeover.toggled.connect(lambda *_, d=dirty: d.add("takeover"))
         self.dry_run.toggled.connect(lambda *_, d=dirty: d.add("dry_run"))
         self.allow_risky.toggled.connect(lambda *_, d=dirty: d.add("allow_risky"))
+        self.square_corners.toggled.connect(lambda *_, d=dirty: d.add("square_corners"))
 
     def _t(self, key: str) -> str:
         return strings.text(self._locale, key)
@@ -299,6 +300,14 @@ class GeneralSettingsPanel(QWidget):
         self.allow_risky = PaletteCheckBox(self._t("general_allow_risky"), self._palette, card)
         self.allow_risky.setChecked(bool(config.get("allow_risky", False)))
         layout.addLayout(self._checkbox_row(self.allow_risky, "general_allow_risky_desc", card))
+
+        self.square_corners = PaletteCheckBox(
+            self._t("general_square_corners"), self._palette, card
+        )
+        self.square_corners.setChecked(bool(config.get("square_corners", False)))
+        layout.addLayout(
+            self._checkbox_row(self.square_corners, "general_square_corners_desc", card)
+        )
         return card
 
     def _sync_conf_from_slider(self, value: int) -> None:
@@ -368,6 +377,8 @@ class GeneralSettingsPanel(QWidget):
             config["dry_run"] = bool(self.dry_run.isChecked())
         if "allow_risky" in self._dirty:
             config["allow_risky"] = bool(self.allow_risky.isChecked())
+        if "square_corners" in self._dirty:
+            config["square_corners"] = bool(self.square_corners.isChecked())
         if "hotkeys.text_box" in self._dirty:
             hotkeys = dict(config.get("hotkeys") or {})
             hotkeys["text_box"] = self.textbox_hotkey_edit.text().strip()

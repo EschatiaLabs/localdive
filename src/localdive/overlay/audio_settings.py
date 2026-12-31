@@ -646,7 +646,7 @@ class AudioSettingsPanel(QWidget):
         self.setMinimumWidth(560)
         apply_high_contrast_palette(self, self._palette)
         if apply_stylesheet:
-            self.setStyleSheet(settings_dialog_stylesheet(self._palette))
+            self.setStyleSheet(theme.stylesheet(settings_dialog_stylesheet(self._palette)))
         self._vad_active: bool | None = None
         self._status_tone: str | None = None
 

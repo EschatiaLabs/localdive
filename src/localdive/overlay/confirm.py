@@ -141,7 +141,7 @@ class InlineConfirm(QWidget):
 
     def _apply_styles(self) -> None:
         p = self._p
-        self.setStyleSheet(
+        self.setStyleSheet(theme.stylesheet(
             f"""
             QLabel#confirmPrompt {{ color: {_color(p.text)}; background: transparent; }}
             QPushButton {{
@@ -160,7 +160,7 @@ class InlineConfirm(QWidget):
                 font-weight: 600;
             }}
             """
-        )
+        ))
 
 
 class ConfirmCard(QWidget):
@@ -334,7 +334,7 @@ class ConfirmCard(QWidget):
             bar = QRectF(x, body.bottom() - 5.0, width, 3.0)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(self._p.accent if ratio > 0.25 else self._p.error)
-            painter.drawRoundedRect(bar, 1.5, 1.5)
+            painter.drawRoundedRect(bar, theme.corner(1.5), theme.corner(1.5))
 
 
 def ask_confirm(

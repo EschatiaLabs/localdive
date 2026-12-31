@@ -171,7 +171,8 @@ def _stop_icon(color: QColor, size: int = 18) -> QIcon:
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(color))
-        painter.drawRoundedRect(inset, inset, side, side, corner, corner)
+        radius = theme.corner(corner)
+        painter.drawRoundedRect(inset, inset, side, side, radius, radius)
         painter.end()
         icon.addPixmap(pixmap)
     return icon
@@ -451,7 +452,8 @@ class MicWaveButton(QAbstractButton):
         background = self._p.control_active if self.isChecked() else self._p.control
         painter.setBrush(background)
         painter.setPen(QPen(self._p.border_strong, 1.0))
-        painter.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 18, 18)
+        radius = theme.corner(18)
+        painter.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), radius, radius)
         label_rect = self.label_rect()
         painter.setFont(self.font())
         painter.setPen(self._p.control_text if self.isChecked() else self._p.text)
@@ -528,7 +530,8 @@ class ActionChip(QWidget):
         painter.setLayoutDirection(self.layoutDirection())
         painter.setBrush(self._p.control)
         painter.setPen(QPen(self._p.border, 1.0))
-        painter.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 13, 13)
+        radius = theme.corner(13)
+        painter.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), radius, radius)
         state_rect = self._visual_rect(
             self.rect().adjusted(8, 8, -self.width() + 20, -8)
         )
@@ -653,10 +656,9 @@ class TakeoverPill(GlassPanel):
         cy = icon_box.top() + icon_box.height() / 2.0
         bar_w, bar_h, gap = 2.6, 10.0, 3.2
         painter.setBrush(self.palette.paused)
-        painter.drawRoundedRect(
-            QRectF(cx - gap / 2.0 - bar_w, cy - bar_h / 2.0, bar_w, bar_h), 1.2, 1.2
-        )
-        painter.drawRoundedRect(QRectF(cx + gap / 2.0, cy - bar_h / 2.0, bar_w, bar_h), 1.2, 1.2)
+        radius = theme.corner(1.2)
+        for left in (cx - gap / 2.0 - bar_w, cx + gap / 2.0):
+            painter.drawRoundedRect(QRectF(left, cy - bar_h / 2.0, bar_w, bar_h), radius, radius)
 
         label_box = self.text_rect()
         rtl = self.layoutDirection() is Qt.LayoutDirection.RightToLeft
@@ -914,7 +916,7 @@ class ReplyCard(GlassPanel):
     def _apply_styles(self) -> None:
         p = self.palette
         self.setFont(font(theme.FONT_PX))
-        self.setStyleSheet(
+        self.setStyleSheet(theme.stylesheet(
             "\n".join(
                 [
                     rule("QLabel", f"color: {css(p.text)}", "background: transparent"),
@@ -932,7 +934,7 @@ class ReplyCard(GlassPanel):
                     rule("QLabel#replyText", "font-size: 13px"),
                 ]
             )
-        )
+        ))
 
 
 class Pill(QWidget):
@@ -999,6 +1001,10 @@ class Pill(QWidget):
         self.set_locale(self._locale)
         self._apply_styles()
         self._arrange()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        theme.square_window(self)
 
     @property
     def state(self) -> str:
@@ -1573,7 +1579,7 @@ class Pill(QWidget):
     def _apply_styles(self) -> None:
         p = self._p
         theme.placeholder_color(self._field, p.text_dim)
-        self.setStyleSheet(
+        self.setStyleSheet(theme.stylesheet(
             "\n".join(
                 [
                     rule("QLabel", f"color: {css(p.text)}", "background: transparent"),
@@ -1605,4 +1611,4 @@ class Pill(QWidget):
                     rule("QToolButton#iconButton:focus", f"border-color: {css(p.accent)}"),
                 ]
             )
-        )
+        ))

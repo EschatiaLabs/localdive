@@ -52,6 +52,8 @@ _DEFAULTS: dict[str, Any] = {
     "allow_risky": False,
     # Show model thoughts next to the pointer. Off by default: thoughts may repeat private text.
     "show_thoughts": False,
+    # Draw the overlay with square corners instead of rounded ones.
+    "square_corners": False,
     # Keep a line per finished task and remind a local language model of the last ones.
     "task_history": False,
     # Empty: the language of the system.

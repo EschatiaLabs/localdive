@@ -337,7 +337,7 @@ def _apply_dialog_theme(
     qt_palette.setColor(QPalette.ColorRole.ToolTipText, QColor(text))
     qt_palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(dim))
     dialog.setAutoFillBackground(True)
-    dialog.setStyleSheet(
+    dialog.setStyleSheet(theme.stylesheet(
         f"""
         QDialog, QMessageBox {{
             background-color: {bg};
@@ -564,7 +564,7 @@ def _apply_dialog_theme(
         }}
         {extra_stylesheet}
         """
-    )
+    ))
     dialog.setPalette(qt_palette)
     dialog.ensurePolished()
 
@@ -1280,6 +1280,10 @@ class ModelSettingsDialog(QDialog):
 
         if runtimes is None:
             self.refresh_runtimes()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        theme.square_window(self)
 
     def set_restart_available(self, available: bool) -> None:
         """Enable the 'Restart now' prompt after saving when launched from OverlayApp."""
@@ -2579,6 +2583,10 @@ class ModelCheckDialog(QDialog):
             arguments = ["-u", "-c", _CANDIDATE_CHECK_SCRIPT, str(candidate_path)]
 
         self._process.start(sys.executable, arguments)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        theme.square_window(self)
 
     def _set_status_state(self, state: str) -> None:
         self.status.setProperty("state", state)

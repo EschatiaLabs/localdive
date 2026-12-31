@@ -267,6 +267,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_allow_risky_desc": (
             "Allows sensitive or destructive actions without asking first. Use with caution."
         ),
+        "general_square_corners": "Square corners",
+        "general_square_corners_desc": (
+            "Draws the overlay without rounded corners. Applies after a restart."
+        ),
         "general_textbox_hotkey": "Show bar shortcut",
         "general_textbox_hotkey_desc": (
             "Global shortcut to bring the floating bar forward and focus the text input."
@@ -517,6 +521,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_dry_run_desc": "يخطط للإجراءات دون إرسال نقرات أو كتابة فعلية.",
         "general_allow_risky": "تخطي التأكيد للإجراءات الخطرة",
         "general_allow_risky_desc": "ينفذ الإجراءات الحساسة دون سؤال مسبق. استخدمه بحذر.",
+        "general_square_corners": "زوايا مربعة",
+        "general_square_corners_desc": (
+            "يرسم الواجهة العائمة بدون زوايا مستديرة. يسري بعد إعادة التشغيل."
+        ),
         "general_textbox_hotkey": "اختصار إظهار الشريط",
         "general_textbox_hotkey_desc": "اختصار عام لإظهار الشريط العائم والتركيز على مربع النص.",
         "quit": "إنهاء",
@@ -749,6 +757,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_dry_run_desc": "আসল মাউস বা কীবোর্ড ইনপুট না পাঠিয়ে কাজ পরিকল্পনা করে।",
         "general_allow_risky": "ঝুঁকিপূর্ণ কাজে নিশ্চিতকরণ এড়িয়ে যান",
         "general_allow_risky_desc": ("জিজ্ঞাসা না করেই সংবেদনশীল কাজ চালায়। সতর্কতার সাথে ব্যবহার করুন।"),
+        "general_square_corners": "চৌকো কোণ",
+        "general_square_corners_desc": (
+            "গোল কোণ ছাড়া ওভারলে আঁকে। পুনরায় চালুর পর কার্যকর হয়।"
+        ),
         "general_textbox_hotkey": "বার দেখানোর শর্টকাট",
         "general_textbox_hotkey_desc": ("ভাসমান বার সামনে আনতে এবং টেক্সট বক্সে ফোকাস করতে গ্লোবাল শর্টকাট।"),
         "quit": "প্রস্থান করুন",
@@ -1042,6 +1054,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_allow_risky_desc": (
             "Führt sensible oder destruktive Aktionen ohne Rückfrage aus. Mit Vorsicht nutzen."
         ),
+        "general_square_corners": "Eckige Ecken",
+        "general_square_corners_desc": (
+            "Zeichnet das Overlay ohne abgerundete Ecken. Gilt nach einem Neustart."
+        ),
         "general_textbox_hotkey": "Tastenkürzel zum Öffnen der Leiste",
         "general_textbox_hotkey_desc": (
             "Globales Tastenkürzel, um die schwebende Leiste nach vorn zu holen und zu fokussieren."
@@ -1325,6 +1341,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_allow_risky": "Omitir confirmación en acciones riesgosas",
         "general_allow_risky_desc": (
             "Permite acciones sensibles sin preguntar primero. Úsalo con precaución."
+        ),
+        "general_square_corners": "Esquinas rectas",
+        "general_square_corners_desc": (
+            "Dibuja la superposición sin esquinas redondeadas. Se aplica tras reiniciar."
         ),
         "general_textbox_hotkey": "Atajo para mostrar la barra",
         "general_textbox_hotkey_desc": (
@@ -1615,6 +1635,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_allow_risky_desc": (
             "Exécute les actions sensibles sans demander d'abord. À utiliser avec prudence."
         ),
+        "general_square_corners": "Coins carrés",
+        "general_square_corners_desc": (
+            "Dessine la surcouche sans coins arrondis. S'applique après un redémarrage."
+        ),
         "general_textbox_hotkey": "Raccourci pour afficher la barre",
         "general_textbox_hotkey_desc": (
             "Raccourci global pour afficher la barre flottante et activer la saisie."
@@ -1849,6 +1873,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_dry_run_desc": "वास्तविक माउस या कीबोर्ड इनपुट भेजे बिना योजना बनाता है।",
         "general_allow_risky": "जोखिम भरी कार्रवाइयों के लिए पुष्टि छोड़ें",
         "general_allow_risky_desc": ("बिना पूछे संवेदनशील कार्रवाइयाँ चलाता है। सावधानी से उपयोग करें।"),
+        "general_square_corners": "चौकोर कोने",
+        "general_square_corners_desc": (
+            "ओवरले को गोल कोनों के बिना बनाता है। पुनः आरंभ के बाद लागू होता है।"
+        ),
         "general_textbox_hotkey": "बार दिखाने का शॉर्टकट",
         "general_textbox_hotkey_desc": (
             "फ्लोटिंग बार को सामने लाने और टेक्स्ट बॉक्स पर फ़ोकस करने का ग्लोबल शॉर्टकट।"
@@ -2134,6 +2162,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_allow_risky_desc": (
             "Esegue azioni sensibili senza chiedere prima. Usare con cautela."
         ),
+        "general_square_corners": "Angoli squadrati",
+        "general_square_corners_desc": (
+            "Disegna l'overlay senza angoli arrotondati. Si applica dopo il riavvio."
+        ),
         "general_textbox_hotkey": "Scorciatoia mostra barra",
         "general_textbox_hotkey_desc": (
             "Scorciatoia globale per portare in primo piano la barra e attivare il testo."
@@ -2387,6 +2419,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_dry_run_desc": "実際のマウスやキーボード入力を送らずに計画のみを行います。",
         "general_allow_risky": "リスクのある操作の確認をスキップ",
         "general_allow_risky_desc": "確認なしで重要な操作を実行します。注意して使用してください。",
+        "general_square_corners": "角を四角にする",
+        "general_square_corners_desc": (
+            "角を丸めずにオーバーレイを表示します。再起動後に適用されます。"
+        ),
         "general_textbox_hotkey": "バー表示ショートカット",
         "general_textbox_hotkey_desc": (
             "フローティングバーを前面に出し入力欄にフォーカスするショートカット。"
@@ -2636,6 +2672,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_dry_run_desc": "실제 마우스나 키보드 입력을 보내지 않고 계획만 세웁니다.",
         "general_allow_risky": "위험한 작업 확인 건너뛰기",
         "general_allow_risky_desc": "묻지 않고 민감한 작업을 실행합니다. 주의해서 사용하세요.",
+        "general_square_corners": "각진 모서리",
+        "general_square_corners_desc": (
+            "둥근 모서리 없이 오버레이를 그립니다. 다시 시작하면 적용됩니다."
+        ),
         "general_textbox_hotkey": "표시줄 열기 단축키",
         "general_textbox_hotkey_desc": (
             "플로팅 바를 앞으로 가져오고 입력창에 포커스하는 전역 단축키."
@@ -2908,6 +2948,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_dry_run_desc": "Planeja ações sem enviar entradas reais de mouse ou teclado.",
         "general_allow_risky": "Ignorar confirmação para ações arriscadas",
         "general_allow_risky_desc": "Permite ações sensíveis sem perguntar antes. Use com cautela.",
+        "general_square_corners": "Cantos retos",
+        "general_square_corners_desc": (
+            "Desenha a sobreposição sem cantos arredondados. Vale após reiniciar."
+        ),
         "general_textbox_hotkey": "Atalho para mostrar a barra",
         "general_textbox_hotkey_desc": (
             "Atalho global para trazer a barra flutuante à frente e focar o texto."
@@ -3184,6 +3228,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_allow_risky": "Ruka uthibitisho kwa vitendo hatari",
         "general_allow_risky_desc": (
             "Hurusu vitendo nyeti bila kuuliza kwanza. Tumia kwa tahadhari."
+        ),
+        "general_square_corners": "Pembe za mraba",
+        "general_square_corners_desc": (
+            "Huchora safu ya juu bila pembe za mviringo. Hutumika baada ya kuwasha upya."
         ),
         "general_textbox_hotkey": "Mkato wa kuonyesha upau",
         "general_textbox_hotkey_desc": (
@@ -3464,6 +3512,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_allow_risky_desc": (
             "Hassas veya yıkıcı eylemleri sormadan çalıştırır. Dikkatli kullanın."
         ),
+        "general_square_corners": "Köşeli kenarlar",
+        "general_square_corners_desc": (
+            "Arayüzü yuvarlatılmış köşeler olmadan çizer. Yeniden başlatınca uygulanır."
+        ),
         "general_textbox_hotkey": "Çubuğu göster kısayolu",
         "general_textbox_hotkey_desc": (
             "Yüzen çubuğu öne getirmek ve metin kutusuna odaklanmak için genel kısayol."
@@ -3674,6 +3726,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "general_dry_run_desc": "仅规划操作，不发送真实的鼠标或键盘输入。",
         "general_allow_risky": "跳过高风险操作确认",
         "general_allow_risky_desc": "无需询问直接执行敏感或破坏性操作，请谨慎开启。",
+        "general_square_corners": "直角边框",
+        "general_square_corners_desc": (
+            "悬浮界面不使用圆角。重启后生效。"
+        ),
         "general_textbox_hotkey": "显示悬浮条快捷键",
         "general_textbox_hotkey_desc": "将悬浮条置顶并聚焦到输入框的全局快捷键。",
         "quit": "退出",

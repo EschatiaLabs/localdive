@@ -335,7 +335,7 @@ class PaletteCheckBox(QCheckBox):
         )
         painter.setPen(QPen(border, 1))
         painter.setBrush(fill)
-        painter.drawRoundedRect(box_rect, 2.0, 2.0)
+        painter.drawRoundedRect(box_rect, theme.corner(2.0), theme.corner(2.0))
 
         if checked:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)

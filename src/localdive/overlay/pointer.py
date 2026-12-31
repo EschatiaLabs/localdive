@@ -37,6 +37,7 @@ from localdive.overlay.theme import (
     LABEL_RADIUS,
     RING_RADIUS,
     Palette,
+    corner,
     font,
     motion_duration,
     rgba,
@@ -228,6 +229,8 @@ class PointerLayer(QWidget):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        if self.isWindow():
+            theme.square_window(self)
         if self.isWindow() and not self._excluded:
             # The native window only exists once shown, so this runs on first show.
             self._excluded = exclude_from_capture(self)
@@ -354,7 +357,7 @@ class PointerLayer(QWidget):
         # Border only when shaped; the translucent fill has no alpha to blend with.
         painter.setBrush(Qt.BrushStyle.NoBrush if self._shaped else rgba(ring_color, 36))
         painter.setPen(QPen(ring_color, 2.0))
-        painter.drawRoundedRect(QRectF(self._box), 8.0, 8.0)
+        painter.drawRoundedRect(QRectF(self._box), corner(8.0), corner(8.0))
 
     def _draw_ring(self, painter: QPainter) -> None:
         ring_color = self._p.ring
@@ -480,7 +483,7 @@ class PointerLayer(QWidget):
         if self._shaped:
             background.setAlpha(255)
         painter.setBrush(background)
-        painter.drawRoundedRect(box, LABEL_RADIUS, LABEL_RADIUS)
+        painter.drawRoundedRect(box, corner(LABEL_RADIUS), corner(LABEL_RADIUS))
         if not detail:
             painter.setFont(self.font())
             painter.setPen(self._p.text)

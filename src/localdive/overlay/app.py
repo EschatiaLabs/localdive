@@ -1169,6 +1169,7 @@ def run_up(config: dict[str, Any]) -> int:
     app = QApplication.instance() or QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
     app.setApplicationName("localdive")
+    theme.set_square_corners(bool(config.get("square_corners", False)))
     session = create_local_session(config)
     overlay = OverlayApp(
         session,
