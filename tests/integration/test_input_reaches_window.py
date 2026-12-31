@@ -40,8 +40,14 @@ class Form:
         self.area.pack()
         for name in ("Button-1", "Double-Button-1", "ButtonRelease-1", "B1-Motion", "Button-3"):
             self.area.bind(f"<{name}>", lambda event, name=name: self.note(name, event))
-        # X11 sends one step of the wheel as one press of button 4 or 5.
-        self.area.bind("<Button>", lambda event: self.note(f"wheel {event.num}", event))
+        # X11 sends one step of the wheel as one press of button 4 or 5. Tk 9 makes a MouseWheel
+        # event of it, Tk 8 passes the button on.
+        self.area.bind("<Button-4>", lambda event: self.note("wheel up", event))
+        self.area.bind("<Button-5>", lambda event: self.note("wheel down", event))
+        self.area.bind(
+            "<MouseWheel>",
+            lambda event: self.note("wheel up" if event.delta > 0 else "wheel down", event),
+        )
         self.root.update()
         self.root.focus_force()
         # A desktop with a window manager gives no clicks to a window that is still opening.
@@ -114,9 +120,10 @@ def test_type_and_shortcuts(actuator: PynputActuator, form: Form) -> None:
     assert form.field.get() == ""
 
 
-@pytest.mark.parametrize(("direction", "button"), [("up", 4), ("down", 5)])
-def test_scroll(actuator: PynputActuator, form: Form, direction: str, button: int) -> None:
-    actuator.scroll(direction, 3, *form.middle(form.area))
+@pytest.mark.parametrize("direction", ["up", "down"])
+def test_scroll(actuator: PynputActuator, form: Form, direction: str) -> None:
+    place = form.middle(form.area)
+    actuator.scroll(direction, 3, *place)
     form.settle(lambda: len(form.events) >= 3, 3)
     form.settle()
-    assert form.names() == [f"wheel {button}"] * 3
+    assert form.events == [(f"wheel {direction}", *place)] * 3
