@@ -130,7 +130,7 @@ uv tool install "localdive[all,lips] @ git+https://github.com/EschatiaLabs/local
 localdive setup --lips
 ```
 
-The setup downloads 1.6 GB of [FLARE](https://github.com/jxzhanggg/FLARE) from its authors' page, keeps 0.8 GB, and sets `hotkeys.lips` to `ctrl+alt+m`. `localdive setup --yes` offers the same as its last step, and Enter skips it. `localdive setup --no-lips` turns it off.
+The setup downloads 1.6 GB of [FLARE](https://github.com/jxzhanggg/FLARE) from its authors' page, keeps 0.8 GB, and sets `hotkeys.lips` to `ctrl+alt+m`. `localdive setup --no-lips` turns it off.
 
 Then it offers a practice, which you can skip: mouth 60 short sentences, about ten minutes. It learns your face from 48 of them, tests itself with the other 12, and keeps the result only when it reads no worse than before. `localdive lips practice` does it later or goes on where you stopped.
 

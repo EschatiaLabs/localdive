@@ -1228,23 +1228,6 @@ def _set_lips(on: bool) -> None:
         typer.echo("Skipped. Run 'localdive lips practice' to do it later.")
 
 
-def _offer_lips(wanted: bool | None) -> None:
-    """The last step of the setup. Enter skips it, and without a terminal nobody is asked."""
-    from localdive import lips
-
-    if wanted is None:
-        if not lips.available() or _attr("load_config")()["hotkeys"].get("lips"):
-            return
-        typer.echo("Optional: ask without a sound. The camera reads your lips on this computer.")
-        wanted = sys.stdin.isatty() and typer.confirm(
-            "Set it up now (1.6 GB)? Enter skips it for now", default=False
-        )
-        if not wanted:
-            typer.echo("Skipped. Run 'localdive setup --lips' to set it up later.")
-            return
-    _set_lips(wanted)
-
-
 def _lip_check(config: dict[str, Any]) -> Iterator[Check]:
     from localdive import lips
 
@@ -1376,7 +1359,8 @@ def setup(
     typer.echo(f"Recommended profile: {profile} ({ram:.1f} GB RAM, {gpu:.1f} GB GPU)")
     if yes:
         _install(profile, whole=True)
-        _offer_lips(lips)
+        if lips is not None:
+            _set_lips(lips)
         return
     no_runtime_error: type[NoRuntime] = _attr("NoRuntime")
     models_of_fn = _attr("models_of")

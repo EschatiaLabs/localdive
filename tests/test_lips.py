@@ -1,4 +1,4 @@
-"""Lip reading: a hold of the key, the download, the camera, the practice and the setup step.
+"""Lip reading: a hold of the key, the download, the camera, the practice and the setup.
 
 The model itself is too large for a test. What needs PyTorch or OpenCV is skipped without them.
 """
@@ -497,21 +497,13 @@ class Terminal:
         return self.yes
 
 
-@pytest.mark.parametrize(
-    ("terminal", "answers", "key"),
-    [
-        (True, [True, False], lips.DEFAULT_HOTKEY),
-        (True, [False], ""),
-        (False, [], ""),
-    ],
-)
-def test_the_last_setup_step_and_the_practice_can_be_skipped(
+@pytest.mark.parametrize(("terminal", "answers"), [(True, [False]), (False, [])])
+def test_the_practice_can_be_skipped(
     ready: list[bool],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     terminal: bool,
     answers: list[bool],
-    key: str,
 ) -> None:
     def confirm(question: str, default: bool) -> bool:
         assert default is False
@@ -519,20 +511,34 @@ def test_the_last_setup_step_and_the_practice_can_be_skipped(
 
     monkeypatch.setattr(cli.sys, "stdin", Terminal(terminal))
     monkeypatch.setattr(cli.typer, "confirm", confirm)
-    cli._offer_lips(None)
+    cli._set_lips(True)
 
     assert answers == []
-    assert load_config()["hotkeys"]["lips"] == key
-    out = capsys.readouterr().out
-    assert ("lips practice" if key else "setup --lips") in out
+    assert load_config()["hotkeys"]["lips"] == lips.DEFAULT_HOTKEY
+    assert "lips practice" in capsys.readouterr().out
 
 
-def test_intel_macs_are_not_asked(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_setup_yes_leaves_lips_alone_unless_asked_for(
+    ready: list[bool], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    turned: list[bool] = []
+    monkeypatch.setattr(cli, "_computer", lambda: (15.6, 0.0, False))
+    monkeypatch.setattr(cli, "detect_runtimes", list)
+    monkeypatch.setattr(cli, "_install", lambda profile, whole: None)
+    monkeypatch.setattr(cli, "_set_lips", turned.append)
+
+    result = runner.invoke(cli.app, ["setup", "--yes"])
+    assert result.exit_code == 0
+    assert "lip" not in result.output.lower()
+    assert load_config()["hotkeys"]["lips"] == ""
+    assert turned == []
+
+    assert runner.invoke(cli.app, ["setup", "--yes", "--lips"]).exit_code == 0
+    assert turned == [True]
+
+
+def test_intel_macs_cannot_turn_it_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(lips, "available", lambda: False)
-    cli._offer_lips(None)
-    assert capsys.readouterr().out == ""
     assert runner.invoke(cli.app, ["setup", "--lips"]).exit_code == 1
 
 
