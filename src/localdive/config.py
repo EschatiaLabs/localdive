@@ -125,12 +125,56 @@ def available_deciders() -> dict[str, Any]:
     return deepcopy(_profile_data().get("deciders", {}))
 
 
-def hosted_config(name: str) -> dict[str, Any]:
+COPILOT_POLICIES_URL = (
+    "https://docs.github.com/en/copilot/how-tos/manage-your-account/manage-policies"
+)
+
+
+def _uses_copilot(config: dict[str, Any]) -> bool:
+    if config.get("hosted") == "copilot":
+        return True
+    for role in ("brain", "eyes", "decider"):
+        section = config.get(role)
+        if isinstance(section, dict) and str(section.get("runtime") or "").strip() == "copilot":
+            return True
+    return False
+
+
+def hosted_config(
+    name: str, current_config: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """Return the hosted test preset without reading or storing its API key."""
+    if name == "copilot":
+        config = (
+            deepcopy(current_config)
+            if current_config is not None
+            else profile_config("balanced")
+        )
+        try:
+            fallback_profile = profile_config(str(config.get("profile") or "balanced"))
+        except ValueError:
+            fallback_profile = profile_config("balanced")
+        # Keep an explicit supported decider; otherwise use this profile's local default.
+        if current_config is not None and current_config.get("decider"):
+            local_decider = resolve_decider(current_config)
+        else:
+            local_decider = resolve_decider(fallback_profile)
+        if local_decider.get("runtime") == "copilot":
+            local_decider = resolve_decider(fallback_profile)
+        config.update(hosted="copilot", hosted_consent=True)
+        config["brain"] = {"runtime": "copilot", "model": "auto", "vision": True}
+        config["eyes"] = {
+            "runtime": "copilot",
+            "model": "auto",
+            "adapter": "generic-json",
+            "vision": True,
+        }
+        config["decider"] = local_decider
+        return config
     try:
         preset = _HOSTED[name]
     except KeyError as error:
-        raise ValueError("hosted must be hf or ollama") from error
+        raise ValueError("hosted must be hf, ollama, or copilot") from error
     config = profile_config("balanced")
     shared = {
         "runtime": "openai",
@@ -146,34 +190,70 @@ def hosted_config(name: str) -> dict[str, Any]:
         "vision": True,
     }
     config["decider"] = {**shared, "model": preset["decider"]}
+    if current_config is not None:
+        for key, value in current_config.items():
+            if key not in {"profile", "brain", "eyes", "decider", "hosted", "hosted_consent"}:
+                config[key] = deepcopy(value)
     return config
 
 
 def hosted_host(config: dict[str, Any]) -> str | None:
     """Return the remote host when the configuration is a hosted test preset."""
+    if _uses_copilot(config):
+        return "GitHub Copilot"
     if not config.get("hosted"):
         return None
     base_url = str(config.get("brain", {}).get("base_url") or "")
     return urlsplit(base_url).hostname or base_url or "the configured provider"
 
 
+def hosted_consent_warning(config: dict[str, Any]) -> str:
+    """Return the confirmation warning shown before saving a hosted preset."""
+    host = hosted_host(config) or "the configured provider"
+    if _uses_copilot(config):
+        return (
+            f"Hosted test mode sends screen captures and typed text to {host}. "
+            "On personal plans, GitHub may train on what you send unless you turn that off "
+            f"in your Copilot settings ({COPILOT_POLICIES_URL}). "
+            "The aim of localdive is fully local. Continue?"
+        )
+    return (
+        f"Hosted test mode sends screen captures and typed text to {host}. "
+        "The aim of localdive is fully local. Continue?"
+    )
+
+
 def hosted_banner(config: dict[str, Any]) -> str | None:
     host = hosted_host(config)
     if host is None:
         return None
+    if _uses_copilot(config):
+        return (
+            f"hosted test mode: screen captures go to {host} "
+            "(on personal plans, review your GitHub Copilot data-use settings); "
+            "the aim of localdive is fully local"
+        )
     return f"hosted test mode: screen captures go to {host}; the aim of localdive is fully local"
 
 
 def require_hosted_consent(config: dict[str, Any]) -> None:
     """Refuse hosted inference unless setup or the caller recorded explicit consent."""
-    if not config.get("hosted"):
+    if not config.get("hosted") and not _uses_copilot(config):
         return
     saved = config.get("hosted_consent") is True
     environment = os.environ.get("LOCALDIVE_HOSTED_CONSENT") == "1"
     if not saved and not environment:
+        if _uses_copilot(config):
+            raise ValueError(
+                "GitHub Copilot mode sends screenshots and typed text to GitHub (on personal "
+                f"plans, GitHub may train on them unless turned off: {COPILOT_POLICIES_URL}). "
+                "Consent is required. Fix: set LOCALDIVE_HOSTED_CONSENT=1 or run "
+                "'localdive setup --hosted copilot --yes'."
+            )
+        hosted_name = str(config.get("hosted") or "hf")
         raise ValueError(
             "Hosted test mode needs consent. Fix: set LOCALDIVE_HOSTED_CONSENT=1 or run "
-            "'localdive setup --hosted hf --yes'."
+            f"'localdive setup --hosted {hosted_name} --yes'."
         )
 
 
@@ -579,6 +659,8 @@ def _brain_is_hosted(stored: dict[str, Any]) -> bool:
     brain = stored.get("brain")
     if not isinstance(brain, dict):
         return False
+    if str(brain.get("runtime") or "").strip() == "copilot":
+        return True
     return _is_remote_url(brain.get("base_url"))
 
 
@@ -598,7 +680,11 @@ def _drop_old_defaults(stored: dict[str, Any], profile: str) -> dict[str, Any]:
         old = [*source.get("replaces", [])]
         runtime = section.get("runtime", "ollama")
         if role == "decider":
-            if hosted_brain and not _is_remote_url(section.get("base_url")):
+            if (
+                hosted_brain
+                and runtime != "copilot"
+                and not _is_remote_url(section.get("base_url"))
+            ):
                 # Keep an explicit local decider when the brain uses a hosted provider.
                 continue
             # The decider was saved as a copy of the brain.

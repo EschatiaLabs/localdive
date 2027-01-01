@@ -37,6 +37,7 @@ _LAZY_IMPORTS: dict[str, tuple[str, str | None]] = {
     "configured_secrets": ("localdive.config", "configured_secrets"),
     "hosted_banner": ("localdive.config", "hosted_banner"),
     "hosted_config": ("localdive.config", "hosted_config"),
+    "hosted_consent_warning": ("localdive.config", "hosted_consent_warning"),
     "hosted_host": ("localdive.config", "hosted_host"),
     "load_config": ("localdive.config", "load_config"),
     "profile_config": ("localdive.config", "profile_config"),
@@ -1183,20 +1184,17 @@ def setup(
         False, "--yes", help="Download the models, save the profile and check everything."
     ),
     hosted: str | None = typer.Option(
-        None, "--hosted", help="Test with hosted API models: hf or ollama."
+        None, "--hosted", help="Test with hosted API models: hf, ollama, or copilot."
     ),
 ) -> None:
     """Recommend a profile for this computer and install its models with --yes."""
     if hosted is not None:
+        current_config = _attr("load_config")()
         try:
-            config = _attr("hosted_config")(hosted)
+            config = _attr("hosted_config")(hosted, current_config)
         except ValueError as error:
             raise typer.BadParameter(str(error), param_hint="--hosted") from None
-        host = _attr("hosted_host")(config)
-        warning = (
-            f"Hosted test mode sends screen captures and typed text to {host}. "
-            "The aim of localdive is fully local. Continue?"
-        )
+        warning = _attr("hosted_consent_warning")(config)
         if not yes and not typer.confirm(warning, default=False):
             typer.echo("Nothing was changed.")
             raise typer.Exit(1)

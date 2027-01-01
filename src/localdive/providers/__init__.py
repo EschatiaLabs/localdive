@@ -72,6 +72,28 @@ def make_brain(
             f"No model is configured for the {role}.", "missing", "Run 'localdive setup'."
         )
     runtime = str(settings.get("runtime", "ollama"))
+    if runtime == "copilot":
+        from localdive.providers.copilot import COPILOT_DECIDER_FIX, CopilotBrain
+
+        if role == "decider":
+            raise ProviderError(
+                "The GitHub Copilot runtime does not provide token logprobs for the decider.",
+                "unsupported",
+                COPILOT_DECIDER_FIX,
+            )
+        api_key, secrets = (
+            _resolve_api_key(settings, role) if _wants_api_key(settings) else (None, [])
+        )
+        return CopilotBrain(
+            str(model),
+            role=role,
+            vision=bool(settings.get("vision", True)),
+            timeout=float(settings.get("timeout", 60.0)),
+            load_timeout=float(settings.get("load_timeout", 60.0)),
+            api_key=api_key,
+            secrets=secrets,
+            on_event=on_event,
+        )
     base_url = str(settings.get("base_url") or RUNTIME_URLS.get(runtime, ""))
     if not base_url:
         raise ProviderError(

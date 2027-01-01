@@ -50,6 +50,30 @@ def test_hosted_setup_requires_yes_or_interactive_consent(
     assert tomllib.loads(path.read_text(encoding="utf-8"))["hosted"] == "ollama"
 
 
+def test_hosted_setup_preserves_audio_and_language_settings(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    path = tmp_path / "config.toml"
+    monkeypatch.setattr(config_module, "config_path", lambda: path)
+    existing = config_module.profile_config("tiny")
+    existing["language"] = "de"
+    existing["listen"]["mode"] = "push_to_talk"
+    existing["listen"]["input_device"] = "Test microphone"
+    existing["reply"]["output_device"] = "Test headphones"
+    config_module.save_config(existing, path)
+
+    result = CliRunner().invoke(cli.app, ["setup", "--hosted", "hf", "--yes"])
+
+    assert result.exit_code == 0, result.output
+    stored = config_module.load_config(path)
+    assert stored["profile"] == "balanced"
+    assert stored["hosted"] == "hf"
+    assert stored["language"] == "de"
+    assert stored["listen"]["mode"] == "push_to_talk"
+    assert stored["listen"]["input_device"] == "Test microphone"
+    assert stored["reply"]["output_device"] == "Test headphones"
+
+
 def test_hosted_presets_cover_all_model_roles() -> None:
     hf = hosted_config("hf")
     ollama = hosted_config("ollama")
