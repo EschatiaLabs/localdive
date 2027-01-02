@@ -16,6 +16,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from localdive.interfaces import Point, Shot
+from localdive.safety.killswitch import KillSwitch
 
 #: A tool result must stay small: the model reads it within its token budget of a unit.
 RESULT_BYTES = 2048
@@ -320,6 +321,10 @@ class DesktopTools:
         # sleep(seconds) returns False when the wait was cancelled.
         self._sleep = sleep or _plain_sleep
         self.click_boxes = click_boxes
+
+    def kill_switch(self) -> KillSwitch:
+        """The kill switch that the executor behind api reads."""
+        return self._api._get_runtime().stop
 
     def run(self, name: str, arguments: dict[str, Any], shot: Shot | None) -> dict[str, Any]:
         handler = getattr(self, f"_{name}", None)

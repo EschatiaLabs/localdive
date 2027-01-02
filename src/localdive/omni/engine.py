@@ -148,7 +148,11 @@ class OmniEngine:
         self.frames = frames
         self.sink = sink
         self.tools = tools if settings.tools != "observe" else None
-        self.stop = stop or KillSwitch()
+        if stop is None:
+            # The switch the executor of the tools reads, so a cancel stops the action itself.
+            # Without tools no action runs, and nothing needs to read it.
+            stop = self.tools.kill_switch() if self.tools is not None else KillSwitch()
+        self.stop = stop
         self.pacer = pacer or UnitPacer()
         self.on_text = on_text
         self.on_reply = on_reply

@@ -72,7 +72,9 @@ class LiveSource:
 def _engine(server, units=4, *, tools="do", mode="omni", api=None, log=None, **extra):
     settings = OmniSettings(url=server.url, mode=mode, tools=tools, generate_audio=False)
     screen = Screen()
-    stop = extra.pop("stop", None) or KillSwitch()
+    stop = extra.pop("stop", None)
+    if stop is None and not hasattr(api, "_get_runtime"):
+        stop = KillSwitch()  # a fake api has no executor; the real one brings its own switch
     engine = OmniEngine(
         settings,
         extra.pop("source", None) or FileSource([SILENCE] * units),
@@ -602,3 +604,79 @@ def test_pause_holds_the_calls_already_waiting():
     assert results["pause"]["status"] == "done"
     assert results["c2"] == PAUSED_RESULT
     assert len(api.calls) <= 1
+
+
+def test_a_takeover_stops_a_real_localdive_action(tmp_path, monkeypatch):
+    results, events = _real_click(tmp_path, monkeypatch, take_over=True)
+    assert results["c1"] == TAKEOVER_RESULT
+    assert events == []  # the click never reached the mouse
+
+
+def test_without_a_takeover_the_same_click_reaches_the_mouse(tmp_path, monkeypatch):
+    results, events = _real_click(tmp_path, monkeypatch, take_over=False)
+    # The fake screen never changes, so the executor reports the click as unverified.
+    assert results["c1"]["status"] == "failed"
+    assert ("click", 25, 50) in events
+
+
+def _real_click(tmp_path, monkeypatch, take_over):
+    from localdive import api as real_api
+    from localdive.a11y.types import Snapshot
+    from localdive.interfaces import Point
+    from localdive.perception.windows import NoWindows
+
+    started = threading.Event()
+
+    class SlowGrounder:
+        def locate(self, shot, target, window=None):
+            started.set()
+            threading.Event().wait(0.5)
+            return Point(25, 50, note=target)
+
+    class Actuator:
+        def __init__(self):
+            self.events = []
+
+        def move(self, x, y, **kwargs):
+            self.events.append(("move", x, y))
+
+        def click(self, x, y, button="left", double=False):
+            self.events.append(("click", x, y))
+
+    class Elements:
+        def snapshot(self, max_elements=200, timeout_s=1.5, window=None):
+            return Snapshot("TestApp", "Editor", (), "fake")
+
+    actuator = Actuator()
+    runtime = real_api.Runtime(
+        {"action_log": str(tmp_path / "actions.jsonl"), "takeover": False},
+        screen=Screen(),
+        actuator=actuator,
+        grounder=SlowGrounder(),
+        elements=Elements(),
+        windows=NoWindows("no desktop in tests"),
+    )
+    monkeypatch.setattr(real_api, "_runtime", runtime)
+    # A target that asks for no confirmation, so the click goes through when nobody takes over.
+    script = {1: [Call("click", {"target": "Download"}, call_id="c1")]}
+
+    async def main():
+        async with FakeRealtimeServer(script) as server:
+            engine, _ = _engine(server, 8, api=real_api)
+            assert engine.stop is runtime.stop  # one switch, the one the executor reads
+
+            async def watch():
+                await asyncio.to_thread(started.wait, 10)
+                if take_over:
+                    engine.took_over(True)
+
+            watcher = asyncio.create_task(watch())
+            await engine.run()
+            await watcher
+            return server
+
+    server = run(main())
+    results = {
+        r["tool_call_id"]: json.loads(r["content"]) for r in server.of_type("input.tool_result")
+    }
+    return results, actuator.events
