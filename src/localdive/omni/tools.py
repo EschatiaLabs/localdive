@@ -26,11 +26,23 @@ _UNRESOLVED = {"not_found", "model_error"}
 # What ends an action on the lookup before it: a miss, or a match on no monitor.
 _STOPS = _UNRESOLVED | {"off_screen"}
 _APP_WORD = re.compile(r"\s+app$", re.IGNORECASE)
+#: Kinds that mean a place to type: a search box, field, input, bar or text box.
+_EDITABLE = {"textbox", "box"}
+#: Kinds whose word in a target picks the role of the control: field, button, link.
+_STEERED = {"textbox", "button", "link"}
+_QUOTED = re.compile(
+    r'["\u201c\u201d\u00ab\u00bb]([^"\u201c\u201d\u00ab\u00bb]+)["\u201c\u201d\u00ab\u00bb]'
+)
 
 _TARGET = {
     "type": "string",
-    "description": 'Visible text or a short description of the element, e.g. "Send button", '
-    '"search field", "second result".',
+    "description": 'The exact visible text or accessible name of the element, e.g. "Releases", '
+    '"Search models, datasets, users...".',
+}
+_ABOUT = {
+    "type": "string",
+    "description": "Optional: what and where the element is, when its name is not enough, "
+    'e.g. "link in the top navigation bar".',
 }
 _GRID_BOX = "Optional fallback [x1,y1,x2,y2] in 0..1000 of the latest frame, origin top left, "
 _CLICK_BOX = {
@@ -66,6 +78,7 @@ TOOLS = [
                     "type": "object",
                     "properties": {
                         "target": _TARGET,
+                        "description": _ABOUT,
                         "label": {
                             "type": "string",
                             "description": "Short text shown next to the mark.",
@@ -86,19 +99,19 @@ TOOLS = [
     _tool(
         "click",
         "Left click a visible element once.",
-        {"target": _TARGET, "box": _CLICK_BOX},
+        {"target": _TARGET, "description": _ABOUT, "box": _CLICK_BOX},
         ["target"],
     ),
     _tool(
         "double_click",
         "Double click a visible element.",
-        {"target": _TARGET, "box": _CLICK_BOX},
+        {"target": _TARGET, "description": _ABOUT, "box": _CLICK_BOX},
         ["target"],
     ),
     _tool(
         "right_click",
         "Right click a visible element to open its menu.",
-        {"target": _TARGET, "box": _CLICK_BOX},
+        {"target": _TARGET, "description": _ABOUT, "box": _CLICK_BOX},
         ["target"],
     ),
     _tool(
@@ -107,7 +120,12 @@ TOOLS = [
         "to submit.",
         {
             "text": {"type": "string", "description": "Exact text to type."},
-            "target": {"type": "string", "description": "Optional field to click first."},
+            "target": {
+                "type": "string",
+                "description": "Optional exact name of the field to click first, e.g. "
+                '"Search Wikipedia".',
+            },
+            "description": _ABOUT,
             "enter": {"type": "boolean", "description": "Press Enter after typing."},
             "box": _CLICK_BOX,
         },
@@ -183,8 +201,9 @@ Act with tools as soon as the request is clear, even while the user is still tal
 steps need no permission. Make one tool call per step, wait for its result, and look at the next \
 frame before the next step.
 
-Describe a target by its visible text or a short description, such as "Send button", "search \
-field" or "second result". Never write pixel coordinates.
+Name a target by its exact visible text or accessible name, such as "Releases" or "Search \
+models, datasets, users...". Put words that describe it, such as "link in the top navigation \
+bar", in the description field. Never write pixel coordinates.
 
 When the user asks where something is, asks you to show or circle it, or says "show me", use \
 annotate_screen only and never click or type. When the user only asks a question or wants an \
@@ -291,6 +310,43 @@ def result_content(result: dict[str, Any]) -> str:
     return text
 
 
+def _inner_names(target: str) -> list[str]:
+    """Quoted names, then runs of capitalised words, inside a target that describes a control."""
+    runs, run = [], []
+    for word in [*re.findall(r"[^\s,;:()\"\u201c\u201d\u00ab\u00bb]+", target), ""]:
+        if word[:1].isupper():
+            run.append(word)
+        elif run:
+            runs.append(" ".join(run))
+            run = []
+    names = [part.strip() for part in _QUOTED.findall(target)] + runs
+    return [name for name in dict.fromkeys(names) if name and name != target.strip()]
+
+
+def _in_tree(controls: list[tuple[str, str]], text: str) -> bool:
+    """Whether the finder would read text as the name of one of these controls."""
+    from localdive.agent.targets import readings, same_name
+
+    return any(same_name(name, r.name) for r in readings(text) if r.name for _, name in controls)
+
+
+def _of_kind(controls: list[tuple[str, str]], name: str, kind: str) -> str | None:
+    """The one control of this kind that the name means, by its whole name or a part of it."""
+    from localdive.agent.targets import ROLES, normal, same_name
+
+    fitting = [control for role, control in controls if role in ROLES[kind]]
+    found = [control for control in fitting if same_name(control, name)]
+    if not found:
+        words = set(normal(name).split())
+        found = [control for control in fitting if words and words <= set(normal(control).split())]
+        # A name that starts with the words comes first: the page's Search Wikipedia before the
+        # browser's Address and search bar.
+        found = [c for c in found if normal(c).startswith(normal(name))] or found
+    if len(set(found)) != 1 or sum(same_name(control, found[0]) for _, control in controls) != 1:
+        return None
+    return found[0]
+
+
 def _stops(looked: dict[str, Any] | None) -> bool:
     return looked is not None and not looked.get("ok") and looked.get("code") in _STOPS
 
@@ -379,8 +435,9 @@ class DesktopTools:
             if not target:
                 problems.append("an item names no target")
                 continue
-            looked = self._look(target)
-            pointed = looked if _stops(looked) else self._api.point(target, note=label)
+            query = self._query(target, str(item.get("description") or ""))
+            looked = self._look(target, query)
+            pointed = looked if _stops(looked) else self._api.point(query, note=label)
             answer = self._unfound(pointed, target)
             if answer["status"] == "done":
                 shown += 1
@@ -402,7 +459,10 @@ class DesktopTools:
         error, such as Cannot connect to Ollama at an address, goes to the terminal and the log.
         """
         if target and not answer.get("ok") and answer.get("code") == "not_found":
-            return {"status": "failed", "reason": f"{target} was not found on the screen"}
+            # The browser leaves out of its tree what is far from the view, so it may be below.
+            reason = f"{target} was not found on the screen; if it may be further down, scroll "
+            reason += "and try again"
+            return {"status": "failed", "reason": reason}
         if target and not answer.get("ok") and answer.get("code") == "model_error":
             from localdive.report import _FIXES
 
@@ -411,6 +471,47 @@ class DesktopTools:
             reason = f"localdive could not look for {target}: its eyes model did not answer"
             return {"status": "failed", "reason": reason}
         return from_api(answer)
+
+    def _query(self, target: str, about: str = "", typing: bool = False) -> str:
+        """The words localdive looks the target up by.
+
+        A kind word steers the role: a search box, field, input or bar is a text field, a Search
+        button a button, a link a link, and the target of typing is a field. The control of that
+        role whose name holds the words is taken, such as Search Wikipedia for a search box. A
+        quoted or capitalised name inside a described target is tried before the eyes model, so
+        "Go to Releases" is looked up as Releases. The eyes get the description with the name.
+        """
+        from localdive.agent.targets import readings
+
+        said = f"{target} {about}".strip()
+        parsed = [r for r in readings(said) if r.kind and r.name and not r.ordinal]
+        name, kind = (parsed[-1].name, parsed[-1].kind) if parsed else (target, "")
+        if kind in _EDITABLE or (typing and not kind):
+            kind = "textbox"
+        inside = _inner_names(target)
+        if kind not in _STEERED and not inside and not about:
+            return target
+        controls = self._controls()
+        chosen = _of_kind(controls, name, kind) if kind in _STEERED else None
+        if chosen is not None:
+            return chosen
+        if _in_tree(controls, target):
+            return target
+        named = [inner for inner in inside if _in_tree(controls, inner)]
+        if len(named) == 1:
+            return named[0]
+        return said
+
+    def _controls(self) -> list[tuple[str, str]]:
+        """The role and name of each control of the front window, from the accessibility tree."""
+        from localdive.agent.targets import CONTROLS
+
+        answer = self._api.controls()
+        return [
+            (str(control.get("role")), str(control.get("name")))
+            for control in (answer.get("controls") or [] if answer.get("ok") else [])
+            if control.get("role") in CONTROLS and control.get("name")
+        ]
 
     def _look(self, target: str, query: str | None = None) -> dict[str, Any] | None:
         """One lookup of the target before the action, when the tools know the monitors.
@@ -441,8 +542,9 @@ class DesktopTools:
     def _press(self, arguments: dict[str, Any], shot: Shot | None, **how: Any) -> dict[str, Any]:
         """LocalDive's resolver finds the target first. The box is the last fallback."""
         target = str(arguments["target"])
-        looked = self._look(target)
-        answer = looked if _stops(looked) else self._api.click(target, **how)
+        query = self._query(target, str(arguments.get("description") or ""))
+        looked = self._look(target, query)
+        answer = looked if _stops(looked) else self._api.click(query, **how)
         place = self._box_place(arguments, shot)
         if answer.get("ok") or place is None or answer.get("code") not in _UNRESOLVED:
             return self._unfound(answer, target)
@@ -463,14 +565,15 @@ class DesktopTools:
     def _type_text(self, arguments: dict[str, Any], shot: Shot | None) -> dict[str, Any]:
         text, enter = str(arguments["text"]), bool(arguments.get("enter"))
         target = str(arguments.get("target") or "") or None
-        looked = None
+        looked, query = None, None
         if target:
             from localdive.agent.executor import _FIELD
 
+            query = self._query(target, str(arguments.get("description") or ""), typing=True)
             # Typing looks for the field in these words: one answer of the eyes serves both, and
             # the screen check is on the field itself, not on its label.
-            looked = self._look(target, _FIELD.format(target))
-        answer = looked if _stops(looked) else self._api.type_text(text, target, enter)
+            looked = self._look(target, _FIELD.format(query))
+        answer = looked if _stops(looked) else self._api.type_text(text, query, enter)
         place = self._box_place(arguments, shot)
         if answer.get("ok") or place is None or answer.get("code") not in _UNRESOLVED:
             return self._unfound(answer, target)

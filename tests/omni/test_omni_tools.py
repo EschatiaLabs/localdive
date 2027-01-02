@@ -41,6 +41,10 @@ class FakeApi:
     def locate(self, target):
         return self._answer("locate", target)
 
+    def controls(self):
+        # Only read, so it is not one of the calls the tests compare.
+        return self.answers.get("controls", {"ok": True, "controls": []})
+
 
 class FakeOverlay:
     def __init__(self):
@@ -257,6 +261,10 @@ def test_annotate_screen_without_an_overlay_reports_why():
     assert "overlay is not running" in result["reason"]
 
 
+UNFOUND = {"ok": False, "code": "not_found", "error": "I could not find Download."}
+SCROLL_HINT = "{} was not found on the screen; if it may be further down, scroll and try again"
+
+
 # What localdive.api answered in the real-model run when Ollama was not running.
 EYES_DOWN = {
     "ok": False,
@@ -297,7 +305,7 @@ def test_a_target_the_eyes_model_could_not_look_for_says_so(name, arguments):
 def test_a_target_the_tree_does_not_have_is_not_found_on_the_screen():
     missing = {"ok": False, "code": "not_found", "error": "I could not find Download."}
     result = DesktopTools(FakeApi(click=missing)).run("click", {"target": "Download"}, None)
-    assert result == {"status": "failed", "reason": "Download was not found on the screen"}
+    assert result == {"status": "failed", "reason": SCROLL_HINT.format("Download")}
 
 
 def test_other_failures_keep_their_reason():
@@ -398,9 +406,6 @@ def test_a_match_on_the_screen_goes_ahead():
     assert [call[0] for call in api.calls] == ["locate", "click"]
 
 
-UNFOUND = {"ok": False, "code": "not_found", "error": "I could not find Download."}
-
-
 @pytest.mark.parametrize(
     "name, arguments",
     [
@@ -415,7 +420,7 @@ UNFOUND = {"ok": False, "code": "not_found", "error": "I could not find Download
     "located, reason",
     [
         (EYES_DOWN, "localdive could not look for Download: its eyes model did not answer"),
-        (UNFOUND, "Download was not found on the screen"),
+        (UNFOUND, SCROLL_HINT.format("Download")),
     ],
 )
 def test_a_target_the_screen_check_could_not_find_is_looked_up_once(
@@ -528,3 +533,129 @@ def test_a_field_in_the_accessibility_tree_is_typed_into_without_the_eyes(tmp_pa
     assert asked == []
     assert typed == ["Search"]
     assert ("type_text", ("hello",)) in hands
+
+
+def _tree(*names):
+    """What api.controls answers for a front window with these links."""
+    controls = [{"id": i, "role": "link", "name": name} for i, name in enumerate(names)]
+    return {"ok": True, "controls": controls}
+
+
+def test_targets_are_asked_for_by_their_exact_name_with_an_optional_description():
+    for name in ("click", "double_click", "right_click"):
+        properties = _properties(tools.TOOLS, name)
+        assert "exact visible text or accessible name" in properties["target"]["description"]
+        assert "description" in properties
+    item = _properties(tools.TOOLS, "annotate_screen")["items"]["items"]
+    assert "exact visible text or accessible name" in item["properties"]["target"]["description"]
+    assert "description" in item["properties"] and item["required"] == ["target"]
+    assert "description" in _properties(tools.TOOLS, "type_text")
+    prompt = tools.system_prompt("do")
+    assert "exact visible text or accessible name" in prompt
+    assert '"Releases"' in prompt and "description field" in prompt
+
+
+@pytest.mark.parametrize(
+    "target, looked_up",
+    [
+        ("Go to Releases", "Releases"),
+        ("the Releases count", "Releases"),
+        ('Go to "Releases"', "Releases"),
+        # The finder reads this one as Releases by itself, so it stays as the model said it.
+        ('the "Releases" entry', 'the "Releases" entry'),
+        # The kind word steers the lookup to the link of that name.
+        ("Releases link in the top navigation bar", "Releases"),
+        # Two names inside are both in the tree: localdive does not choose between them.
+        ("Code and Releases", "Code and Releases"),
+        # No name inside is in the tree.
+        ("the Tags count", "the Tags count"),
+    ],
+)
+def test_a_described_target_is_looked_up_by_the_name_inside_it(target, looked_up):
+    api = FakeApi(controls=_tree("Code", "Releases"))
+    DesktopTools(api).run("click", {"target": target}, None)
+    assert api.calls[-1][:2] == ("click", (looked_up,))
+
+
+def test_a_description_goes_with_a_name_the_tree_does_not_have():
+    arguments = {"target": "Releases", "description": "link in the top navigation bar"}
+    api = FakeApi(controls=_tree("Code", "Releases"))
+    DesktopTools(api).run("click", arguments, None)
+    assert api.calls[-1][:2] == ("click", ("Releases",))
+    api = FakeApi(controls=_tree("Code"))
+    DesktopTools(api).run("click", arguments, None)
+    assert api.calls[-1][:2] == ("click", ("Releases link in the top navigation bar",))
+
+
+@pytest.mark.parametrize(
+    "target",
+    ["Go to Releases", "the Releases count", "Releases link in the top navigation bar"],
+)
+def test_a_name_in_the_tree_is_found_without_the_eyes_model(tmp_path, monkeypatch, target):
+    from localdive.a11y.types import Element
+
+    tree = [
+        Element(1, "link", "Code", "", (10, 100, 80, 20)),
+        Element(2, "link", "Releases", "", (100, 100, 80, 20)),
+    ]
+    api, asked, hands, _ = _typing_runtime(tmp_path, monkeypatch, tree)
+    DesktopTools(api, on_screen=lambda x, y: True).run("click", {"target": target}, None)
+    assert asked == []
+    assert ("click", (140, 110)) in [(name, args[:2]) for name, args in hands]
+
+
+# The Wikipedia main page in Chromium on the box (staging-r3), with the browser's own controls.
+WIKIPEDIA = [
+    {"role": "textbox", "name": "Address and search bar", "box": [166, 51, 1560, 24]},
+    {"role": "button", "name": "Tab search", "box": [14, 6, 28, 28]},
+    {"role": "textbox", "name": "Search Wikipedia", "box": [340, 108, 498, 41]},
+    {"role": "button", "name": "Search", "box": [836, 108, 98, 41]},
+]
+
+
+@pytest.mark.parametrize(
+    "name, arguments, looked_up",
+    [
+        ("click", {"target": "search box"}, "Search Wikipedia"),
+        ("click", {"target": "search field"}, "Search Wikipedia"),
+        ("click", {"target": "search input"}, "Search Wikipedia"),
+        ("click", {"target": "the search bar"}, "Search Wikipedia"),
+        ("click", {"target": "Search button"}, "Search"),
+        ("click", {"target": "Search"}, "Search"),
+        ("click", {"target": "Address and search bar"}, "Address and search bar"),
+        ("type_text", {"text": "Ankara", "target": "Search"}, "Search Wikipedia"),
+        ("type_text", {"text": "Ankara", "target": "search field"}, "Search Wikipedia"),
+    ],
+)
+def test_kind_words_steer_the_role_of_the_control(name, arguments, looked_up):
+    api = FakeApi(controls={"ok": True, "controls": WIKIPEDIA})
+    DesktopTools(api).run(name, arguments, None)
+    done = [call for call in api.calls if call[0] in {"click", "type_text"}][-1]
+    assert done[1][1 if name == "type_text" else 0] == looked_up
+
+
+def test_a_focused_search_field_is_still_a_field():
+    focused = [*WIKIPEDIA[:2], {"role": "combobox", "name": "Search Wikipedia"}, WIKIPEDIA[3]]
+    api = FakeApi(controls={"ok": True, "controls": focused})
+    DesktopTools(api).run("type_text", {"text": "Ankara", "target": "search box"}, None)
+    assert api.calls[-1] == ("type_text", ("Ankara", "Search Wikipedia", False), {})
+
+
+def test_a_search_box_on_the_real_finder_is_the_field_and_not_the_button(tmp_path, monkeypatch):
+    from localdive.a11y.types import Element
+
+    tree = [
+        Element(index, item["role"], item["name"], "", tuple(item["box"]))
+        for index, item in enumerate(WIKIPEDIA, start=1)
+    ]
+    api, asked, hands, _ = _typing_runtime(tmp_path, monkeypatch, tree)
+    DesktopTools(api, on_screen=lambda x, y: True).run("click", {"target": "search box"}, None)
+    assert asked == []
+    clicks = {args[:2] for name, args in hands if name == "click"}
+    assert clicks == {(589, 128)}  # the middle of Search Wikipedia, not of the Search button
+
+
+def test_not_found_says_to_scroll_when_it_may_be_further_down():
+    result = DesktopTools(FakeApi(click=UNFOUND)).run("click", {"target": "Releases"}, None)
+    reason = "Releases was not found on the screen; if it may be further down, scroll and try again"
+    assert result == {"status": "failed", "reason": reason}
