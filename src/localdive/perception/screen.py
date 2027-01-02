@@ -241,11 +241,13 @@ class MSSScreen:
         return self._backend
 
     def warm(self) -> None:
-        """Do the work of a first capture that needs no picture: libraries, X display scale."""
+        """Load the capture libraries without taking a picture. The first capture does it too.
+
+        The X display scale is left to the first capture. Read here, before any capture, it made
+        later captures on Xvfb about four times slower.
+        """
         with self._session():
             pass
-        if sys.platform not in ("darwin", "win32") and self._x11_scale is None:
-            self._x11_scale = _x11_display_scale()
 
     @contextmanager
     def _session(self) -> Iterator[Any]:
