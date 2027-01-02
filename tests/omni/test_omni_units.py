@@ -132,13 +132,13 @@ class _Screen:
         return self.shot
 
 
-def test_frames_are_downscaled_pngs_that_keep_their_capture():
+def test_frames_are_downscaled_jpegs_that_keep_their_capture():
     screen = _Screen()
-    frame = FrameSource(screen, long_side=1024).grab()
+    frame = FrameSource(screen, long_side=1024, quality=0.78).grab()
     assert frame.size == (1024, 640)
     assert frame.shot is screen.shot
-    image = Image.open(io.BytesIO(base64.b64decode(frame.png_base64)))
-    assert image.format == "PNG" and image.size == (1024, 640)
+    image = Image.open(io.BytesIO(base64.b64decode(frame.image_base64)))
+    assert image.format == "JPEG" and image.size == (1024, 640)
 
 
 class _Player:
@@ -270,7 +270,7 @@ def test_voice_base64_is_a_16_khz_mono_wav(tmp_path):
         assert reader.getnframes() == 8000
 
 
-def test_fetch_voice_downloads_once(tmp_path, monkeypatch):
+def test_fetch_voices_downloads_both_voices_once(tmp_path, monkeypatch):
     import httpx
 
     calls = []
@@ -282,8 +282,17 @@ def test_fetch_voice_downloads_once(tmp_path, monkeypatch):
             pass
 
     monkeypatch.setattr(httpx, "get", lambda url, **kwargs: calls.append(url) or Response())
-    target = tmp_path / "omni" / "ref.wav"
-    assert units.fetch_voice(target) == target
-    assert units.fetch_voice(target) == target
-    assert calls == [units.VOICE_URL]
-    assert read_wav(target)[1] == 16000
+    monkeypatch.setattr(units, "user_data_dir", lambda name: str(tmp_path))
+    first = units.fetch_voices()
+    assert units.fetch_voices() == first
+    assert [path.name for path in first] == ["ref_audio_en.wav", "ref_audio_zh.wav"]
+    assert calls == [units.VOICE_URLS["en"], units.VOICE_URLS["zh"]]
+    assert read_wav(first[0])[1] == 16000
+
+
+@pytest.mark.parametrize(
+    ("language", "voice"), [("zh-CN", "zh"), ("zh_TW", "zh"), ("", "en"), ("tr", "en")]
+)
+def test_the_voice_follows_a_chinese_interface(language, voice):
+    assert units.voice_language(language) == voice
+    assert units.default_voice_path(language).name == f"ref_audio_{voice}.wav"

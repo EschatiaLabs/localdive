@@ -1,0 +1,370 @@
+import asyncio
+import json
+import threading
+
+import numpy as np
+from fake_server import Call, FakeRealtimeServer, Say
+from PIL import Image
+from test_omni_tools import FakeApi
+
+from localdive.interfaces import Shot
+from localdive.omni.client import EventLog, OmniClient, UnitPacer
+from localdive.omni.engine import (
+    PAUSED_RESULT,
+    TAKEOVER_RESULT,
+    OmniEngine,
+    OmniSettings,
+    init_payload,
+)
+from localdive.omni.tools import DesktopTools
+from localdive.omni.units import FileSource, FrameSource, SpeechSink
+from localdive.safety.killswitch import KillSwitch, StoppedError
+
+SILENCE = np.zeros(16_000, np.float32)
+
+
+class Screen:
+    def __init__(self):
+        self.shot = Shot(Image.new("RGB", (1600, 1000), "white"), 1, (0, 0), 1.0)
+        self.captures = 0
+
+    def capture(self, monitor=None):
+        self.captures += 1
+        return self.shot
+
+
+class Player:
+    def __init__(self):
+        self.calls = []
+
+    def enqueue(self, samples, rate):
+        self.calls.append("enqueue")
+
+    def stop(self):
+        self.calls.append("stop")
+
+    def begin(self):
+        self.calls.append("begin")
+
+    def close(self):
+        self.calls.append("close")
+
+
+class LiveSource:
+    """Silence for ever, as a microphone in a quiet room."""
+
+    live = True
+
+    def __init__(self):
+        self.closed = False
+
+    async def __aiter__(self):
+        while True:
+            await asyncio.sleep(0.01)
+            yield SILENCE
+
+    def close(self):
+        self.closed = True
+
+
+def _engine(server, units=4, *, tools="do", mode="omni", api=None, log=None, **extra):
+    settings = OmniSettings(url=server.url, mode=mode, tools=tools, generate_audio=False)
+    screen = Screen()
+    stop = extra.pop("stop", None) or KillSwitch()
+    engine = OmniEngine(
+        settings,
+        extra.pop("source", None) or FileSource([SILENCE] * units),
+        frames=FrameSource(screen) if mode == "omni" else None,
+        tools=DesktopTools(api or FakeApi()),
+        stop=stop,
+        log=log,
+        pacer=extra.pop("pacer", None) or UnitPacer(0.0),
+        **extra,
+    )
+    return engine, screen
+
+
+def run(coroutine):
+    return asyncio.run(asyncio.wait_for(coroutine, 30))
+
+
+def test_init_puts_tools_in_system_tools_only():
+    payload = init_payload(OmniSettings(voice_base64="V", max_spoken_tokens=30))
+    assert "tools" not in payload
+    click = next(t for t in payload["system"]["tools"] if t["function"]["name"] == "click")
+    assert "box" not in click["function"]["parameters"]["properties"]
+    assert [tool["function"]["name"] for tool in payload["system"]["tools"]][0] == "annotate_screen"
+    assert payload["system"]["segments"][0]["kind"] == "text"
+    assert payload["fc_duplex"] is True
+    assert payload["tts_prompt_audio"] == "V"
+    assert payload["max_spoken_tokens"] == 30
+    assert payload["max_slice_nums"] == 2
+    audio = init_payload(
+        OmniSettings(mode="audio", tools="observe", generate_audio=False, voice_base64="V")
+    )
+    assert "max_slice_nums" not in audio and "tts_prompt_audio" not in audio
+    assert "tools" not in audio["system"]
+
+
+def test_a_file_run_sends_every_unit_with_a_frame_and_logs_the_events(tmp_path):
+    script = {1: [Say("Hello there", seconds=0.2)]}
+    replies = []
+
+    async def main():
+        async with FakeRealtimeServer(script) as server:
+            log = EventLog(tmp_path / "events.jsonl")
+            engine, screen = _engine(server, 4, log=log, on_reply=replies.append)
+            report = await engine.run()
+            log.close()
+            return server, report, screen
+
+    server, report, screen = run(main())
+    units = server.of_type("input.append")
+    assert [unit["input"]["input_id"] for unit in units] == ["u0", "u1", "u2", "u3"]
+    assert all(len(unit["input"]["video_frames"]) == 1 for unit in units)
+    assert server.of_type("session.close")
+    assert report.units_sent == 4 and report.sessions == 1
+    assert report.reason == "end"
+    assert replies == ["Hello there"]
+    assert report.first_response is not None
+    assert screen.captures >= 1
+    lines = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
+    kinds = [line["type"] for line in lines]
+    assert kinds.count("input.append") == 4
+    assert "response.unit.committed" in kinds and "session.ready" in kinds
+    assert kinds[-1] == "run.end"
+
+
+def test_audio_mode_sends_no_frames():
+    async def main():
+        async with FakeRealtimeServer({}) as server:
+            engine, screen = _engine(server, 2, mode="audio")
+            await engine.run()
+            return server, screen
+
+    server, screen = run(main())
+    assert all("video_frames" not in unit["input"] for unit in server.of_type("input.append"))
+    assert screen.captures == 0
+
+
+def test_tool_calls_run_through_the_tools_and_are_answered_once():
+    script = {
+        1: [Call("click", {"target": "Send button"}, call_id="c1")],
+        2: [Call("click", {"target": "Send button"}, call_id="c1")],  # a duplicate id
+    }
+    api = FakeApi()
+
+    async def main():
+        async with FakeRealtimeServer(script) as server:
+            engine, _ = _engine(server, 5, api=api)
+            report = await engine.run()
+            return server, report
+
+    server, report = run(main())
+    results = server.of_type("input.tool_result")
+    assert [result["tool_call_id"] for result in results] == ["c1"]
+    assert json.loads(results[0]["content"])["status"] == "done"
+    assert api.calls[0][0] == "click"
+    assert report.tool_calls == 2
+
+
+def test_a_call_the_server_failed_is_neither_run_nor_answered():
+    class Broken(Call):
+        def events(self, unit, tools):
+            events = super().events(unit, tools)
+            events[-2]["error"] = "could not parse the call"
+            return events
+
+    api = FakeApi()
+
+    async def main():
+        async with FakeRealtimeServer({1: [Broken("click", {"target": "x"})]}) as server:
+            engine, _ = _engine(server, 3, api=api)
+            await engine.run()
+            return server
+
+    server = run(main())
+    assert server.of_type("input.tool_result") == []
+    assert api.calls == []
+
+
+def test_observe_offers_no_tools_and_refuses_calls():
+    async def main():
+        async with FakeRealtimeServer({1: [Call("click", {"target": "x"})]}) as server:
+            engine, _ = _engine(server, 3, tools="observe")
+            await engine.run()
+            return server
+
+    server = run(main())
+    assert server.tools == [[]]
+    assert server.of_type("input.tool_result") == []  # the fake model only calls offered tools
+
+
+def test_a_takeover_cancels_the_running_action_pauses_and_tells_the_model():
+    stop = KillSwitch()
+    started = threading.Event()
+
+    def slow_click(target=None, **kwargs):
+        started.set()
+        while not stop.stopped:
+            threading.Event().wait(0.01)
+        raise_stopped = StoppedError("Task stopped")
+        return {"ok": False, "code": "stopped", "error": str(raise_stopped)}
+
+    api = FakeApi(click=slow_click)
+    script = {
+        1: [Call("click", {"target": "Send"}, call_id="c1")],
+        6: [Call("click", {"target": "Send"}, call_id="c2")],
+        8: [Call("control_task", {"action": "resume"}, call_id="c3")],
+        9: [Call("press_keys", {"keys": ["enter"]}, call_id="c4")],
+    }
+
+    async def main():
+        async with FakeRealtimeServer(script) as server:
+            engine, _ = _engine(server, 12, api=api, stop=stop)
+
+            async def take_over():
+                await asyncio.to_thread(started.wait, 10)
+                engine.took_over(True)
+
+            watcher = asyncio.create_task(take_over())
+            await engine.run()
+            await watcher
+            return server
+
+    server = run(main())
+    results = {
+        r["tool_call_id"]: json.loads(r["content"]) for r in server.of_type("input.tool_result")
+    }
+    assert results["c1"] == TAKEOVER_RESULT
+    assert results["c2"] == PAUSED_RESULT
+    assert results["c3"]["status"] == "done"
+    assert results["c4"]["status"] == "done"
+    events = [json.loads(e["content"]) for e in server.of_type("input.standalone_event")]
+    assert [event["type"] for event in events] == ["user_took_over"]
+    assert not stop.stopped  # ready for the next action
+
+
+def test_control_task_cancel_drops_queued_actions():
+    def slow(keys):
+        threading.Event().wait(0.3)
+        return {"ok": True}
+
+    api = FakeApi(press_keys=slow)
+    script = {
+        1: [
+            Call("press_keys", {"keys": ["a"]}, call_id="k1"),
+            Call("press_keys", {"keys": ["b"]}, call_id="k2"),
+            Call("control_task", {"action": "cancel"}, call_id="cancel"),
+        ],
+    }
+
+    async def main():
+        async with FakeRealtimeServer(script) as server:
+            engine, _ = _engine(server, 4, api=api)
+            await engine.run()
+            return server
+
+    server = run(main())
+    results = {
+        r["tool_call_id"]: json.loads(r["content"]) for r in server.of_type("input.tool_result")
+    }
+    assert results["cancel"]["status"] == "done"
+    assert results["k2"]["status"] == "cancelled"
+    assert set(results) == {"k1", "k2", "cancel"}
+
+
+def test_playback_stops_when_the_model_listens_and_when_the_user_talks(tmp_path):
+    player = Player()
+    sink = SpeechSink(player, tmp_path / "said.wav")
+    script = {
+        0: [Say("One", seconds=2.0, reason="listen")],
+        1: [Say("Two", seconds=2.0)],
+    }
+
+    async def main():
+        async with FakeRealtimeServer(script) as server:
+            log = EventLog(tmp_path / "events.jsonl")
+            engine, _ = _engine(server, 3, sink=sink, log=log)
+            engine.settings.generate_audio = True
+            task = asyncio.create_task(engine.run())
+            while player.calls.count("enqueue") < 2:
+                await asyncio.sleep(0.01)
+            engine.user_spoke()
+            await task
+            log.close()
+
+    run(main())
+    assert player.calls[:3] == ["enqueue", "stop", "begin"]  # listen stops the first reply
+    assert "stop" in player.calls[3:]  # the user talked over the second one
+    lines = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
+    why = [line["why"] for line in lines if line["type"] == "playback.stopped"]
+    assert why == ["listen", "barge_in"]
+    assert sink.saved_seconds == 4.0
+
+
+def test_a_session_the_server_ends_is_opened_again(tmp_path):
+    async def main():
+        async with FakeRealtimeServer({}) as server:
+            server.close_after_units = 2
+            log = EventLog(tmp_path / "events.jsonl")
+            # Paced, so the server's close arrives before the next unit goes out.
+            engine, _ = _engine(server, 5, log=log, pacer=UnitPacer(0.05))
+            report = await engine.run()
+            log.close()
+            return server, report
+
+    server, report = run(main())
+    assert report.sessions == 3
+    assert [u["input"]["input_id"] for u in server.of_type("input.append")] == [
+        "u0",
+        "u1",
+        "u2",
+        "u3",
+        "u4",
+    ]
+    assert len(server.of_type("session.init")) == 3
+    kinds = [
+        json.loads(line)["type"] for line in (tmp_path / "events.jsonl").read_text().splitlines()
+    ]
+    assert kinds.count("session.reopen") == 2
+
+
+def test_max_seconds_ends_a_live_run():
+    source = LiveSource()
+
+    async def main():
+        async with FakeRealtimeServer({}) as server:
+            engine, _ = _engine(server, source=source, mode="audio")
+            engine.settings.max_seconds = 0.3
+            report = await engine.run()
+            return report
+
+    report = run(main())
+    assert report.reason == "limit"
+    assert report.units_sent >= 2
+    assert source.closed
+
+
+def test_a_busy_server_ends_the_run_with_a_clear_error():
+    from localdive.omni.protocol import WorkerBusy
+
+    async def main():
+        async with FakeRealtimeServer({}, max_sessions=0) as server:
+            engine, _ = _engine(server, 2)
+            try:
+                await engine.run()
+            except WorkerBusy as exc:
+                return exc
+        return None
+
+    assert run(main()) is not None
+
+
+def test_the_default_client_uses_the_settings():
+    engine = OmniEngine(
+        OmniSettings(url="ws://127.0.0.1:1/v1/realtime", mode="audio"), FileSource([])
+    )
+    client = engine._default_client(engine.settings)
+    assert isinstance(client, OmniClient)
+    assert "model=MiniCPM-o-5.5" in client.url and "mode=audio" in client.url

@@ -29,10 +29,14 @@ from localdive.omni.protocol import INPUT_RATE, OUTPUT_RATE, UNIT_SAMPLES
 
 #: Silent seconds after the end of an audio file, so the model can answer what it heard.
 TAIL_UNITS = 8
-#: CPM DIVE sends frames with a long side of 1024 pixels to MiniCPM-o 5.5.
+#: CPM DIVE sends JPEG frames with a long side of 1024 pixels at quality 0.78 to MiniCPM-o 5.5.
 FRAME_LONG_SIDE = 1024
-#: The reference voice of the model repository (Apache-2.0). The server needs one to speak.
-VOICE_URL = "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/main/assets/ref_audio_en.wav"
+FRAME_QUALITY = 0.78
+#: The reference voices of the model repository (Apache-2.0). minicpmo-serve needs one to speak.
+VOICE_URLS = {
+    language: f"https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/main/assets/ref_audio_{language}.wav"
+    for language in ("en", "zh")
+}
 #: Root mean square level and length of sound in the microphone that counts as the user talking.
 SPEECH_LEVEL = 0.02
 SPEECH_SECONDS = 0.15
@@ -260,24 +264,29 @@ class MicrophoneSource:
 
 @dataclass(frozen=True)
 class Frame:
-    """A frame as the model gets it, and the capture it came from, to find its points again."""
+    """A JPEG frame as the model gets it, and the capture it came from, to find its points again."""
 
-    png_base64: str
+    image_base64: str
     shot: Shot
     size: tuple[int, int]
 
 
 class FrameSource:
-    def __init__(self, screen: Screen, long_side: int = FRAME_LONG_SIDE) -> None:
+    def __init__(
+        self, screen: Screen, long_side: int = FRAME_LONG_SIDE, quality: float = FRAME_QUALITY
+    ) -> None:
         self._screen = screen
         self.long_side = long_side
+        self.quality = min(1.0, max(0.1, float(quality)))
 
     def grab(self) -> Frame:
-        from localdive.perception.screen import downscale, png_base64
+        from localdive.perception.screen import downscale
 
         shot = self._screen.capture()
         image, _ = downscale(shot.image, self.long_side)
-        return Frame(png_base64(image), shot, image.size)
+        buffer = io.BytesIO()
+        image.convert("RGB").save(buffer, format="JPEG", quality=round(self.quality * 100))
+        return Frame(base64.b64encode(buffer.getvalue()).decode("ascii"), shot, image.size)
 
 
 # The model's voice
@@ -354,15 +363,25 @@ class SpeechSink:
 # The reference voice
 
 
-def default_voice_path() -> Path:
-    return Path(user_data_dir("localdive")) / "omni" / "ref_audio_en.wav"
+def voice_language(language: str) -> str:
+    """zh for a Chinese interface, en for every other one."""
+    return "zh" if language.strip().lower().replace("_", "-").startswith("zh") else "en"
 
 
-def fetch_voice(path: Path | None = None, url: str = VOICE_URL) -> Path:
-    """Download the reference voice of the model repository once."""
+def default_voice_path(language: str = "en") -> Path:
+    return Path(user_data_dir("localdive")) / "omni" / f"ref_audio_{voice_language(language)}.wav"
+
+
+def fetch_voices() -> list[Path]:
+    """Download the English and the Chinese reference voice once."""
+    return [fetch_voice(default_voice_path(language), url) for language, url in VOICE_URLS.items()]
+
+
+def fetch_voice(path: Path, url: str) -> Path:
+    """Download one reference voice of the model repository, unless it is there already."""
     import httpx
 
-    target = path or default_voice_path()
+    target = path
     if target.exists():
         return target
     response = httpx.get(url, follow_redirects=True, timeout=120)

@@ -126,7 +126,10 @@ def test_decode_tool_call_reports_unusable_calls(call, error):
 def test_decode_tool_call_keeps_an_error_of_the_server():
     message = {"type": "response.tool_call.done", "tool_call_id": "c", "call": {"name": "x"}}
     event = decode_event(json.dumps({**message, "error": {"message": "bad call"}}))
-    assert event.error == "bad call"
+    assert event.reported == "bad call"
+    assert event.error == ""
+    assert decode_event(json.dumps({**message, "error": 500})).reported == "500"
+    assert decode_event(json.dumps({**message, "error": ""})).reported == ""
 
 
 def test_decode_spoken_delta_joins_text_steps_and_reads_the_audio():

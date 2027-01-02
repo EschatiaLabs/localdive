@@ -105,10 +105,11 @@ class Fail:
 
 
 def default_script() -> dict[int, list[Any]]:
+    middle = {"target": "the middle of the screen", "box": [450, 450, 550, 550]}
     return {
         1: [Say("I can hear you and I see the screen.")],
-        2: [Call("point", {"x": 500, "y": 500, "note": "the middle of the screen"})],
-        3: [Say("That is the middle of the screen.", reason="listen")],
+        2: [Call("annotate_screen", {"action": "show", "items": [middle]})],
+        3: [Say("That is the middle of the screen.", reason="turn_eos")],
     }
 
 
@@ -143,6 +144,10 @@ class FakeRealtimeServer:
         self.received: list[dict[str, Any]] = []
         #: Request headers of every accepted connection.
         self.headers: list[Headers] = []
+        #: The tool names of every session.
+        self.tools: list[list[str]] = []
+        #: Close every session after this many units, as --max-session-seconds does. 0: never.
+        self.close_after_units = 0
         self.active = 0
         self.sessions = 0
         self._server: Server | None = None
@@ -228,7 +233,10 @@ class FakeRealtimeServer:
                 await ws.close(1008, "invalid_request")
                 return
             payload = first["payload"]
-            tools = [str(tool["function"]["name"]) for tool in payload.get("tools") or []]
+            # minicpmo-serve reads payload.tools and falls back to payload.system.tools.
+            declared = payload.get("tools") or (payload.get("system") or {}).get("tools") or []
+            tools = [str(tool["function"]["name"]) for tool in declared]
+            self.tools.append(tools)
             await self._send(
                 ws,
                 {
@@ -278,6 +286,10 @@ class FakeRealtimeServer:
                 committed = {"unit_index": unit, "input_id": data.get("input_id")}
                 await self._send(ws, {"type": "response.unit.committed", **committed})
                 unit += 1
+                if self.close_after_units and unit >= self.close_after_units:
+                    await self._send(ws, {"type": "session.closed", "reason": "timeout"})
+                    await ws.close(1000, "timeout")
+                    return
             elif kind == "input.tool_result":
                 tool_events.append(
                     {"tool_call_id": message.get("tool_call_id"), "content": message.get("content")}
@@ -331,8 +343,9 @@ class FakeRealtimeServer:
         if mode == "omni":
             if len(frames) != 1:
                 return "omni mode needs exactly one video frame per unit"
-            if not base64.b64decode(frames[0]).startswith(b"\x89PNG"):
-                return "the video frame is not a PNG"
+            image = base64.b64decode(frames[0])
+            if not image.startswith((b"\xff\xd8\xff", b"\x89PNG")):
+                return "the video frame is not a JPEG or PNG image"
         elif frames:
             return "audio mode takes no video frames"
         return ""

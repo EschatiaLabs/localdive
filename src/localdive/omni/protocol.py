@@ -18,7 +18,8 @@ import numpy as np
 
 SUBPROTOCOL = "map.realtime"
 DEFAULT_URL = "ws://127.0.0.1:8000/v1/realtime"
-DEFAULT_MODEL = "minicpm-o5-5-realtime"
+# The hosted API requires this name. minicpmo-serve accepts any name that is not empty.
+DEFAULT_MODEL = "MiniCPM-o-5.5"
 MODES = ("omni", "audio")
 INPUT_RATE = 16_000
 #: One unit is one second of audio.
@@ -208,12 +209,17 @@ class UnitStarted(Event):
 
 @dataclass(frozen=True)
 class ToolCall(Event):
-    """response.tool_call.done. error is set when the call cannot be used as it came."""
+    """response.tool_call.done.
+
+    reported is an error of the server: it answered the call itself, so the client must neither
+    run nor answer it. error is a problem this client found, such as arguments that are no JSON.
+    """
 
     tool_call_id: str = ""
     name: str = ""
     arguments: dict[str, Any] = field(default_factory=dict)
     error: str = ""
+    reported: str = ""
 
 
 @dataclass(frozen=True)
@@ -293,12 +299,11 @@ def _tool_call(message: dict[str, Any]) -> ToolCall:
                 arguments = parsed
             else:
                 error = "The arguments are not a JSON object."
-    reported = message.get("error")
-    if reported and not error:
-        if isinstance(reported, dict):
-            error = str(reported.get("message") or json.dumps(reported))
-        else:
-            error = str(reported)
+    server = message.get("error")
+    reported = ""
+    if server:
+        detail = server.get("message") if isinstance(server, dict) else None
+        reported = str(detail or (json.dumps(server) if isinstance(server, dict) else server))
     if not name and not error:
         error = "The call names no tool."
     return ToolCall(
@@ -308,6 +313,7 @@ def _tool_call(message: dict[str, Any]) -> ToolCall:
         name=name,
         arguments=arguments,
         error=error,
+        reported=reported,
     )
 
 
