@@ -3,6 +3,7 @@ import json
 import math
 import os
 import re
+import socket
 import sys
 from collections.abc import Iterable
 from copy import deepcopy
@@ -571,9 +572,14 @@ def _is_remote_url(url: object) -> bool:
     if not host or host == "localhost" or host.endswith(".localhost"):
         return False
     try:
-        return not ipaddress.ip_address(host).is_loopback
+        addr = ipaddress.ip_address(host)
     except ValueError:
-        return True
+        try:
+            addr = ipaddress.ip_address(socket.inet_aton(host))
+        except (ValueError, OSError):
+            return True
+    mapped = addr.ipv4_mapped if isinstance(addr, ipaddress.IPv6Address) else None
+    return not (addr.is_loopback or (mapped is not None and mapped.is_loopback))
 
 
 def _brain_is_hosted(stored: dict[str, Any]) -> bool:

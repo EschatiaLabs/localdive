@@ -309,6 +309,11 @@ def test_favorite_models_normalize_and_round_trip(tmp_path: Path) -> None:
         "http://[0:0:0:0:0:0:0:1]:4321/v1",
         "http://localhost.:4321/v1",
         "http://api.localhost:4321/v1",
+        "http://[::ffff:127.0.0.1]:4321/v1",
+        "http://[::ffff:7f00:1]:4321/v1",
+        "http://127.1:4321/v1",
+        "http://0x7f000001:4321/v1",
+        "http://2130706433:4321/v1",
     ],
 )
 def test_a_brain_on_any_loopback_address_is_local(
