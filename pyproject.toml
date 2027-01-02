@@ -71,6 +71,12 @@ voice = [
   "pyobjc-framework-AVFoundation>=10.0; sys_platform == 'darwin'",
   "soxr>=0.5; sys_platform == 'darwin'",
 ]
+# The omni engine: a realtime model that hears and speaks itself, so no speech models are needed.
+omni = [
+  "websockets>=13",
+  "sounddevice>=0.5",
+  "pyobjc-framework-AVFoundation>=10.0; sys_platform == 'darwin'",
+]
 voxcpm = ["voxcpm>=2.0.3"]
 ui = ["PySide6>=6.7"]
 a11y = [
@@ -86,6 +92,7 @@ windows = ["comtypes>=1.4; sys_platform == 'win32'"]
 all = [
   "sherpa-onnx>=2.0.4",
   "sounddevice>=0.5",
+  "websockets>=13",
   "pyobjc-framework-AVFoundation>=10.0; sys_platform == 'darwin'",
   "soxr>=0.5; sys_platform == 'darwin'",
   "PySide6>=6.7",

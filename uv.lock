@@ -2099,11 +2099,17 @@ all = [
     { name = "sherpa-onnx" },
     { name = "sounddevice" },
     { name = "soxr", marker = "sys_platform == 'darwin'" },
+    { name = "websockets" },
 ]
 macos = [
     { name = "pyobjc-framework-applicationservices", marker = "sys_platform == 'darwin'" },
     { name = "pyobjc-framework-cocoa", marker = "sys_platform == 'darwin'" },
     { name = "pyobjc-framework-quartz", marker = "sys_platform == 'darwin'" },
+]
+omni = [
+    { name = "pyobjc-framework-avfoundation", marker = "sys_platform == 'darwin'" },
+    { name = "sounddevice" },
+    { name = "websockets" },
 ]
 ui = [
     { name = "pyside6" },
@@ -2152,6 +2158,7 @@ requires-dist = [
     { name = "pyobjc-framework-applicationservices", marker = "sys_platform == 'darwin' and extra == 'all'", specifier = ">=10.0" },
     { name = "pyobjc-framework-applicationservices", marker = "sys_platform == 'darwin' and extra == 'macos'", specifier = ">=10.0" },
     { name = "pyobjc-framework-avfoundation", marker = "sys_platform == 'darwin' and extra == 'all'", specifier = ">=10.0" },
+    { name = "pyobjc-framework-avfoundation", marker = "sys_platform == 'darwin' and extra == 'omni'", specifier = ">=10.0" },
     { name = "pyobjc-framework-avfoundation", marker = "sys_platform == 'darwin' and extra == 'voice'", specifier = ">=10.0" },
     { name = "pyobjc-framework-cocoa", marker = "sys_platform == 'darwin'", specifier = ">=10.0" },
     { name = "pyobjc-framework-cocoa", marker = "sys_platform == 'darwin' and extra == 'all'", specifier = ">=10.0" },
@@ -2164,6 +2171,7 @@ requires-dist = [
     { name = "sherpa-onnx", marker = "extra == 'all'", specifier = ">=2.0.4" },
     { name = "sherpa-onnx", marker = "extra == 'voice'", specifier = ">=2.0.4" },
     { name = "sounddevice", marker = "extra == 'all'", specifier = ">=0.5" },
+    { name = "sounddevice", marker = "extra == 'omni'", specifier = ">=0.5" },
     { name = "sounddevice", marker = "extra == 'voice'", specifier = ">=0.5" },
     { name = "soxr", marker = "sys_platform == 'darwin' and extra == 'all'", specifier = ">=0.5" },
     { name = "soxr", marker = "sys_platform == 'darwin' and extra == 'voice'", specifier = ">=0.5" },
@@ -2171,8 +2179,10 @@ requires-dist = [
     { name = "tomli-w", specifier = ">=1.0" },
     { name = "typer", specifier = ">=0.12" },
     { name = "voxcpm", marker = "extra == 'voxcpm'", specifier = ">=2.0.3" },
+    { name = "websockets", marker = "extra == 'all'", specifier = ">=13" },
+    { name = "websockets", marker = "extra == 'omni'", specifier = ">=13" },
 ]
-provides-extras = ["voice", "voxcpm", "ui", "a11y", "macos", "windows", "all"]
+provides-extras = ["voice", "omni", "voxcpm", "ui", "a11y", "macos", "windows", "all"]
 
 [package.metadata.requires-dev]
 dev = [
