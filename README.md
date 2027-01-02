@@ -230,6 +230,8 @@ Start `localdive up` once and speak. localdive stays ready in the background and
 
 Speakers can make localdive hear its own voice. Headphones work best. Read [duplex sessions](docs/duplex.md) and [voice](docs/voice.md) for the settings.
 
+With a MiniCPM-o 5.5 server, `localdive omni` holds the whole conversation in one model that hears you, sees the screen, talks back and calls localdive's tools. Read [omni engine](docs/omni.md).
+
 <table>
   <tr>
     <td width="50%"><img src="docs/assets/overlay/overlay-light-listening@2x.png" alt="localdive listening bar in light mode"></td>

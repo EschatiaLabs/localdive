@@ -1,0 +1,530 @@
+import json
+
+import pytest
+from PIL import Image
+
+from localdive.interfaces import Shot
+from localdive.omni import tools
+from localdive.omni.tools import DesktopTools, box_to_point, from_api, grid_to_screen
+
+
+class FakeApi:
+    """localdive.api as the tools use it. answers maps a call to its answer."""
+
+    def __init__(self, **answers):
+        self.calls = []
+        self.answers = answers
+
+    def _answer(self, name, *args, **kwargs):
+        self.calls.append((name, args, kwargs))
+        answer = self.answers.get(name, {"ok": True, "summary": f"{name} done"})
+        return answer(*args, **kwargs) if callable(answer) else answer
+
+    def click(self, target=None, x=None, y=None, button="left", double=False):
+        return self._answer("click", target, x=x, y=y, button=button, double=double)
+
+    def type_text(self, text, target=None, enter=False):
+        return self._answer("type_text", text, target, enter)
+
+    def press_keys(self, keys):
+        return self._answer("press_keys", keys)
+
+    def scroll(self, direction, amount=5, target=None):
+        return self._answer("scroll", direction, amount, target)
+
+    def open(self, what):
+        return self._answer("open", what)
+
+    def point(self, target, note=""):
+        return self._answer("point", target, note=note)
+
+    def locate(self, target):
+        return self._answer("locate", target)
+
+
+class FakeOverlay:
+    def __init__(self):
+        self.points = []
+        self.cleared = 0
+
+    def show_point(self, point, label=""):
+        self.points.append((point, label))
+
+    def clear(self):
+        self.cleared += 1
+
+
+def _retina_shot():
+    # A 2880 x 1800 capture of a 1440 x 900 point display, second monitor at x = 1440 points.
+    return Shot(Image.new("RGB", (2880, 1800)), 2, (2880, 0), 2.0)
+
+
+def test_the_schema_matches_the_research_notes():
+    names = [tool["function"]["name"] for tool in tools.TOOLS]
+    assert names == [
+        "annotate_screen",
+        "click",
+        "double_click",
+        "right_click",
+        "type_text",
+        "press_keys",
+        "scroll",
+        "open_app",
+        "open_url",
+        "wait",
+        "control_task",
+    ]
+    for name in ("click", "double_click", "right_click", "type_text"):
+        schema = next(tool for tool in tools.TOOLS if tool["function"]["name"] == name)
+        box = schema["function"]["parameters"]["properties"]["box"]
+        assert "only when the element has no readable text" in box["description"]
+        assert "box" not in schema["function"]["parameters"]["required"]
+    assert [t["function"]["name"] for t in tools.tool_schemas("show")] == list(tools.SHOW_TOOLS)
+    assert tools.tool_schemas("observe") == []
+    json.dumps(tools.TOOLS)
+
+
+def _properties(schemas, name):
+    return next(t for t in schemas if t["function"]["name"] == name)["function"]["parameters"][
+        "properties"
+    ]
+
+
+def test_click_boxes_are_offered_only_when_turned_on():
+    off = tools.tool_schemas("do")
+    on = tools.tool_schemas("do", click_boxes=True)
+    for name in tools.BOX_TOOLS:
+        assert "box" not in _properties(off, name)
+        assert "box" in _properties(on, name)
+    assert "box" in _properties(off, "annotate_screen")["items"]["items"]["properties"]
+    assert "box" in _properties(tools.TOOLS, "click")  # the shared schema is left alone
+
+
+def test_prompts_per_mode():
+    assert "annotate_screen" in tools.system_prompt("do")
+    assert tools.system_prompt("show").endswith(tools.SHOW_PROMPT)
+    assert "no tools" in tools.system_prompt("observe")
+
+
+def test_grid_points_land_on_the_desktop_of_a_retina_monitor():
+    shot = _retina_shot()
+    assert grid_to_screen(shot, 0, 0) == (1440, 0)
+    assert grid_to_screen(shot, 1000, 1000) == (2880, 900)
+    assert grid_to_screen(shot, 500, 500) == (2160, 450)
+    assert grid_to_screen(shot, -5, 2000) == (1440, 900)
+    point = box_to_point(shot, [400, 400, 600, 600], "here")
+    assert (point.x, point.y, point.note) == (2160, 450, "here")
+    assert point.box == (2016, 360, 288, 180)
+
+
+@pytest.mark.parametrize(
+    ("answer", "status"),
+    [
+        ({"ok": True, "summary": "Clicked"}, "done"),
+        ({"ok": False, "code": "declined", "error": "You said no"}, "declined"),
+        ({"ok": False, "code": "needs_user", "error": "waiting", "reason": "policy"}, "blocked"),
+        ({"ok": False, "code": "stopped", "error": "Task stopped"}, "cancelled"),
+        ({"ok": False, "code": "not_found", "error": "No Send button"}, "failed"),
+    ],
+)
+def test_api_answers_become_the_statuses_of_the_notes(answer, status):
+    assert from_api(answer)["status"] == status
+
+
+def test_result_content_stays_small():
+    text = tools.result_content({"status": "failed", "reason": "x" * 5000})
+    assert len(text.encode()) <= tools.RESULT_BYTES
+    assert json.loads(text)["status"] == "failed"
+
+
+def test_click_tools_use_the_resolver_first():
+    api = FakeApi()
+    desktop = DesktopTools(api)
+    assert desktop.run("click", {"target": "Send button"}, None)["status"] == "done"
+    desktop.run("double_click", {"target": "file"}, None)
+    desktop.run("right_click", {"target": "file"}, None)
+    assert [call[2]["double"] for call in api.calls] == [False, True, False]
+    assert [call[2]["button"] for call in api.calls] == ["left", "left", "right"]
+    assert all(call[1] == (call[1][0],) and call[2]["x"] is None for call in api.calls)
+
+
+def test_the_box_is_the_last_fallback_of_a_click():
+    def click(target=None, **kwargs):
+        if target:
+            return {"ok": False, "code": "not_found", "error": "not found"}
+        return {"ok": True, "summary": "Clicked"}
+
+    api = FakeApi(click=click)
+    result = DesktopTools(api, click_boxes=True).run(
+        "click", {"target": "icon", "box": [400, 400, 600, 600]}, _retina_shot()
+    )
+    assert result["status"] == "done"
+    assert "box" in result["note"]
+    assert api.calls[1][2]["x"] == 2160 and api.calls[1][2]["y"] == 450
+
+
+def test_no_box_fallback_when_boxes_are_off_or_the_click_was_refused():
+    def not_found(target=None, **kwargs):
+        return {"ok": False, "code": "not_found", "error": "not found"}
+
+    api = FakeApi(click=not_found)
+    off = DesktopTools(api)  # boxes are off by default
+    assert (
+        off.run("click", {"target": "i", "box": [0, 0, 10, 10]}, _retina_shot())["status"]
+        == "failed"
+    )
+    assert len(api.calls) == 1
+    declined = FakeApi(click={"ok": False, "code": "declined"})
+    on = DesktopTools(declined, click_boxes=True)
+    result = on.run("click", {"target": "i", "box": [0, 0, 10, 10]}, _retina_shot())
+    assert result["status"] == "declined" and len(declined.calls) == 1
+
+
+def test_type_text_clicks_the_box_when_the_field_is_not_found():
+    def type_text(text, target=None, enter=False):
+        if target:
+            return {"ok": False, "code": "not_found", "error": "no field"}
+        return {"ok": True, "summary": "Typed"}
+
+    api = FakeApi(type_text=type_text)
+    arguments = {"text": "hi", "target": "search", "enter": True, "box": [0, 0, 100, 100]}
+    desktop = DesktopTools(api, click_boxes=True)
+    assert desktop.run("type_text", arguments, _retina_shot())["status"] == "done"
+    assert [call[0] for call in api.calls] == ["type_text", "click", "type_text"]
+    assert api.calls[2][1] == ("hi", None, True)
+
+
+def test_other_tools_map_to_their_actions():
+    api = FakeApi()
+    desktop = DesktopTools(api)
+    desktop.run("press_keys", {"keys": ["ctrl", "l"]}, None)
+    desktop.run("press_keys", {"keys": "ctrl+l"}, None)
+    desktop.run("scroll", {"direction": "down", "amount": 99}, None)
+    desktop.run("open_app", {"name": "Firefox"}, None)
+    desktop.run("open_url", {"url": "https://example.com"}, None)
+    assert api.calls == [
+        ("press_keys", (["ctrl", "l"],), {}),
+        ("press_keys", (["ctrl", "l"],), {}),
+        ("scroll", ("down", 20, None), {}),
+        ("open", ("Firefox app",), {}),
+        ("open", ("https://example.com",), {}),
+    ]
+    assert desktop.run("open_url", {"url": "file:///etc/passwd"}, None)["status"] == "failed"
+    assert desktop.run("open_app", {"name": "https://x"}, None)["status"] == "failed"
+    assert desktop.run("scroll", {"direction": "sideways"}, None)["status"] == "failed"
+    assert desktop.run("nope", {}, None)["status"] == "failed"
+    assert desktop.run("click", {}, None)["status"] == "failed"
+
+
+def test_wait_clamps_and_can_be_cancelled():
+    waited = []
+    desktop = DesktopTools(FakeApi(), sleep=lambda seconds: waited.append(seconds) or True)
+    assert desktop.run("wait", {"seconds": 99}, None)["status"] == "done"
+    assert desktop.run("wait", {"seconds": 0}, None)["status"] == "done"
+    assert waited == [10.0, 0.5]
+    cancelled = DesktopTools(FakeApi(), sleep=lambda seconds: False)
+    assert cancelled.run("wait", {"seconds": 1}, None)["status"] == "cancelled"
+
+
+def test_annotate_screen_draws_boxes_and_asks_the_resolver_for_the_rest():
+    overlay = FakeOverlay()
+    api = FakeApi(point={"ok": True, "summary": "Pointed"})
+    desktop = DesktopTools(api, overlay=lambda: overlay)
+    result = desktop.run(
+        "annotate_screen",
+        {
+            "action": "show",
+            "items": [
+                {"target": "icon", "label": "here", "box": [400, 400, 600, 600]},
+                {"target": "Send button", "label": "then here"},
+            ],
+        },
+        _retina_shot(),
+    )
+    assert result == {"status": "done", "note": "marked 2 of 2"}
+    assert overlay.points[0][0].x == 2160 and overlay.points[0][1] == "here"
+    assert api.calls == [("point", ("Send button",), {"note": "then here"})]
+    assert desktop.run("annotate_screen", {"action": "clear"}, None)["status"] == "done"
+    assert overlay.cleared == 1
+
+
+def test_annotate_screen_without_an_overlay_reports_why():
+    api = FakeApi(point={"ok": False, "code": "error", "error": "The overlay is not running"})
+    result = DesktopTools(api).run(
+        "annotate_screen", {"action": "show", "items": [{"target": "x", "box": [1, 1, 2, 2]}]}, None
+    )
+    assert result["status"] == "failed"
+    assert "overlay is not running" in result["reason"]
+
+
+# What localdive.api answered in the real-model run when Ollama was not running.
+EYES_DOWN = {
+    "ok": False,
+    "code": "model_error",
+    "summary": "Cannot connect to Ollama at http://127.0.0.1:11434.",
+    "error": "Cannot connect to Ollama at http://127.0.0.1:11434.",
+    "reason": "",
+    "fix": "Start it, or set base_url if it runs on another address.",
+}
+
+
+@pytest.mark.parametrize(
+    "name, arguments",
+    [
+        ("click", {"target": "Download"}),
+        ("double_click", {"target": "Download"}),
+        ("right_click", {"target": "Download"}),
+        ("type_text", {"text": "hello", "target": "Download"}),
+        ("scroll", {"direction": "down", "target": "Download"}),
+        ("annotate_screen", {"items": [{"target": "Download"}]}),
+    ],
+)
+def test_a_target_the_eyes_model_could_not_look_for_says_so(name, arguments):
+    api = FakeApi(click=EYES_DOWN, type_text=EYES_DOWN, scroll=EYES_DOWN, point=EYES_DOWN)
+    result = DesktopTools(api).run(name, arguments, None)
+    local = result.pop("local")
+    reason = "localdive could not look for Download: its eyes model did not answer"
+    assert result == {"status": "failed", "reason": reason}
+    # The model gets no address of a model server. The terminal and the log get all of it.
+    assert "Ollama" not in tools.result_content(result)
+    assert local == {
+        "target": "Download",
+        "error": "Cannot connect to Ollama at http://127.0.0.1:11434.",
+        "fix": "Run 'localdive doctor' to check the model server and the models.",
+    }
+
+
+def test_a_target_the_tree_does_not_have_is_not_found_on_the_screen():
+    missing = {"ok": False, "code": "not_found", "error": "I could not find Download."}
+    result = DesktopTools(FakeApi(click=missing)).run("click", {"target": "Download"}, None)
+    assert result == {"status": "failed", "reason": "Download was not found on the screen"}
+
+
+def test_other_failures_keep_their_reason():
+    failed = {"ok": False, "code": "unverified", "error": "Nothing changed on the screen."}
+    result = DesktopTools(FakeApi(click=failed)).run("click", {"target": "Download"}, None)
+    assert result == {"status": "failed", "reason": "Nothing changed on the screen."}
+
+
+def test_a_real_click_with_the_eyes_model_down_says_why(tmp_path, monkeypatch):
+    from localdive import api
+    from localdive.a11y.types import Snapshot
+    from localdive.perception.windows import NoWindows
+
+    class Screen:
+        def capture(self, monitor=None):
+            return Shot(Image.new("RGB", (1600, 1000), "white"), 1, (0, 0), 1.0)
+
+    class Actuator:
+        def move(self, x, y, **kwargs):
+            raise AssertionError("nothing was found, so the mouse must not move")
+
+        def click(self, x, y, button="left", double=False):
+            raise AssertionError("nothing was found, so nothing is clicked")
+
+    class Elements:
+        def snapshot(self, max_elements=200, timeout_s=1.5, window=None):
+            return Snapshot("Browser", "Downloads", (), "fake")
+
+    # An eyes model on a port where nothing listens, as Ollama when it is not running.
+    eyes = {"runtime": "ollama", "base_url": "http://127.0.0.1:9", "model": "deixis"}
+    runtime = api.Runtime(
+        {"action_log": str(tmp_path / "actions.jsonl"), "takeover": False, "eyes": eyes},
+        screen=Screen(),
+        actuator=Actuator(),
+        elements=Elements(),
+        windows=NoWindows("no desktop in tests"),
+    )
+    monkeypatch.setattr(api, "_runtime", runtime)
+    result = DesktopTools(api).run("click", {"target": "Download"}, None)
+    local = result.pop("local")
+    reason = "localdive could not look for Download: its eyes model did not answer"
+    assert result == {"status": "failed", "reason": reason}
+    assert local["error"] == "Cannot connect to Ollama at http://127.0.0.1:9."
+
+
+def test_open_app_takes_the_path_for_apps_and_names_a_missing_app():
+    # "<name> app" goes to an open window of the app or starts it, and asks no model.
+    missing = {"ok": False, "code": "not_found", "error": "There is no app named Calculator."}
+    api = FakeApi(open=missing)
+    result = DesktopTools(api).run("open_app", {"name": "Calculator"}, None)
+    assert api.calls == [("open", ("Calculator app",), {})]
+    assert result == {"status": "failed", "reason": "No app named Calculator was found"}
+
+
+def test_open_app_says_app_once():
+    api = FakeApi()
+    DesktopTools(api).run("open_app", {"name": "calculator App"}, None)
+    assert api.calls == [("open", ("calculator app",), {})]
+
+
+def test_open_app_never_passes_on_the_text_of_a_model_server():
+    api = FakeApi(open=EYES_DOWN)
+    result = DesktopTools(api).run("open_app", {"name": "calculator"}, None)
+    assert "Ollama" not in tools.result_content(result)
+
+
+# The accessibility match for "install" on a GitHub page, below a 1080 px screen.
+BELOW_THE_SCREEN = {"ok": True, "x": 400, "y": 1504, "found": True, "note": "install"}
+
+
+def _one_screen(x, y):
+    return 0 <= x < 1920 and 0 <= y < 1080
+
+
+@pytest.mark.parametrize(
+    "name, arguments",
+    [
+        ("click", {"target": "install"}),
+        ("double_click", {"target": "install"}),
+        ("right_click", {"target": "install"}),
+        ("type_text", {"text": "hello", "target": "install"}),
+        ("annotate_screen", {"items": [{"target": "install"}]}),
+    ],
+)
+def test_a_match_off_the_screen_is_not_visible(name, arguments):
+    api = FakeApi(locate=BELOW_THE_SCREEN)
+    desktop = DesktopTools(api, overlay=lambda: FakeOverlay(), on_screen=_one_screen)
+    result = desktop.run(name, arguments, None)
+    reason = "install is not visible on the screen; scroll first"
+    assert result == {"status": "failed", "reason": reason}
+    assert [call[0] for call in api.calls] == ["locate"]  # nothing was clicked, typed or marked
+
+
+def test_a_match_on_the_screen_goes_ahead():
+    api = FakeApi(locate={"ok": True, "x": 400, "y": 500, "found": True})
+    desktop = DesktopTools(api, on_screen=_one_screen)
+    assert desktop.run("click", {"target": "install"}, None)["status"] == "done"
+    assert [call[0] for call in api.calls] == ["locate", "click"]
+
+
+UNFOUND = {"ok": False, "code": "not_found", "error": "I could not find Download."}
+
+
+@pytest.mark.parametrize(
+    "name, arguments",
+    [
+        ("click", {"target": "Download"}),
+        ("double_click", {"target": "Download"}),
+        ("right_click", {"target": "Download"}),
+        ("type_text", {"text": "hello", "target": "Download"}),
+        ("annotate_screen", {"items": [{"target": "Download"}]}),
+    ],
+)
+@pytest.mark.parametrize(
+    "located, reason",
+    [
+        (EYES_DOWN, "localdive could not look for Download: its eyes model did not answer"),
+        (UNFOUND, "Download was not found on the screen"),
+    ],
+)
+def test_a_target_the_screen_check_could_not_find_is_looked_up_once(
+    name, arguments, located, reason
+):
+    # A second lookup would ask the eyes model again, and wait out its timeout again.
+    api = FakeApi(locate=located)
+    desktop = DesktopTools(api, overlay=lambda: FakeOverlay(), on_screen=_one_screen)
+    result = desktop.run(name, arguments, None)
+    result.pop("local", None)
+    assert result == {"status": "failed", "reason": reason}
+    assert [call[0] for call in api.calls] == ["locate"]
+
+
+def test_a_box_still_clicks_when_the_screen_check_could_not_find_the_target():
+    api = FakeApi(locate=UNFOUND)
+    desktop = DesktopTools(api, click_boxes=True, on_screen=lambda x, y: True)
+    arguments = {"target": "Download", "box": [100, 100, 200, 200]}
+    result = desktop.run("click", arguments, _retina_shot())
+    assert result["status"] == "done"
+    assert [(call[0], call[1]) for call in api.calls] == [
+        ("locate", ("Download",)),
+        ("click", (None,)),
+    ]
+
+
+def _typing_runtime(tmp_path, monkeypatch, elements=()):
+    """A real Runtime whose eyes count their calls and whose hands record what they do."""
+    from localdive import api
+    from localdive.a11y.types import Snapshot
+    from localdive.interfaces import Point
+    from localdive.perception.windows import NoWindows
+
+    class Screen:
+        def capture(self, monitor=None):
+            return Shot(Image.new("RGB", (1600, 1000), "white"), 1, (0, 0), 1.0)
+
+    class Hands:
+        done = []
+
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: Hands.done.append((name, args))
+
+    class Elements:
+        def snapshot(self, max_elements=200, timeout_s=1.5, window=None):
+            return Snapshot("Browser", "Downloads", tuple(elements), "fake")
+
+    class Eyes:
+        asked = []
+
+        def locate(self, shot, target, window=None):
+            Eyes.asked.append(target)
+            return Point(800, 500, found=True)
+
+    runtime = api.Runtime(
+        {"action_log": str(tmp_path / "actions.jsonl"), "takeover": False},
+        screen=Screen(),
+        actuator=Hands(),
+        elements=Elements(),
+        windows=NoWindows("no desktop in tests"),
+        grounder=Eyes(),
+    )
+    monkeypatch.setattr(api, "_runtime", runtime)
+    typed = []
+    normal = api.type_text
+    monkeypatch.setattr(
+        api,
+        "type_text",
+        lambda text, target=None, enter=False: typed.append(target) or normal(text, target, enter),
+    )
+    return api, Eyes.asked, Hands.done, typed
+
+
+@pytest.mark.parametrize(
+    "name, arguments",
+    [
+        ("click", {"target": "Settings"}),
+        ("annotate_screen", {"items": [{"target": "Settings"}]}),
+    ],
+)
+def test_a_target_only_the_eyes_model_sees_is_asked_for_once(
+    tmp_path, monkeypatch, name, arguments
+):
+    api, asked, _, _ = _typing_runtime(tmp_path, monkeypatch)
+    DesktopTools(api, overlay=lambda: FakeOverlay(), on_screen=lambda x, y: True).run(
+        name, arguments, None
+    )
+    assert asked == ["Settings"]
+
+
+def test_a_field_only_the_eyes_model_sees_is_typed_into_by_the_typing_path(tmp_path, monkeypatch):
+    api, asked, hands, typed = _typing_runtime(tmp_path, monkeypatch)
+    DesktopTools(api, on_screen=lambda x, y: True).run(
+        "type_text", {"text": "hello", "target": "Settings"}, None
+    )
+    # The screen check asks in the words of the typing path, which then finds the answer cached.
+    assert asked == ["the text field for Settings"]
+    assert typed == ["Settings"]
+    assert ("type_text", ("hello",)) in hands
+
+
+def test_a_field_in_the_accessibility_tree_is_typed_into_without_the_eyes(tmp_path, monkeypatch):
+    from localdive.a11y.types import Element
+
+    field = Element(1, "textbox", "Search", "", (100, 100, 400, 40))
+    api, asked, hands, typed = _typing_runtime(tmp_path, monkeypatch, [field])
+    DesktopTools(api, on_screen=lambda x, y: True).run(
+        "type_text", {"text": "hello", "target": "Search"}, None
+    )
+    assert asked == []
+    assert typed == ["Search"]
+    assert ("type_text", ("hello",)) in hands

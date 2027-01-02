@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Annotated, Any, TextIO
 import typer
 
 from localdive import __version__
+from localdive.omni.cli import omni_app
 
 if TYPE_CHECKING:
     from localdive import api as api_module
@@ -131,6 +132,7 @@ benchmark_app = typer.Typer(help="Measure localdive latency.")
 app.add_typer(benchmark_app, name="benchmark")
 bench_app = typer.Typer(help="Checksummed benchmark records and tools.")
 app.add_typer(bench_app, name="bench")
+app.add_typer(omni_app, name="omni")
 _INSTALL_URL = "https://github.com/EschatiaLabs/localdive#install"
 
 
@@ -1185,8 +1187,16 @@ def setup(
     hosted: str | None = typer.Option(
         None, "--hosted", help="Test with hosted API models: hf or ollama."
     ),
+    omni: str | None = typer.Option(
+        None, "--omni", help="Set up the omni engine (MiniCPM-o 5.5): local or hosted."
+    ),
 ) -> None:
     """Recommend a profile for this computer and install its models with --yes."""
+    if omni is not None:
+        from localdive.omni.cli import setup_omni
+
+        setup_omni(omni, yes)
+        return
     if hosted is not None:
         try:
             config = _attr("hosted_config")(hosted)
@@ -1560,6 +1570,9 @@ def doctor_checks(
         yield _check_type()("Hosted test mode", "note", f"{config.get('hosted')} at {host}")
     if not models_only and not ping:
         yield from _runtime_checks(config, quick)
+        from localdive.omni.cli import omni_check_row
+
+        yield omni_check_row(config)
     yield from _key_checks(config)
     runtime = _attr("api").Runtime(config)
     # JSON on stdout must stay valid JSON, so events go to stderr in that mode.

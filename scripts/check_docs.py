@@ -26,6 +26,7 @@ TOP_LEVEL = {
     "models",
     "config",
     "version",
+    "omni",
 }
 SUBCOMMANDS = {
     "autostart": {"enable", "disable", "status"},
@@ -34,6 +35,7 @@ SUBCOMMANDS = {
     "models": {"list", "pull"},
     "config": {"path", "show", "edit"},
     "history": {"clear", "resume"},
+    "omni": {"check"},
 }
 INLINE_CODE = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
 MARKDOWN_LINK = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
