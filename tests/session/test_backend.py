@@ -119,8 +119,10 @@ def test_a_screen_that_fails_to_warm_up_does_not_stop_the_session(runtime: FakeR
     def warm() -> None:
         raise RuntimeError("no display")
 
+    parsed: list[bool] = []
     vars(runtime)["screen"] = SimpleNamespace(warm=warm)
-    LocalBackend(runtime)._warm()
+    LocalBackend(runtime)._warm(lambda: parsed.append(True))
+    assert parsed == [True]
 
 
 def test_the_agent_gets_the_request_and_the_conversation_apart(

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import itertools
 import threading
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
@@ -89,9 +89,15 @@ class LocalBackend:
 
     def preload(self, on_model: OnModel) -> None:
         """Load what the first request needs, in that order. One server can hold all of them."""
+        # Imported in this thread: the models below import the same packages, and two threads
+        # that import one package at the same time can get it half initialized.
+        from localdive.agent.commands import warm
+
         runtime = self.runtime
         runtime.bus.on("model", lambda **event: on_model(event))
-        threading.Thread(target=self._warm, name="localdive-warm", daemon=True).start()
+        threading.Thread(
+            target=self._warm, args=(warm,), name="localdive-warm", daemon=True
+        ).start()
         for model in (
             getattr(runtime.get_decider(), "client", None),
             getattr(runtime.get_grounder(), "brain", None),
@@ -106,15 +112,13 @@ class LocalBackend:
                 vars(error)["values"] = {"model": model.model, "url": model.base_url}
                 raise
 
-    def _warm(self) -> None:
-        """Do what the first use of the parser and of the screen does, while the models load."""
-        from localdive.agent.commands import warm
-
-        warm()
+    def _warm(self, parser: Callable[[], None]) -> None:
+        """Do what the first capture and the first parse do, while the models load."""
         screen = getattr(self.runtime, "screen", None)
         if hasattr(screen, "warm"):
             with suppress(Exception):  # the first real capture reports what is wrong
                 screen.warm()
+        parser()
 
     def reset_stop(self) -> None:
         self.runtime.stop.reset()
