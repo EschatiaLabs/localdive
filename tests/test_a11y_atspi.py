@@ -325,6 +325,8 @@ class FakeBus:
             return new_method_return(message, "a(ua(so))", (relations,))
         if member == "GetText":
             return new_method_return(message, "s", ((item.text or "")[body[0] : body[1]],))
+        if member == "GetRangeExtents" and hasattr(item, "range_box"):
+            return new_method_return(message, "(iiii)", (item.range_box(body[0], body[1]),))
         return new_error(message, "org.freedesktop.DBus.Error.UnknownMethod", member)
 
 
@@ -1101,3 +1103,54 @@ def test_what_is_in_view_under_a_wrapper_is_read_beside_many_hidden_parts(buses:
     assert _in_view(snapshot) == ANKARA_IN_VIEW
     shown = {(e.role, e.name, e.box) for e in snapshot.elements if e.visible}
     assert shown == ANKARA_IN_VIEW  # nothing off screen is marked visible
+
+
+#: The lead paragraph of Ankara over AT-SPI: each link stands in its text as one U+FFFC.
+LEAD_RAW = (
+    "\ufffc is the \ufffc of \ufffc. Located in the \ufffc of \ufffc, the city has a population of "
+    "over 5.3 million residents, making it the second-largest city in the country."
+)
+
+
+def _lead_page(ranges: Any = None) -> tuple[Item, list[tuple[int, int]]]:
+    lead = Item(
+        f"{ROOT}/frame/doc/lead",
+        "paragraph",
+        "",
+        state=states(*SHOWN),
+        box=(338, 427, 1185, 131),
+        text=LEAD_RAW,
+    )
+    asked: list[tuple[int, int]] = []
+    if ranges is not None:
+
+        def range_box(start: int, end: int) -> tuple[int, int, int, int]:
+            asked.append((start, end))
+            return ranges
+
+        lead.range_box = range_box
+    return _page("Ankara - Wikipedia", [lead]), asked
+
+
+def test_the_words_of_a_text_are_ringed_through_its_text_interface(buses: Buses) -> None:
+    page, asked = _lead_page(ranges=(905, 519, 231, 22))
+    buses.use(page)
+    source = atspi.AtspiSource(FakeWindows(BROWSER))
+    [lead] = [e for e in source.snapshot().elements if "5.3 million" in e.name]
+
+    box = source.text_box(lead, "5.3 million residents")
+
+    # The offsets count each link as the one character that stands for it.
+    start = LEAD_RAW.index("5.3")
+    assert asked == [(start, LEAD_RAW.index("residents") + len("residents"))]
+    assert box == (905, 519, 231, 22)
+
+
+def test_a_text_without_range_extents_has_no_ring_of_its_words(buses: Buses) -> None:
+    page, _ = _lead_page()
+    buses.use(page)
+    source = atspi.AtspiSource(FakeWindows(BROWSER))
+    [lead] = [e for e in source.snapshot().elements if "5.3 million" in e.name]
+
+    assert source.text_box(lead, "5.3 million residents") is None
+    assert source.text_box(lead, "nine million residents") is None

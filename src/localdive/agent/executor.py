@@ -377,7 +377,8 @@ class Executor:
             self.overlay.clear()
 
     def _show(self, spot: Spot, label: str, *, glide: bool = True) -> Point:
-        point = Point(*spot.place, box=spot.element.box if spot.element else None, note=label)
+        box = spot.ring or (spot.element.box if spot.element else None)
+        point = Point(*spot.place, box=box, note=label)
         self.bus.emit("point", point=point, target=spot.name, note=label)
         if self.overlay is not None:
             self.overlay.show_point(point, label)

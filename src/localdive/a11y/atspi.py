@@ -10,6 +10,7 @@ from __future__ import annotations
 import itertools
 import math
 import os
+import re
 import time
 from collections import deque
 from collections.abc import Callable, Generator, Iterator
@@ -573,6 +574,36 @@ def _text(node: _Object) -> Generator[list[Message], Any, str | None]:
     return None if text is None else str(text)
 
 
+#: A word of a text: letters and digits. U+FFFC, which stands for a link, is none.
+_WORD = re.compile(r"[^\W_]+")
+
+
+def _run(text: str, wanted: list[str]) -> tuple[int, int] | None:
+    """The offsets from the first to the last of the wanted words, where they stand in a row."""
+    words = list(_WORD.finditer(text))
+    for at in range(len(words) - len(wanted) + 1):
+        if [word.group().casefold() for word in words[at : at + len(wanted)]] == wanted:
+            return words[at].start(), words[at + len(wanted) - 1].end()
+    return None
+
+
+def _part_of(box: Box, own: Any, part: Any) -> Box | None:
+    """part of a text in the units of its box. own is the text's box as the app gives it."""
+    if not (isinstance(own, (list, tuple)) and isinstance(part, (list, tuple))):
+        return None
+    if min(own[2], own[3], part[2], part[3]) <= 0:
+        return None
+    # Whatever the app's coordinates, the words keep their place and size inside the text.
+    x, y = box[2] / own[2], box[3] / own[3]
+    ring = (
+        box[0] + round((part[0] - own[0]) * x),
+        box[1] + round((part[1] - own[1]) * y),
+        max(1, round(part[2] * x)),
+        max(1, round(part[3] * y)),
+    )
+    return ring if clip(ring, box) == ring else None
+
+
 def _describe(node: _Object) -> _Task:
     """Ask for the name, the value and what the control says about itself."""
     name, description = yield [node.get("Name"), node.get("Description")]
@@ -765,6 +796,42 @@ class AtspiSource(TreeSource):
             except Exception:
                 self._bus = None
                 return False
+
+    def text_box(self, element: Element, words: str, *, timeout_s: float = 0.5) -> Box | None:
+        """Where the words are inside a text, in the units of its box, from its Text interface.
+
+        A link stands in the text as one U+FFFC, and the offsets count it as one character.
+        None when the app cannot say: the text is then ringed whole.
+        """
+        wanted = [word.casefold() for word in _WORD.findall(words)]
+        with self._lock:
+            node = self._resolve(element)
+            if node is None or not wanted:
+                return None
+            deadline = self._clock() + timeout_s
+            try:
+                bus = self._connected()
+                [length] = bus.ask([node.get("CharacterCount", _TEXT)], deadline)
+                if not isinstance(length, int) or length <= 0:
+                    return None
+                [text] = bus.ask(
+                    [node.ask("GetText", "ii", 0, min(length, _LONGEST_TEXT), of=_TEXT)],
+                    deadline,
+                )
+                span = _run(str(text or ""), wanted)
+                if span is None:
+                    return None
+                own, part = bus.ask(
+                    [
+                        node.extents(_SCREEN),
+                        node.ask("GetRangeExtents", "iiu", *span, _SCREEN, of=_TEXT),
+                    ],
+                    deadline,
+                )
+            except Exception:
+                self._bus = None
+                return None
+        return _part_of(element.box, own, part)
 
     def set_value(self, element: Element, value: float, *, timeout_s: float = 1.0) -> bool:
         """Set a slider or numeric control directly via org.a11y.atspi.Value.CurrentValue."""

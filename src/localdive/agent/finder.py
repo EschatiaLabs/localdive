@@ -4,6 +4,7 @@ A control is looked for by its exact name, then by the eyes, then by a close nam
 """
 
 import hashlib
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -69,6 +70,8 @@ class Spot:
     name: str
     how: How
     element: Element | None = None
+    #: What to ring when it is a part of the element, such as a few words of a paragraph.
+    ring: Box | None = None
 
     @property
     def role(self) -> str:
@@ -425,7 +428,9 @@ class Finder:
     def _text(self, target: str, scene: Scene) -> Spot | None:
         """The visible text that is the target, or else the one that starts with it as a word.
 
-        Population (31 December 2025) is where a person looks for the population.
+        Population (31 December 2025) is where a person looks for the population. Else the
+        shortest text with the target's words in a row, such as a paragraph for "5.3 million
+        residents", ringed around those words when the accessibility service can say where.
         """
         shown = [
             element for element in scene.elements if element.role == "text" and element.visible
@@ -439,6 +444,27 @@ class Finder:
             for found in (innermost(same), innermost(start)):
                 if len(found) == 1:
                     return spot_of(found[0])
+        for reading in readings(target):
+            wanted = words_of(reading.name)
+            held = innermost([e for e in shown if wanted and in_a_row(wanted, words_of(e.name))])
+            if not held:
+                continue
+            held.sort(key=lambda element: len(element.name))
+            ties = [element for element in held if len(element.name) == len(held[0].name)]
+            if len(ties) > 1:
+                raise CommandFailed(
+                    f"There are {len(ties)} texts with {reading.name} in them, so I did not "
+                    "choose one.",
+                    "needs_user",
+                    "The request does not say which one.",
+                    "Say it with more of the words around it.",
+                )
+            words_box = getattr(self.elements, "text_box", None)
+            ring = words_box(held[0], reading.name) if words_box is not None else None
+            if ring is None:
+                return spot_of(held[0])
+            middle = (ring[0] + ring[2] // 2, ring[1] + ring[3] // 2)
+            return Spot(middle, held[0].name, "accessibility", held[0], ring)
         return None
 
     def _similar(self, target: str, scene: Scene) -> Spot | None:
@@ -513,6 +539,20 @@ def _view_tag(shot: Shot) -> str:
     image = shot.image.convert("RGB")
     digest = hashlib.sha1(image.tobytes()).hexdigest()
     return f"{image.width}x{image.height}:{digest}"
+
+
+#: A word as showing compares it: letters and digits, with case and punctuation left out.
+_WORD = re.compile(r"[^\W_]+")
+
+
+def words_of(text: str) -> list[str]:
+    """The words of a text. A link stands in a text as U+FFFC, which is no word."""
+    return [word.casefold() for word in _WORD.findall(text)]
+
+
+def in_a_row(wanted: list[str], words: list[str]) -> bool:
+    size = len(wanted)
+    return any(words[at : at + size] == wanted for at in range(len(words) - size + 1))
 
 
 def spot_of(element: Element) -> Spot:

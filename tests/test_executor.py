@@ -2488,13 +2488,21 @@ def test_showing_points_at_visible_text_that_is_or_starts_with_the_target(
     assert desk.desktop.input() == []
 
 
-@pytest.mark.parametrize("target", ["Popul", "growth"])
-def test_showing_needs_the_text_to_start_with_the_whole_target(bench: Any, target: str) -> None:
+@pytest.mark.parametrize("target", ["Popul", "ation growth"])
+def test_showing_needs_whole_words_of_a_text(bench: Any, target: str) -> None:
     desk = _infobox(bench)
 
     result = desk.executor().run(Command("point", target))
 
     assert (result.ok, result.code) == (False, "not_found")
+
+
+def test_showing_takes_a_whole_word_inside_a_text(bench: Any) -> None:
+    desk = _infobox(bench)
+
+    result = desk.executor().run(Command("point", "growth"))
+
+    assert result.ok and result.point.box == (300, 500, 400, 30)
 
 
 def test_text_that_has_to_be_scrolled_into_view_is_not_shown(bench: Any) -> None:
@@ -2510,6 +2518,96 @@ def test_clicks_and_typing_still_need_a_control(bench: Any, request_: str) -> No
     desk = _infobox(bench)
 
     result = desk.say(request_)
+
+    assert (result.ok, result.code) == (False, "not_found")
+    assert desk.desktop.input() == []
+
+
+#: The lead paragraph of Ankara on Wikipedia. Its links are elements of their own, so they are
+#: missing from its text.
+LEAD = (338, 427, 1185, 131)
+LEAD_TEXT = (
+    "is the of . Located in the of , the city has a population of over 5.3 million residents, "
+    "making it the second-largest city in the country."
+)
+
+
+def _lead(bench: Any, *more: Control) -> Bench:
+    pane = Pane(1, "Ankara - Wikipedia", box=(0, 0, 1600, 1000))
+    pane.controls += [
+        Control("link", "capital", (420, 430, 60, 20)),
+        Control("text", LEAD_TEXT, LEAD),
+        *more,
+    ]
+    return bench(pane)
+
+
+def test_showing_rings_the_words_of_a_text_that_holds_the_target(bench: Any) -> None:
+    desk = _lead(bench)
+    asked = []
+
+    def text_box(element: Any, words: str) -> tuple[int, int, int, int]:
+        asked.append((element.name, words))
+        return (900, 500, 240, 20)
+
+    desk.desktop.text_box = text_box
+
+    result = desk.executor().run(Command("point", "5.3 million residents"))
+
+    assert result.ok, result.summary
+    assert result.point.box == (900, 500, 240, 20)
+    assert (result.point.x, result.point.y) == (1020, 510)
+    assert asked == [(LEAD_TEXT, "5.3 million residents")]
+    assert desk.desktop.input() == []
+
+
+@pytest.mark.parametrize("words_box", ["none", "fails"])
+def test_showing_rings_the_whole_text_when_its_words_have_no_box(
+    bench: Any, words_box: str
+) -> None:
+    desk = _lead(bench)
+    if words_box == "fails":  # no Text interface, or the app has no extents for the range
+        desk.desktop.text_box = lambda element, words: None
+
+    result = desk.executor().run(Command("point", "5.3 million residents"))
+
+    assert result.ok, result.summary
+    assert result.point.box == LEAD
+
+
+def test_the_shortest_text_with_the_words_is_shown(bench: Any) -> None:
+    caption = Control("text", "Over 5.3 million residents (2025)", (338, 700, 400, 24))
+    desk = _lead(bench, caption)
+
+    result = desk.executor().run(Command("point", "5.3 million residents"))
+
+    assert result.ok and result.point.box == caption.box
+
+
+def test_two_texts_of_one_length_with_the_words_are_not_chosen_between(bench: Any) -> None:
+    desk = _lead(
+        bench,
+        Control("text", "5.3 million residents in 2024", (338, 700, 400, 24)),
+        Control("text", "5.3 million residents in 2025", (338, 740, 400, 24)),
+    )
+
+    result = desk.executor().run(Command("point", "5.3 million residents"))
+
+    assert (result.ok, result.code) == (False, "needs_user")
+    assert "did not choose one" in result.summary
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        Command("click", "5.3 million residents"),
+        Command("type", "5.3 million residents", text="5"),
+    ],
+)
+def test_clicks_and_typing_never_take_words_inside_a_text(bench: Any, command: Command) -> None:
+    desk = _lead(bench)
+
+    result = desk.executor().run(command)
 
     assert (result.ok, result.code) == (False, "not_found")
     assert desk.desktop.input() == []
