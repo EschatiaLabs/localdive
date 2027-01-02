@@ -27,7 +27,7 @@ Headless example:
 localdive up --headless --listen always --no-voice
 ```
 
-Each output line is a JSON object with `type`, `data` and monotonic `ts` fields. See the [duplex event contract](duplex.md#event-contract).
+Each output line is a JSON object with `type`, `data` and monotonic `ts` fields. If a session is already running, `localdive up --headless` writes a notice to standard error and leaves standard output empty. See the [duplex event contract](duplex.md#event-contract).
 
 Only one desktop or headless session runs for the current user. Running `localdive up` again brings the existing desktop bar forward and exits. Stop the running session with:
 
@@ -126,6 +126,16 @@ Continue? [y/N]:
 
 It accepts `--max-steps`, `--max-seconds`, `--max-actions` and `--verbose`. Limits that you gave the first time are not kept, so pass them again. Without them the configured ones apply.
 
+## Omni engine
+
+```sh
+localdive setup --omni local
+localdive omni check
+localdive omni
+```
+
+With a MiniCPM-o 5.5 server, one model hears the microphone, sees one screen frame per second, speaks and calls localdive's tools. `localdive setup --omni local` saves an `[omni]` profile for `minicpmo-serve` on this computer, and `localdive setup --omni hosted` saves one for the hosted API of ModelBest after you agree to what leaves this computer. `localdive omni check` opens a session, sends one silent unit, closes it and prints how long each step took. `localdive omni` starts a session: talking over the model interrupts it, and moving the mouse takes over. `--observe` talks and looks without tools, and `--audio-file` sends a WAV file instead of the microphone. See [omni engine](omni.md).
+
 ## Setup and diagnostics
 
 | Command | What it does |
@@ -137,10 +147,10 @@ It accepts `--max-steps`, `--max-seconds`, `--max-actions` and `--verbose`. Limi
 | `localdive models pull voice` | Downloads the speech models |
 | `localdive doctor` | Uses every part once and says what works |
 | `localdive doctor --quick` | The same without asking the models |
-| `localdive doctor --models-only` | Checks the configured models without interacting with the desktop |
+| `localdive doctor --models-only` | Checks the configured models without interacting with the desktop. With a wake word set and its model downloaded, it also checks that the model knows every word of the phrase |
 | `localdive doctor --ping` | Sends one tiny request to each configured provider. Warns first, and can incur charges |
 | `localdive doctor --json` | Prints the whole report as JSON for scripts and AI agents. Never contains key values |
-| `localdive doctor --voice` | Checks speech models, audio devices and the echo cancellation setting without recording |
+| `localdive doctor --voice` | Checks speech models, the wake word, audio devices and the echo cancellation setting without recording |
 | `localdive doctor --audio-latency` | Includes the voice checks and records 50 ms of microphone input to measure latency |
 | `localdive config show` | Prints the settings in use |
 

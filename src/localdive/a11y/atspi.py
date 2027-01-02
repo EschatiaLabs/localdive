@@ -7,9 +7,11 @@ questions are under way at the same time, which makes a window cost a few round 
 
 from __future__ import annotations
 
+import heapq
 import itertools
 import math
 import os
+import re
 import time
 from collections import deque
 from collections.abc import Callable, Generator, Iterator
@@ -64,6 +66,10 @@ _PAGES = {"document web", "document frame"}
 _MANY = 3000
 #: Time for what is out of sight.
 _HIDDEN_S = 0.3
+#: Questions about what is out of sight that may wait for an answer at once. When the time
+#: is over, the app still answers those that were sent before it hears anything new, so this
+#: keeps the time for what is in view its own.
+_OWED = 50
 _LONGEST_TEXT = 1000
 
 #: A task yields questions and is continued with the answers, None for each that failed.
@@ -83,6 +89,8 @@ class _Object(Node):
     description: str = ""
     value: str | None = None
     box: Box = (0, 0, 0, 0)
+    #: Inside a web document, which the browser's own toolbar is not.
+    in_page: bool = False
 
     def ask(
         self, method: str, signature: str | None = None, *body: Any, of: str = _ACCESSIBLE
@@ -137,6 +145,7 @@ class _Object(Node):
             description=self.description,
             visible=self.has(_SHOWING),
             ref=ref,
+            in_page=self.in_page,
         )
         self.area = place(self.area)
         self.piece = self.kind == "static"
@@ -151,6 +160,7 @@ class _Round:
     task: _Task
     answers: list[Any]
     open: int
+    rank: int = 0
 
 
 class _Bus:
@@ -159,12 +169,16 @@ class _Bus:
     def __init__(self, address: str, clock: Callable[[], float]) -> None:
         self._connection = open_dbus_connection(address)
         self._clock = clock
-        self._ready: deque[tuple[_Task, list[Any] | None]] = deque()
+        #: Tasks that can go on, lowest rank first, then in the order they became ready.
+        self._ready: list[tuple[int, int, _Task, list[Any] | None]] = []
+        self._order = itertools.count()
+        #: Questions of a round that are not sent yet.
+        self._unsent: deque[tuple[_Round, int, Message]] = deque()
         #: Set when an answer did not come in time during the last look.
         self.late = False
 
-    def start(self, task: _Task) -> None:
-        self._ready.append((task, None))
+    def start(self, task: _Task, rank: int = 0) -> None:
+        heapq.heappush(self._ready, (rank, next(self._order), task, None))
 
     def ask(self, questions: list[Message], deadline: float) -> list[Any]:
         """Return the answers, None for each that failed or came too late."""
@@ -177,52 +191,76 @@ class _Bus:
         self.run(deadline)
         return answers
 
-    def run(self, deadline: float) -> bool:
-        """Run all tasks to their end. Return False when the time was over before."""
+    def run(self, deadline: float, owed: int | None = None) -> bool:
+        """Run all tasks to their end. Return False when the time was over before.
+
+        With owed, no more questions than that wait for an answer at once, and the tasks of
+        the lowest rank ask first: the app answers in order, so a question asked now waits
+        behind no more than those.
+        """
         waiting: dict[int, tuple[_Round, int, bool]] = {}
         while True:
-            self._connection.sock.sendall(b"".join(self._continue(waiting)))
+            self._connection.sock.sendall(b"".join(self._continue(waiting, owed)))
             if not waiting:
                 return True
             left = deadline - self._clock()
             if left <= 0:
-                self.late = True
-                return False
+                return self._stop()
             try:
                 reply = self._connection.receive(timeout=left)
             except TimeoutError:
-                self.late = True
-                return False
+                return self._stop()
             # Signals and answers to an older look that ran out of time are nobody's.
             found = waiting.pop(reply.header.fields.get(HeaderFields.reply_serial, 0), None)
             if found is None:
                 continue
             round_, index, is_property = found
             if reply.header.message_type is MessageType.method_return:
-                if reply.body:
-                    round_.answers[index] = reply.body[0][1] if is_property else reply.body[0]
-                else:
+                if not reply.body:
                     round_.answers[index] = True
+                elif is_property:
+                    round_.answers[index] = reply.body[0][1]
+                elif len(reply.body) > 1:
+                    # GetRangeExtents answers x, y, width and height each on its own.
+                    round_.answers[index] = reply.body
+                else:
+                    round_.answers[index] = reply.body[0]
             round_.open -= 1
             if not round_.open:
-                self._ready.append((round_.task, round_.answers))
+                self._go_on(round_.rank, round_.task, round_.answers)
 
-    def _continue(self, waiting: dict[int, tuple[_Round, int, bool]]) -> Iterator[bytes]:
-        while self._ready:
-            task, answers = self._ready.popleft()
-            try:
-                questions = task.send(answers)
-            except StopIteration:
-                continue
-            if not questions:
-                self._ready.append((task, []))
-                continue
-            round_ = _Round(task, [None] * len(questions), len(questions))
-            for index, question in enumerate(questions):
-                serial = next(self._connection.outgoing_serial)
-                is_property = question.header.fields[HeaderFields.member] == "Get"
-                waiting[serial] = round_, index, is_property
-                yield question.serialise(serial)
+    def _go_on(self, rank: int, task: _Task, answers: list[Any]) -> None:
+        heapq.heappush(self._ready, (rank, next(self._order), task, answers))
+
+    def _stop(self) -> bool:
+        """The time is over: what was not asked yet is not asked."""
+        self.late = True
+        self._ready.clear()
+        self._unsent.clear()
+        return False
+
+    def _continue(
+        self, waiting: dict[int, tuple[_Round, int, bool]], owed: int | None
+    ) -> Iterator[bytes]:
+        while owed is None or len(waiting) < owed:
+            if not self._unsent:
+                if not self._ready:
+                    return
+                rank, _, task, answers = heapq.heappop(self._ready)
+                try:
+                    questions = task.send(answers)
+                except StopIteration:
+                    continue
+                if not questions:
+                    self._go_on(rank, task, [])
+                    continue
+                round_ = _Round(task, [None] * len(questions), len(questions), rank)
+                self._unsent.extend((round_, index, asked) for index, asked in enumerate(questions))
+            round_, index, question = self._unsent.popleft()
+            serial = next(self._connection.outgoing_serial)
+            is_property = question.header.fields[HeaderFields.member] == "Get"
+            waiting[serial] = round_, index, is_property
+            yield question.serialise(serial)
 
 
 class _Look:
@@ -243,6 +281,9 @@ class _Look:
         #: Whether the app was found on the bus by its process number or by its title.
         self._found = False
         self._hidden: list[tuple[int, _Object, Box, tuple[int, int], bool, bool]] = []
+        #: Parts in view found inside hidden ones: they are read after those, in a moment of
+        #: their own, so the parts to scroll to beside them cannot use up the time first.
+        self._shown: list[_Task] = []
         self._empty: list[tuple[_Object, Box, tuple[int, int]]] = []
 
     def read(self, window: Window, client: Box) -> tuple[list[Element], str]:
@@ -292,19 +333,25 @@ class _Look:
         self._hidden.sort(key=lambda found: found[0])
         deadline = min(self._deadline, self._clock() + _HIDDEN_S)
         for start in range(0, len(self._hidden), 50):
-            for _, node, area, shift, page, in_focusable_list in self._hidden[start : start + 50]:
-                self._bus.start(
-                    self._visit(
-                        node,
-                        area,
-                        page=page,
-                        hidden=True,
-                        shift=shift,
-                        in_focusable_list=in_focusable_list,
-                    )
+            batch = self._hidden[start : start + 50]
+            for rank, (_, node, area, shift, page, in_focusable_list) in enumerate(batch, start):
+                visit = self._visit(
+                    node,
+                    area,
+                    hidden=True,
+                    shift=shift,
+                    page=page,
+                    rank=rank,
+                    in_focusable_list=in_focusable_list,
                 )
-            if not self._bus.run(deadline):
+                self._bus.start(visit, rank)
+            if not self._bus.run(deadline, _OWED):
                 break
+        shown, self._shown = self._shown, []
+        for visit in shown:
+            self._bus.start(visit)
+        if shown:
+            self._bus.run(min(self._deadline, self._clock() + _HIDDEN_S))
 
     def _roots(self, window: Window) -> list[_Object]:
         """Return the window, then the menus and lists that are open in windows of their own."""
@@ -384,9 +431,24 @@ class _Look:
         if main.box[:2] == (0, 0):
             # GTK 4 does not know where its window is and calls every place on the screen 0, 0.
             self._coordinates = _WINDOW
+            if tuple(main.box) == client:
+                # Chromium at the corner of the screen: its frame is the whole X11 window, with
+                # the shadow it draws, and it counts from there. GTK 4 gives the part that is seen.
+                origin = client
         elif inside:
-            left, top = main.box[0] - inside[0], main.box[1] - inside[1]
-            origin = client
+            client_left, client_top = main.box[0] - inside[0], main.box[1] - inside[1]
+            # Firefox leaves the shadow out of its frame; pick whichever box fits it best.
+            if (
+                client != window.box
+                and main.box[2]
+                and main.box[3]
+                and _fit(window.box, main.box, main.box[0], main.box[1])
+                <= _fit(client, main.box, client_left, client_top)
+            ):
+                left, top = main.box[0], main.box[1]
+            else:
+                left, top = client_left, client_top
+                origin = client
         scale = origin[2] / main.box[2] if main.box[2] else 1.0
         quarters = round(scale * 4) / 4
         # The window may count its title bar and border, which the client area leaves out.
@@ -410,9 +472,13 @@ class _Look:
         hidden: bool = False,
         title_bar: bool = False,
         shift: tuple[int, int] = (0, 0),
+        rank: int = 0,
         in_focusable_list: bool = False,
     ) -> _Task:
-        """Read one object and start a task for each child. area is where it can be seen."""
+        """Read one object and start a task for each child. area is where it can be seen.
+
+        rank orders the parts out of sight: those nearest to what is shown are read first.
+        """
         if not node.states:
             yield from _states([node])
         kind, box, count = yield [
@@ -426,6 +492,7 @@ class _Look:
             box = (box[0] + shift[0], box[1] + shift[1], box[2], box[3])
         node.kind, node.box, node.area = kind or "", box or node.box, area
         node.in_title_bar = title_bar
+        node.in_page = page
         if hidden and (min(node.box) < ANYWHERE[0] or clip(node.box, area) == node.box):
             # Closed menus have no place, and what is in sight but not shown is on another page.
             return
@@ -502,18 +569,23 @@ class _Look:
             for index, child in enumerate(node.children):
                 if child.has(_SHOWING) or hidden:
                     popups = node.has(_HAS_POPUP)
-                    self._bus.start(
-                        self._visit(
-                            child,
-                            area,
-                            page=page,
-                            popup=popups,
-                            hidden=hidden,
-                            title_bar=child_title_bar,
-                            shift=child_shift,
-                            in_focusable_list=child_in_focusable_list,
-                        )
+                    visit = self._visit(
+                        child,
+                        area,
+                        page=page,
+                        popup=popups,
+                        # A part in view is read as shown, even inside one that is not:
+                        # a page wrapper scrolled above the view holds the whole article.
+                        hidden=hidden and not child.has(_SHOWING),
+                        title_bar=child_title_bar,
+                        shift=child_shift,
+                        rank=rank,
+                        in_focusable_list=child_in_focusable_list,
                     )
+                    if hidden and child.has(_SHOWING):
+                        self._shown.append(visit)
+                    else:
+                        self._bus.start(visit, rank)
                 elif child.has(_VISIBLE):
                     far = min((abs(index - other) for other in shown), default=index)
                     self._hidden.append(
@@ -569,6 +641,45 @@ def _text(node: _Object) -> Generator[list[Message], Any, str | None]:
     return None if text is None else str(text)
 
 
+#: A word of a text: letters and digits. U+FFFC, which stands for a link, is none.
+_WORD = re.compile(r"[^\W_]+")
+
+
+def _run(text: str, wanted: list[str]) -> tuple[int, int] | None:
+    """The offsets from the first to the last of the wanted words, where they stand in a row."""
+    words = list(_WORD.finditer(text))
+    for at in range(len(words) - len(wanted) + 1):
+        if [word.group().casefold() for word in words[at : at + len(wanted)]] == wanted:
+            return words[at].start(), words[at + len(wanted) - 1].end()
+    return None
+
+
+def _whole_text(bus: Any, node: _Object, deadline: float) -> str | None:
+    """The text of a node through its Text interface, up to 1000 characters."""
+    [length] = bus.ask([node.get("CharacterCount", _TEXT)], deadline)
+    if not isinstance(length, int) or length <= 0:
+        return None
+    [text] = bus.ask([node.ask("GetText", "ii", 0, min(length, _LONGEST_TEXT), of=_TEXT)], deadline)
+    return str(text or "")
+
+
+def _part_of(box: Box, own: Any, part: Any) -> Box | None:
+    """part of a text in the units of its box. own is the text's box as the app gives it."""
+    if not (isinstance(own, (list, tuple)) and isinstance(part, (list, tuple))):
+        return None
+    if min(own[2], own[3], part[2], part[3]) <= 0:
+        return None
+    # Whatever the app's coordinates, the words keep their place and size inside the text.
+    x, y = box[2] / own[2], box[3] / own[3]
+    ring = (
+        box[0] + round((part[0] - own[0]) * x),
+        box[1] + round((part[1] - own[1]) * y),
+        max(1, round(part[2] * x)),
+        max(1, round(part[3] * y)),
+    )
+    return ring if clip(ring, box) == ring else None
+
+
 def _describe(node: _Object) -> _Task:
     """Ask for the name, the value and what the control says about itself."""
     name, description = yield [node.get("Name"), node.get("Description")]
@@ -593,6 +704,16 @@ def _describe(node: _Object) -> _Task:
 
 def _bits(states: list[int] | None) -> int:
     return sum(part << 32 * index for index, part in enumerate(states or ()))
+
+
+def _fit(origin: Box, frame: Box, left: int, top: int) -> float:
+    """Return how far a uniformly scaled frame misses a window box in x, y and height."""
+    scale = origin[2] / frame[2]
+    return (
+        abs(scale * left - origin[0])
+        + abs(scale * top - origin[1])
+        + abs(scale * frame[3] - origin[3])
+    )
 
 
 def _choose_action(names: list[str], role: str) -> int | None:
@@ -736,8 +857,10 @@ class AtspiSource(TreeSource):
                     if isinstance(caret, int) and caret >= 0
                     else (count if isinstance(count, int) and count >= 0 else 0)
                 )
+                # AT-SPI reads the length in bytes of UTF-8: GTK3 cuts text sent by characters.
+                size = len(text.encode("utf-8"))
                 [done] = bus.ask(
-                    [node.ask("InsertText", "isi", pos, text, len(text), of=_EDITABLE_TEXT)],
+                    [node.ask("InsertText", "isi", pos, text, size, of=_EDITABLE_TEXT)],
                     deadline,
                 )
                 if done is True:
@@ -751,6 +874,53 @@ class AtspiSource(TreeSource):
             except Exception:
                 self._bus = None
                 return False
+
+    def text_box(self, element: Element, words: str, *, timeout_s: float = 0.5) -> Box | None:
+        """Where the words are inside a text, in the units of its box, from its Text interface.
+
+        A link stands in the text as one U+FFFC, and the offsets count it as one character.
+        None when the app cannot say: the text is then ringed whole.
+        """
+        wanted = [word.casefold() for word in _WORD.findall(words)]
+        with self._lock:
+            node = self._resolve(element)
+            if node is None or not wanted:
+                return None
+            deadline = self._clock() + timeout_s
+            try:
+                bus = self._connected()
+                text = _whole_text(bus, node, deadline)
+                span = _run(text, wanted) if text is not None else None
+                if span is None:
+                    return None
+                own, part = bus.ask(
+                    [
+                        node.extents(_SCREEN),
+                        node.ask("GetRangeExtents", "iiu", *span, _SCREEN, of=_TEXT),
+                    ],
+                    deadline,
+                )
+            except Exception:
+                self._bus = None
+                return None
+        return _part_of(element.box, own, part)
+
+    def text_of(self, element: Element, *, timeout_s: float = 0.5) -> str | None:
+        """The whole text of a text, up to 1000 characters, with a space for each link.
+
+        Its name stops at 120 characters, which can fall inside a figure. None when the app
+        cannot say.
+        """
+        with self._lock:
+            node = self._resolve(element)
+            if node is None:
+                return None
+            try:
+                text = _whole_text(self._connected(), node, self._clock() + timeout_s)
+            except Exception:
+                self._bus = None
+                return None
+        return re.sub(r"\s+", " ", (text or "").replace("\ufffc", " ")).strip() or None
 
     def set_value(self, element: Element, value: float, *, timeout_s: float = 1.0) -> bool:
         """Set a slider or numeric control directly via org.a11y.atspi.Value.CurrentValue."""

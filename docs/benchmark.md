@@ -199,7 +199,7 @@ How each condition is read:
 - **`window_title_contains`**: the title of any visible window, without regard to case. The terminal that runs the command does not count.
 - **`control_value`**: the control with that name in the front window. `true` and `false` compare its checked state, a number or a text compares its value. Two controls with the same name do not count. If the control is missing and the window could not be read completely, the run ends.
 - **`file_exists`**: an absolute path, or one that starts with `~`.
-- **`state`**: a JSON file that the app writes. In the path `practice.dark`, `practice` is the name given to `--state`, and the rest is the place in the file. Only the op `equals` with a plain value is supported.
+- **`state`**: a JSON file that the app writes. In the path `practice.dark`, `practice` is the name given to `--state`, and the rest is the place in the file. Only the op `equals` with a plain value is supported. Booleans and numbers are distinct even inside arrays and objects, so `[true]` and `[1]` differ.
 
 Jobs with `requires`, `followups`, `asks_first` or another `state` op are skipped. So no job of `terppilot-48` runs yet. The record gives the number of jobs in the split and of those that did not run in `counts`, and the reason for each one in `settings.flags.not_run`.
 

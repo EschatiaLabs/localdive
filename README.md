@@ -8,7 +8,7 @@
 <h1 align="center">Talk to your computer. It does the task.</h1>
 
 <p align="center">
-  <b>#1 fully local, free and open source alternative to OpenAI Skydive.</b><br>
+  <b>A fully local, free and open source alternative to OpenAI Skydive.</b><br>
   localdive listens, answers, points and clicks with models that run on your own Mac, Windows or Linux machine.
 </p>
 
@@ -21,6 +21,7 @@
   <img alt="Python 3.11, 3.12 and 3.13" src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-14231E?style=flat-square">
   <a href="https://github.com/EschatiaLabs/localdive"><img alt="GitHub stars" src="https://img.shields.io/github/stars/EschatiaLabs/localdive?style=flat-square&logo=github&color=8A6D3B"></a>
   <a href="https://github.com/EschatiaLabs/localdive/discussions"><img alt="Discussions" src="https://img.shields.io/badge/Discussions-14231E?style=flat-square"></a>
+  <a href="ROADMAP.md"><img alt="Roadmap" src="https://img.shields.io/badge/Roadmap-14231E?style=flat-square"></a>
   <a href="https://github.com/EschatiaLabs/localdive/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22"><img alt="Good first issues" src="https://img.shields.io/github/issues/EschatiaLabs/localdive/good%20first%20issue?style=flat-square&label=good%20first%20issues&color=176B58"></a>
   <a href="https://github.com/EschatiaLabs/localdive/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22"><img alt="Help wanted issues" src="https://img.shields.io/github/issues/EschatiaLabs/localdive/help%20wanted?style=flat-square&label=help%20wanted&color=14231E"></a>
 </p>
@@ -39,6 +40,14 @@
   <a href="https://www.npmjs.com/package/localdive"><img alt="npm" src="https://img.shields.io/badge/npm-14231E?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIyIj48cGF0aCBkPSJNMTEgMjEuNzNhMiAyIDAgMCAwIDIgMGw3LTRBMiAyIDAgMCAwIDIxIDE2VjhhMiAyIDAgMCAwLTEtMS43M2wtNy00YTIgMiAwIDAgMC0yIDBsLTcgNEEyIDIgMCAwIDAgMyA4djhhMiAyIDAgMCAwIDEgMS43M3oiLz48cGF0aCBkPSJNMTIgMjJWMTIiLz48cG9seWxpbmUgcG9pbnRzPSIzLjI5IDcgMTIgMTIgMjAuNzEgNyIvPjxwYXRoIGQ9Im03LjUgNC4yNyA5IDUuMTUiLz48L2c%2BPC9zdmc%2B&logoColor=white"></a>
   <a href="https://registry.modelcontextprotocol.io/?q=io.github.EschatiaLabs/localdive"><img alt="MCP Registry" src="https://img.shields.io/badge/MCP%20Registry-14231E?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIyIj48cmVjdCB3aWR0aD0iMjAiIGhlaWdodD0iOCIgeD0iMiIgeT0iMiIgcng9IjIiIHJ5PSIyIi8%2BPHJlY3Qgd2lkdGg9IjIwIiBoZWlnaHQ9IjgiIHg9IjIiIHk9IjE0IiByeD0iMiIgcnk9IjIiLz48cGF0aCBkPSJNNiA2aC4wMU02IDE4aC4wMSIvPjwvZz48L3N2Zz4%3D&logoColor=white"></a>
 </p>
+
+## Sponsors
+
+<a href="https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_092&ref=bcc12d9810be44529e42489f68a9d16e"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/sponsors/opendesign-wordmark-dark-bg.svg"><img src="docs/brand/sponsors/opendesign-wordmark-light-bg.svg" alt="OpenDesign" height="32"></picture></a>
+
+Sponsored by [OpenDesign](https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_092&ref=bcc12d9810be44529e42489f68a9d16e): open-source AI design and agent platform with one API for 100+ models, including Claude, GPT, Gemini, DeepSeek, GLM and Kimi.
+
+<sub>CI supported by [Offstage Cloud](https://offstage.cloud).</sub>
 
 <a id="demo"></a>
 
@@ -220,6 +229,8 @@ Start `localdive up` once and speak. localdive stays ready in the background and
 - **Type when you prefer.** The same field takes a typed request.
 
 Speakers can make localdive hear its own voice. Headphones work best. Read [duplex sessions](docs/duplex.md) and [voice](docs/voice.md) for the settings.
+
+With a MiniCPM-o 5.5 server, `localdive omni` holds the whole conversation in one model that hears you, sees the screen, talks back and calls localdive's tools. Read [omni engine](docs/omni.md).
 
 <table>
   <tr>
@@ -458,8 +469,11 @@ No telemetry. No account. With local endpoints, screenshots, audio and model pro
 - [Duplex sessions](docs/duplex.md)
 - [Do and Show me](docs/modes.md)
 - [Configuration](docs/configuration.md)
+- [CLI command reference](docs/cli.md)
+- [Hosted test mode and consent](docs/hosted.md)
 - [Desktop benchmark](docs/benchmark.md): complete tasks in real apps
 - [Grounding benchmark](docs/grounding-benchmark.md): how well a model finds the right spot in a screenshot
+- [Latency ledger and `localdive report`](docs/latency.md)
 - [Windows field reports](docs/windows-field-reports.md)
 - [MCP](docs/mcp.md) and [Hermes Agent](docs/hermes.md)
 - [Safety](docs/safety.md)

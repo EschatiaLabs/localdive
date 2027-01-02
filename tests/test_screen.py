@@ -77,6 +77,42 @@ def test_capture_monitor_under_cursor_with_retina_scale() -> None:
     assert backend.grabbed == backend.monitors[2]
 
 
+def test_one_monitor_is_captured_without_asking_where_the_pointer_is() -> None:
+    backend = FakeMSS(monitors=[{"left": 0, "top": 0, "width": 1920, "height": 1080}] * 2)
+    asked: list[int] = []
+
+    def cursor() -> tuple[int, int]:
+        asked.append(1)
+        return (10, 10)
+
+    shot = MSSScreen(backend=backend, cursor=cursor).capture()
+
+    assert shot.monitor == 1
+    assert backend.grabbed == backend.monitors[1]
+    assert asked == []
+
+
+def test_warm_opens_and_closes_a_capture_session_without_a_picture(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    opened: list[str] = []
+    backend = FakeMSS()
+
+    @contextmanager
+    def session():
+        opened.append("open")
+        yield backend
+        opened.append("close")
+
+    client = MSSScreen(cursor=lambda: (0, 0))
+    monkeypatch.setattr(client, "_session", session)
+
+    client.warm()
+
+    assert opened == ["open", "close"]
+    assert backend.grabbed is None
+
+
 def test_capture_specific_monitor_and_invalid_monitor() -> None:
     backend = FakeMSS()
     screen_client = MSSScreen(backend=backend, cursor=lambda: (0, 0))

@@ -2458,3 +2458,499 @@ def test_a11y_actions_never_types_again_after_unverified_direct_write(bench: Any
     assert result.code == "unverified"
     assert direct.texts == [("Notes", "hello", False)]
     assert desk.desktop.input() == []
+
+
+def _infobox(bench: Any, *, shown: bool = True) -> Bench:
+    """Ankara on Wikipedia: the population row of the infobox is plain text, not a control."""
+    pane = Pane(1, "Ankara - Wikipedia", box=(0, 0, 1600, 1000))
+    pane.controls += [
+        Control("link", "Turkey", (1290, 420, 60, 20)),
+        Control("text", "Population (31 December 2025)", (1118, 872, 405, 36), visible=shown),
+        Control("text", "5,910,320", (1314, 907, 209, 68), visible=shown),
+        Control("text", "Total population growth", (300, 500, 400, 30), visible=shown),
+    ]
+    return bench(pane)
+
+
+@pytest.mark.parametrize(
+    "target, middle",
+    [("the population", (1320, 890)), ("Population", (1320, 890)), ("5,910,320", (1418, 941))],
+)
+def test_showing_points_at_visible_text_that_is_or_starts_with_the_target(
+    bench: Any, target: str, middle: tuple[int, int]
+) -> None:
+    desk = _infobox(bench)
+
+    result = desk.executor().run(Command("point", target))
+
+    assert result.ok, result.summary
+    assert (result.point.x, result.point.y) == middle
+    assert desk.desktop.input() == []
+
+
+@pytest.mark.parametrize("target", ["Popul", "ation growth"])
+def test_showing_needs_whole_words_of_a_text(bench: Any, target: str) -> None:
+    desk = _infobox(bench)
+
+    result = desk.executor().run(Command("point", target))
+
+    assert (result.ok, result.code) == (False, "not_found")
+
+
+def test_showing_takes_a_whole_word_inside_a_text(bench: Any) -> None:
+    desk = _infobox(bench)
+
+    result = desk.executor().run(Command("point", "growth"))
+
+    assert result.ok and result.point.box == (300, 500, 400, 30)
+
+
+def test_text_that_has_to_be_scrolled_into_view_is_not_shown(bench: Any) -> None:
+    desk = _infobox(bench, shown=False)
+
+    result = desk.executor().run(Command("point", "the population"))
+
+    assert (result.ok, result.code) == (False, "not_found")
+
+
+@pytest.mark.parametrize("request_", ["Click the population", "Type 5 into the population"])
+def test_clicks_and_typing_still_need_a_control(bench: Any, request_: str) -> None:
+    desk = _infobox(bench)
+
+    result = desk.say(request_)
+
+    assert (result.ok, result.code) == (False, "not_found")
+    assert desk.desktop.input() == []
+
+
+#: The lead paragraph of Ankara on Wikipedia. Its links are elements of their own, so they are
+#: missing from its text.
+LEAD = (338, 427, 1185, 131)
+LEAD_TEXT = (
+    "is the of . Located in the of , the city has a population of over 5.3 million residents, "
+    "making it the second-largest city in the country."
+)
+
+
+def _lead(bench: Any, *more: Control) -> Bench:
+    pane = Pane(1, "Ankara - Wikipedia", box=(0, 0, 1600, 1000))
+    pane.controls += [
+        Control("link", "capital", (420, 430, 60, 20)),
+        Control("text", LEAD_TEXT, LEAD),
+        *more,
+    ]
+    return bench(pane)
+
+
+def test_showing_rings_the_words_of_a_text_that_holds_the_target(bench: Any) -> None:
+    desk = _lead(bench)
+    asked = []
+
+    def text_box(element: Any, words: str) -> tuple[int, int, int, int]:
+        asked.append((element.name, words))
+        return (900, 500, 240, 20)
+
+    desk.desktop.text_box = text_box
+
+    result = desk.executor().run(Command("point", "5.3 million residents"))
+
+    assert result.ok, result.summary
+    assert result.point.box == (900, 500, 240, 20)
+    assert (result.point.x, result.point.y) == (1020, 510)
+    assert asked == [(LEAD_TEXT, "5.3 million residents")]
+    assert desk.desktop.input() == []
+
+
+@pytest.mark.parametrize("words_box", ["none", "fails"])
+def test_showing_rings_the_whole_text_when_its_words_have_no_box(
+    bench: Any, words_box: str
+) -> None:
+    desk = _lead(bench)
+    if words_box == "fails":  # no Text interface, or the app has no extents for the range
+        desk.desktop.text_box = lambda element, words: None
+
+    result = desk.executor().run(Command("point", "5.3 million residents"))
+
+    assert result.ok, result.summary
+    assert result.point.box == LEAD
+
+
+def test_the_shortest_text_with_the_words_is_shown(bench: Any) -> None:
+    caption = Control("text", "Over 5.3 million residents (2025)", (338, 700, 400, 24))
+    desk = _lead(bench, caption)
+
+    result = desk.executor().run(Command("point", "5.3 million residents"))
+
+    assert result.ok and result.point.box == caption.box
+
+
+def test_two_texts_of_one_length_with_the_words_are_not_chosen_between(bench: Any) -> None:
+    desk = _lead(
+        bench,
+        Control("text", "5.3 million residents in 2024", (338, 700, 400, 24)),
+        Control("text", "5.3 million residents in 2025", (338, 740, 400, 24)),
+    )
+
+    result = desk.executor().run(Command("point", "5.3 million residents"))
+
+    assert (result.ok, result.code) == (False, "needs_user")
+    assert "did not choose one" in result.summary
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        Command("click", "5.3 million residents"),
+        Command("type", "5.3 million residents", text="5"),
+    ],
+)
+def test_clicks_and_typing_never_take_words_inside_a_text(bench: Any, command: Command) -> None:
+    desk = _lead(bench)
+
+    result = desk.executor().run(command)
+
+    assert (result.ok, result.code) == (False, "not_found")
+    assert desk.desktop.input() == []
+
+
+#: Konya's lead as the accessibility tree reads it: a link such as Turkey stands as a space.
+KONYA = (334, 707, 1185, 261)
+KONYA_TEXT = (
+    "Konya is a major city in central , on the southwestern edge of the Central Anatolian "
+    "Plateau. As of 2024, the population of the Metropolitan Province was 2,330,024, making it "
+    "the sixth most populous city in the country. It has been an important city since the time "
+    "of the Seljuks. The old town lies around a hill."
+)
+KONYA_PASSAGE = (
+    "As of 2024, the population of the Metropolitan Province was 2,330,024, making it the sixth "
+    "most populous city in the country. It has been an important city since the time of the "
+    "Seljuks."
+)
+
+
+def test_showing_a_text_tells_its_sentence_and_the_next_one(bench: Any) -> None:
+    pane = Pane(1, "Konya - Wikipedia", box=(0, 0, 1600, 1000))
+    pane.controls += [
+        Control("text", KONYA_TEXT, KONYA),
+        Control("button", "Save", (100, 100, 80, 30)),
+    ]
+    desk = bench(pane)
+
+    shown = desk.executor().run(Command("point", "the population of the Metropolitan Province"))
+    control = desk.executor().run(Command("point", "Save"))
+
+    assert shown.ok, shown.summary
+    assert f'"{KONYA_PASSAGE}"' in shown.summary
+    assert "links may be missing" in shown.summary
+    assert control.summary == "Save is here."
+
+
+@pytest.mark.parametrize(
+    "text, words, passage",
+    [
+        ("One. Two three four. Five six. Seven.", "three", "Two three four. Five six."),
+        ("No end here with the words", "the words", "No end here with the words"),
+        (
+            "A long sentence " + "with many words " * 20 + "before the figure of 42 apples, "
+            "and more words after it. The next one.",
+            "figure",
+            "... words with many words with many words with many words before the figure of 42 "
+            "apples, and more words after it. The next one.",
+        ),
+    ],
+)
+def test_the_passage_of_a_text_is_its_sentence_and_the_next_one(
+    text: str, words: str, passage: str
+) -> None:
+    from localdive.agent.finder import passage_of
+
+    assert passage_of(text, words) == passage
+    assert len(passage_of(text * 3, words)) <= 240
+
+
+#: Konya's population paragraph, which D3 take 1 named by its opening words.
+KONYA_OPENING = "As of 2024, the population of the Metropolitan Province was"
+KONYA_FIGURES = (
+    f"{KONYA_OPENING} 2,330,024, of whom 1,433,861 live in the three urban districts "
+    "(Karatay, Selcuklu, Meram), making Konya the sixth most populous city in the country."
+)
+
+
+@pytest.mark.parametrize("words_box", ["rings", "none", "absent"])
+def test_showing_rings_the_words_a_text_starts_with(bench: Any, words_box: str) -> None:
+    pane = Pane(1, "Konya - Wikipedia", box=(0, 0, 1600, 1000))
+    pane.controls += [Control("text", KONYA_FIGURES, (334, 742, 1185, 261))]
+    desk = bench(pane)
+    asked = []
+    if words_box != "absent":
+
+        def text_box(element: Any, words: str) -> tuple[int, int, int, int] | None:
+            asked.append((element.name, words))
+            return (334, 746, 580, 57) if words_box == "rings" else None
+
+        desk.desktop.text_box = text_box
+
+    result = desk.executor().run(Command("point", KONYA_OPENING))
+
+    assert result.ok, result.summary
+    ringed = words_box == "rings"
+    assert result.point.box == ((334, 746, 580, 57) if ringed else (334, 742, 1185, 261))
+    assert asked == ([] if words_box == "absent" else [(KONYA_FIGURES, KONYA_OPENING)])
+
+
+def test_showing_a_text_that_is_the_target_rings_it_whole(bench: Any) -> None:
+    desk = _infobox(bench)
+    asked = []
+    desk.desktop.text_box = lambda element, words: asked.append(words) or (1, 1, 1, 1)
+
+    result = desk.executor().run(Command("point", "5,910,320"))
+
+    assert result.ok, result.summary
+    assert result.point.box == (1314, 907, 209, 68)
+    assert asked == []
+
+
+def test_a_passage_from_a_cut_name_leaves_out_its_last_word(bench: Any) -> None:
+    # A name stops at 120 characters, here inside the figure: "Its population was 2,330,".
+    from localdive.a11y.base import clean_name
+
+    name = clean_name(
+        "The district lies on the old caravan road east of the city centre and north of the "
+        "wide river. Its population was 2,330,024 at the last census."
+    )
+    pane = Pane(1, "District - Wikipedia", box=(0, 0, 1600, 1000))
+    pane.controls += [Control("text", name, (334, 707, 1185, 100))]
+    desk = bench(pane)
+
+    result = desk.executor().run(Command("point", "population"))
+
+    assert result.ok, result.summary
+    assert '"Its population was ..."' in result.summary
+    assert "2,330" not in result.summary
+
+
+CITIES = (
+    "Ankara has 5.9 million people. Bursa has 3.2 million people. İstanbul has 15.7 million people."
+)
+STREETS = (
+    "Berlin hat 3,8 Millionen Einwohner. Die Torstraße ist 2,1 km lang. "
+    "Die Friedrichstraße ist 3,3 km lang."
+)
+
+
+@pytest.mark.parametrize(
+    "text, words, passage",
+    [
+        # Case folding makes İ an i with a dot above and ß a double s, word by word.
+        (CITIES, "İstanbul", "İstanbul has 15.7 million people."),
+        (CITIES, "BURSA", "Bursa has 3.2 million people. İstanbul has 15.7 million people."),
+        (STREETS, "Friedrichstraße", "Die Friedrichstraße ist 3,3 km lang."),
+        (CITIES, "İzmir", ""),
+        (CITIES, "Bursa Ankara", ""),
+    ],
+)
+def test_the_passage_holds_the_words_whatever_their_case(
+    text: str, words: str, passage: str
+) -> None:
+    from localdive.agent.finder import passage_of
+
+    assert passage_of(text, words) == passage
+
+
+SAO_PAULO = "São Paulo has 11.9 million people. Rio de Janeiro has 6.2 million people."
+
+
+@pytest.mark.parametrize(
+    "text, words, passage",
+    [
+        # A text is found by a name compared without accents, so the passage is looked for alike.
+        (SAO_PAULO, "Sao Paulo", SAO_PAULO),
+        (SAO_PAULO, "sao paulo has", SAO_PAULO),
+        (CITIES, "Istanbul", "İstanbul has 15.7 million people."),
+        (STREETS, "FRIEDRICHSTRASSE", "Die Friedrichstraße ist 3,3 km lang."),
+    ],
+)
+def test_the_passage_holds_the_words_written_without_their_accents(
+    text: str, words: str, passage: str
+) -> None:
+    from localdive.agent.finder import passage_of
+
+    assert passage_of(text, words) == passage
+
+
+class _EyesOnTheIcon(dict):
+    """Eyes that answer every question with the middle of an icon without a name."""
+
+    def __contains__(self, key: object) -> bool:
+        return True
+
+    def __getitem__(self, key: object) -> tuple[int, int]:
+        return (710, 316)
+
+
+class _EyesDown(dict):
+    """Eyes that cannot answer: the eyes model is down."""
+
+    def __contains__(self, key: object) -> bool:
+        return True
+
+    def __getitem__(self, key: object) -> ModelError:
+        return ModelError("The eyes model does not answer.", "unreachable", "Start it.")
+
+
+#: A button without a name, where _EyesOnTheIcon points.
+ICON = ("button", "", (700, 300, 20, 32))
+#: The Konya paragraph as AT-SPI gives it when the province in it is a link.
+KONYA_LINKED = KONYA_TEXT.replace("Metropolitan Province", "")
+SAVE_TEXT = ("text", "Click the Save button to keep your changes.", (100, 600, 500, 24))
+EDIT_TEXT = ("text", "Edit the title first, then edit the body.", (100, 640, 500, 24))
+SAVE_DRAFT = ("button", "Save draft", (700, 300, 90, 32))
+
+
+def _prose(target: str, text: str) -> list[Any]:
+    """Words a number or a kind word is read from: the text answers, with the eyes up or down."""
+    page = [ICON, ("text", text, (100, 600, 900, 24))]
+    return [
+        pytest.param(target, page, eyes, "text", [f'"{text}"'], False, id=f"{target}, eyes {eyes}")
+        for eyes in ("up", "down")
+    ]
+
+
+SHOWS = [
+    *_prose(
+        "the second largest city",
+        "Ankara is the second largest city in Turkey after Istanbul. It has 5.9 million people.",
+    ),
+    *_prose(
+        "Top 10 results", "Top 10 results are shown first. The others follow on the next page."
+    ),
+    *_prose("the list of districts", "The list of districts follows the map."),
+    *_prose("the table of contents", "The table of contents names every chapter."),
+    *_prose("the field of study", "Her field of study is plant biology."),
+    *_prose("the box office", "The film did well at the box office in 2024."),
+    *_prose("the link between diet and health", "Doctors study the link between diet and health."),
+    *_prose("menu of the day", "The menu of the day is lentil soup."),
+    *_prose("item 4", "Read item 4 before you sign."),
+    *_prose("option 1", "We chose option 1 for the roof."),
+    *_prose("Section 2.1", "Section 2.1 explains the terms."),
+    # A control with nearly the name and a text with the words: the user says which.
+    *(
+        pytest.param(
+            "population",
+            [("text", KONYA_TEXT, KONYA), ("link", "Population history", (20, 300, 150, 20))],
+            eyes,
+            "needs_user",
+            ["Population history", "Konya is a major city"],
+            False,
+            id=f"a near-named link elsewhere, eyes {eyes}",
+        )
+        for eyes in ("up", "down")
+    ),
+    pytest.param(
+        "Save",
+        [SAVE_DRAFT, ("text", "Drafts save on their own every minute.", (100, 600, 500, 24))],
+        "up",
+        "needs_user",
+        ["Save draft", "Drafts save on their own every minute."],
+        False,
+        id="Save draft beside a text with save",
+    ),
+    # A label that is only a part of the target is no text that is the target itself.
+    pytest.param(
+        "the population of the Metropolitan Province",
+        [
+            ("text", KONYA_TEXT, KONYA),
+            ("text", "Population", (1500, 300, 120, 20)),
+            ("link", "Metropolitan Province", (20, 900, 160, 20)),
+        ],
+        "up",
+        "needs_user",
+        ["Metropolitan Province", '"Population"'],
+        False,
+        id="a label with a part of the target beside a near-named link",
+    ),
+    # A link inside the text is a part of it.
+    *(
+        pytest.param(
+            "the population of the Metropolitan Province",
+            [("text", KONYA_LINKED, KONYA), ("link", "Metropolitan Province", (640, 742, 170, 20))],
+            eyes,
+            "text",
+            ["2,330,024"],
+            False,
+            id=f"a link inside the sentence, eyes {eyes}",
+        )
+        for eyes in ("up", "down")
+    ),
+    # A text that is the target itself, as a heading beside a link to its main article.
+    *(
+        pytest.param(
+            name,
+            [
+                ("text", name, (334, 400, 400, 30)),
+                ("link", f"{name} of Konya", (334, 440, 200, 20)),
+            ],
+            "up",
+            "point",
+            (534, 415),
+            False,
+            id=f"the {name} heading beside a link to {name} of Konya",
+        )
+        for name in ("History", "Economy")
+    ),
+    # Nearly the name, and no text holds it: the control.
+    pytest.param("Save", [SAVE_DRAFT], "up", "point", (745, 316), False, id="Save draft alone"),
+    # A kind word at the end asks for a control, and the help text is no answer without the eyes.
+    pytest.param(
+        "the Save button", [ICON, SAVE_TEXT], "up", "point", (710, 316), True, id="Save button"
+    ),
+    pytest.param(
+        "the second Edit link", [ICON, EDIT_TEXT], "up", "point", (710, 316), True, id="Edit link"
+    ),
+    pytest.param(
+        "the Save button",
+        [ICON, SAVE_TEXT],
+        "down",
+        "model_error",
+        [],
+        True,
+        id="Save button, eyes down",
+    ),
+    pytest.param(
+        "the Save button",
+        [SAVE_TEXT],
+        "finding nothing",
+        "not_found",
+        [],
+        True,
+        id="Save button, eyes finding nothing",
+    ),
+]
+
+
+@pytest.mark.parametrize("target, controls, eyes, outcome, expected, asked", SHOWS)
+def test_a_show_of_words_takes_a_text_and_a_show_of_a_kind_asks_for_a_control(
+    bench: Any,
+    target: str,
+    controls: list[Any],
+    eyes: str,
+    outcome: str,
+    expected: Any,
+    asked: bool,
+) -> None:
+    pane = Pane(1, "Notes", box=(0, 0, 1600, 1000))
+    pane.controls += [Control(*control) for control in controls]
+    desk = bench(pane)
+    desk.desktop.sees = {"up": _EyesOnTheIcon(), "down": _EyesDown()}.get(eyes, {})
+
+    result = desk.executor().run(Command("point", target))
+
+    if outcome in ("needs_user", "model_error", "not_found"):
+        assert (result.ok, result.code) == (False, outcome), result.summary
+    else:
+        assert result.ok, result.summary
+    if outcome == "point":
+        assert (result.point.x, result.point.y) == expected
+    else:
+        assert all(words in result.summary for words in expected), result.summary
+    assert bool(desk.desktop.looks) == asked

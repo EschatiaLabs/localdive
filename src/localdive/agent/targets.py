@@ -13,31 +13,36 @@ from localdive.perception.windows import Window
 # What people call a control, in text without accents, and the roles that fit first.
 KINDS = {
     "button": (
-        "زر|الزر|button|btn|key|dugmesi|dugme|butonu|buton|tusu|tus|schaltflache|knopf|taste|boton|bouton"
-        "|pulsante|bottone|tasto|botao|tecla"
+        "زر|الزر|बटन|বাটন|বাটনে|বোতাম|বোতামে|kitufe|button|btn|key|dugmesi|dugme|butonu|buton"
+        "|tusu|tus|schaltflache|knopf|taste|boton|bouton|pulsante|bottone|tasto|botao|tecla"
     ),
     "link": (
-        "رابط|الرابط|link|hyperlink|linki|baglantisi|baglanti|verknupfung|enlace"
-        "|vinculo|lien|collegamento"
+        "رابط|الرابط|लिंक|লিংক|লিঙ্ক|kiungo|link|hyperlink|linki|baglantisi|baglanti|verknupfung"
+        "|enlace|vinculo|lien|collegamento"
     ),
     "menuitem": (
-        "menu (?:item|entry|option)|menu|menusu|menupunkt|menueintrag|menu ogesi|elemento del menu"
+        "मेनू|मेन्यू|মেনু|মেন্যু|menyu|menu (?:item|entry|option)|menu|menusu|menupunkt|menueintrag"
+        "|menu ogesi|elemento del menu"
     ),
-    "tab": "tab|sekmesi|sekme|registerkarte|reiter|pestana|onglet|scheda|aba|guia",
+    "tab": (
+        "टैब|ট্যাব|ট্যাবে|kichupo|tab|sekmesi|sekme|registerkarte|reiter|pestana|onglet|scheda"
+        "|aba|guia"
+    ),
     "checkbox": (
-        "check ?box|tick ?box|onay kutusu|kutucugu|kutusu|kontrollkastchen|kastchen"
-        "|casilla(?: de verificacion)?|case(?: a cocher)?|casella(?: di controllo)?"
-        "|caixa(?: de selecao)?"
+        "चेकबॉक्स|चेक बॉक्स|চেকবক্স|kisanduku cha tiki|check ?box|tick ?box|onay kutusu|kutucugu"
+        "|kutusu|kontrollkastchen|kastchen|casilla(?: de verificacion)?|case(?: a cocher)?"
+        "|casella(?: di controllo)?|caixa(?: de selecao)?"
     ),
     "radio": (
         "radio button|radio|option|secenegi|secenek|optionsfeld|opcion|opzione|opcao|setting"
     ),
     "switch": (
-        "toggle switch|toggle|switch|anahtari|anahtar|schalter|interruptor|interrupteur"
-        "|interruttore"
+        "स्विच|সুইচ|swichi|toggle switch|toggle|switch|anahtari|anahtar|schalter|interruptor"
+        "|interrupteur|interruttore"
     ),
     "textbox": (
-        "(?:text |input )?field|(?:text|input|edit) ?(?:box|bar|area)|input|bar"
+        "बॉक्स|फ़ील्ड|फील्ड|বক্স|বক্সে|ফিল্ড|ফিল্ডে|kisanduku|sehemu ya maandishi|upau"
+        "|(?:text |input )?field|(?:text|input|edit) ?(?:box|bar|area)|input|bar"
         "|editor|textbox|alani|alan|metin kutusu|cubugu|feld|textfeld|eingabefeld|leiste"
         "|campo(?: de texto| di testo)?|cuadro(?: de texto)?|barra|champ|zone de texte|barre"
         "|casella di testo|caixa de texto|document|belgesi"
@@ -61,14 +66,22 @@ KINDS = {
         "|icona|immagine|imagem"
     ),
     "page": (
-        "page|screen|view|panel|pane|section|sayfasi|sayfa|ekrani|ekran|bolumu|seite|ansicht"
-        "|bereich|abschnitt|pagina|pantalla|seccion|ecran|schermata|sezione|tela|secao"
+        "पेज|पृष्ठ|পেজ|পৃষ্ঠা|ukurasa|page|screen|view|panel|pane|section|sayfasi|sayfa|ekrani"
+        "|ekran|bolumu|seite|ansicht|bereich|abschnitt|pagina|pantalla|seccion|ecran|schermata"
+        "|sezione|tela|secao"
     ),
-    "list": "list|table|grid|listesi|liste|tabelle|lista|tabla|tableau|tabella|tabela",
-    "window": "window|dialog|penceresi|pencere|fenster|ventana|fenetre|finestra|janela",
+    "list": (
+        "लिस्ट|सूची|লিস্ট|তালিকা|orodha|list|table|grid|listesi|liste|tabelle|lista|tabla|tableau"
+        "|tabella|tabela"
+    ),
+    "window": (
+        "विंडो|উইন্ডো|dirisha|window|dialog|penceresi|pencere|fenster|ventana|fenetre|finestra"
+        "|janela"
+    ),
     "app": (
-        "app|application|program|uygulamasi|uygulama|programi|anwendung|programm|aplicacion"
-        "|programa|appli|programme|logiciel|applicazione|programma|aplicativo|aplicacao"
+        "ऐप|एप|অ্যাপ|programu|app|application|program|uygulamasi|uygulama|programi|anwendung"
+        "|programm|aplicacion|programa|appli|programme|logiciel|applicazione|programma|aplicativo"
+        "|aplicacao"
     ),
     "box": "box",
 }
@@ -104,40 +117,44 @@ STATES = {"checkbox", "radio", "switch"}
 
 # The same control has another name in an app in another language. One line for each control.
 _SAME = """
-back, رجوع, go back, geri, zuruck, atras, volver, retour, precedent, indietro, voltar
-forward, ileri, vorwarts, adelante, suivant, avanti, avancar
-next, التالي, sonraki, weiter, siguiente, suivante, successivo, proximo, seguinte
-settings, الإعدادات, إعدادات, preferences, ayarlar, tercihler, einstellungen, ajustes,
-  configuracion, parametres,
-  reglages, impostazioni, configuracoes, definicoes
-appearance, المظهر, gorunum, darstellung, erscheinungsbild, apariencia, apparence,
-  aspetto, aparencia
-dark mode, الوضع الداكن, dark theme, koyu mod, koyu tema, karanlik mod, karanlik tema,
-  gece modu, dunkelmodus,
-  dunkler modus, dunkles design, modo oscuro, tema oscuro, mode sombre, theme sombre,
-  modalita scura, tema scuro, modo escuro, tema escuro
-search, بحث, البحث, find, ara, arama, suche, suchen, buscar, busqueda, rechercher,
-  recherche, cerca, ricerca,
-  pesquisar, pesquisa, procurar
-save, حفظ, kaydet, speichern, guardar, enregistrer, sauvegarder, salva, salvar
-cancel, إلغاء, iptal, vazgec, abbrechen, cancelar, annuler, annulla
-delete, sil, loschen, eliminar, borrar, supprimer, elimina, excluir, apagar
-send, gonder, senden, enviar, envoyer, invia
-close, kapat, schliessen, cerrar, fermer, chiudi, fechar
-yes, evet, ja, si, oui, sim
-no, hayir, nein, non, nao
+back, رجوع, वापस, पीछे, পেছনে, পিছনে, nyuma, go back, geri, zuruck, atras, volver, retour,
+  precedent, indietro, voltar
+forward, आगे, সামনে, mbele, ileri, vorwarts, adelante, suivant, avanti, avancar
+next, التالي, अगला, পরবর্তী, পরের, ijayo, sonraki, weiter, siguiente, suivante, successivo,
+  proximo, seguinte
+settings, الإعدادات, إعدادات, सेटिंग, सेटिंग्स, সেটিংস, mipangilio, preferences, ayarlar,
+  tercihler, einstellungen, ajustes, configuracion, parametres, reglages, impostazioni,
+  configuracoes, definicoes
+appearance, المظهر, दिखावट, रूप, চেহারা, mwonekano, gorunum, darstellung, erscheinungsbild,
+  apariencia, apparence, aspetto, aparencia
+dark mode, الوضع الداكن, डार्क मोड, ডার্ক মোড, hali ya giza, dark theme, koyu mod, koyu tema,
+  karanlik mod, karanlik tema, gece modu, dunkelmodus, dunkler modus, dunkles design, modo oscuro,
+  tema oscuro, mode sombre, theme sombre, modalita scura, tema scuro, modo escuro, tema escuro
+search, بحث, البحث, खोजें, खोज, सर्च, অনুসন্ধান, সার্চ, tafuta, find, ara, arama, suche, suchen,
+  buscar, busqueda, rechercher, recherche, cerca, ricerca, pesquisar, pesquisa, procurar
+save, حفظ, सेव, सहेजें, সেভ, সংরক্ষণ, hifadhi, kaydet, speichern, guardar, enregistrer,
+  sauvegarder, salva, salvar
+cancel, إلغاء, रद्द, रद्द करें, বাতিল, ghairi, iptal, vazgec, abbrechen, cancelar, annuler,
+  annulla
+delete, हटाएँ, हटाएं, मिटाएँ, মুছুন, futa, sil, loschen, eliminar, borrar, supprimer, elimina,
+  excluir, apagar
+send, भेजें, পাঠান, tuma, gonder, senden, enviar, envoyer, invia
+close, बंद, बंद करें, বন্ধ, funga, kapat, schliessen, cerrar, fermer, chiudi, fechar
+yes, हाँ, हां, হ্যাঁ, ndiyo, evet, ja, si, oui, sim
+no, नहीं, না, hapana, hayir, nein, non, nao
 file, dosya, datei, archivo, fichier, arquivo, ficheiro
 edit, duzen, duzenle, bearbeiten, editar, modifier, modifica, edition
 view, gorunum menusu, ansicht, ver, affichage, visualizza, exibir
-help, yardim, hilfe, ayuda, aide, aiuto, ajuda
+help, मदद, सहायता, সাহায্য, msaada, yardim, hilfe, ayuda, aide, aiuto, ajuda
 home, home page, ana sayfa, startseite, inicio, accueil, pagina iniziale
-open, ac, offnen, abrir, ouvrir, apri
+open, खोलें, খোলো, খুলুন, fungua, ac, offnen, abrir, ouvrir, apri
 add, ekle, hinzufugen, anadir, agregar, ajouter, aggiungi, adicionar
 new, yeni, neu, nuevo, nouveau, nuovo, novo
-volume, ses duzeyi, ses, lautstarke, volumen
-language, dil, sprache, idioma, langue, lingua
-notifications, bildirimler, benachrichtigungen, notificaciones, notifiche, notificacoes
-share, paylas, teilen, compartir, partager, condividi, compartilhar
+volume, वॉल्यूम, ভলিউম, sauti, ses duzeyi, ses, lautstarke, volumen
+language, भाषा, ভাষা, lugha, dil, sprache, idioma, langue, lingua
+notifications, सूचनाएँ, नोटिफ़िकेशन, বিজ্ঞপ্তি, arifa, bildirimler, benachrichtigungen,
+  notificaciones, notifiche, notificacoes
+share, शेयर, শেয়ার, shiriki, paylas, teilen, compartir, partager, condividi, compartilhar
 sign in, log in, login, oturum ac, giris yap, anmelden, einloggen, iniciar sesion, se connecter,
   connexion, accedi, entrar
 sign out, log out, logout, oturumu kapat, cikis yap, abmelden, ausloggen, cerrar sesion,
@@ -303,7 +320,7 @@ def clean(description: str) -> str:
 
 @cache
 def _kinds() -> tuple[tuple[str, re.Pattern[str], re.Pattern[str]], ...]:
-    link = r"(?:(?:de|del|di|do|da|du|von|for|of) )?"
+    link = r"(?:(?:de|del|di|do|da|du|von|for|of|cha) )?"
     patterns = [
         (kind, re.compile(rf"(?:^| )(?:{words})$"), re.compile(rf"^(?:{words}) {link}(?=\S)"))
         for kind, words in KINDS.items()
@@ -350,6 +367,25 @@ def readings(description: str) -> list[Reading]:
             if short := pattern.match(plain):
                 found.append(Reading(name[short.end() :], kind, ordinal, place))
     return list(dict.fromkeys(found))
+
+
+#: Words that join a kind word to what it holds, as in "the list of districts".
+_OF = {"of", "de", "del", "di", "do", "da", "du", "von", "cha"}
+
+
+def ends_with_kind(description: str) -> bool:
+    """Whether a kind word closes the description, maybe before a place, as in "the Save button"
+    or "the second Edit link in the toolbar". A number alone, as in "the second largest city", or a
+    kind word that opens a name, as in "the box office" or "the list of districts", does not count.
+    """
+    text = clean(description)
+    for reading in readings(description):
+        if not reading.kind or fold(reading.place).partition(" ")[0] in _OF:
+            continue
+        head = text[: len(text) - len(reading.place)] if reading.place else text
+        if any(last.search(fold(head).rstrip()) for _, last, _ in _kinds()):
+            return True
+    return False
 
 
 def place_of(reading: Reading) -> str:
@@ -402,7 +438,9 @@ def normal(name: str) -> str:
     plain = re.sub(r"\s*\(?(?:ctrl|alt|shift|cmd|strg)\+\S+\)?$", "", plain)
     plain = re.sub(r"(?:\.\.\.|…|:|\*)+$", "", plain)
     plain = re.sub(r"^[&_](?=\w)|(?<=\w)&(?=\w)", "", plain)
-    plain = " ".join(re.findall(r"[\w.+@'%#€$-]+", plain)).strip(" .'-")
+    plain = " ".join(
+        re.findall(r"[\w\u0900-\u0963\u0966-\u097f\u0980-\u09ff.+@'%#€$-]+", plain)
+    ).strip(" .'-")
     plain = _SIGN_NAMES.get(plain, plain)
     if plain in _NUMBERS:
         return str(_NUMBERS[plain])

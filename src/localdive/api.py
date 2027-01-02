@@ -507,17 +507,17 @@ def screenshot(monitor: int | None = None, max_side: int = 1280) -> dict[str, An
         return _failed(exc)
 
 
-def locate(target: str) -> dict[str, Any]:
-    """Find a control without touching it."""
+def locate(target: str, texts: bool = False) -> dict[str, Any]:
+    """Find a control without touching it. texts also takes visible text, as showing does."""
     try:
         executor = _executor()
         hits = executor.finder._seen.hits
-        spot = executor.find(target)
+        spot = executor.find(target, texts)
     except Exception as exc:
         return _failed(exc, found=False)
     x, y = spot.place
     _get_runtime().bus.emit("point", point=Point(x, y, box=spot.box), target=spot.name, note="")
-    return {
+    found = {
         "ok": True,
         "x": x,
         "y": y,
@@ -527,6 +527,9 @@ def locate(target: str) -> dict[str, Any]:
         "how": spot.how,
         "cached": executor.finder._seen.hits > hits,
     }
+    if spot.passage:
+        found["text"] = spot.passage
+    return found
 
 
 def _control(element: Element) -> dict[str, Any]:
@@ -540,13 +543,16 @@ def _control(element: Element) -> dict[str, Any]:
         flag = getattr(element, name)
         if flag is not None:
             state[name] = flag
-    return {
+    control = {
         "id": element.id,
         "role": element.role,
         "name": element.name,
         "state": state,
         "box": list(element.box),
     }
+    if element.in_page:
+        control["in_page"] = True
+    return control
 
 
 def controls() -> dict[str, Any]:

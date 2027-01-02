@@ -298,9 +298,11 @@ class Executor:
 
         return self._reported("drag_between", {"from": start, "to": end}, drag)
 
-    def find(self, target: str) -> Spot:
-        """Find a control without touching it."""
-        return self._uninterrupted(lambda: self.finder.find(target, self._look(False))[1])
+    def find(self, target: str, texts: bool = False) -> Spot:
+        """Find a control without touching it. texts also takes visible text, as showing does."""
+        return self._uninterrupted(
+            lambda: self.finder.find(target, self._look(False), texts=texts)[1]
+        )
 
     def perform(
         self, action: str, arguments: dict[str, Any], work: Callable[[], StepResult]
@@ -375,7 +377,8 @@ class Executor:
             self.overlay.clear()
 
     def _show(self, spot: Spot, label: str, *, glide: bool = True) -> Point:
-        point = Point(*spot.place, box=spot.element.box if spot.element else None, note=label)
+        box = spot.ring or (spot.element.box if spot.element else None)
+        point = Point(*spot.place, box=box, note=label)
         self.bus.emit("point", point=point, target=spot.name, note=label)
         if self.overlay is not None:
             self.overlay.show_point(point, label)
@@ -1454,8 +1457,13 @@ class Executor:
         return StepResult(True, "Waited until the screen was still.", how="system")
 
     def _do_point(self, command: Command) -> StepResult:
-        _, spot = self.finder.find(command.target, self._look(False))
+        _, spot = self.finder.find(command.target, self._look(False), texts=True)
         point = self._show(spot, command.text or spot.name)
+        if spot.passage:
+            # The model reads a figure there from the words, not from a picture of the screen.
+            summary = f'{command.target} is here, in the text "{spot.passage}" (the words of '
+            summary += "links may be missing from it)."
+            return StepResult(True, summary, how=spot.how, point=point)
         return StepResult(True, f"{spot.name} is here.", how=spot.how, point=point)
 
 

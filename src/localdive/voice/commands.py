@@ -290,8 +290,14 @@ def without_echo(heard: str, spoken: str) -> str:
     tokens = list(_tokens(heard))
     words = [word for word, _, _ in tokens]
     matcher = SequenceMatcher(None, _words(spoken), words, autojunk=False)
+    blocks = [block for block in matcher.get_matching_blocks() if block.size]
+    # The echo sits at the start of the transcript. A match that only begins
+    # after unmatched words is a new request naming the same thing ("close
+    # the settings window" after "I opened the settings window"), so keep it.
+    if not blocks or blocks[0].b:
+        return heard.strip()
     matched = end = 0
-    for _, start, size in matcher.get_matching_blocks():
+    for _, start, size in blocks:
         matched += size
         if size and matched >= ECHO_SHARE * (start + size):
             end = start + size

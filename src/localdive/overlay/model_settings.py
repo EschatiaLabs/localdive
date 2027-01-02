@@ -237,11 +237,11 @@ _TEXT_ONLY_FAMILIES = (
 _CANDIDATE_CHECK_SCRIPT = (
     "import sys; "
     "from pathlib import Path; "
-    "from localdive import api, cli, config, doctor, report; "
+    "from localdive import api, cli, config, report; "
     "report.use_safe_output(); "
     "runtime = api.Runtime(config.load_config(Path(sys.argv[1]))); "
     "report.print_events(runtime.bus, cli.typer.echo); "
-    "cli._report(doctor.prove_models(runtime))"
+    "cli._report(cli.settings_checks(runtime))"
 )
 
 
@@ -1929,6 +1929,9 @@ class ModelSettingsDialog(QDialog):
         used_keys: set[str] = set()
         for fav in self._favorites:
             matched = self._match_installed(fav, installed, runtime) if installed else None
+            if matched is None:
+                key = _favorite_key(fav)
+                matched = next((name for name in installed if _favorite_key(name) == key), None)
             display_name = matched or fav
             fav_key = _favorite_key(display_name)
             if fav_key in used_keys:

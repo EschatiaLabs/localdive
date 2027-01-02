@@ -5,6 +5,7 @@ language model that runs here.
 """
 
 import json
+import unicodedata
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -131,7 +132,9 @@ def last_unfinished() -> dict[str, Any] | None:
         goal = task["goal"]
         if task.get("mode") == "show" or not isinstance(goal, str):
             continue
-        same: str = " ".join(goal.casefold().split())
+        # Match composed and decomposed accents. Case folding can undo normalization.
+        folded = unicodedata.normalize("NFD", goal).casefold()
+        same = " ".join(unicodedata.normalize("NFD", folded).split())
         if task.get("ok") or task.get("code") not in UNFINISHED:
             ended.add(same)  # localdive run counts here too: it may have done the task since.
         elif task.get("mode") == "do" and same not in ended:

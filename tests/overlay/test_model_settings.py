@@ -210,6 +210,29 @@ def test_model_check_cancel_and_close_terminate_running_process(qapp, monkeypatc
     assert dialog._process is None
 
 
+def test_model_check_of_unsaved_settings_reports_what_save_and_check_reports(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    from localdive import cli, doctor
+    from localdive.overlay import model_settings
+
+    candidate = config.profile_config("tiny")
+    saved = config.save_config(candidate, tmp_path / "config.toml")
+    seen: list[dict] = []
+
+    def checks(runtime):
+        seen.append(runtime.config)
+        return iter([doctor.Check("Wake word", "ok", "'hey computer' can be spoken")])
+
+    monkeypatch.setattr(cli, "settings_checks", checks)
+    monkeypatch.setattr(sys, "argv", ["-c", str(saved)])
+
+    exec(model_settings._CANDIDATE_CHECK_SCRIPT, {})
+
+    assert seen[0]["brain"]["model"] == candidate["brain"]["model"]
+    assert "OK Wake word: 'hey computer' can be spoken" in capsys.readouterr().out
+
+
 def test_model_check_closing_real_subprocess_leaves_no_running_process(qapp) -> None:
     dialog = ModelCheckDialog("en", config=config.profile_config("tiny"))
     # Replace with a quiet sleeping python child to test real OS teardown cleanly.
@@ -652,6 +675,34 @@ def test_model_settings_applies_stylesheet_once_on_open(qapp, monkeypatch) -> No
         assert dialog.audio_panel.test_status.objectName() == "audioTestStatus"
         assert dialog.audio_panel.ptt_hotkey_error.objectName() == "audioErrorText"
         assert dialog.general_panel.textbox_hotkey_error.objectName() == "audioErrorText"
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+
+
+def test_favorite_uses_installed_spelling_once_when_case_differs(qapp) -> None:
+    current = config.profile_config("balanced")
+    current["favorite_models"] = ["Custom:7B"]
+    installed = ["custom:7b", "custom:13b"]
+    sizes = {"custom:7b": 2 * 1024**3}
+    dialog = ModelSettingsDialog(
+        "en",
+        config=current,
+        runtimes=[RuntimeInfo("ollama", "http://127.0.0.1:11434/v1", installed, sizes)],
+        hardware=(16.0, 8.0, False),
+    )
+    try:
+        combo = dialog.models["brain"]
+        assert combo.itemData(1, _MODEL_NAME_ROLE) == "custom:7b"
+        assert combo.itemData(1, _MODEL_FAVORITE_ROLE) is True
+        assert combo.itemData(1, _MODEL_META_ROLE) == "2.0 GB"
+        rows = [combo.itemData(i, _MODEL_NAME_ROLE) for i in range(combo.count())]
+        assert rows.count("custom:7b") == 1
+        assert "Custom:7B" not in rows
+        names = dialog._completer_models["brain"].stringList()
+        assert names.count("custom:7b") == 1
+        assert "Custom:7B" not in names
+        assert "custom:13b" in names
     finally:
         dialog.close()
         dialog.deleteLater()

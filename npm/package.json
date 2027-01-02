@@ -1,8 +1,8 @@
 {
   "name": "localdive",
-  "version": "0.3.0",
-  "localdiveVersion": "0.3.0",
-  "description": "The #1 fully local, free and open source alternative to OpenAI Skydive. Runs the localdive Python CLI through uv.",
+  "version": "0.4.0",
+  "localdiveVersion": "0.4.0",
+  "description": "A fully local, free and open source alternative to OpenAI Skydive. Runs the localdive Python CLI through uv.",
   "license": "Apache-2.0",
   "homepage": "https://localdive.info",
   "bugs": {

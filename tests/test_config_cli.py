@@ -724,8 +724,9 @@ class FakeInstanceControl:
         self.closed = True
 
 
+@pytest.mark.parametrize("headless", [False, True])
 def test_second_up_notifies_the_running_instance_and_exits(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, headless: bool
 ) -> None:
     control = FakeInstanceControl(owned=False)
     monkeypatch.setattr(cli, "_instance_control", lambda: control)
@@ -735,10 +736,15 @@ def test_second_up_notifies_the_running_instance_and_exits(
         lambda: pytest.fail("a secondary instance must exit before loading configuration"),
     )
 
-    result = CliRunner().invoke(cli.app, ["up", "--headless"])
+    result = CliRunner().invoke(cli.app, ["up", "--headless"] if headless else ["up"])
 
     assert result.exit_code == 0
-    assert "already running" in result.output
+    if headless:
+        assert result.stdout == ""
+        assert "already running" in result.stderr
+    else:
+        assert "already running" in result.stdout
+        assert result.stderr == ""
 
 
 def test_owned_instance_is_released_after_headless_exit(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1152,6 +1158,8 @@ def test_up_qt_platform_failure_exits_cleanly(monkeypatch: pytest.MonkeyPatch) -
         ["point", "x", "--dry-run"],
         ["models", "pull", "voice"],
         ["benchmark", "duplex", "--real"],
+        ["mcp"],
+        ["report"],
         ["up"],
     ],
 )
@@ -1166,6 +1174,7 @@ def test_unreadable_config_reports_path_and_fix(
     monkeypatch.setattr(
         "localdive.benchmark.live.live_run", lambda *a, **kw: pytest.fail("ran live benchmark")
     )
+    monkeypatch.setattr("localdive.mcp_server.main", lambda *a: pytest.fail("started MCP server"))
     path = config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(contents, encoding="utf-8")

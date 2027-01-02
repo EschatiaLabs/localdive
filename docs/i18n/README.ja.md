@@ -8,8 +8,8 @@
 <h1 align="center">コンピューターに話しかけると、タスクを実行します。</h1>
 
 <p align="center">
-  <b>完全ローカルで無料のオープンソース、OpenAI Skydiveに代わるNo.1の選択肢です。</b><br>
-  手元のマシンで動くローカルモデルが聞き取り、応答し、タスクを実行します。
+  <b>完全ローカルで無料のオープンソース、OpenAI Skydiveに代わる選択肢です。</b><br>
+  localdiveは、手元のMac、Windows、Linuxマシンで動くモデルを使って、聞き取り、応答し、指し示し、クリックします。
 </p>
 
 <!-- mcp-name: io.github.EschatiaLabs/localdive -->
@@ -22,6 +22,8 @@
   <img alt="Python 3.11、3.12、3.13" src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-14231E?style=flat-square">
   <a href="https://github.com/EschatiaLabs/localdive"><img alt="スター" src="https://img.shields.io/github/stars/EschatiaLabs/localdive?style=flat-square&logo=github&color=8A6D3B"></a>
   <a href="https://github.com/EschatiaLabs/localdive/discussions"><img alt="ディスカッション" src="https://img.shields.io/badge/Discussions-14231E?style=flat-square"></a>
+  <a href="https://github.com/EschatiaLabs/localdive/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22"><img alt="Good first issues" src="https://img.shields.io/github/issues/EschatiaLabs/localdive/good%20first%20issue?style=flat-square&label=good%20first%20issues&color=176B58"></a>
+  <a href="https://github.com/EschatiaLabs/localdive/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22"><img alt="Help wanted issues" src="https://img.shields.io/github/issues/EschatiaLabs/localdive/help%20wanted?style=flat-square&label=help%20wanted&color=14231E"></a>
 </p>
 
 <p align="center">
@@ -50,12 +52,14 @@
 
 <div align="center">
 <details>
-<summary><b>ナレーション付きデモを見る（英語）</b></summary>
+<summary><b>音声付き30秒デモを見る</b></summary>
 
 https://github.com/user-attachments/assets/b92372a7-d7c9-4b97-8861-c4478f78353d
 
 </details>
 </div>
+
+一度起動して話しかけるだけです。バックグラウンドで待機し、考えている間、応答中、操作中も聞き取りを続けます。Claude、Cursor、Codex、Hermes AgentなどのMCPクライアントを接続すれば、そのエージェントにローカルの画面、入力、音声ツールを提供できます。
 
 <a id="contributors"></a>
 <p align="center">
@@ -91,69 +95,45 @@ https://github.com/user-attachments/assets/b92372a7-d7c9-4b97-8861-c4478f78353d
 <a href="../../README.md">English</a>&nbsp;·&nbsp;<a href="README.tr.md">Türkçe</a>&nbsp;·&nbsp;<a href="README.de.md">Deutsch</a>&nbsp;·&nbsp;<a href="README.es.md">Español</a>&nbsp;·&nbsp;<a href="README.fr.md">Français</a>&nbsp;·&nbsp;<a href="README.pt-BR.md">Português (Brasil)</a>&nbsp;·&nbsp;<a href="README.ar.md">العربية</a>&nbsp;·&nbsp;<a href="README.sw.md">Kiswahili</a>&nbsp;·&nbsp;<a href="README.hi.md">हिन्दी</a>&nbsp;·&nbsp;<a href="README.bn.md">বাংলা</a>&nbsp;·&nbsp;<a href="README.zh-CN.md">简体中文</a>&nbsp;·&nbsp;<a href="README.ja.md"><strong>日本語</strong></a>&nbsp;·&nbsp;<a href="README.ko.md">한국어</a>&nbsp;·&nbsp;<a href="README.md"><strong>すべての言語</strong></a>
 </sub></p>
 
+> この日本語版はコミュニティレビューで維持されています。不明瞭な訳や誤訳を見つけたら、[翻訳レビューissue](https://github.com/EschatiaLabs/localdive/issues/new?template=translation.yml)を開くか、対象を絞ったプルリクエストを送ってください。
+
 > 私たちを応援しませんか？スポンサーに関するお問い合わせ： **[founders@eschatialabs.com](mailto:founders@eschatialabs.com?subject=Sponsorship%20inquiry%3A%20localdive)**。GPU によるご支援も歓迎しています。
 
-## クイックスタート
+<a id="quick-start"></a>
 
-デフォルトのモデルプロファイルを使うには、[Ollama](https://ollama.com) 0.12.11以降をインストールして起動します。意思決定モデルは最初のtokenのlogprobsを読み取ります。その後、localdiveをインストールします。
+## インストール
 
-どのOSでも、最も簡単な始め方はnpmです。[Node.js](https://nodejs.org) 18以降と、`PATH`上の[uv](https://docs.astral.sh/uv/getting-started/installation/)またはpipxが必要です：
+まず[Ollama](https://ollama.com) 0.12.11以降をインストールして起動します。デフォルトのモデルはそこで動き、意思決定モデルは最初のtokenのlogprobsを読み取ります。次に、お使いのシステムに合った行を選んでください。
+
+**Node.js 18以降があるすべてのOS。** グローバルインストールなしで一度だけ実行できます：
 
 ```sh
 npx localdive
 ```
 
-`localdive`コマンドを引き続き使うには、グローバルにインストールします：
+または、`localdive`コマンドをマシンに残します：
 
 ```sh
 npm install -g localdive
 ```
 
-### macOS
+**Homebrewを使うmacOSとLinux：**
 
 ```sh
 brew install eschatialabs/tap/localdive
 ```
 
-Homebrewがuvも一緒にインストールします。Node.jsがある場合は、代わりに`npx localdive`または`npm install -g localdive`を実行できます。
-
-### Windows
-
-PowerShellで実行します：
+**Scoopを使うWindows**（PowerShellで実行）：
 
 ```powershell
 scoop bucket add eschatialabs https://github.com/EschatiaLabs/scoop-bucket
 scoop install localdive
 ```
 
-Scoopがuvも一緒にインストールします。Node.jsがある場合は、代わりに`npx localdive`または`npm install -g localdive`を実行できます。
+HomebrewとScoopはuvも一緒にインストールします。npmランチャーには`PATH`上のuvまたはpipxが必要で、どちらもない場合はuvのインストールページへのリンクが表示されます。
 
-### Linux
-
-```sh
-brew install eschatialabs/tap/localdive
-```
-
-Node.jsがある場合は、代わりに`npx localdive`または`npm install -g localdive`を実行できます。
-
-DebianまたはUbuntuで音声とQtのライブラリがない場合は、インストールします：
-
-```sh
-sudo apt install libportaudio2 libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0
-```
-
-X11セッションを使ってください。このリリースでは、Waylandでの入力と画面キャプチャに制限があります。
-
-### すべてのOS（npm、pnpm、Bun）
-
-Node.jsのランチャーには、Node.js 18以降と、`PATH`上のuvまたはpipxが必要です。どちらもない場合、ランチャーにuvのインストールページへのリンクが表示されます。
-
-npmで一度だけ実行するか、グローバルにインストールします：
-
-```sh
-npx localdive
-npm install -g localdive
-```
+<details>
+<summary><strong>pnpm、Bun、uv、pipx、Linuxライブラリ</strong></summary>
 
 pnpmで一度だけ実行するか、グローバルにインストールします：
 
@@ -168,39 +148,41 @@ Bunを使う場合：
 bunx localdive
 ```
 
-### ソースから
-
-uvを使う場合：
+uvでソースからインストールします：
 
 ```sh
 uv tool install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
-pipxを使う場合：
+pipxでソースからインストールします：
 
 ```sh
 pipx install "localdive[all] @ git+https://github.com/EschatiaLabs/localdive"
 ```
 
-推奨プロファイルを確認し、モデルのダウンロードを承認します：
+DebianまたはUbuntuで音声とQtのライブラリがない場合は、インストールします：
+
+```sh
+sudo apt install libportaudio2 libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0
+```
+
+LinuxではX11セッションを使ってください。このリリースでは、Waylandでの入力と画面キャプチャに制限があります。
+
+</details>
+
+### 初回実行
+
+localdiveがハードウェアを確認し、モデルプロファイルを選んで、承認後にダウンロードします：
 
 ```sh
 localdive setup
 ```
 
-アシスタントは一度だけ起動します：
+アシスタントを起動します。Skydiveと同じように、トレイまたはメニューバーに常駐して聞き取りを続けます：
 
 ```sh
 localdive up
 ```
-
-システムトレイまたはメニューバーからログイン時の起動を有効にするか、次を実行します：
-
-```sh
-localdive autostart enable
-```
-
-Skydiveと同じようにバックグラウンドで動き続け、音声を聞き取ります。バーを閉じても非表示になるだけです。システムトレイまたはメニューバーのアイコンから、バーの再表示、マイクのミュート、音声応答の切り替え、ログイン時の起動、終了を操作できます。
 
 次にタスクを試します：
 
@@ -208,7 +190,13 @@ Skydiveと同じようにバックグラウンドで動き続け、音声を聞�
 localdive do "Open https://github.com/EschatiaLabs/localdive in my browser"
 ```
 
-OSの権限、X11とWaylandに関する注意点、インストーラーのオプションは[インストールガイド](../install.md)を参照してください。
+サインイン後にすぐ使えるようにするには、トレイまたはメニューバーからログイン時の起動を有効にするか、次を実行します：
+
+```sh
+localdive autostart enable
+```
+
+バーを閉じても非表示になるだけです。トレイまたはメニューバーのアイコンから、バーの再表示、マイクのミュート、音声応答のオン／オフ、終了を操作できます。OSの権限、X11とWayland、インストーラーの全オプションは[インストールガイド](../install.md)を参照してください。
 
 ## コンピューターに話しかける
 
@@ -237,7 +225,7 @@ OSの権限、X11とWaylandに関する注意点、インストーラーのオ�
 
 ## できること
 
-- **意思決定ループ**は、1回のフォワードパスと確率で各操作を選びます。任意の言語モデルが、応答、入力する文章、音声のステータスを作成します。
+- **意思決定ループ**は、1回のフォワードパスと確率で各操作を選びます。任意のブレインモデルが、応答、入力する文章、音声のステータスを作成します。
 - **実行モード**はタスクを実行します。クリック、入力、スクロール、ドラッグ、アプリの起動、キー操作に対応します。
 - **案内モード**は正しいコントロールを指し、円または枠を描いて次の手順を説明します。このモードではクリックしません。
 - **音声**は聞き取りを続け、文字起こしと応答を画面に表示し、必要なときだけ読み上げます。
@@ -269,10 +257,17 @@ localdive run "Show me where to change the wallpaper"
 
 localdiveは4つのローカルコンポーネントで構成されます。各コンポーネントは交換でき、必要なものだけを組み合わせられます：
 
-1. **音声、任意：** VoxCPMは音声合成と声のクローンを提供します。軽量なsherpa-onnx構成では、発話にKokoroまたはPiper、聞き取りにMoonshineを使います。代わりに文字入力も使えます。
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/readme/how-it-works-dark.png">
+    <img src="../assets/readme/how-it-works-light.png" alt="話すか入力すると、localdiveが画面を読み取り、意思決定モデルが操作を選ぶか確認を求め、Deixisまたは要素の枠が指し示すかクリックして、ループが繰り返されます。すべて手元のコンピューター上で行われます。" width="680">
+  </picture>
+</p>
+
+1. **音声、任意：** デフォルトではsherpa-onnxがMoonshineで聞き取り、KokoroまたはPiperで話します。VoxCPMは声のクローンを追加する任意のエンジンです。代わりに文字入力も使えます。
 2. **Deixis、クリッカー、ポインター：** 画面を見て、対象を指すかクリックします。
 3. **意思決定モデル：** 各操作を選びます。英語にはDeem-4B、トルコ語にはKarar-4B、ドイツ語にはWähler-4B、または標準のQwenモデルやlogprobsを返す別のモデルを選べます。
-4. **言語モデル、任意：** 音声または文字の回答、入力する文章、アシスタントの応答を作成します。
+4. **言語モデル（ブレイン）、任意：** 音声または文字の回答、入力する文章、アシスタントの応答を作成します。
 
 4つすべてを使えば、コンピューターを操作する音声アシスタントになります。クリッカーだけ、つまりDeixisと意思決定モデルだけをCLI、MCPクライアント、Hermesから使うこともできます。
 
@@ -280,53 +275,68 @@ localdiveは4つのローカルコンポーネントで構成されます。各�
 
 従来の言語モデルによるツール呼び出しループも`--planner llm`で利用できます。[モデル](../models.md)、[アーキテクチャ](../architecture.md)、[設定](../configuration.md)を参照してください。
 
-## localdiveとSkydive
+<a id="localdive-and-skydive"></a>
 
-この比較は2026年12月14日に公開されたリリース情報に基づきます。localdiveは独立したプロジェクトで、OpenAIとの提携関係はありません。
+## localdiveとSkydiveの比較
+
+この比較は2026年12月25日に確認したものです。localdiveは独立したプロジェクトで、OpenAIとの提携関係はありません。出典：[発表](https://openai.com/index/meet-skydive/)、[ヘルプページ](https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows)、[料金表](https://help.openai.com/en/articles/12642688-chatgpt-rate-card-for-plus-pro-and-business)。
 
 | | localdive | OpenAI Skydive |
 |---|---|---|
-| プラットフォーム | Windows、macOS、Linux | リリース時はmacOS版ChatGPTデスクトップアプリ |
-| 価格 | 無料、Apache-2.0 | 月額$100または$500のProプラン。Business Premiumユーザーも対象 |
-| 地域 | 地域制限なし | リリース時のPro提供地域からEEA、英国、スイスを除外 |
-| モデル | ローカルの意思決定モデルが操作を選択し、言語モデルとgroundingモデルが言葉と対象を処理 | クラウド上のOpenAI GPT-6ファミリー |
-| 画面と音声 | ローカルのエンドポイント利用時は手元のマシン内に保持 | 画面画像と音声をOpenAIへストリーミング |
-| オープンソース | Apache-2.0 | 引用したリリース情報にはソース公開の記載なし |
-| MCP | ローカルMCPサーバーとHermes Agentプラグイン | 引用したリリース情報にはMCPインターフェースの記載なし |
+| プラットフォーム | Windows、macOS、Linux | 2026年12月14日からmacOS、12月18日からWindows。Linuxクライアントなし |
+| アクセス | 無料、Apache-2.0、地域制限なし | EEA、英国、スイスを除く地域のPro 100、Pro 200、Pro 500。Business Premiumシート |
+| モデル | ローカルの意思決定モデルが操作を選択し、言語モデルとgroundingモデルが言葉と対象を処理 | クラウド上のGPT-6.1 Terra |
+| 全利用量をSkydiveに使った場合の週間時間 | ハードウェア次第 | Pro 100：5時間。Pro 200：10時間。Pro 500：Defaultで25時間、Fastestで2.7時間。Business Premium：5時間 |
+| 枠を超えた後のクレジット | なし | Defaultで毎分50、Fastestで毎分500。秒単位で課金 |
+| 画面と音声 | ローカルのエンドポイント利用時は手元のマシン内に保持 | デスクトップ全体のライブ映像と音声をOpenAIへストリーミング |
+| 応答 | オーバーレイ上のテキスト。ローカル音声は任意 | 画面上のテキスト |
+| オープンソース | Apache-2.0 | ソース公開の記載なし |
+| MCP | ローカルMCPサーバーとHermes Agentプラグイン | MCPインターフェースの記載なし |
 
 両製品は異なる方針を採っています。他のローカルおよびホスト型の選択肢は[出典付きの比較](../comparison.md)を参照してください。
 
 ## モデル
 
-`src/localdive/models.toml`のプロファイルで、メインモデルとgroundingモデルを選びます。メインモデルは既定の意思決定モデルも兼ねるため、意思決定ループ用の追加ダウンロードは不要です。以下のタグはコードに含まれる実際の値です。
+`tiny`、`balanced`、`max`はブレインモデルを意思決定にも再利用します。`hermes`プロファイルは、操作を選ぶために`qwen3.5:4b`を別途ダウンロードする必要があります。以下のタグは`src/localdive/models.toml`に含まれる実際の値です。
 
-| プロファイル | ハードウェアの目安 | メインモデルと既定の意思決定モデル | 視覚モデル |
-|---|---|---|---|
-| `tiny` | CPU、8 GB RAM | `qwen3.5:2b` | `mertkayacs/deixis-0.8b:q4_k_m` |
-| `balanced` | 16 GB RAM | `qwen3.5:4b` | `mertkayacs/deixis-4b:q4_k_m` |
-| `max` | 24 GB GPU、または32 GB RAM搭載Apple Silicon | `qwen3.5:27b` | `mertkayacs/deixis-4b:q4_k_m` |
-| `hermes` | 16 GB RAM | `hermes3:8b` | `mertkayacs/deixis-4b:q4_k_m` |
+| プロファイル | ハードウェアの目安 | ブレイン | デフォルトの意思決定モデル | 視覚モデル |
+|---|---|---|---|---|
+| `tiny` | CPU、8 GB RAM | `qwen3.5:2b` | `qwen3.5:2b` | `mertkayacs/deixis-0.8b:q4_k_m` |
+| `balanced` | 16 GB RAM | `qwen3.5:4b` | `qwen3.5:4b` | `mertkayacs/deixis-4b:q4_k_m` |
+| `max` | 24 GB GPU、または32 GB RAM搭載Apple Silicon | `qwen3.5:27b` | `qwen3.5:27b` | `mertkayacs/deixis-4b:q4_k_m` |
+| `hermes` | 16 GB RAM | `hermes3:8b` | `qwen3.5:4b` | `mertkayacs/deixis-4b:q4_k_m` |
+| `lmstudio-tiny` | 8 GB RAM、LM Studio | `qwen/qwen3.5-2b` | `qwen/qwen3.5-2b` | `mertkayaai/deixis-0.8b` |
+| `lmstudio-balanced` | 16 GB RAM、LM Studio | `qwen/qwen3.5-4b` | `qwen/qwen3.5-4b` | `mertkayaai/deixis-4b` |
+| `lmstudio-max` | 24 GB GPU、または32 GB RAM搭載Apple Silicon、LM Studio | `qwen/qwen3.5-27b` | `qwen/qwen3.5-27b` | `mertkayaai/deixis-4b` |
+| `mlx-tiny` | 8 GB RAM搭載Apple Silicon、mlx-vlm | `mlx-community/Qwen3.5-2B-MLX-4bit` | `mlx-community/Qwen3.5-2B-MLX-4bit` | `mlx-community/Holo-3.1-0.8B-4bit` |
+| `mlx-balanced` | 16 GB RAM搭載Apple Silicon、mlx-vlm | `mlx-community/Qwen3.5-4B-MLX-4bit` | `mlx-community/Qwen3.5-4B-MLX-4bit` | `mlx-community/Holo-3.1-4B-4bit` |
+| `mlx-max` | 32 GB RAM搭載Apple Silicon、mlx-vlm | `mlx-community/Qwen3.5-27B-4bit` | `mlx-community/Qwen3.5-27B-4bit` | `mlx-community/Holo-3.1-4B-4bit` |
+
+`models pull`ではLM Studioやmlx-vlm向けのダウンロードはできません。先にそちらでモデルを読み込んでから実行すると、プロファイルが保存されます。[モデルガイド](../models.md#hardware-profiles)を参照してください。
 
 ```sh
 localdive models list
 localdive models pull balanced
 ```
 
-メインモデルと視覚モデルは、OpenAI互換サーバーにも接続できます。カスタム意思決定endpointは、最初のtokenのlogprobsを返す必要があります。endpoint、意思決定モデル、アダプターの設定は[モデル](../models.md)と[設定](../configuration.md)を参照してください。
+8 GB、16 GB、24 GBのマシンに収まる他のオープンモデルは[モデルガイド](../models.md#recommended-models-by-ram)に、pullタグ、ライセンス、テスト結果とともに掲載されています。[モデルページ](https://localdive.info/models/)では8 GBと16 GBのマシン向けモデルを比較できます。
 
-## エージェントから使う
+ブレインと視覚モデルは、OpenAI互換サーバーにも接続できます。カスタム意思決定endpointは、最初のtokenのlogprobsを返す必要があります。endpoint、意思決定モデル、アダプターの設定は[モデル](../models.md)と[設定](../configuration.md)を参照してください。
 
-次のコマンドでソースリポジトリからMCPを起動します：
+<a id="use-it-from-your-agent"></a>
+
+## AIエージェントから使う
+
+localdiveは、画面、入力、音声ツールを持つローカルMCPサーバーです。Claude、Cursor、Codex、Hermes AgentなどのMCPクライアントから使えます。インストール済みならサーバーコマンドは`localdive mcp`です。未インストールの場合は、uvxがリポジトリから起動します：
 
 ```sh
 uvx --from "localdive @ git+https://github.com/EschatiaLabs/localdive" localdive mcp
 ```
 
-すでにインストール済みなら`localdive mcp`を直接実行できます。
+<details>
+<summary><strong>Hermes Agent</strong></summary>
 
-### Hermes Agent
-
-次の項目を`~/.hermes/config.yaml`に追加します：
+次の項目を`~/.hermes/config.yaml`に統合します：
 
 ```yaml
 mcp_servers:
@@ -344,9 +354,12 @@ hermes plugins enable localdive
 
 [Hermesガイド](../hermes.md)を参照してください。
 
-### Claude Desktop
+</details>
 
-次の項目を`claude_desktop_config.json`に追加し、Claude Desktopを再起動します：
+<details>
+<summary><strong>Claude Desktop</strong></summary>
+
+`claude_desktop_config.json`に統合し、Claude Desktopを再起動します：
 
 ```json
 {
@@ -359,9 +372,12 @@ hermes plugins enable localdive
 }
 ```
 
-### Cursor
+</details>
 
-プロジェクト単位なら`.cursor/mcp.json`、すべてのプロジェクトで使うなら`~/.cursor/mcp.json`に追加します：
+<details>
+<summary><strong>Cursor</strong></summary>
+
+プロジェクト単位なら`.cursor/mcp.json`、すべてのプロジェクトで使うなら`~/.cursor/mcp.json`に統合します：
 
 ```json
 {
@@ -375,9 +391,12 @@ hermes plugins enable localdive
 }
 ```
 
-### Codex
+</details>
 
-`~/.codex/config.toml`に追加します：
+<details>
+<summary><strong>Codex</strong></summary>
+
+`~/.codex/config.toml`に統合します：
 
 ```toml
 [mcp_servers.localdive]
@@ -385,9 +404,12 @@ command = "uvx"
 args = ["--from", "localdive @ git+https://github.com/EschatiaLabs/localdive", "localdive", "mcp"]
 ```
 
-### OpenCode
+</details>
 
-`opencode.jsonc`に追加します：
+<details>
+<summary><strong>OpenCode</strong></summary>
+
+`opencode.jsonc`に統合します：
 
 ```json
 {
@@ -401,6 +423,8 @@ args = ["--from", "localdive @ git+https://github.com/EschatiaLabs/localdive", "
   }
 }
 ```
+
+</details>
 
 他のクライアントとプロバイダーのプリセットは[docs/integrations](../integrations/README.md)にあります。[MCPガイド](../mcp.md)も参照してください。
 
@@ -424,6 +448,9 @@ args = ["--from", "localdive @ git+https://github.com/EschatiaLabs/localdive", "
 - [双方向セッション](../duplex.md)
 - [実行モードと案内モード](../modes.md)
 - [設定](../configuration.md)
+- [デスクトップベンチマーク](../benchmark.md)：実際のアプリでタスクを完了
+- [Groundingベンチマーク](../grounding-benchmark.md)：モデルがスクリーンショット内の正しい位置をどれだけ見つけられるか
+- [Windows実地レポート](../windows-field-reports.md)
 - [MCP](../mcp.md)と[Hermes Agent](../hermes.md)
 - [安全性](../safety.md)
 - [トラブルシューティング](../troubleshooting.md)
@@ -438,7 +465,13 @@ args = ["--from", "localdive @ git+https://github.com/EschatiaLabs/localdive", "
 
 ## コントリビュート
 
-[CONTRIBUTING.md](../../CONTRIBUTING.md)を読み、[good first issues](https://github.com/EschatiaLabs/localdive/labels/good%20first%20issue)を確認するか、[GitHub Discussions](https://github.com/EschatiaLabs/localdive/discussions)に参加してください。セットアップに関する質問、ハードウェアの結果、ドキュメントの修正を歓迎します。
+localdiveは新しいコントリビューターを歓迎します。一行の修正から新しいプラットフォームバックエンドまで、あらゆるサイズのプルリクエストを受け付けています。Python、デスクトップ自動化、音声・視覚モデルに未着手の作業があります。
+
+- [Good first issues](https://github.com/EschatiaLabs/localdive/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22)は一度の作業で終わる範囲に絞られ、変更するファイルと実行するチェックが明記されています。
+- [Help wanted](https://github.com/EschatiaLabs/localdive/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22)はより大きな作業です。機能、プラットフォームバックエンド、連携など。
+- issueに`/claim`とコメントすると、ボットが担当者に割り当てます。
+
+セットアップは[CONTRIBUTING.md](../../CONTRIBUTING.md)を読むか、[GitHub Discussions](https://github.com/EschatiaLabs/localdive/discussions)で聞いてください。セットアップに関する質問、ハードウェアの結果、ドキュメントの修正も歓迎します。
 
 ## よくある質問
 
@@ -448,7 +481,7 @@ localdiveは無料で、Apache-2.0ライセンスです。サブスクリプシ�
 
 ### Windowsで動作しますか？
 
-はい。通常のWindowsアプリに対応します。管理者権限で動くアプリを操作するには、localdiveも管理者権限のウィンドウで実行する必要があります。[インストールガイド](../install.md)で権限の境界を説明しています。
+はい。通常のWindowsアプリに対応します。管理者権限で動くアプリを操作するには、localdiveも管理者権限で実行する必要があります。[インストールガイド](../install.md)で権限の境界を説明しています。
 
 ### 常に聞き取っていますか？
 
@@ -456,15 +489,15 @@ localdiveは一度起動するとバックグラウンドで待機します。�
 
 ### どのモデルが必要ですか？
 
-デフォルトプロファイルは、メインモデルと意思決定モデルにQwenまたはHermes、視覚モデルにOllama経由のDeixisを使います。意思決定モデルはメインモデルを再利用するため、追加ダウンロードはありません。音声にはsherpa-onnxモデルを使います。OpenAI互換のエンドポイントで提供される別のモデルも設定できます。
+同梱プロファイルは、テキストにQwenまたはHermes、意思決定にQwen、groundingにOllama経由のDeixisを使います。音声にはsherpa-onnxモデルを使います。OpenAI互換のエンドポイントで提供される別のモデルも設定できます。
 
-### コンピューター外にデータが送られますか？
+### データがコンピューターの外に出ることはありますか？
 
 ローカルのエンドポイントでは、画面画像、音声、プロンプトはコンピューター内に残ります。localdiveにテレメトリはなく、アカウントも不要です。インストーラーと初回のモデルダウンロードはネットワークを使います。localdiveが開くアプリは、それぞれ固有のネットワーク動作を維持します。MCPクライアントはツール結果を受け取り、ホスト型クライアントは結果を自身のプロバイダーへ送信する場合があります。
 
 ### ClaudeやHermesから使えますか？
 
-はい。Claude Desktop、Claude Code、Hermes AgentはMCP経由で接続できます。Hermes Agentには12個のツールを持つプラグインもあります。[MCP](../mcp.md)と[Hermes](../hermes.md)を参照してください。
+はい。Claude Desktop、Claude Code、Hermes AgentはMCP経由で接続できます。Hermes Agentには、localdive MCPサーバーを起動するプラグインもあります。[MCP](../mcp.md)と[Hermes](../hermes.md)を参照してください。
 
 ### Clickyとの違いは何ですか？
 

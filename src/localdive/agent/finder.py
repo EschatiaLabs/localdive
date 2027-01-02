@@ -4,6 +4,7 @@ A control is looked for by its exact name, then by the eyes, then by a close nam
 """
 
 import hashlib
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -11,7 +12,7 @@ from functools import partial
 from typing import Any, Literal
 
 from localdive import ledger
-from localdive.a11y.types import Element, ElementSource, Snapshot
+from localdive.a11y.types import NAME_CHARS, Element, ElementSource, Snapshot
 from localdive.agent.cache import RadixCache
 from localdive.agent.result import CommandFailed
 from localdive.agent.scene import (
@@ -34,8 +35,11 @@ from localdive.agent.targets import (
     called,
     clean,
     close,
+    ends_with_kind,
     exact,
+    fold,
     nearest_names,
+    normal,
     place_of,
     readings,
     sides,
@@ -68,6 +72,10 @@ class Spot:
     name: str
     how: How
     element: Element | None = None
+    #: What to ring when it is a part of the element, such as a few words of a paragraph.
+    ring: Box | None = None
+    #: For a text, the sentence with the words and the next one, for the model to read.
+    passage: str = ""
 
     @property
     def role(self) -> str:
@@ -262,11 +270,14 @@ class Finder:
 
     # Finding
 
-    def find(self, description: str, scene: Scene, wording: str = "{}") -> tuple[Scene, Spot]:
+    def find(
+        self, description: str, scene: Scene, wording: str = "{}", texts: bool = False
+    ) -> tuple[Scene, Spot]:
         """Find one control, with a second look when the screen is still changing.
 
         wording asks the eyes for the kind of control that is needed. With the bare name they point
-        at the label, and a click there does nothing.
+        at the label, and a click there does nothing. texts is for showing only: when no control
+        has the name, a visible text that is the target or starts with it will do.
         """
         scene, target = self._in_its_window(clean(description), scene)
         if not target.strip():
@@ -278,11 +289,15 @@ class Finder:
             )
         for _ in range(_LOOKS):
             spot, elsewhere = self.named(target, scene), ""
+            if spot is None and texts and not ends_with_kind(target):
+                # "The Save button" and "the second Edit link" ask the eyes for a control first.
+                spot = self._loose(target, scene, texts)
             if spot is None:
                 try:
                     spot, elsewhere = self.seen(target, scene, wording)
                 except ModelError:
-                    # Without the eyes a close name is better than nothing.
+                    # Without the eyes a close name is better than nothing. A help text that holds
+                    # "the Save button" is no Save button.
                     spot = self._similar(target, scene)
                     if spot is None:
                         raise
@@ -416,9 +431,102 @@ class Finder:
             return scene, target[: target.rindex(reading.place)].strip()
         return scene, target
 
+    def _text(self, target: str, scene: Scene) -> Spot | None:
+        """The visible text that is the target, or else the one that starts with it as a word.
+
+        Population (31 December 2025) is where a person looks for the population. Else the
+        shortest text with the target's words in a row, such as a paragraph for "5.3 million
+        residents", ringed around those words when the accessibility service can say where.
+        """
+        shown = [
+            element for element in scene.elements if element.role == "text" and element.visible
+        ]
+        for reading in readings(target):
+            words = normal(reading.name)
+            if not words:
+                continue
+            same = [element for element in shown if normal(element.name) == words]
+            start = [element for element in shown if normal(element.name).startswith(f"{words} ")]
+            for found in (innermost(same), innermost(start)):
+                if len(found) == 1:
+                    return self._in_text(found[0], reading.name)
+        for reading in readings(target):
+            wanted = words_of(reading.name)
+            held = innermost([e for e in shown if wanted and in_a_row(wanted, words_of(e.name))])
+            if not held:
+                continue
+            held.sort(key=lambda element: len(element.name))
+            ties = [element for element in held if len(element.name) == len(held[0].name)]
+            if len(ties) > 1:
+                raise CommandFailed(
+                    f"There are {len(ties)} texts with {reading.name} in them, so I did not "
+                    "choose one.",
+                    "needs_user",
+                    "The request does not say which one.",
+                    "Say it with more of the words around it.",
+                )
+            return self._in_text(held[0], reading.name)
+        return None
+
+    def _in_text(self, element: Element, words: str) -> Spot:
+        """The text, ringed around the words when it holds more than them and the app says where.
+
+        A text that starts with the words, such as a paragraph named by its opening words, is
+        ringed the same way as one that holds them further in.
+        """
+        passage = self._passage(element, words)
+        words_box = getattr(self.elements, "text_box", None)
+        more = normal(element.name) != normal(words)
+        ring = words_box(element, words) if more and words_box is not None else None
+        if ring is None:
+            return replace(spot_of(element), passage=passage)
+        middle = (ring[0] + ring[2] // 2, ring[1] + ring[3] // 2)
+        return Spot(middle, element.name, "accessibility", element, ring, passage)
+
+    def _passage(self, element: Element, words: str) -> str:
+        """The sentence with the words and the next one, from the whole text where the app says it.
+
+        A name stops at 120 characters, maybe inside a figure, as "2,330," of 2,330,024. Read from
+        a name alone, a passage that runs to that end leaves out its last word and ends in " ...".
+        """
+        text_of = getattr(self.elements, "text_of", None)
+        whole = text_of(element) if text_of is not None else None
+        if whole:
+            return passage_of(whole, words)
+        passage = passage_of(element.name, words)
+        if len(element.name) >= NAME_CHARS and passage and element.name.endswith(passage):
+            passage = f"{passage.rsplit(' ', 1)[0]} ..." if " " in passage else ""
+        return passage
+
     def _similar(self, target: str, scene: Scene) -> Spot | None:
         found = innermost(close(target, scene.elements))
         return spot_of(found[0]) if len(found) == 1 else None
+
+    def _loose(self, target: str, scene: Scene, texts: bool) -> Spot | None:
+        """A control with nearly the name or, for showing, a text with the target's words.
+
+        No order of the two serves both "Save" beside Save draft and "population" beside a link
+        named Population history, so when they answer with two elements the user says which. A
+        text that is the target itself, as a History heading beside a link to History of Konya,
+        and a link inside the text are no question.
+        """
+        similar = self._similar(target, scene)
+        text = self._text(target, scene) if texts else None
+        if similar is None or text is None:
+            return similar or text
+        control, held = similar.element, text.element
+        if control is None or held is None or control is held or holds(held.box, control.center):
+            return text
+        # The whole target: a Population label is no answer to "the population of the province".
+        if normal(held.name) == normal(readings(target)[0].name):
+            return text
+        words = held.name if len(held.name) <= 60 else f"{held.name[:57].rsplit(' ', 1)[0]} ..."
+        raise CommandFailed(
+            f'{control.name} and the text "{words}" both fit {target}, so I did not choose one.',
+            "needs_user",
+            "The request does not say which one.",
+            "Say the whole name of the control, or more of the words of the text.",
+        )
 
     def _chosen(self, found: list[Element], reading: Reading, target: str, scene: Scene) -> Spot:
         """One of several controls with the same name."""
@@ -488,6 +596,58 @@ def _view_tag(shot: Shot) -> str:
     image = shot.image.convert("RGB")
     digest = hashlib.sha1(image.tobytes()).hexdigest()
     return f"{image.width}x{image.height}:{digest}"
+
+
+#: A word as showing compares it: letters and digits, with case and punctuation left out.
+_WORD = re.compile(r"[^\W_]+")
+
+
+def words_of(text: str) -> list[str]:
+    """The words of a text. A link stands in a text as U+FFFC, which is no word."""
+    return [word.casefold() for word in _WORD.findall(text)]
+
+
+#: The end of a sentence: a full stop, a question mark or an exclamation mark before a space.
+_SENTENCE_END = re.compile(r"[.!?](?=\s|$)")
+#: The most characters of a text that come back with the words found in it.
+_PASSAGE = 240
+
+
+def passage_of(text: str, words: str) -> str:
+    """The sentence of the text that holds the words and the next one, at most 240 characters.
+
+    In a long sentence the passage starts a few words before them, so what follows them, such as
+    the figure after "the population was", stays in. Empty when the words are not in the text.
+    """
+    wanted = [_plain(word) for word in _WORD.findall(words)]
+    found = list(_WORD.finditer(text))
+    # Word by word, so the offsets stay those of the text: ß grows when it is case-folded.
+    for first in range(len(found) - len(wanted) + 1) if wanted else ():
+        if [_plain(word.group()) for word in found[first : first + len(wanted)]] == wanted:
+            at, end = found[first].start(), found[first + len(wanted) - 1].end()
+            break
+    else:
+        return ""
+    ends = [stop.end() for stop in _SENTENCE_END.finditer(text)]
+    start = max((stop for stop in ends if stop <= at), default=0)
+    after = [stop for stop in ends if stop >= end]
+    piece = text[start : after[1] if len(after) > 1 else len(text)].strip()
+    if len(piece) > _PASSAGE and at - start > _PASSAGE // 4:
+        space = text.rfind(" ", start, at - _PASSAGE // 4)
+        piece = "... " + text[space + 1 if space >= 0 else at : start + len(piece)].strip()
+    if len(piece) > _PASSAGE:
+        piece = piece[: _PASSAGE - 4].rsplit(" ", 1)[0] + " ..."
+    return piece
+
+
+def _plain(word: str) -> str:
+    """A word as names are compared, so Sao is São and Istanbul İstanbul, then case-folded."""
+    return fold(word).casefold()
+
+
+def in_a_row(wanted: list[str], words: list[str]) -> bool:
+    size = len(wanted)
+    return any(words[at : at + size] == wanted for at in range(len(words) - size + 1))
 
 
 def spot_of(element: Element) -> Spot:

@@ -56,3 +56,34 @@ def test_command_lists_match_the_typer_app() -> None:
         for name, command in cli.commands.items()
         if isinstance(command, TyperGroup)
     } == check_docs.SUBCOMMANDS
+
+
+def test_extract_help_flags_matches_whole_options() -> None:
+    help_text = "Options:\n  --voice / --no-voice   Toggle voice\n  --model TEXT\n  -q,--quiet\n"
+    flags = check_docs.extract_help_flags(help_text)
+
+    assert {"--voice", "--no-voice", "--model", "--quiet"} <= flags
+    assert "--no" not in flags
+    assert "--mod" not in flags
+
+
+def test_check_commands_rejects_substring_flag_prefix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    doc = tmp_path / "README.md"
+    doc.write_text(
+        "Run `localdive up --no`, `localdive up --no-voice`, and `localdive up --model=tiny`.\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(check_docs, "ROOT", tmp_path)
+
+    class _FakeResult:
+        returncode = 0
+        stdout = "Options:\n  --voice/--no-voice\n  --model TEXT\n"
+        stderr = ""
+
+    monkeypatch.setattr(check_docs.subprocess, "run", lambda *a, **kw: _FakeResult())
+    errors = check_docs.check_commands([doc])
+
+    assert len(errors) == 1
+    assert "--no is missing from localdive up --help" in errors[0]

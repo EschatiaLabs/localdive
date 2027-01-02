@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Annotated, Any, TextIO
 import typer
 
 from localdive import __version__
+from localdive.omni.cli import omni_app
 
 if TYPE_CHECKING:
     from localdive import api as api_module
@@ -114,7 +115,7 @@ def _describe_error(error: BaseException) -> str:
     return describe_fn(error)
 
 app = typer.Typer(
-    help="The #1 fully local, free and open source alternative to OpenAI Skydive.",
+    help="A fully local, free and open source alternative to OpenAI Skydive.",
     no_args_is_help=False,
 )
 models_app = typer.Typer(help="List and install local models.")
@@ -131,6 +132,7 @@ benchmark_app = typer.Typer(help="Measure localdive latency.")
 app.add_typer(benchmark_app, name="benchmark")
 bench_app = typer.Typer(help="Checksummed benchmark records and tools.")
 app.add_typer(bench_app, name="bench")
+app.add_typer(omni_app, name="omni")
 _INSTALL_URL = "https://github.com/EschatiaLabs/localdive#install"
 
 
@@ -242,7 +244,7 @@ def up(
         typer.echo(_describe_error(error), err=True)
         raise typer.Exit(1) from None
     if not owned:
-        typer.echo("localdive is already running; brought its bar forward.")
+        typer.echo("localdive is already running; brought its bar forward.", err=headless)
         return
 
     def apply_up_overrides(cfg: dict[str, Any]) -> None:
@@ -1011,7 +1013,7 @@ def latency_report(
 ) -> None:
     """Print how long each stage of the last tasks took: count, p50 and p95."""
     ledger_module = _attr("ledger")
-    path = log or _attr("api").action_log(_attr("load_config")())
+    path = log or _attr("api").action_log(_load_cli_config())
     summary = ledger_module.summarize(ledger_module.load(path), last)
     if as_json:
         import json
@@ -1037,7 +1039,7 @@ def mcp(
     from localdive.mcp_server import main
 
     try:
-        config = _attr("load_config")()
+        config = _load_cli_config()
         _start_hosted(config, err=True)
         _attr("api").configure(config)
         main(http, allow_risky)
@@ -1185,8 +1187,16 @@ def setup(
     hosted: str | None = typer.Option(
         None, "--hosted", help="Test with hosted API models: hf or ollama."
     ),
+    omni: str | None = typer.Option(
+        None, "--omni", help="Set up the omni engine (MiniCPM-o 5.5): local or hosted."
+    ),
 ) -> None:
     """Recommend a profile for this computer and install its models with --yes."""
+    if omni is not None:
+        from localdive.omni.cli import setup_omni
+
+        setup_omni(omni, yes)
+        return
     if hosted is not None:
         try:
             config = _attr("hosted_config")(hosted)
@@ -1273,6 +1283,45 @@ def _reply_voice_check(config: dict[str, Any]) -> Check:
     return check_cls("Reply voice", "ok", f"language {language} uses {model}")
 
 
+def _wake_word_check(config: dict[str, Any]) -> Check | None:
+    """Whether the wake word model can spot the phrase. None when there is nothing to check."""
+    from localdive.voice.setup import VoiceSetup, VoiceUnavailable
+
+    check_cls = _check_type()
+    setup = VoiceSetup(config)
+    phrase = setup.wake_word
+    try:
+        if not setup.check_wake_word():
+            return None
+    except VoiceUnavailable as error:
+        return check_cls(
+            "Wake word",
+            "fix",
+            f"{phrase!r} cannot be used: {error.values['reason']}",
+            f"Set listen.wake_word in {_attr('config_path')()} to another phrase, or to an "
+            "empty text to turn it off.",
+        )
+    except (OSError, ValueError) as error:
+        # A lexicon that cannot be read stops the listener too, and no other phrase helps.
+        from localdive.voice import models
+
+        return check_cls(
+            "Wake word",
+            "fix",
+            f"The lexicon of the wake word model cannot be read: {_describe_error(error)}",
+            f"Delete the folder {models.cache_root() / models.DEFAULT_KWS} and run "
+            "'localdive models pull voice'.",
+        )
+    return check_cls("Wake word", "ok", f"{phrase!r} can be spoken")
+
+
+def settings_checks(runtime: api_module.Runtime) -> Iterator[Check]:
+    """What Save and check in the settings reports: the wake word, then every model once."""
+    if wake_word := _wake_word_check(runtime.config):
+        yield wake_word
+    yield from _attr("prove_models")(runtime)
+
+
 def _voice_checks(config: dict[str, Any], *, latency: bool = False) -> Iterator[Check]:
     from localdive.voice.setup import VoiceSetup, VoiceUnavailable, microphone_unavailable
 
@@ -1292,6 +1341,8 @@ def _voice_checks(config: dict[str, Any], *, latency: bool = False) -> Iterator[
         f"Missing: {names}" if missing else "Downloaded",
         "Run 'localdive models pull voice'." if missing else "",
     )
+    if wake_word := _wake_word_check(config):
+        yield wake_word
     yield _reply_voice_check(config)
     yield echo
     from localdive.voice import audio
@@ -1519,6 +1570,9 @@ def doctor_checks(
         yield _check_type()("Hosted test mode", "note", f"{config.get('hosted')} at {host}")
     if not models_only and not ping:
         yield from _runtime_checks(config, quick)
+        from localdive.omni.cli import omni_check_row
+
+        yield omni_check_row(config)
     yield from _key_checks(config)
     runtime = _attr("api").Runtime(config)
     # JSON on stdout must stay valid JSON, so events go to stderr in that mode.
@@ -1533,7 +1587,7 @@ def doctor_checks(
         yield from _attr("ping_models")(runtime)
         return
     if models_only:
-        yield from _attr("prove_models")(runtime)
+        yield from settings_checks(runtime)
         return
     yield from _attr("prove")(runtime, models=not quick)
     if voice or latency:

@@ -8,7 +8,7 @@
 <h1 align="center">Sprechen Sie mit Ihrem Computer. Er erledigt die Aufgabe.</h1>
 
 <p align="center">
-  <b>Die Nr. 1 unter den vollständig lokalen, kostenlosen Open-Source-Alternativen zu OpenAI Skydive.</b><br>
+  <b>Eine vollständig lokale, kostenlose Open-Source-Alternative zu OpenAI Skydive.</b><br>
   localdive hört zu, antwortet, zeigt auf Elemente und klickt mit Modellen, die direkt auf Ihrem Mac-, Windows- oder Linux-Rechner laufen.
 </p>
 

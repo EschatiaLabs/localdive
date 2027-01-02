@@ -54,6 +54,25 @@ def test_followups_repeat_the_last_command(monkeypatch: pytest.MonkeyPatch) -> N
         "مرة أخرى",
         "المزيد",
         "كرر ذلك",
+        "और",
+        "थोड़ा और",
+        "थोड़ा और।",
+        "एक बार और",
+        "फिर से",
+        "दोबारा",
+        "दोहराओ",
+        "আরও",
+        "আরেকটু",
+        "আরেকটু।",
+        "আরেকবার",
+        "আবার",
+        "আবার করো",
+        "zaidi",
+        "kidogo zaidi",
+        "tena",
+        "mara moja zaidi",
+        "rudia",
+        "rudia hiyo",
     ):
         assert followup.follow_up(phrase) == SCROLL, phrase
 
@@ -85,9 +104,10 @@ class NoDecider:
         raise AssertionError("the instant path must decide alone")
 
 
-def test_a_followup_routes_without_a_model(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("phrase", ["a little more", "थोड़ा और", "আরেকটু", "kidogo zaidi"])
+def test_a_followup_routes_without_a_model(monkeypatch: pytest.MonkeyPatch, phrase: str) -> None:
     _fresh(monkeypatch)
-    assert route_request("a little more", "", NoDecider(), EventBus()) == "act"
+    assert route_request(phrase, "", NoDecider(), EventBus()) == "act"
 
 
 def test_a_followup_of_a_point_stays_a_show(monkeypatch: pytest.MonkeyPatch) -> None:

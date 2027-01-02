@@ -263,6 +263,12 @@ def test_requests_for_later_are_told_apart_from_corrections(text: str, later: bo
             "Now click Back",
         ),
         ("click the back button", "I opened the settings window.", "click the back button"),
+        ("close the settings window", "I opened the settings window.", "close the settings window"),
+        (
+            "close the settings window please",
+            "I opened the settings window.",
+            "close the settings window please",
+        ),
         ("Stop!", "Click the blue button.", "Stop!"),
         ("Ayarlar penceresi açıldı dur", "Ayarlar penceresi açıldı.", "dur"),
         ("設定を開きました止まって", "設定を開きました。", "止まって"),

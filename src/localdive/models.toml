@@ -353,3 +353,61 @@ fallback = "stt-whisper-base"
 
 [voice.tts.multilingual]
 model = "tts-supertonic-3"
+
+# MiniCPM-o 5.5 for `localdive omni`. LocalDive talks to a realtime server and runs no omni weights
+# itself. Sizes are the weights in the model repositories; memory is what the server needs.
+[omni.bf16]
+repo = "openbmb/MiniCPM-o-5_5"
+weights_gib = 67.7
+memory = "one 80 GB GPU, or 96 GB with --enable-accel (measured 72,649 and 83,227 MiB after load)"
+server = "minicpmo-serve"
+command = "minicpmo-serve --model-path openbmb/MiniCPM-o-5_5 --host 127.0.0.1 --port 8000 --device cuda --dtype bfloat16"
+status = "reference"
+
+[omni.awq]
+repo = "openbmb/MiniCPM-o-5_5-AWQ"
+weights_gib = 23.8
+memory = "a 40 GB GPU if the server keeps the weights in 4 bits"
+server = "minicpmo-serve"
+command = "minicpmo-serve --model-path openbmb/MiniCPM-o-5_5-AWQ --host 127.0.0.1 --port 8000 --device cuda"
+status = "unverified"
+
+[omni.gptq]
+repo = "openbmb/MiniCPM-o-5_5-GPTQ"
+weights_gib = 23.8
+memory = "a 40 GB GPU if the server keeps the weights in 4 bits"
+server = "minicpmo-serve"
+command = "minicpmo-serve --model-path openbmb/MiniCPM-o-5_5-GPTQ --host 127.0.0.1 --port 8000 --device cuda"
+status = "unverified"
+
+[omni.int4]
+repo = "openbmb/MiniCPM-o-5_5-int4"
+weights_gib = 23.8
+memory = "a 40 GB GPU if the server keeps the weights in 4 bits"
+server = "minicpmo-serve"
+command = "minicpmo-serve --model-path openbmb/MiniCPM-o-5_5-int4 --host 127.0.0.1 --port 8000 --device cuda"
+status = "unverified"
+
+[omni.gguf-q4_k_m]
+repo = "openbmb/MiniCPM-o-5_5-gguf"
+weights_gib = 19.7
+memory = "a Mac with 32 GB or more; tool calls are slower than real time there"
+server = "llama.cpp-omni"
+url = "ws://127.0.0.1:8066/v1/realtime"
+status = "untested"
+
+[omni.gguf-q8_0]
+repo = "openbmb/MiniCPM-o-5_5-gguf"
+weights_gib = 34.4
+memory = "not measured; more than Q4_K_M"
+server = "llama.cpp-omni"
+url = "ws://127.0.0.1:8066/v1/realtime"
+status = "untested"
+
+[omni.hosted]
+url = "wss://api.modelbest.ai/v1/realtime"
+model = "MiniCPM-o-5.5"
+api_key_env = "MODELBEST_API_KEY"
+memory = "none on this computer: audio and frames go to ModelBest"
+server = "hosted"
+status = "reference"

@@ -144,8 +144,25 @@ def _state_has(state: Any, path: str, wanted: Any) -> bool:
             state = state[int(key)] if isinstance(state, list) else state[key]
     except (KeyError, IndexError, TypeError, ValueError):
         return False
-    # In Python True equals 1, but in a job they are different answers.
-    return bool(state == wanted) and isinstance(state, bool) == isinstance(wanted, bool)
+    return _state_equals(state, wanted)
+
+
+def _state_equals(actual: object, wanted: object) -> bool:
+    # Python treats True as 1 and False as 0, even inside lists and objects.
+    pending = [(actual, wanted)]
+    while pending:
+        actual, wanted = pending.pop()
+        if isinstance(actual, dict) and isinstance(wanted, dict):
+            if actual.keys() != wanted.keys():
+                return False
+            pending.extend((actual[key], wanted[key]) for key in actual)
+        elif isinstance(actual, list) and isinstance(wanted, list):
+            if len(actual) != len(wanted):
+                return False
+            pending.extend(zip(actual, wanted, strict=True))
+        elif isinstance(actual, bool) != isinstance(wanted, bool) or actual != wanted:
+            return False
+    return True
 
 
 def done(job: Job, desktop: Desktop) -> bool:

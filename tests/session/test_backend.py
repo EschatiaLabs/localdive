@@ -99,6 +99,32 @@ def test_models_load_in_the_order_the_first_request_needs_them(runtime: FakeRunt
     assert events == [{"role": "eyes", "model": "x", "phase": "loading"}]
 
 
+def test_the_parser_and_the_screen_are_ready_before_the_first_request(
+    runtime: FakeRuntime,
+) -> None:
+    from localdive.agent import commands
+
+    warmed: list[str] = []
+    vars(runtime)["screen"] = SimpleNamespace(warm=lambda: warmed.append("screen"))
+    commands._language.cache_clear()
+    LocalBackend(runtime).preload(lambda event: None)
+    for thread in threading.enumerate():
+        if thread.name == "localdive-warm":
+            thread.join(timeout=30)
+    assert commands._language.cache_info().currsize == len(commands.LANGUAGES)
+    assert warmed == ["screen"]
+
+
+def test_a_screen_that_fails_to_warm_up_does_not_stop_the_session(runtime: FakeRuntime) -> None:
+    def warm() -> None:
+        raise RuntimeError("no display")
+
+    parsed: list[bool] = []
+    vars(runtime)["screen"] = SimpleNamespace(warm=warm)
+    LocalBackend(runtime)._warm(lambda: parsed.append(True))
+    assert parsed == [True]
+
+
 def test_the_agent_gets_the_request_and_the_conversation_apart(
     runtime: FakeRuntime, monkeypatch: pytest.MonkeyPatch
 ) -> None:

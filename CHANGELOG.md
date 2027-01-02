@@ -4,19 +4,44 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Fixed
+
+- After you take over the mouse in `localdive omni`, the model can no longer resume by itself: a `control_task` resume that comes before you have spoken since the takeover is refused with "wait until the user asks you to continue". localdive hears your voice with its own speech detector on the sound it sends, and counts only sound recorded after the takeover, also sound its echo filter held back at the start of a reply.
+- Showing a target, with `localdive do` or the `annotate_screen` tool of `localdive omni`, can point at plain text when no control has the name. A visible text that is the target, or starts with it as a word, will do: "the population" finds Population (31 December 2025). Else the shortest visible text with the target's words in a row, whole words with case and punctuation left out, will do, so "5.3 million residents" finds the lead paragraph of Ankara. On Linux the ring goes around those words through the text's accessibility interface, also when a longer text starts with them, such as a paragraph named by its opening words, elsewhere around the whole text, and two such texts of the same length are not chosen between. The result tells the sentence that holds the words and the next one, at most 240 characters of the page's text, so the model reads a figure from the page's own words. On Linux the whole text is read from the page. Elsewhere only the first 120 characters of a text are known, so a sentence that reaches that point ends in " ..." in place of its last word, which may be cut. `annotate_screen` tells the model to show first and then say what is there, and to read figures and names from that text when the result hands it back. A target that ends with a kind word, such as "the Save button" or "the second Edit link", looks only for a control. A number or a kind word elsewhere in the target, as in "the second largest city" or "the list of districts", is read as plain words. When a control with nearly the name and a text that holds the words among others both fit, such as Save draft and a sentence with "save" in it, localdive asks which one you mean. A text that is the target itself, such as a History heading beside a link to History of Konya, is taken without a question, and a link inside the text counts as a part of it. Clicks and typing still need a control.
+- On Linux, a web page scrolled past the top of its page wrapper no longer loses what is in view from its accessibility tree. Chromium stops calling such a wrapper showing while the article inside it fills the view, and localdive read the whole article as off screen in the short pass for hidden parts, without its text. Parts in view are now read as shown, with their text, in a short pass of their own, so the parts below the view cannot crowd them out. The parts nearest to what is shown are read first, and no more than 50 questions about parts out of sight wait for the app at once, so what is in view is read the same beside 300 parts out of sight or 60 long sections.
+- On Linux, what Chromium shows is placed at Chromium's own numbers when its window stands at the top left corner of the screen. localdive took the frame for a GTK 4 one and counted from the edge of the window inside its invisible shadow, so every box stood 4 pixels to the right, for `localdive do` and `localdive omni` alike, and a ring around a few words touched their first letter.
+- `localdive omni` says at the start, in one line with the fix, when no eyes model is configured, its address is not valid, or the one on this computer refuses the connection. Targets are then found through the accessibility tree alone, and a target the tree does not have tells the model to scroll to look for it or ask you, with a short note that the eyes model is not answering.
+- In `localdive omni`, a pause the model asks for itself with `control_task` no longer refuses its next action. The pause holds the actions that were waiting to run, and the next action ends it. A pause from a takeover still holds until the model calls resume.
+- In `localdive omni`, typing right after a click on a text field goes into that field. A `type_text` with no target, or with the clicked target within 10 seconds, types there without a second lookup, which once found the browser's address bar, while the field the click focused still has the focus. Typing with Enter, any other tool, a takeover and a pause end it. The `type_text` tool tells the model to name the field every time, and the same one after a click; an empty target types at your cursor.
+- `localdive omni` asks the model for the exact visible text or accessible name of a target, with any description in its own `description` field. A kind word steers the role before the eyes model is asked, so "search box" and the target of `type_text` find the Search Wikipedia field on Wikipedia. It takes a field inside the web page whose name starts with its words, never the browser's own bar in any language, and a button or link only by its exact name. On macOS and Windows, which do not tell yet what is inside the page, it takes exact names only. A described target such as "Go to Releases" is looked up by the name inside it, and a target that starts with a name, such as "Edit profile" next to an Edit button, is looked up whole. A target that is not found tells the model to scroll and try again when it may be further down.
+- On Linux, text typed into a GTK3 field arrives whole when it has letters outside ASCII. localdive gave AT-SPI's `InsertText` the length of the text in characters, AT-SPI reads it in bytes, and the field kept only that many bytes, so " güneşli" arrived as "güneş" while the typing reported success.
+- In `localdive omni`, a `type_text` with no target fails when the window lists text fields and none has your cursor, and tells the model to name the field it wants to type into. It used to click the browser's address bar, the only textbox on a page whose search box is a combobox, and type there. A window that lists no field or gives no accessibility tree, such as a terminal, still takes the text at the keyboard focus.
+- In `localdive omni`, with the eyes model down, a target the accessibility tree does not name tells the model that localdive cannot find it by its name and cannot look at the screen, so it should scroll if the target may be further down, or ask you. It used to say the target was not on the screen, also for an icon in plain view.
+
+## [0.4.0] - 2027-01-02
+
 ### Added
 
+- `localdive omni` talks with MiniCPM-o 5.5 in one realtime session: the model hears the microphone, sees one screen frame per second, speaks and calls localdive's tools, which go through the same executor, safety policy, confirmation and takeover watcher as a typed request. `localdive omni check` tests the server, `localdive setup --omni local` and `localdive setup --omni hosted` save the `[omni]` section, and `localdive doctor` gets one line for it. The optional extra is `localdive[omni]`. See [omni engine](docs/omni.md).
 - The release page gets a `SHA256SUMS` file with the SHA-256 sum of every file that is attached to it. [Check a download](docs/install.md#check-a-download) shows how to use it (#30).
 - `localdive history resume` finds the last unfinished task, asks, and runs it again from the beginning. It keeps the task in the same app, and it refuses a request with text that was left out of the history. New history lines also store the app and the number of steps (#414).
+- `localdive doctor --voice` and **Save and check** in the settings check the wake word. A word that the keyword spotter does not know is named with a `fix` line, where it used to stop the listener at the next `localdive up` (#495).
 - Control web pages through the Playwright MCP server. With a `[browser]` section in `config.toml`, the MCP server and the `llm` planner get `browser_navigate`, `browser_click` and `browser_type`, which find controls by name in the page and follow the same safety policy. The browser profile is temporary by default (#24, thanks @nexxucc).
+
+### Changed
+
+- The first request after `localdive up` is routed in about 10 ms instead of half a second: the preload compiles the command parser and loads the capture libraries in the background. A capture on a single monitor skips the pointer lookup (#544).
 
 ### Fixed
 
+- A scroll or a click that glides the pointer is no longer cancelled as a takeover while nobody touches the mouse. The takeover watcher reads the pointer on its own thread and could see a step of localdive's glide before the actuator had recorded it. The actuator now records each step before it moves the pointer, and the watcher accepts any place on the line of the glide. The watcher counts the steps, since two steps can carry the same timestamp on Windows before Python 3.13. Moving the mouse away during or right after a glide still pauses the task.
 - `localdive do` in a terminal can click a control behind the empty part of the bar of a running `localdive up` (#430).
 - The question card in the bar has room for questions with two or more lines (#446).
+- `localdive mcp` and `localdive report` name the file and the fix when `config.toml` is broken. `mcp` used to blame `--http`, and `report` ended with a traceback.
 - Rows in macOS System Settings are named by the text inside them, so localdive can click them (#461).
 - A task that stays in one app with `--app` no longer switches to, closes or minimizes windows of other apps (#476).
 - With `--app`, a dry run of `switch to`, `close` and `minimize` refuses a window of another app as the real run does, a window of the chosen app wins over a window of another app with the same title, and a window without a title is named by its app (#481).
+- Moving the mouse before the first step of a task pauses the task. It no longer ends it with "The user took over".
 
 ## [0.3.0] - 2026-12-26
 
@@ -298,7 +323,8 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 - `point` and Show me tasks open a temporary pointer when `localdive up` is absent. Headless runs print the coordinates, target box and a hint about starting the overlay.
 - Qt import and startup failures print one warning with an install hint. `do` and `point` continue without the overlay, `up` exits cleanly, and `doctor` reports the failure.
 
-[Unreleased]: https://github.com/EschatiaLabs/localdive/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/EschatiaLabs/localdive/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/EschatiaLabs/localdive/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/EschatiaLabs/localdive/compare/v0.2.5...v0.3.0
 [0.2.5]: https://github.com/EschatiaLabs/localdive/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/EschatiaLabs/localdive/compare/v0.2.3...v0.2.4
