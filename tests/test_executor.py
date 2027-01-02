@@ -2708,3 +2708,22 @@ def test_showing_a_text_that_is_the_target_rings_it_whole(bench: Any) -> None:
     assert result.ok, result.summary
     assert result.point.box == (1314, 907, 209, 68)
     assert asked == []
+
+
+def test_a_passage_from_a_cut_name_leaves_out_its_last_word(bench: Any) -> None:
+    # A name stops at 120 characters, here inside the figure: "Its population was 2,330,".
+    from localdive.a11y.base import clean_name
+
+    name = clean_name(
+        "The district lies on the old caravan road east of the city centre and north of the "
+        "wide river. Its population was 2,330,024 at the last census."
+    )
+    pane = Pane(1, "District - Wikipedia", box=(0, 0, 1600, 1000))
+    pane.controls += [Control("text", name, (334, 707, 1185, 100))]
+    desk = bench(pane)
+
+    result = desk.executor().run(Command("point", "population"))
+
+    assert result.ok, result.summary
+    assert '"Its population was ..."' in result.summary
+    assert "2,330" not in result.summary

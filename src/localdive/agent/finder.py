@@ -12,7 +12,7 @@ from functools import partial
 from typing import Any, Literal
 
 from localdive import ledger
-from localdive.a11y.types import Element, ElementSource, Snapshot
+from localdive.a11y.types import NAME_CHARS, Element, ElementSource, Snapshot
 from localdive.agent.cache import RadixCache
 from localdive.agent.result import CommandFailed
 from localdive.agent.scene import (
@@ -470,7 +470,7 @@ class Finder:
         A text that starts with the words, such as a paragraph named by its opening words, is
         ringed the same way as one that holds them further in.
         """
-        passage = passage_of(element.name, words)
+        passage = self._passage(element, words)
         words_box = getattr(self.elements, "text_box", None)
         more = normal(element.name) != normal(words)
         ring = words_box(element, words) if more and words_box is not None else None
@@ -478,6 +478,21 @@ class Finder:
             return replace(spot_of(element), passage=passage)
         middle = (ring[0] + ring[2] // 2, ring[1] + ring[3] // 2)
         return Spot(middle, element.name, "accessibility", element, ring, passage)
+
+    def _passage(self, element: Element, words: str) -> str:
+        """The sentence with the words and the next one, from the whole text where the app says it.
+
+        A name stops at 120 characters, maybe inside a figure, as "2,330," of 2,330,024. Read from
+        a name alone, a passage that runs to that end leaves out its last word and ends in " ...".
+        """
+        text_of = getattr(self.elements, "text_of", None)
+        whole = text_of(element) if text_of is not None else None
+        if whole:
+            return passage_of(whole, words)
+        passage = passage_of(element.name, words)
+        if len(element.name) >= NAME_CHARS and passage and element.name.endswith(passage):
+            passage = f"{passage.rsplit(' ', 1)[0]} ..." if " " in passage else ""
+        return passage
 
     def _similar(self, target: str, scene: Scene) -> Spot | None:
         found = innermost(close(target, scene.elements))

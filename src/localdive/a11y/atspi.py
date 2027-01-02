@@ -600,6 +600,15 @@ def _run(text: str, wanted: list[str]) -> tuple[int, int] | None:
     return None
 
 
+def _whole_text(bus: Any, node: _Object, deadline: float) -> str | None:
+    """The text of a node through its Text interface, up to 1000 characters."""
+    [length] = bus.ask([node.get("CharacterCount", _TEXT)], deadline)
+    if not isinstance(length, int) or length <= 0:
+        return None
+    [text] = bus.ask([node.ask("GetText", "ii", 0, min(length, _LONGEST_TEXT), of=_TEXT)], deadline)
+    return str(text or "")
+
+
 def _part_of(box: Box, own: Any, part: Any) -> Box | None:
     """part of a text in the units of its box. own is the text's box as the app gives it."""
     if not (isinstance(own, (list, tuple)) and isinstance(part, (list, tuple))):
@@ -826,14 +835,8 @@ class AtspiSource(TreeSource):
             deadline = self._clock() + timeout_s
             try:
                 bus = self._connected()
-                [length] = bus.ask([node.get("CharacterCount", _TEXT)], deadline)
-                if not isinstance(length, int) or length <= 0:
-                    return None
-                [text] = bus.ask(
-                    [node.ask("GetText", "ii", 0, min(length, _LONGEST_TEXT), of=_TEXT)],
-                    deadline,
-                )
-                span = _run(str(text or ""), wanted)
+                text = _whole_text(bus, node, deadline)
+                span = _run(text, wanted) if text is not None else None
                 if span is None:
                     return None
                 own, part = bus.ask(
@@ -847,6 +850,23 @@ class AtspiSource(TreeSource):
                 self._bus = None
                 return None
         return _part_of(element.box, own, part)
+
+    def text_of(self, element: Element, *, timeout_s: float = 0.5) -> str | None:
+        """The whole text of a text, up to 1000 characters, with a space for each link.
+
+        Its name stops at 120 characters, which can fall inside a figure. None when the app
+        cannot say.
+        """
+        with self._lock:
+            node = self._resolve(element)
+            if node is None:
+                return None
+            try:
+                text = _whole_text(self._connected(), node, self._clock() + timeout_s)
+            except Exception:
+                self._bus = None
+                return None
+        return re.sub(r"\s+", " ", (text or "").replace("\ufffc", " ")).strip() or None
 
     def set_value(self, element: Element, value: float, *, timeout_s: float = 1.0) -> bool:
         """Set a slider or numeric control directly via org.a11y.atspi.Value.CurrentValue."""

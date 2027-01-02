@@ -1248,3 +1248,89 @@ def test_a_gtk_4_window_with_a_shadow_is_placed_from_its_visible_corner(buses: B
     check = next(e for e in source.snapshot().elements if e.role == "checkbox")
 
     assert check.box == (150, 180, 20, 20)
+
+
+#: Konya's lead with Turkey as a link. Its name stops at 120 characters, in the sentence with
+#: the figure: "... As of 2024, the population".
+KONYA_RAW = (
+    "Konya is a major city in central \ufffc, on the southwestern edge of the Central Anatolian "
+    "Plateau. As of 2024, the population of the Metropolitan Province was 2,330,024, making "
+    "it the sixth most populous city in the country. It has been an important city since the "
+    "time of the Seljuks. The old town lies around a hill."
+)
+#: A paragraph whose name stops inside the figure: "... Its population was 2,330,".
+DISTRICT_RAW = (
+    "The district lies on the old caravan road east of the city centre and north of the wide "
+    "river. Its population was 2,330,024 at the last census."
+)
+
+
+def _shown_text(source: atspi.AtspiSource, tmp_path: Any, monkeypatch: Any, target: str) -> Any:
+    """What localdive's locate, which showing uses, answers with this reader as its source."""
+    from PIL import Image
+
+    from localdive import api
+    from localdive.interfaces import Point, Shot
+    from localdive.perception.windows import NoWindows
+
+    class Screen:
+        def capture(self, monitor: Any = None) -> Shot:
+            return Shot(Image.new("RGB", (1920, 1080), "white"), 1, (0, 0), 1.0)
+
+    class Eyes:
+        def locate(self, shot: Shot, target: str, window: Any = None) -> Point:
+            raise AssertionError(f"the eyes were asked for {target}")
+
+    runtime = api.Runtime(
+        {"action_log": str(tmp_path / "actions.jsonl"), "takeover": False},
+        screen=Screen(),
+        elements=source,
+        windows=NoWindows("no desktop in tests"),
+        grounder=Eyes(),
+    )
+    monkeypatch.setattr(api, "_runtime", runtime)
+    return api.locate(target, texts=True)
+
+
+def test_the_whole_text_of_a_paragraph_is_read_past_its_name(buses: Buses) -> None:
+    lead = Item(
+        f"{ROOT}/frame/doc/lead",
+        "paragraph",
+        "",
+        state=states(*SHOWN),
+        box=(334, 707, 1185, 261),
+        text=KONYA_RAW,
+    )
+    buses.use(_page("Konya - Wikipedia", [lead]))
+    source = atspi.AtspiSource(FakeWindows(BROWSER))
+    [text] = [e for e in source.snapshot().elements if e.role == "text"]
+
+    assert text.name.endswith("As of 2024, the population") and len(text.name) == 120
+    assert source.text_of(text) == KONYA_RAW.replace(" \ufffc,", " ,")
+
+
+@pytest.mark.parametrize(
+    "raw, target, figure",
+    [
+        (KONYA_RAW, "the population of the Metropolitan Province", "was 2,330,024, making it"),
+        (KONYA_RAW, "population", "was 2,330,024, making it"),
+        (DISTRICT_RAW, "population", "Its population was 2,330,024 at the last census."),
+    ],
+)
+def test_a_shown_text_comes_back_with_the_figure_past_its_name(
+    buses: Buses, tmp_path: Any, monkeypatch: Any, raw: str, target: str, figure: str
+) -> None:
+    lead = Item(
+        f"{ROOT}/frame/doc/lead",
+        "paragraph",
+        "",
+        state=states(*SHOWN),
+        box=(334, 707, 1185, 261),
+        text=raw,
+    )
+    buses.use(_page("Wikipedia", [lead]))
+
+    located = _shown_text(atspi.AtspiSource(FakeWindows(BROWSER)), tmp_path, monkeypatch, target)
+
+    assert located["ok"], located
+    assert figure in located["text"]

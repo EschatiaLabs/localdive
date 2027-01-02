@@ -23,6 +23,8 @@ ROLES = (
     "text",
     "other",
 )
+#: A name stops at this many characters, with no mark where it was cut.
+NAME_CHARS = 120
 
 
 @dataclass(frozen=True)
