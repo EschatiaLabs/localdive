@@ -63,6 +63,11 @@ PAUSED_RESULT = {
     "asks to continue.",
 }
 CANCELLED_RESULT = {"status": "cancelled", "reason": "control_task cancel"}
+HELD_RESULT = {
+    "status": "paused",
+    "message": "This action did not run: control_task pause came before it. Call the tool again "
+    "to run it.",
+}
 
 
 @dataclass
@@ -569,9 +574,14 @@ class OmniEngine:
             )
         elif call.name == "control_task":
             self._answer_soon(call, self._control(str(call.arguments.get("action"))), self._session)
-        elif self._paused:
+        elif self._taken_over:
+            # The user's hand holds every action until the model calls resume.
             self._answer_soon(call, PAUSED_RESULT, self._session)
         else:
+            if self._paused:
+                # The model paused itself. A new action from it is a new instruction, so it runs.
+                self._paused = False
+                self.log.write("local", "pause.ended", {"tool_call_id": call.tool_call_id})
             frame = self._frames.get(self._current_input) or self._last_frame
             self._calls.put_nowait(_Call(call, self._generation, self._session, frame))
 
@@ -582,6 +592,11 @@ class OmniEngine:
             return {"status": "done", "note": f"cancelled {dropped} actions"}
         if action == "pause":
             self._paused = True
+            # The pause holds the actions queued before it. They are answered now and never run.
+            while not self._calls.empty():
+                item = self._calls.get_nowait()
+                held = self._cancelled() if item.generation != self._generation else HELD_RESULT
+                self._answer_soon(item.call, held, item.session)
             return {"status": "done", "note": "paused"}
         if action == "resume":
             self._paused = self._taken_over = False
@@ -638,10 +653,6 @@ class OmniEngine:
             item = await self._calls.get()
             if item.generation != self._generation:
                 self._answer_soon(item.call, self._cancelled(), item.session)
-                continue
-            if self._paused:
-                # control_task pause came after this call was queued: it waits for resume.
-                self._answer_soon(item.call, PAUSED_RESULT, item.session)
                 continue
             self._running = item
             begun = self._clock()

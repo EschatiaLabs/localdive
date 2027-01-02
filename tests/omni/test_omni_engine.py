@@ -12,6 +12,7 @@ from test_omni_tools import FakeApi
 from localdive.interfaces import Shot
 from localdive.omni.client import EventLog, OmniClient, UnitPacer
 from localdive.omni.engine import (
+    HELD_RESULT,
     PAUSED_RESULT,
     TAKEOVER_RESULT,
     OmniEngine,
@@ -710,7 +711,7 @@ def test_pause_holds_the_calls_already_waiting():
         r["tool_call_id"]: json.loads(r["content"]) for r in server.of_type("input.tool_result")
     }
     assert results["pause"]["status"] == "done"
-    assert results["c2"] == PAUSED_RESULT
+    assert results["c2"] == HELD_RESULT
     assert len(api.calls) <= 1
 
 
@@ -865,3 +866,77 @@ def test_an_eyes_model_that_does_not_answer_is_named_once_a_session():
     assert all("Run 'localdive doctor'" in n for n in named)
     targets = [data["target"] for kind, data in log if kind == "eyes.error"]
     assert targets == ["Download", "Save", "Download"]
+
+
+def _paused_run(script, units, take_over_at=None):
+    """Run a script on a slow click; take_over_at starts the user's takeover at that click."""
+    stop = KillSwitch()
+    clicked = []
+
+    def slow_click(target=None, **kwargs):
+        clicked.append(target)
+        if target == take_over_at:
+            engine.took_over(True)
+            while not stop.stopped:
+                threading.Event().wait(0.01)
+            return {"ok": False, "code": "stopped", "error": "Task stopped"}
+        threading.Event().wait(0.3)
+        return {"ok": True}
+
+    api = FakeApi(click=slow_click)
+
+    async def main():
+        nonlocal engine
+        async with FakeRealtimeServer(script) as server:
+            engine, _ = _engine(server, units, api=api, stop=stop)
+            await engine.run()
+            return server
+
+    engine = None
+    server = run(main())
+    results = {
+        r["tool_call_id"]: json.loads(r["content"]) for r in server.of_type("input.tool_result")
+    }
+    return results, clicked, [call[0] for call in api.calls]
+
+
+def test_the_models_own_pause_holds_only_the_calls_queued_before_it():
+    script = {
+        1: [Call("click", {"target": "A"}, call_id="c1")],
+        2: [
+            Call("click", {"target": "B"}, call_id="c2"),
+            Call("control_task", {"action": "pause"}, call_id="pause"),
+        ],
+        # Take C: the model paused itself, then asked to scroll. Its next call resumes and runs.
+        5: [Call("scroll", {"direction": "down"}, call_id="c3")],
+        6: [Call("click", {"target": "D"}, call_id="c4")],
+    }
+    results, clicked, done = _paused_run(script, 9)
+    assert results["c1"]["status"] == "done"  # it was running, so the pause let it finish
+    assert results["c2"] == HELD_RESULT
+    assert results["c3"]["status"] == "done"
+    assert results["c4"]["status"] == "done"
+    assert clicked == ["A", "D"] and "scroll" in done
+
+
+def test_a_takeover_still_holds_until_the_model_calls_resume():
+    script = {
+        1: [Call("click", {"target": "A"}, call_id="c1")],
+        # A pause of its own and a new action do not end the user's takeover.
+        5: [Call("control_task", {"action": "pause"}, call_id="pause")],
+        6: [Call("scroll", {"direction": "down"}, call_id="c2")],
+        8: [Call("control_task", {"action": "resume"}, call_id="resume")],
+        9: [Call("scroll", {"direction": "down"}, call_id="c3")],
+    }
+    results, clicked, done = _paused_run(script, 12, take_over_at="A")
+    assert results["c1"] == TAKEOVER_RESULT
+    assert results["c2"] == PAUSED_RESULT
+    assert results["c3"]["status"] == "done"
+    assert done.count("scroll") == 1
+
+
+def test_the_control_task_tool_says_the_next_action_resumes_a_pause():
+    from localdive.omni import tools
+
+    schema = next(tool for tool in tools.TOOLS if tool["function"]["name"] == "control_task")
+    assert "your next action resumes" in schema["function"]["description"]

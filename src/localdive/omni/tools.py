@@ -188,8 +188,10 @@ TOOLS = [
     _tool(
         "control_task",
         "Control LocalDive's own desktop actions: cancel stops and drops pending actions, pause "
-        "and resume gate new actions, mute_speech stops talking and keeps working. Call resume "
-        "after a takeover only when the user asks to continue or gives a new desktop command.",
+        "drops the actions waiting to run and your next action resumes, mute_speech stops "
+        "talking and keeps working. After the user takes over, actions stay paused until you "
+        "call resume, which you do only when the user asks to continue or gives a new desktop "
+        "command.",
         {"action": {"type": "string", "enum": ["cancel", "pause", "resume", "mute_speech"]}},
         ["action"],
     ),
