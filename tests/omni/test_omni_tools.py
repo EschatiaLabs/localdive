@@ -203,7 +203,7 @@ def test_other_tools_map_to_their_actions():
         ("press_keys", (["ctrl", "l"],), {}),
         ("press_keys", (["ctrl", "l"],), {}),
         ("scroll", ("down", 20, None), {}),
-        ("open", ("Firefox",), {}),
+        ("open", ("Firefox app",), {}),
         ("open", ("https://example.com",), {}),
     ]
     assert desktop.run("open_url", {"url": "file:///etc/passwd"}, None)["status"] == "failed"
@@ -338,3 +338,24 @@ def test_a_real_click_with_the_eyes_model_down_says_why(tmp_path, monkeypatch):
     reason = "localdive could not look for Download: its eyes model did not answer"
     assert result == {"status": "failed", "reason": reason}
     assert local["error"] == "Cannot connect to Ollama at http://127.0.0.1:9."
+
+
+def test_open_app_takes_the_path_for_apps_and_names_a_missing_app():
+    # "<name> app" goes to an open window of the app or starts it, and asks no model.
+    missing = {"ok": False, "code": "not_found", "error": "There is no app named Calculator."}
+    api = FakeApi(open=missing)
+    result = DesktopTools(api).run("open_app", {"name": "Calculator"}, None)
+    assert api.calls == [("open", ("Calculator app",), {})]
+    assert result == {"status": "failed", "reason": "No app named Calculator was found"}
+
+
+def test_open_app_says_app_once():
+    api = FakeApi()
+    DesktopTools(api).run("open_app", {"name": "calculator App"}, None)
+    assert api.calls == [("open", ("calculator app",), {})]
+
+
+def test_open_app_never_passes_on_the_text_of_a_model_server():
+    api = FakeApi(open=EYES_DOWN)
+    result = DesktopTools(api).run("open_app", {"name": "calculator"}, None)
+    assert "Ollama" not in tools.result_content(result)

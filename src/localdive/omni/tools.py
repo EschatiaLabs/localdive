@@ -10,6 +10,7 @@ as they do for every other request.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from copy import deepcopy
 from typing import Any
@@ -22,6 +23,7 @@ from localdive.safety.killswitch import KillSwitch
 RESULT_BYTES = 2048
 #: Failures that mean the resolver did not find the target, so nothing was touched yet.
 _UNRESOLVED = {"not_found", "model_error"}
+_APP_WORD = re.compile(r"\s+app$", re.IGNORECASE)
 
 _TARGET = {
     "type": "string",
@@ -269,7 +271,11 @@ def box_to_point(shot: Shot, box: list[float], note: str = "") -> Point:
 
 
 def result_content(result: dict[str, Any]) -> str:
-    """A tool result as the JSON text the model reads, at most RESULT_BYTES long."""
+    """A tool result as the JSON text the model reads, at most RESULT_BYTES long.
+
+    The "local" entry is for the terminal and the log, so the model never reads it.
+    """
+    result = {key: value for key, value in result.items() if key != "local"}
     text = json.dumps(result, ensure_ascii=False)
     if len(text.encode()) <= RESULT_BYTES:
         return text
@@ -457,7 +463,13 @@ class DesktopTools:
         name = str(arguments["name"]).strip()
         if not name or "://" in name:
             return {"status": "failed", "reason": "open_app takes an app name"}
-        return from_api(self._api.open(name))
+        # "<name> app" takes localdive's path for apps: an open window of it, else it starts the
+        # app. A bare name looks for a control of that name first, which can ask the eyes model.
+        plain = _APP_WORD.sub("", name).strip() or name
+        answer = self._api.open(f"{plain} app")
+        if not answer.get("ok") and answer.get("code") == "not_found":
+            return {"status": "failed", "reason": f"No app named {plain} was found"}
+        return self._unfound(answer, plain)
 
     def _open_url(self, arguments: dict[str, Any], shot: Shot | None) -> dict[str, Any]:
         url = str(arguments["url"]).strip()
