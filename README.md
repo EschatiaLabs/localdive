@@ -466,6 +466,7 @@ No telemetry. No account. With local endpoints, screenshots, audio and model pro
 - [Voice](docs/voice.md)
 - [Duplex sessions](docs/duplex.md)
 - [Do and Show me](docs/modes.md)
+- [Desktop recipes](docs/recipes.md)
 - [Configuration](docs/configuration.md)
 - [CLI command reference](docs/cli.md)
 - [Hosted test mode and consent](docs/hosted.md)

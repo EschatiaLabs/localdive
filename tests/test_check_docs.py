@@ -37,6 +37,18 @@ def test_a_package_requirement_is_not_a_command() -> None:
     assert check_docs.parse_command(requirement, "page.md") is None
 
 
+def test_uv_run_examples_are_checked() -> None:
+    command = 'uv run localdive do "Show me the Background setting" --show'
+    markdown = f"```powershell\n{command}\n```"
+
+    assert check_docs.candidates(markdown) == [command]
+    assert check_docs.parse_command(command, "recipes.md") == (
+        ("do",),
+        ("--show",),
+        "recipes.md",
+    )
+
+
 def test_an_unknown_command_is_still_reported() -> None:
     assert check_docs.parse_command("localdive models pull tiny", "page.md") == (
         ("models", "pull"),
