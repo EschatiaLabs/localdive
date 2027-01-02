@@ -659,6 +659,10 @@ class DesktopTools:
                 self._clicked = None  # Enter sends what was typed; the next typing looks again.
             return from_api(self._api.type_text(text, None, enter))
         self._clicked = None
+        if target is None and self._focused_field() is None:
+            # With no field at the cursor, typing took the window's only textbox: the address bar.
+            reason = "no field has the cursor; name the field you want to type into in target"
+            return {"status": "failed", "reason": reason}
         looked, query = None, None
         if target:
             from localdive.agent.executor import _FIELD

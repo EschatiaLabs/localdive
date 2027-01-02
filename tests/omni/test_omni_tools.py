@@ -739,6 +739,37 @@ def test_another_action_between_the_click_and_the_typing_ends_the_shortcut():
     assert api.calls[-1][1][1] is not None
 
 
+@pytest.mark.parametrize("typed_target", ["", None])
+def test_typing_with_no_target_asks_for_the_field_when_no_field_has_the_cursor(
+    tmp_path, monkeypatch, typed_target
+):
+    from localdive.a11y.types import Element
+
+    # A results page: its search box is a combobox, and no field has the focus.
+    tree = [
+        Element(1, "textbox", "Address and search bar", "", (166, 51, 1560, 24)),
+        Element(2, "combobox", "Search docs", "", (340, 108, 498, 41)),
+    ]
+    api, _, hands, _ = _typing_runtime(tmp_path, monkeypatch, tree)
+    arguments = {"text": "dogs", "enter": True}
+    if typed_target is not None:
+        arguments["target"] = typed_target
+    result = DesktopTools(api, on_screen=lambda x, y: True).run("type_text", arguments, None)
+    reason = "no field has the cursor; name the field you want to type into in target"
+    assert result == {"status": "failed", "reason": reason}
+    assert hands == []  # nothing clicked the address bar or typed into it
+
+
+@pytest.mark.parametrize("typed_target", ["", None])
+def test_typing_with_no_target_types_at_the_cursor_of_the_focused_field(typed_target):
+    api = FakeApi(controls=HUGGING_FACE)
+    arguments = {"text": "llama"}
+    if typed_target is not None:
+        arguments["target"] = typed_target
+    assert DesktopTools(api).run("type_text", arguments, None)["status"] == "done"
+    assert api.calls == [("type_text", ("llama", None, False), {})]
+
+
 def test_the_type_text_tool_says_to_name_the_field_every_time():
     schema = next(tool for tool in tools.TOOLS if tool["function"]["name"] == "type_text")
     description = schema["function"]["description"]
