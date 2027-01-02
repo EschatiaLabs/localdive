@@ -412,16 +412,17 @@ class DesktopTools:
             return {"status": "failed", "reason": reason}
         return from_api(answer)
 
-    def _look(self, target: str) -> dict[str, Any] | None:
+    def _look(self, target: str, query: str | None = None) -> dict[str, Any] | None:
         """One lookup of the target before the action, when the tools know the monitors.
 
         A miss, and a match on no monitor, come back failed, so the action ends on this lookup
         and never asks the eyes model a second time. An accessibility match can be far down a
-        page: a ring there shows nothing, and a click there lands on something else.
+        page: a ring there shows nothing, and a click there lands on something else. query is
+        the wording the action itself looks up, so both share one answer of the eyes.
         """
         if self._on_screen is None:
             return None
-        located = self._api.locate(target)
+        located = self._api.locate(query or target)
         x, y = located.get("x"), located.get("y")
         shown = x is None or y is None or self._on_screen(int(x), int(y))
         if located.get("ok") and not shown:
@@ -462,10 +463,13 @@ class DesktopTools:
     def _type_text(self, arguments: dict[str, Any], shot: Shot | None) -> dict[str, Any]:
         text, enter = str(arguments["text"]), bool(arguments.get("enter"))
         target = str(arguments.get("target") or "") or None
-        looked = self._look(target) if target else None
-        if looked is not None and looked.get("ok") and looked.get("how") == "eyes":
-            # Typing asks for a field in other words than locate, so the eyes would look again.
-            return self._type_at((int(looked["x"]), int(looked["y"])), text, enter)
+        looked = None
+        if target:
+            from localdive.agent.executor import _FIELD
+
+            # Typing looks for the field in these words: one answer of the eyes serves both, and
+            # the screen check is on the field itself, not on its label.
+            looked = self._look(target, _FIELD.format(target))
         answer = looked if _stops(looked) else self._api.type_text(text, target, enter)
         place = self._box_place(arguments, shot)
         if answer.get("ok") or place is None or answer.get("code") not in _UNRESOLVED:

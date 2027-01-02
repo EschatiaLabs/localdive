@@ -442,17 +442,8 @@ def test_a_box_still_clicks_when_the_screen_check_could_not_find_the_target():
     ]
 
 
-@pytest.mark.parametrize(
-    "name, arguments",
-    [
-        ("click", {"target": "Settings"}),
-        ("type_text", {"text": "hello", "target": "Settings"}),
-        ("annotate_screen", {"items": [{"target": "Settings"}]}),
-    ],
-)
-def test_a_target_only_the_eyes_model_sees_is_asked_for_once(
-    tmp_path, monkeypatch, name, arguments
-):
+def _typing_runtime(tmp_path, monkeypatch, elements=()):
+    """A real Runtime whose eyes count their calls and whose hands record what they do."""
     from localdive import api
     from localdive.a11y.types import Snapshot
     from localdive.interfaces import Point
@@ -462,31 +453,78 @@ def test_a_target_only_the_eyes_model_sees_is_asked_for_once(
         def capture(self, monitor=None):
             return Shot(Image.new("RGB", (1600, 1000), "white"), 1, (0, 0), 1.0)
 
-    class Actuator:
+    class Hands:
+        done = []
+
         def __getattr__(self, name):
-            return lambda *args, **kwargs: None
+            return lambda *args, **kwargs: Hands.done.append((name, args))
 
     class Elements:
         def snapshot(self, max_elements=200, timeout_s=1.5, window=None):
-            return Snapshot("Browser", "Downloads", (), "fake")
+            return Snapshot("Browser", "Downloads", tuple(elements), "fake")
 
     class Eyes:
-        asked = 0
+        asked = []
 
         def locate(self, shot, target, window=None):
-            Eyes.asked += 1
+            Eyes.asked.append(target)
             return Point(800, 500, found=True)
 
     runtime = api.Runtime(
         {"action_log": str(tmp_path / "actions.jsonl"), "takeover": False},
         screen=Screen(),
-        actuator=Actuator(),
+        actuator=Hands(),
         elements=Elements(),
         windows=NoWindows("no desktop in tests"),
         grounder=Eyes(),
     )
     monkeypatch.setattr(api, "_runtime", runtime)
+    typed = []
+    normal = api.type_text
+    monkeypatch.setattr(
+        api,
+        "type_text",
+        lambda text, target=None, enter=False: typed.append(target) or normal(text, target, enter),
+    )
+    return api, Eyes.asked, Hands.done, typed
+
+
+@pytest.mark.parametrize(
+    "name, arguments",
+    [
+        ("click", {"target": "Settings"}),
+        ("annotate_screen", {"items": [{"target": "Settings"}]}),
+    ],
+)
+def test_a_target_only_the_eyes_model_sees_is_asked_for_once(
+    tmp_path, monkeypatch, name, arguments
+):
+    api, asked, _, _ = _typing_runtime(tmp_path, monkeypatch)
     DesktopTools(api, overlay=lambda: FakeOverlay(), on_screen=lambda x, y: True).run(
         name, arguments, None
     )
-    assert Eyes.asked == 1
+    assert asked == ["Settings"]
+
+
+def test_a_field_only_the_eyes_model_sees_is_typed_into_by_the_typing_path(tmp_path, monkeypatch):
+    api, asked, hands, typed = _typing_runtime(tmp_path, monkeypatch)
+    DesktopTools(api, on_screen=lambda x, y: True).run(
+        "type_text", {"text": "hello", "target": "Settings"}, None
+    )
+    # The screen check asks in the words of the typing path, which then finds the answer cached.
+    assert asked == ["the text field for Settings"]
+    assert typed == ["Settings"]
+    assert ("type_text", ("hello",)) in hands
+
+
+def test_a_field_in_the_accessibility_tree_is_typed_into_without_the_eyes(tmp_path, monkeypatch):
+    from localdive.a11y.types import Element
+
+    field = Element(1, "textbox", "Search", "", (100, 100, 400, 40))
+    api, asked, hands, typed = _typing_runtime(tmp_path, monkeypatch, [field])
+    DesktopTools(api, on_screen=lambda x, y: True).run(
+        "type_text", {"text": "hello", "target": "Search"}, None
+    )
+    assert asked == []
+    assert typed == ["Search"]
+    assert ("type_text", ("hello",)) in hands
