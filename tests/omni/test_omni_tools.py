@@ -793,6 +793,28 @@ def test_typing_with_no_target_types_at_the_cursor_of_the_focused_field(typed_ta
     assert api.calls == [("type_text", ("llama", None, False), {})]
 
 
+@pytest.mark.parametrize(
+    "controls",
+    [
+        {"ok": True, "source": "none", "controls": []},
+        {
+            "ok": True,
+            "controls": [
+                {"role": "text", "name": "Main.java", "state": {"focused": False}},
+                {"role": "button", "name": "Close", "state": {"focused": False}},
+            ],
+        },
+    ],
+    ids=["no tree", "no field"],
+)
+def test_typing_with_no_target_types_at_the_keyboard_focus_when_the_tree_lists_no_field(controls):
+    # A terminal or an editor's canvas: the tree cannot be read, or it lists no text field.
+    api = FakeApi(controls=controls)
+    result = DesktopTools(api).run("type_text", {"text": "return total;", "target": ""}, None)
+    assert result["status"] == "done"
+    assert api.calls == [("type_text", ("return total;", None, False), {})]
+
+
 def test_the_type_text_tool_says_to_name_the_field_every_time():
     schema = next(tool for tool in tools.TOOLS if tool["function"]["name"] == "type_text")
     description = schema["function"]["description"]
