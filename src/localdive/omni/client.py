@@ -39,8 +39,6 @@ from localdive.omni.protocol import (
 HANDSHAKE_SECONDS = 120.0
 #: Seconds to wait for session.queue_done before session.init goes out anyway.
 QUEUE_GRACE_SECONDS = 3.0
-#: The subprotocol prefix that carries an API key.
-KEY_SUBPROTOCOL = "map-api-key."
 
 
 class EventLog:
@@ -158,11 +156,11 @@ class OmniClient:
                 "missing",
                 "Install it with: pip install 'localdive[omni]'",
             ) from None
+        # The key goes only in the Bearer header, which minicpmo-serve and the hosted API read.
+        # A key subprotocol is refused by websockets for keys with "/", "+" or "=", and the
+        # error text holds the whole subprotocol.
         headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
         protocols = [Subprotocol(SUBPROTOCOL)]
-        if self._api_key:
-            # minicpmo-serve and browsers of the hosted API read the key from a subprotocol.
-            protocols.append(Subprotocol(f"{KEY_SUBPROTOCOL}{self._api_key}"))
         begun = self._clock()
         self._log.write("send", "connect", {"url": redact_url(self.url)})
         try:
@@ -187,17 +185,17 @@ class OmniClient:
                 "http",
                 "Check [omni] url. minicpmo-serve takes sessions at /v1/realtime.",
             ) from None
-        except (OSError, TimeoutError, InvalidHandshake) as exc:
+        except (OSError, TimeoutError, InvalidHandshake, ValueError) as exc:
+            detail = str(exc)
+            if self._api_key:
+                detail = detail.replace(self._api_key, "[redacted]")
             raise OmniError(
-                f"Cannot reach the omni server at {redact_url(self.url)}: {exc}",
+                f"Cannot reach the omni server at {redact_url(self.url)}: {detail}",
                 "unreachable",
                 "Start minicpmo-serve (see docs/omni.md), or set [omni] url.",
             ) from None
         self.timings["connect"] = self._clock() - begun
-        chosen = str(self._ws.subprotocol or "")
-        if chosen.startswith(KEY_SUBPROTOCOL):
-            chosen = KEY_SUBPROTOCOL + "[redacted]"
-        self._log.write("recv", "connected", {"subprotocol": chosen})
+        self._log.write("recv", "connected", {"subprotocol": str(self._ws.subprotocol or "")})
         try:
             async with asyncio.timeout(self._handshake_timeout):
                 try:

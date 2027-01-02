@@ -80,8 +80,8 @@ def test_the_key_goes_in_the_bearer_header_and_never_in_the_log(tmp_path):
             await client.close()
             log.close()
             assert server.headers[0]["Authorization"] == "Bearer s3cret-key"
-            offered = server.headers[0]["Sec-WebSocket-Protocol"].split(", ")
-            assert offered == ["map.realtime", "map-api-key.s3cret-key"]
+            # The key never goes in a subprotocol: websockets prints a refused one in its error.
+            assert server.headers[0]["Sec-WebSocket-Protocol"] == "map.realtime"
             assert "s3cret-key" not in repr(client)
             assert "s3cret-key" not in (tmp_path / "events.jsonl").read_text()
 
@@ -116,6 +116,38 @@ def test_a_session_that_is_never_created_times_out():
             assert error.value.code == "init_timeout"
             assert "omni check" in error.value.fix
             assert not client.is_open
+
+    run(main())
+
+
+KEY = "Zm9v/YmFy+cXV4=="
+
+
+def test_a_base64_key_connects_through_the_bearer_header():
+    async def main():
+        async with FakeRealtimeServer(api_key=KEY) as server:
+            client = OmniClient(server.url, mode="audio", api_key=KEY)
+            created = await client.open(_payload())
+            await client.close()
+            assert created.session_id == "fake-1"
+            assert server.headers[0]["Authorization"] == f"Bearer {KEY}"
+
+    run(main())
+
+
+def test_a_failed_connect_never_prints_the_key(monkeypatch):
+    import websockets.asyncio.client as ws_client
+
+    async def broken(*args, **kwargs):
+        raise ValueError(f"invalid subprotocol: map-api-key.{KEY}")
+
+    monkeypatch.setattr(ws_client, "connect", broken)
+
+    async def main():
+        with pytest.raises(OmniError) as error:
+            await OmniClient("ws://127.0.0.1:9/v1/realtime", api_key=KEY).open(_payload())
+        assert error.value.code == "unreachable"
+        assert KEY not in str(error.value) and KEY not in str(error.value.fix)
 
     run(main())
 
