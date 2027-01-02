@@ -1074,6 +1074,7 @@ class Pill(QWidget):
         self._field.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self._field.returnPressed.connect(self._submit)
         self._field.textEdited.connect(self.text_edited)
+        self._field.textChanged.connect(lambda _text: self._set_doubtful(False))
         self._field.cancel_pressed.connect(self.cancel_requested)
 
         self._voice = QToolButton(self._bar)
@@ -1275,6 +1276,23 @@ class Pill(QWidget):
     def set_notice(self, text: str) -> None:
         """Show a session notice without replacing the request attached to a running task."""
         self._set_bar_text(text, partial=False)
+
+    def set_draft(self, text: str, *, doubtful: bool = False) -> None:
+        """Put a text into the field, selected: typing replaces it and Return sends it.
+
+        A doubtful one is orange until it changes.
+        """
+        self._set_bar_text("", partial=False)
+        self._field.setText(text)
+        self._set_doubtful(doubtful)
+        self._field.setFocus(Qt.FocusReason.ShortcutFocusReason)
+        self._field.selectAll()
+
+    def _set_doubtful(self, doubtful: bool) -> None:
+        if bool(self._field.property("doubtful")) != doubtful:
+            self._field.setProperty("doubtful", doubtful)
+            self._field.style().unpolish(self._field)
+            self._field.style().polish(self._field)
 
     def begin_response(self, response_id: str, route: str) -> None:
         self.expand_from_orb()
@@ -1590,6 +1608,13 @@ class Pill(QWidget):
                         f"selection-background-color: {css(p.accent)}",
                     ),
                     rule("QLineEdit#message:focus", f"border-color: {css(p.accent)}"),
+                    rule(
+                        "QLineEdit#message[doubtful=true]",
+                        f"color: {css(p.acting)}",
+                        f"border-color: {css(p.acting)}",
+                        f"selection-background-color: {css(p.field)}",
+                        f"selection-color: {css(p.acting)}",
+                    ),
                     rule(
                         "QToolButton#iconButton",
                         f"background: {css(p.control)}",

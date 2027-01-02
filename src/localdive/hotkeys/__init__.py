@@ -30,6 +30,7 @@ MODIFIERS = frozenset({"ctrl", "alt", "shift", "cmd"})
 _DEFAULTS = {
     "push_to_talk": ("ctrl+alt+space", "ctrl+alt+shift+space", "ctrl+alt+shift+enter"),
     "text_box": ("ctrl+alt+l", "ctrl+shift+space", "ctrl+alt+enter"),
+    "lips": ("ctrl+alt+m", "ctrl+alt+shift+m"),
 }
 _LOOK = 0.025
 """Seconds between two looks at the stop key. A short tap lasts about 0.05."""
@@ -98,11 +99,14 @@ class GlobalHotkeys:
         *,
         ptt: str = _DEFAULTS["push_to_talk"][0],
         textbox: str = _DEFAULTS["text_box"][0],
+        lips: str = "",
         stop: str = "escape",
         double_tap: float = DOUBLE_TAP_SECONDS,
         on_ptt_press: Callback | None = None,
         on_ptt_release: Callback | None = None,
         on_textbox: Callback | None = None,
+        on_lips_press: Callback | None = None,
+        on_lips_release: Callback | None = None,
         on_stop: Callback | None = None,
     ) -> None:
         self.active: dict[str, str] = {}
@@ -111,6 +115,7 @@ class GlobalHotkeys:
         self._wanted = [
             ("push_to_talk", ptt, on_ptt_press, on_ptt_release),
             ("text_box", textbox, on_textbox, None),
+            ("lips", lips, on_lips_press, on_lips_release),
         ]
         self._stop_key = stop
         self._double_tap = double_tap

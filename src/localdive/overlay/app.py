@@ -19,6 +19,8 @@ from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
 from localdive.hotkeys import DOUBLE_TAP_SECONDS, GlobalHotkeys
 from localdive.interfaces import Bar, Point
+from localdive.lips import Check, LipHold
+from localdive.lips import available as lips_available
 from localdive.overlay import strings, theme
 from localdive.overlay.pill import Pill
 from localdive.overlay.pointer import PointerOverlay
@@ -403,6 +405,13 @@ class SessionOverlay(QObject):
             active.set()
 
 
+_LIP_NOTICES = {
+    "starting": "Starting the camera...",
+    "recording": "Mouth it now, then let go.",
+    "reading": "Reading your lips...",
+}
+
+
 class _ActionQueue:
     """Thread-safe control request queue decoupled from OverlayApp's QObject lifetime."""
 
@@ -473,6 +482,10 @@ class OverlayApp(QObject):
         self._unsubscribers: list[Callable[[], None]] = []
         self._hotkey_settings = dict(hotkey_settings or {})
         self._hotkeys_factory = hotkeys_factory
+        self._lip_news: queue.SimpleQueue[tuple[str, str]] = queue.SimpleQueue()
+        news = self._lip_news
+        self._lips = LipHold(lambda kind, text: news.put((kind, text)), check=Check())
+        self._lips_muted = False
         self.hotkeys: Any | None = None
         self._hotkey_stop: threading.Event | None = None
         self._hotkey_results: queue.SimpleQueue[tuple[Any, Any, Any, Exception | None]] = (
@@ -652,6 +665,7 @@ class OverlayApp(QObject):
             return
         self._closing = True
         self._started = False
+        self._lips.cancel()
         self._actions.close()
         self._poll.stop()
         self._idle_timer.stop()
@@ -754,11 +768,13 @@ class OverlayApp(QObject):
 
     def _start_hotkeys(self) -> None:
         actions = self._actions
+        lips = self._lips
 
         def request_toggle() -> None:
             actions.post("toggle")
 
         def request_cancel() -> None:
+            lips.cancel()
             actions.post("cancel")
 
         if self._hotkeys_factory is not None:
@@ -775,6 +791,7 @@ class OverlayApp(QObject):
                 textbox=str(
                     self._hotkey_settings.get("text_box", defaults["textbox"])
                 ),
+                lips=str(self._hotkey_settings.get("lips", "")) if lips_available() else "",
                 stop=stop_parts[0] if stop_parts else defaults["stop"],
                 double_tap=float(
                     self._hotkey_settings.get(
@@ -785,6 +802,8 @@ class OverlayApp(QObject):
                 on_ptt_press=getattr(self.session, "press", None),
                 on_ptt_release=getattr(self.session, "release", None),
                 on_textbox=request_toggle,
+                on_lips_press=lips.press,
+                on_lips_release=lips.release,
                 on_stop=request_cancel,
             )
         self.hotkeys = hotkeys
@@ -828,6 +847,7 @@ class OverlayApp(QObject):
         if self._closing:
             return
         self._drain_hotkey_results()
+        self._drain_lips()
         pending_takeover = self._takeover_slot.take()
         if pending_takeover is not None:
             self._set_takeover(pending_takeover)
@@ -853,6 +873,26 @@ class OverlayApp(QObject):
             elif action == "quit":
                 self.quit()
                 return
+
+    def _drain_lips(self) -> None:
+        while not self._closing:
+            try:
+                kind, text = self._lip_news.get_nowait()
+            except queue.Empty:
+                return
+            if kind == "starting" and not self._session_state["mic_muted"]:
+                self._lips_muted = True
+                self.session.set_mic_muted(True)
+            elif kind == "idle" and self._lips_muted:
+                self._lips_muted = False
+                self.session.set_mic_muted(False)
+            if kind in ("text", "doubt"):
+                # A guess. The user checks it and presses Return.
+                self._notice_timer.stop()
+                self.show_bar()
+                self.pill.set_draft(text, doubtful=kind == "doubt")
+            elif message := text or _LIP_NOTICES.get(kind, ""):
+                self._dispatch("notice", {"message": message})
 
     def _drain_hotkey_results(self) -> None:
         while True:

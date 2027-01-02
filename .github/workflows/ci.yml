@@ -51,7 +51,7 @@ jobs:
           python-version: ${{ matrix.python }}
           enable-cache: true
       - name: Install
-        run: uv sync --all-extras --no-extra voxcpm
+        run: uv sync --all-extras --no-extra voxcpm --no-extra lips
       - name: Lint
         run: uv run ruff check .
       - name: Test
@@ -108,7 +108,7 @@ jobs:
           python-version: "3.13"
           enable-cache: true
       - name: Install
-        run: uv sync --all-extras --no-extra voxcpm
+        run: uv sync --all-extras --no-extra voxcpm --no-extra lips
       - name: Run integration tests
         run: xvfb-run -a nice -n 10 uv run pytest tests/integration -q
       - name: Run the push-to-talk smoke test
@@ -177,7 +177,7 @@ jobs:
           python-version: "3.13"
           enable-cache: true
       - name: Install
-        run: uv sync --all-extras --no-extra voxcpm
+        run: uv sync --all-extras --no-extra voxcpm --no-extra lips
       - name: Run desktop integration tests
         if: runner.os != 'Linux'
         run: uv run pytest -q tests/desktop/test_real.py tests/desktop/test_spoken.py

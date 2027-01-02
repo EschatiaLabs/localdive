@@ -1,0 +1,61 @@
+# Sentences to mouth without sound: set, then text. train = learnt from; test = only for scoring.
+train	open safari
+train	scroll down
+train	go back
+train	close the window
+train	turn up the volume
+train	take a screenshot
+train	make it bigger
+train	undo that
+train	show the desktop
+train	mute the sound
+train	new tab
+train	press return
+train	open system settings
+train	stop the music
+train	lock the screen
+train	paste it here
+train	open the calendar and make an event
+train	search the web for coffee shops near me
+train	send this to my brother in an email
+train	find the photo with the blue car
+train	remind me to water the plants on friday
+train	open notes and write a shopping list
+train	what is the weather like tomorrow morning
+train	move this file into the work folder
+train	play the next song in the playlist
+train	translate this page into spanish
+train	set an alarm for half past six
+train	make the text bold and change the font
+train	show me the messages from last week
+train	copy the first paragraph into a new note
+train	turn on dark mode after sunset
+train	how many days until the end of march
+train	open the map and find the shortest way home
+train	reply that i will be there at eight
+train	the farmer put five big pumpkins on the van
+train	my mother bought a pair of brown leather gloves
+train	thick fog hid the bridge for most of the day
+train	she chose a cheap chair with short wooden legs
+train	we both washed our hands before the meal
+train	zebras graze where the grass is always green
+train	a young judge joined the jury just in time
+train	he threw the rubber ball over the garden wall
+train	put four cups of warm water in the pot
+train	the quick waiter carried a tray of white cups
+train	loud thunder shook the roof above us
+train	few people know why the clock stopped
+train	fresh bread and butter make a very good lunch
+train	the king sang along while the long bell rang
+test	open mail
+test	scroll up
+test	close that tab
+test	turn off the sound
+test	open the calendar for next month
+test	search for a train to the airport
+test	write a message to the whole team
+test	find the invoice from last october
+test	put this window on the left side
+test	the baby waved at the man on the boat
+test	fish and chips cost more than they should
+test	bring your own cup if you want some tea

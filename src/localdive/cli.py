@@ -121,6 +121,8 @@ models_app = typer.Typer(help="List and install local models.")
 config_app = typer.Typer(help="Inspect and edit the configuration.")
 autostart_app = typer.Typer(help="Start localdive automatically after login.")
 app.add_typer(models_app, name="models")
+lips_app = typer.Typer(help="Practice lip reading, so that it learns your face.")
+app.add_typer(lips_app, name="lips")
 app.add_typer(config_app, name="config")
 app.add_typer(autostart_app, name="autostart")
 history_app = typer.Typer(
@@ -1177,6 +1179,146 @@ def _show_download(model: str) -> Callable[[dict[str, Any]], None]:
     return show
 
 
+def _pull_lips() -> None:
+    from localdive import lips
+
+    if missing := (not lips.available() or not lips.installed()) and lips.problem():
+        typer.echo(missing, err=True)
+        raise typer.Exit(1)
+    shown = -1
+
+    def show(done: int, total: int) -> None:
+        nonlocal shown
+        if shown < 0:
+            typer.echo(f"Downloading FLARE, the lip reading model ({total / 1e9:.1f} GB)")
+        if (tenth := 10 * done // total) > max(shown, 0):
+            typer.echo(f"  {10 * tenth} %")
+        shown = 10 * done // total
+
+    try:
+        lips.download(show)
+    except (RuntimeError, OSError) as error:
+        typer.echo(f"Failed: {_describe_error(error)}", err=True)
+        typer.echo("  Fix: Run the command again. It goes on where it stopped.", err=True)
+        raise typer.Exit(1) from None
+    typer.echo("The lip reading model is installed.")
+
+
+def _set_lips(on: bool) -> None:
+    from localdive import lips
+
+    if on:
+        _pull_lips()
+    config = _attr("load_config")()
+    key = config["hotkeys"].get("lips") or lips.DEFAULT_HOTKEY
+    config["hotkeys"]["lips"] = key if on else ""
+    _attr("save_config")(config)
+    if not on:
+        typer.echo("Lip reading is off.")
+        return
+    typer.echo(f"Lip reading is on. Hold {key}, mouth the task, let go, check it, press Return.")
+    if lips.learnt_path().is_file():
+        return
+    typer.echo("It reads much better once it knows your face: 60 short sentences, ten minutes.")
+    if sys.stdin.isatty() and typer.confirm(
+        "Practice now? Enter skips it for now", default=False
+    ):
+        lips_practice()
+    else:
+        typer.echo("Skipped. Run 'localdive lips practice' to do it later.")
+
+
+def _lip_check(config: dict[str, Any]) -> Iterator[Check]:
+    from localdive import lips
+
+    if not (config.get("hotkeys") or {}).get("lips"):
+        return
+    check_cls = _check_type()
+    if missing := lips.problem():
+        yield check_cls("Lip reading", "note", missing)
+    elif not lips.learnt_path().is_file():
+        detail = "Works, and reads better once it knows your face"
+        yield check_cls("Lip reading", "ok", detail, "Run 'localdive lips practice'.")
+    else:
+        yield check_cls("Lip reading", "ok", "Ready, and it knows your face")
+
+
+@lips_app.command("practice")
+def lips_practice() -> None:
+    """Mouth 60 short sentences, so that it learns your face. Stop and go on at any time."""
+    from localdive import lips
+
+    if missing := lips.problem():
+        typer.echo(missing, err=True)
+        raise typer.Exit(1)
+    from localdive.lips.practice import Clips, sentences
+
+    clips, shared, total = Clips(), lips.Lips(), len(sentences())
+    typer.echo("Look at the camera. Press Enter, mouth the sentence without a sound, press Enter.")
+    typer.echo("The camera is on only in between. s skips a sentence, q stops for today.")
+    for name, text in clips.missing():
+        while True:
+            number = total - len(clips.missing()) + 1
+            answer = typer.prompt(f"\n{number}/{total}  {text}", "", show_default=False)
+            if answer.strip().lower() == "q":
+                typer.echo("Saved. Run the command again to go on.")
+                return
+            if answer.strip().lower() == "s":
+                break
+            clip = shared.clip()
+            try:
+                clip.start()
+                typer.prompt("  Now. Enter when you are done", "", show_default=False)
+                clips.save(name, text, clip.stop())
+            except (RuntimeError, OSError) as error:
+                typer.echo(f"  Again, please: {_describe_error(error)}")
+                continue
+            finally:
+                clip.close()
+            break
+    lips_learn()
+
+
+@lips_app.command("learn")
+def lips_learn() -> None:
+    """Learn from the practice clips. Keeps the result only when it reads no worse."""
+    from localdive import lips
+
+    if missing := lips.problem():
+        typer.echo(missing, err=True)
+        raise typer.Exit(1)
+    from localdive.lips.practice import Clips
+
+    clips = Clips()
+    if left := len(clips.missing()):
+        typer.echo(f"{left} sentences are left. Run 'localdive lips practice' first.", err=True)
+        raise typer.Exit(1)
+    typer.echo("Learning. About two minutes with a good graphics chip, half an hour without.")
+    shown = 0
+
+    def show(done: int, total: int) -> None:
+        nonlocal shown
+        if (tenth := 10 * done // total) > shown:
+            shown = tenth
+            typer.echo(f"  {10 * tenth} %")
+
+    lesson = lips.Lips().reader().learn(clips.takes("train"), clips.takes("test"), show)
+    typer.echo(f"Words right in the test: {lesson.before:.0%} before, {lesson.after:.0%} now.")
+    if not lesson.kept:
+        typer.echo("That is worse, so nothing was changed.")
+
+
+@lips_app.command("forget")
+def lips_forget() -> None:
+    """Delete the practice clips and what was learnt from them."""
+    from localdive import lips
+    from localdive.lips.practice import Clips
+
+    count = Clips().delete()
+    lips.learnt_path().unlink(missing_ok=True)
+    typer.echo(f"Deleted {count} clips and what was learnt from them.")
+
+
 @app.command()
 def setup(
     yes: bool = typer.Option(
@@ -1185,8 +1327,14 @@ def setup(
     hosted: str | None = typer.Option(
         None, "--hosted", help="Test with hosted API models: hf or ollama."
     ),
+    lips: bool | None = typer.Option(
+        None, "--lips/--no-lips", help="Turn lip reading on or off (optional)."
+    ),
 ) -> None:
     """Recommend a profile for this computer and install its models with --yes."""
+    if lips is not None and not yes and hosted is None:
+        _set_lips(lips)
+        return
     if hosted is not None:
         try:
             config = _attr("hosted_config")(hosted)
@@ -1211,6 +1359,8 @@ def setup(
     typer.echo(f"Recommended profile: {profile} ({ram:.1f} GB RAM, {gpu:.1f} GB GPU)")
     if yes:
         _install(profile, whole=True)
+        if lips is not None:
+            _set_lips(lips)
         return
     no_runtime_error: type[NoRuntime] = _attr("NoRuntime")
     models_of_fn = _attr("models_of")
@@ -1560,6 +1710,7 @@ def doctor_checks(
         yield _check_type()("Hosted test mode", "note", f"{config.get('hosted')} at {host}")
     if not models_only and not ping:
         yield from _runtime_checks(config, quick)
+        yield from _lip_check(config)
     yield from _key_checks(config)
     runtime = _attr("api").Runtime(config)
     # JSON on stdout must stay valid JSON, so events go to stderr in that mode.
@@ -1722,11 +1873,14 @@ def _pull_voice(config: dict[str, Any]) -> None:
 
 @models_app.command("pull")
 def models_pull(
-    profile: str = typer.Argument(help="A profile name, or voice for the speech models."),
+    profile: str = typer.Argument(help="A profile name, voice for the speech models, or lips."),
 ) -> None:
     """Install, select and check every model of a profile, or install the speech models."""
     if profile == "voice":
         _pull_voice(_load_cli_config())
+        return
+    if profile == "lips":
+        _pull_lips()
         return
     if profile in _attr("available_profiles")() and (
         warning := _attr("too_large")(profile, *_computer())
