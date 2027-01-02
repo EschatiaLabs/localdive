@@ -603,8 +603,8 @@ _WORD = re.compile(r"[^\W_]+")
 
 
 def words_of(text: str) -> list[str]:
-    """The words of a text. A link stands in a text as U+FFFC, which is no word."""
-    return [word.casefold() for word in _WORD.findall(text)]
+    """The accent-folded words of a text. A link stands as U+FFFC, which is no word."""
+    return [_plain(word) for word in _WORD.findall(text)]
 
 
 #: The end of a sentence: a full stop, a question mark or an exclamation mark before a space.
