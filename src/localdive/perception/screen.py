@@ -325,6 +325,9 @@ class MSSScreen:
         return None
 
     def _monitor_under_cursor(self, monitors: list[dict[str, int]]) -> int:
+        if len(monitors) <= 2:
+            # One monitor is the answer wherever the pointer is. Asking costs an X connection.
+            return 1
         try:
             x, y = self._cursor()
         except Exception:
