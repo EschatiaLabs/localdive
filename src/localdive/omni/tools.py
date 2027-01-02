@@ -503,7 +503,7 @@ class DesktopTools:
         quoted or capitalised name inside a described target is tried before the eyes model, so
         "Go to Releases" is looked up as Releases. The eyes get the description with the name.
         """
-        from localdive.agent.targets import readings
+        from localdive.agent.targets import normal, readings
 
         said = f"{target} {about}".strip()
         parsed = [r for r in readings(said) if r.kind and r.name and not r.ordinal]
@@ -520,7 +520,8 @@ class DesktopTools:
         if _in_tree(controls, target):
             return target
         named = [inner for inner in inside if _in_tree(controls, inner)]
-        if len(named) == 1:
+        # A target that starts with the name is another control: Edit profile is no Edit button.
+        if len(named) == 1 and not f"{normal(target)} ".startswith(f"{normal(named[0])} "):
             return named[0]
         return said
 

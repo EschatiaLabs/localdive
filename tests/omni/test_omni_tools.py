@@ -841,3 +841,16 @@ def test_a_search_field_on_firefox_never_types_into_the_address_bar(tmp_path, mo
         typed == ["search field"] and asked
     )  # the target goes down the path from before the round
     assert (750, 55) not in {args[:2] for name, args in hands if name == "click"}
+
+
+@pytest.mark.parametrize(
+    "controls, target",
+    [
+        ([{"role": "button", "name": "Edit"}, {"role": "link", "name": "Issues"}], "Edit profile"),
+        (FEEDBACK[1:] + [{"role": "button", "name": "Delete"}], "Delete draft button"),
+    ],
+)
+def test_a_target_that_starts_with_the_name_of_a_control_is_looked_up_whole(controls, target):
+    api = FakeApi(controls={"ok": True, "controls": controls})
+    DesktopTools(api).run("click", {"target": target}, None)
+    assert [call[1][0] for call in api.calls if call[0] == "click"] == [target]
