@@ -253,6 +253,8 @@ class PynputActuator:
         self.cursor_speed = cursor_speed
         self.last_input = 0.0
         self.pointer: tuple[int, int] | None = None
+        # Where the last glide started. The pointer is on the line from here to pointer.
+        self.glide_from: tuple[int, int] | None = None
         self._sleep = sleep
         self._allowed = allowed
         self._pressed: list[tuple[Callable[..., None], tuple[Any, ...]]] = []
@@ -313,14 +315,17 @@ class PynputActuator:
         start_x, start_y = self.backend.position()
         steps = max(1, round(seconds * 60)) if (start_x, start_y) != (x, y) else 1
         begun = time.monotonic()
+        self.glide_from = (start_x, start_y)
         for step in range(1, steps + 1):
             check()
             place = (
                 round(start_x + (x - start_x) * step / steps),
                 round(start_y + (y - start_y) * step / steps),
             )
+            # The takeover watcher reads the pointer on its own thread. It learns where the pointer
+            # goes before it gets there, so no moment of the glide looks like the user's hand.
+            self.pointer, self.last_input = place, time.monotonic()
             self._send(self.backend.move_to, *place)
-            self.pointer = place
             if step < steps:
                 # Sleeps last longer than asked on some systems, so aim at the time that is due.
                 self._sleep(max(0.0, begun + seconds * step / steps - time.monotonic()))

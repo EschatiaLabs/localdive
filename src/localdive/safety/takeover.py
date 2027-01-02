@@ -39,6 +39,17 @@ def _distance(a: tuple[int, int], b: tuple[int, int]) -> float:
     return math.hypot(a[0] - b[0], a[1] - b[1])
 
 
+def _off_line(point: tuple[int, int], start: tuple[int, int], end: tuple[int, int]) -> float:
+    """How far point is from the line between start and end."""
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    length = dx * dx + dy * dy
+    share = 0.0
+    if length:
+        share = ((point[0] - start[0]) * dx + (point[1] - start[1]) * dy) / length
+        share = min(1.0, max(0.0, share))
+    return math.hypot(point[0] - start[0] - share * dx, point[1] - start[1] - share * dy)
+
+
 class TakeoverWatcher:
     """Pause a ``KillSwitch`` when human mouse movement is detected, then resume once still."""
 
@@ -70,6 +81,7 @@ class TakeoverWatcher:
         self.still_threshold = still_threshold
 
         self._anchor: tuple[int, int] | None = None
+        self._input_seen = 0.0
         self._paused_by_me = False
         self._last_human = 0.0
         self._done = threading.Event()
@@ -88,11 +100,15 @@ class TakeoverWatcher:
                 self._emit(False)
             return False
 
+        # The time comes first: input that localdive sends while the cursor is read is recent.
+        now = self._clock()
         pos = self._read_position()
         if pos is None:
             return self.active
 
-        now = self._clock()
+        last_input = float(getattr(self._actuator, "last_input", 0.0) or 0.0)
+        pointer = getattr(self._actuator, "pointer", None)
+        fresh, self._input_seen = last_input != self._input_seen, last_input
         if self._anchor is None:
             self._anchor = pos
             return False
@@ -110,16 +126,19 @@ class TakeoverWatcher:
                 self._resume(pos)
             return self.active
 
-        last_input = float(getattr(self._actuator, "last_input", 0.0) or 0.0)
-        pointer = getattr(self._actuator, "pointer", None)
         synthetic = last_input > 0.0 and (now - last_input) <= self.grace_seconds
         if synthetic:
-            if pointer is not None and _distance(pos, pointer) >= self.yank_threshold:
+            # Mid-glide the cursor is anywhere on the line the glide has covered so far.
+            start = getattr(self._actuator, "glide_from", None) or pointer
+            if pointer is not None and _off_line(pos, start, pointer) >= self.yank_threshold:
                 self._pause(now, pos)
             else:
-                self._anchor = pos
+                self._anchor = pointer or pos
             return self.active
 
+        if fresh and pointer is not None:
+            # localdive moved the cursor while the watcher was not looking: it is where it went.
+            self._anchor = pointer
         if _distance(pos, self._anchor) >= self.move_threshold:
             self._pause(now, pos)
         return self.active
