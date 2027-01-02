@@ -1154,3 +1154,23 @@ def test_a_text_without_range_extents_has_no_ring_of_its_words(buses: Buses) -> 
 
     assert source.text_box(lead, "5.3 million residents") is None
     assert source.text_box(lead, "nine million residents") is None
+
+
+def test_a_field_inside_the_web_page_is_marked_as_in_the_page(buses: Buses) -> None:
+    search = Item(
+        f"{ROOT}/frame/doc/search", "entry", "Search Wikipedia", state=states(*SHOWN),
+        box=(340, 108, 498, 41),
+    )  # fmt: skip
+    page = _page("Ankara - Wikipedia", [search])
+    frame = page.children[0]
+    bar = Item(
+        f"{ROOT}/frame/bar", "entry", "Search with Google or enter address",
+        state=states(*SHOWN), box=(166, 51, 1560, 24),
+    )  # fmt: skip
+    frame.children = [bar, *frame.children]
+    buses.use(page)
+
+    snapshot = atspi.AtspiSource(FakeWindows(BROWSER)).snapshot()
+
+    marked = {e.name: e.in_page for e in snapshot.elements if e.role == "textbox"}
+    assert marked == {"Search Wikipedia": True, "Search with Google or enter address": False}

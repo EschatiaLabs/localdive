@@ -540,13 +540,16 @@ def _control(element: Element) -> dict[str, Any]:
         flag = getattr(element, name)
         if flag is not None:
             state[name] = flag
-    return {
+    control = {
         "id": element.id,
         "role": element.role,
         "name": element.name,
         "state": state,
         "box": list(element.box),
     }
+    if element.in_page:
+        control["in_page"] = True
+    return control
 
 
 def controls() -> dict[str, Any]:

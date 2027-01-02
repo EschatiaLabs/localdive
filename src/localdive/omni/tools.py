@@ -334,32 +334,34 @@ def _inner_names(target: str) -> list[str]:
     return [name for name in dict.fromkeys(names) if name and name != target.strip()]
 
 
-def _in_tree(controls: list[tuple[str, str]], text: str) -> bool:
+def _in_tree(controls: list[tuple[str, str, bool]], text: str) -> bool:
     """Whether the finder would read text as the name of one of these controls."""
     from localdive.agent.targets import readings, same_name
 
-    return any(same_name(name, r.name) for r in readings(text) if r.name for _, name in controls)
+    return any(same_name(name, r.name) for r in readings(text) if r.name for _, name, _ in controls)
 
 
-def _of_kind(controls: list[tuple[str, str]], name: str, kind: str) -> str | None:
-    """The one control of this kind with the name, or the one field whose name starts with it.
+def _of_kind(controls: list[tuple[str, str, bool]], name: str, kind: str) -> str | None:
+    """The one control of this kind with the name, or the one page field that starts with it.
 
     A search box is the page's Search Wikipedia. A button or a link needs its own name, since
-    Send feedback is another button than Send. A field that only holds the words, as the
-    browser's Address and search bar, is left to the finder.
+    Send feedback is another button than Send. Only a field inside the web page is taken by
+    its first words: the browser's bar starts with the word for search in many languages, as
+    Buscar con Google o introducir una dirección. Where the platform cannot tell, exact names
+    only.
     """
     from localdive.agent.targets import ROLES, normal, same_name
 
-    fitting = [control for role, control in controls if role in ROLES[kind]]
-    found = [control for control in fitting if same_name(control, name)]
+    fitting = [(control, page) for role, control, page in controls if role in ROLES[kind]]
+    found = [control for control, _ in fitting if same_name(control, name)]
     if not found and kind == "textbox" and normal(name):
         start = f"{normal(name)} "
         found = [
             control
-            for control in fitting
-            if normal(control).startswith(start) and not _ADDRESS_BAR.search(control)
+            for control, page in fitting
+            if page and normal(control).startswith(start) and not _ADDRESS_BAR.search(control)
         ]
-    if len(set(found)) != 1 or sum(same_name(control, found[0]) for _, control in controls) != 1:
+    if len(set(found)) != 1 or sum(same_name(c, found[0]) for _, c, _ in controls) != 1:
         return None
     return found[0]
 
@@ -533,13 +535,13 @@ class DesktopTools:
             return named[0]
         return said
 
-    def _controls(self) -> list[tuple[str, str]]:
-        """The role and name of each control of the front window, from the accessibility tree."""
+    def _controls(self) -> list[tuple[str, str, bool]]:
+        """The role, name and place in the web page of each control of the front window."""
         from localdive.agent.targets import CONTROLS
 
         answer = self._api.controls()
         return [
-            (str(control.get("role")), str(control.get("name")))
+            (str(control.get("role")), str(control.get("name")), bool(control.get("in_page")))
             for control in (answer.get("controls") or [] if answer.get("ok") else [])
             if control.get("role") in CONTROLS and control.get("name")
         ]

@@ -84,6 +84,8 @@ class _Object(Node):
     description: str = ""
     value: str | None = None
     box: Box = (0, 0, 0, 0)
+    #: Inside a web document, which the browser's own toolbar is not.
+    in_page: bool = False
 
     def ask(
         self, method: str, signature: str | None = None, *body: Any, of: str = _ACCESSIBLE
@@ -138,6 +140,7 @@ class _Object(Node):
             description=self.description,
             visible=self.has(_SHOWING),
             ref=ref,
+            in_page=self.in_page,
         )
         self.area = place(self.area)
         self.piece = self.kind == "static"
@@ -436,6 +439,7 @@ class _Look:
             box = (box[0] + shift[0], box[1] + shift[1], box[2], box[3])
         node.kind, node.box, node.area = kind or "", box or node.box, area
         node.in_title_bar = title_bar
+        node.in_page = page
         if hidden and (min(node.box) < ANYWHERE[0] or clip(node.box, area) == node.box):
             # Closed menus have no place, and what is in sight but not shown is on another page.
             return

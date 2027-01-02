@@ -614,7 +614,7 @@ def test_a_name_in_the_tree_is_found_without_the_eyes_model(tmp_path, monkeypatc
 WIKIPEDIA = [
     {"role": "textbox", "name": "Address and search bar", "box": [166, 51, 1560, 24]},
     {"role": "button", "name": "Tab search", "box": [14, 6, 28, 28]},
-    {"role": "textbox", "name": "Search Wikipedia", "box": [340, 108, 498, 41]},
+    {"role": "textbox", "name": "Search Wikipedia", "box": [340, 108, 498, 41], "in_page": True},
     {"role": "button", "name": "Search", "box": [836, 108, 98, 41]},
 ]
 
@@ -641,7 +641,8 @@ def test_kind_words_steer_the_role_of_the_control(name, arguments, looked_up):
 
 
 def test_a_focused_search_field_is_still_a_field():
-    focused = [*WIKIPEDIA[:2], {"role": "combobox", "name": "Search Wikipedia"}, WIKIPEDIA[3]]
+    field = {"role": "combobox", "name": "Search Wikipedia", "in_page": True}
+    focused = [*WIKIPEDIA[:2], field, WIKIPEDIA[3]]
     api = FakeApi(controls={"ok": True, "controls": focused})
     DesktopTools(api).run("type_text", {"text": "Ankara", "target": "search box"}, None)
     assert api.calls[-1] == ("type_text", ("Ankara", "Search Wikipedia", False), {})
@@ -651,7 +652,9 @@ def test_a_search_box_on_the_real_finder_is_the_field_and_not_the_button(tmp_pat
     from localdive.a11y.types import Element
 
     tree = [
-        Element(index, item["role"], item["name"], "", tuple(item["box"]))
+        Element(
+            index, item["role"], item["name"], "", tuple(item["box"]), in_page="in_page" in item
+        )
         for index, item in enumerate(WIKIPEDIA, start=1)
     ]
     api, asked, hands, _ = _typing_runtime(tmp_path, monkeypatch, tree)
@@ -677,6 +680,7 @@ HUGGING_FACE = {
             "role": "textbox",
             "name": "Search models, datasets, users...",
             "state": {"focused": True},
+            "in_page": True,
         },
     ],
 }
@@ -869,7 +873,7 @@ def test_a_target_that_starts_with_the_name_of_a_control_is_looked_up_whole(cont
 
 SEARCH_DOCS = [
     {"role": "textbox", "name": "Address and search bar", "state": {"focused": False}},
-    {"role": "combobox", "name": "Search docs", "state": {"focused": True}},
+    {"role": "combobox", "name": "Search docs", "state": {"focused": True}, "in_page": True},
 ]
 
 
@@ -898,7 +902,7 @@ def test_a_click_that_leaves_another_field_focused_keeps_typing_looked_up():
     controls = [
         {"role": "button", "name": "Search", "state": {"focused": False}},
         {"role": "textbox", "name": "Address and search bar", "state": {"focused": True}},
-        {"role": "textbox", "name": "Search docs", "state": {"focused": False}},
+        {"role": "textbox", "name": "Search docs", "state": {"focused": False}, "in_page": True},
     ]
     api = FakeApi(controls={"ok": True, "controls": controls})
     desktop = DesktopTools(api, clock=Clock())
@@ -956,3 +960,55 @@ def test_showing_a_target_the_eyes_model_cannot_look_for_says_to_scroll_or_ask()
     )
     result.pop("local")
     assert result == {"status": "failed", "reason": EYES_MISS.format("Releases")}
+
+
+#: Firefox's address bar in Spanish, French and Italian (browser.ftl, urlbar-placeholder-with-name).
+FOREIGN_BARS = [
+    "Buscar con Google o introducir una dirección",
+    "Rechercher avec Google ou saisir une adresse",
+    "Cerca con Google o inserisci un indirizzo",
+]
+
+
+@pytest.mark.parametrize("bar", FOREIGN_BARS)
+def test_a_kind_word_never_takes_the_browsers_bar_in_another_language(bar):
+    word = bar.split()[0]
+    controls = [{"role": "combobox", "name": bar}, {"role": "button", "name": word}]
+    api = FakeApi(controls={"ok": True, "controls": controls})
+    DesktopTools(api).run("type_text", {"text": "zapatos", "target": word, "enter": True}, None)
+    assert [call[1] for call in api.calls if call[0] == "type_text"] == [("zapatos", word, True)]
+
+
+def test_a_kind_word_takes_the_field_inside_the_page():
+    controls = [
+        {"role": "textbox", "name": "Search with Google or enter address"},
+        {"role": "textbox", "name": "Search Wikipedia", "in_page": True},
+    ]
+    api = FakeApi(controls={"ok": True, "controls": controls})
+    DesktopTools(api).run("type_text", {"text": "Ankara", "target": "search field"}, None)
+    assert [call[1][1] for call in api.calls if call[0] == "type_text"] == ["Search Wikipedia"]
+
+
+@pytest.mark.parametrize(
+    "target, looked_up", [("search field", "search field"), ("Search docs", "Search docs")]
+)
+def test_a_field_outside_the_page_is_taken_only_by_its_exact_name(target, looked_up):
+    # No in_page: the field is the browser's own, or the platform cannot tell.
+    api = FakeApi(controls={"ok": True, "controls": [{"role": "textbox", "name": "Search docs"}]})
+    DesktopTools(api).run("type_text", {"text": "cats", "target": target}, None)
+    assert [call[1][1] for call in api.calls if call[0] == "type_text"] == [looked_up]
+
+
+def test_a_spanish_search_button_never_types_into_the_bar_on_the_real_finder(tmp_path, monkeypatch):
+    from localdive.a11y.types import Element
+
+    elements = [
+        Element(1, "combobox", FOREIGN_BARS[0], "", (300, 40, 900, 30)),
+        Element(2, "button", "Buscar", "", (1000, 300, 80, 32)),
+    ]
+    api, asked, hands, typed = _typing_runtime(tmp_path, monkeypatch, elements)
+    DesktopTools(api, on_screen=lambda x, y: True).run(
+        "type_text", {"text": "zapatos", "target": "Buscar", "enter": True}, None
+    )
+    assert typed == ["Buscar"]
+    assert (750, 55) not in {args[:2] for name, args in hands if name == "click"}
