@@ -25,6 +25,7 @@ def check(condition: bool, message: str) -> None:
 def gnome_scale(state: tuple[Any, ...]) -> float:
     """Return by how much GNOME divides a position on the only monitor, from its display state."""
     _, _, monitors, options = state
+    check(len(monitors) == 1, "Use one monitor")  # It can change while the dialog is open.
     logical = options.get("layout-mode", 1) == 1  # Otherwise a unit is a pixel already.
     return monitors[0][2] if logical else 1.0
 

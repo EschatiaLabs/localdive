@@ -133,3 +133,10 @@ def test_probe_reaches_the_middle_of_a_scaled_gnome_monitor(layout: int, scale: 
             probe.gnome_scale(state),
         )
     assert pointer == pytest.approx((400, 300))
+
+
+@pytest.mark.parametrize("scales", [(), (1.0, 2.0)])
+def test_probe_needs_exactly_one_gnome_monitor(scales: tuple[float, ...]) -> None:
+    state = (1, [], [(0, 0, scale, 0, True, [], {}) for scale in scales], {"layout-mode": 1})
+    with pytest.raises(RuntimeError, match="Use one monitor"):
+        probe.gnome_scale(state)
