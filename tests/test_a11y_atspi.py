@@ -1132,14 +1132,16 @@ LEAD_RAW = (
 )
 
 
-def _lead_page(ranges: Any = None, wire: str = "(iiii)") -> tuple[Item, list[tuple[int, int]]]:
+def _lead_page(
+    ranges: Any = None, wire: str = "(iiii)", text: str = LEAD_RAW
+) -> tuple[Item, list[tuple[int, int]]]:
     lead = Item(
         f"{ROOT}/frame/doc/lead",
         "paragraph",
         "",
         state=states(*SHOWN),
         box=(338, 427, 1185, 131),
-        text=LEAD_RAW,
+        text=text,
     )
     asked: list[tuple[int, int]] = []
     if ranges is not None:
@@ -1166,6 +1168,29 @@ def test_the_words_of_a_text_are_ringed_through_its_text_interface(buses: Buses,
     # The offsets count each link as the one character that stands for it.
     start = LEAD_RAW.index("5.3")
     assert asked == [(start, LEAD_RAW.index("residents") + len("residents"))]
+    assert box == (905, 519, 231, 22)
+
+
+@pytest.mark.parametrize("wire", ["iiii", "(iiii)"])
+@pytest.mark.parametrize(
+    "target, text, needle",
+    [
+        ("Sao Paulo", "The largest city is São Paulo, with 11.9 million people.", "São Paulo"),
+        ("Istanbul", "The Bosphorus divides İstanbul between Europe and Asia.", "İstanbul"),
+    ],
+)
+def test_words_with_different_accents_are_ringed_through_its_text_interface(
+    buses: Buses, wire: str, target: str, text: str, needle: str
+) -> None:
+    page, asked = _lead_page(ranges=(905, 519, 231, 22), wire=wire, text=text)
+    buses.use(page)
+    source = atspi.AtspiSource(FakeWindows(BROWSER))
+    [lead] = [e for e in source.snapshot().elements if needle in e.name]
+
+    box = source.text_box(lead, target)
+
+    start = text.index(needle)
+    assert asked == [(start, start + len(needle))]
     assert box == (905, 519, 231, 22)
 
 

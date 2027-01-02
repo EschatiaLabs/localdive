@@ -28,6 +28,7 @@ from localdive.a11y.base import (
     Box,
     Node,
     TreeSource,
+    _fold_label,
     clean_name,
     clip,
     flatten,
@@ -631,7 +632,7 @@ def _run(text: str, wanted: list[str]) -> tuple[int, int] | None:
     """The offsets from the first to the last of the wanted words, where they stand in a row."""
     words = list(_WORD.finditer(text))
     for at in range(len(words) - len(wanted) + 1):
-        if [word.group().casefold() for word in words[at : at + len(wanted)]] == wanted:
+        if [_fold_label(word.group()) for word in words[at : at + len(wanted)]] == wanted:
             return words[at].start(), words[at + len(wanted) - 1].end()
     return None
 
@@ -863,7 +864,7 @@ class AtspiSource(TreeSource):
         A link stands in the text as one U+FFFC, and the offsets count it as one character.
         None when the app cannot say: the text is then ringed whole.
         """
-        wanted = [word.casefold() for word in _WORD.findall(words)]
+        wanted = [_fold_label(word) for word in _WORD.findall(words)]
         with self._lock:
             node = self._resolve(element)
             if node is None or not wanted:
