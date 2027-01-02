@@ -82,7 +82,11 @@ def token_table(logprobs: Any) -> dict[str, float]:
         logprobs = logprobs.get("content") or logprobs.get("top_logprobs")
     first = logprobs[0] if isinstance(logprobs, list) and logprobs else {}
     if "top_logprobs" not in first:  # The older completions format maps token to value.
-        return {token: value for token, value in first.items() if isinstance(value, float)}
+        return {
+            token: float(value)
+            for token, value in first.items()
+            if isinstance(value, (int, float)) and not isinstance(value, bool)
+        }
     return {entry["token"]: entry["logprob"] for entry in first["top_logprobs"] or []}
 
 
