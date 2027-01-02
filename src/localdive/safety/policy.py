@@ -171,6 +171,7 @@ _JS_APP_NAMES = re.compile(
     re.I,
 )
 _URI_SCHEME = re.compile(r"^([a-z][a-z0-9+.-]+):", re.I)
+_TAB_OR_NEWLINE = re.compile(r"[\t\r\n]")
 _DANGEROUS_SCHEMES = frozenset(
     {
         "file",
@@ -476,7 +477,9 @@ class SafetyPolicy:
         return ""
 
     def _open(self, name: str, *_: Any) -> str:
-        cleaned = name.strip().strip("\"'")
+        # URL openers drop tabs and line breaks and strip outer quotes and blanks before
+        # reading the scheme, so check the same normalized target.
+        cleaned = _TAB_OR_NEWLINE.sub("", name.strip().strip("\"'").strip())
         if cleaned.startswith(("\\\\", "//")):
             return "This opens a network share or remote path."
         if scheme_match := _URI_SCHEME.match(cleaned):
