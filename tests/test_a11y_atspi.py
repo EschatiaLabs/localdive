@@ -1383,6 +1383,31 @@ def test_a_text_shown_by_its_opening_words_without_their_accents_comes_back_with
     assert located["text"] == cities
 
 
+def test_a_heading_that_is_the_target_is_shown_beside_a_link_to_its_main_article(
+    buses: Buses, tmp_path: Any, monkeypatch: Any
+) -> None:
+    heading = Item(
+        f"{ROOT}/frame/doc/history",
+        "heading",
+        "History",
+        state=states(*SHOWN),
+        box=(334, 400, 400, 30),
+    )
+    hatnote = Item(
+        f"{ROOT}/frame/doc/main",
+        "link",
+        "History of Konya",
+        state=states(*SHOWN),
+        box=(334, 440, 200, 20),
+    )
+    buses.use(_page("Konya - Wikipedia", [heading, hatnote]))
+
+    located = _shown_text(atspi.AtspiSource(FakeWindows(BROWSER)), tmp_path, monkeypatch, "History")
+
+    assert located["ok"], located
+    assert (located["x"], located["y"]) == (534, 415)
+
+
 def _ankara_beside(siblings: int, children: int = 0) -> Item:
     """Ankara at ten notches with more parts to scroll to beside its scrolled-away wrapper."""
     page = ankara_at_ten_notches()

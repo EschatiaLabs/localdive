@@ -1128,5 +1128,6 @@ def test_the_show_tool_says_to_answer_after_the_mark_from_the_text_it_hands_back
     schema = next(tool for tool in tools.TOOLS if tool["function"]["name"] == "annotate_screen")
     description = schema["function"]["description"]
     assert "Show first, then answer" in description
-    assert "from the text the result hands back" in description
-    assert "Never read them from the screen image" in description
+    # A control or the eyes hand back no text, so the image stays a source then.
+    assert "When the result hands back text, read figures and names from that text." in description
+    assert "Never" not in description

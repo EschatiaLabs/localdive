@@ -2868,26 +2868,48 @@ SHOWS = [
         )
         for eyes in ("up", "down")
     ),
+    # A text that is the target itself, as a heading beside a link to its main article.
+    *(
+        pytest.param(
+            name,
+            [
+                ("text", name, (334, 400, 400, 30)),
+                ("link", f"{name} of Konya", (334, 440, 200, 20)),
+            ],
+            "up",
+            "point",
+            (534, 415),
+            False,
+            id=f"the {name} heading beside a link to {name} of Konya",
+        )
+        for name in ("History", "Economy")
+    ),
     # Nearly the name, and no text holds it: the control.
     pytest.param("Save", [SAVE_DRAFT], "up", "point", (745, 316), False, id="Save draft alone"),
-    # A kind word at the end asks for a control: the eyes first, a text only without them.
+    # A kind word at the end asks for a control, and the help text is no answer without the eyes.
     pytest.param(
         "the Save button", [ICON, SAVE_TEXT], "up", "point", (710, 316), True, id="Save button"
     ),
     pytest.param(
         "the second Edit link", [ICON, EDIT_TEXT], "up", "point", (710, 316), True, id="Edit link"
     ),
-    *(
-        pytest.param(
-            "the Save button",
-            [ICON, SAVE_TEXT],
-            eyes,
-            "text",
-            ['"Click the Save button to keep your changes."'],
-            True,
-            id=f"Save button, eyes {eyes}",
-        )
-        for eyes in ("down", "finding nothing")
+    pytest.param(
+        "the Save button",
+        [ICON, SAVE_TEXT],
+        "down",
+        "model_error",
+        [],
+        True,
+        id="Save button, eyes down",
+    ),
+    pytest.param(
+        "the Save button",
+        [SAVE_TEXT],
+        "finding nothing",
+        "not_found",
+        [],
+        True,
+        id="Save button, eyes finding nothing",
     ),
 ]
 
@@ -2909,8 +2931,8 @@ def test_a_show_of_words_takes_a_text_and_a_show_of_a_kind_asks_for_a_control(
 
     result = desk.executor().run(Command("point", target))
 
-    if outcome == "needs_user":
-        assert (result.ok, result.code) == (False, "needs_user"), result.summary
+    if outcome in ("needs_user", "model_error", "not_found"):
+        assert (result.ok, result.code) == (False, outcome), result.summary
     else:
         assert result.ok, result.summary
     if outcome == "point":

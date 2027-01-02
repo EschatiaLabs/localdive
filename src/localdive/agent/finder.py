@@ -296,11 +296,12 @@ class Finder:
                 try:
                     spot, elsewhere = self.seen(target, scene, wording)
                 except ModelError:
-                    # Without the eyes a close name or the words in a text are better than nothing.
-                    spot = self._loose(target, scene, texts)
+                    # Without the eyes a close name is better than nothing. A help text that holds
+                    # "the Save button" is no Save button.
+                    spot = self._similar(target, scene)
                     if spot is None:
                         raise
-            spot = spot or self._loose(target, scene, texts)
+            spot = spot or self._similar(target, scene)
             if spot is not None:
                 return scene, usable(spot)
             self.rest(_AGAIN_S)
@@ -506,7 +507,8 @@ class Finder:
 
         No order of the two serves both "Save" beside Save draft and "population" beside a link
         named Population history, so when they answer with two elements the user says which. A
-        link inside the text is a part of it.
+        text that is the target itself, as a History heading beside a link to History of Konya,
+        and a link inside the text are no question.
         """
         similar = self._similar(target, scene)
         text = self._text(target, scene) if texts else None
@@ -514,6 +516,8 @@ class Finder:
             return similar or text
         control, held = similar.element, text.element
         if control is None or held is None or control is held or holds(held.box, control.center):
+            return text
+        if any(normal(held.name) == normal(reading.name) for reading in readings(target)):
             return text
         words = held.name if len(held.name) <= 60 else f"{held.name[:57].rsplit(' ', 1)[0]} ..."
         raise CommandFailed(

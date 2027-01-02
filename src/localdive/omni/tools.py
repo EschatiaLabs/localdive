@@ -77,8 +77,8 @@ TOOLS = [
         "Show the user where something is without clicking or typing: draw a circle or box with "
         "a short label over visible elements. Use it for where is, show me, circle it, and for "
         "every step in show mode. Show first, then answer: once the mark is drawn, tell the user "
-        "what is there. Read figures and names from the text the result hands back. Never read "
-        "them from the screen image. action=clear removes the marks.",
+        "what is there. When the result hands back text, read figures and names from that text. "
+        "action=clear removes the marks.",
         {
             "action": {"type": "string", "enum": ["show", "clear"]},
             "items": {
