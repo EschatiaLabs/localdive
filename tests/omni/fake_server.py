@@ -20,6 +20,7 @@ import http
 import io
 import json
 import wave
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -164,10 +165,16 @@ class FakeRealtimeServer:
         self.queue_done = True
         #: Close the socket after session.closed. Off: wait for the client to close it.
         self.close_socket = True
-        #: Seconds a session slot stays taken after its session ended.
-        self.release_delay = 0.0
-        #: Seconds before session.created, as a slow model.
-        self.created_delay = 0.0
+        #: Awaited before the slot of an ended session is free again, as a slow server.
+        #: The socket still closes at once.
+        self.before_release: Callable[[], Awaitable[None]] | None = None
+        self._releases: set[asyncio.Task[None]] = set()
+        #: Connections turned away with worker_busy.
+        self.rejected = 0
+        #: Awaited with the number of the session before its session.created goes out.
+        self.before_created: Callable[[int], Awaitable[None]] | None = None
+        #: Send response.unit.committed. Off: a server that never commits a unit.
+        self.commit = True
         #: The most connections that were open at one time.
         self.most_connections = 0
         self.connections = 0
@@ -243,6 +250,7 @@ class FakeRealtimeServer:
     async def _slot(self, ws: ServerConnection) -> None:
         mode = parse_qs(urlsplit(ws.request.path).query).get("mode", ["omni"])[0]
         if self.active >= self.max_sessions:
+            self.rejected += 1
             await self._fail(ws, "worker_busy", "all session slots are in use")
             await ws.close(1013, "worker_busy")
             return
@@ -269,8 +277,8 @@ class FakeRealtimeServer:
             declared = payload.get("tools") or (payload.get("system") or {}).get("tools") or []
             tools = [str(tool["function"]["name"]) for tool in declared]
             self.tools.append(tools)
-            if self.created_delay:
-                await asyncio.sleep(self.created_delay)
+            if self.before_created is not None:
+                await self.before_created(self.sessions)
             await self._send(
                 ws,
                 {
@@ -287,9 +295,17 @@ class FakeRealtimeServer:
             )
             await self._units(ws, mode, tools)
         finally:
-            if self.release_delay:
-                await asyncio.sleep(self.release_delay)
-            self.active -= 1
+            if self.before_release is None:
+                self.active -= 1
+            else:
+                release = asyncio.ensure_future(self._release_later())
+                self._releases.add(release)
+                release.add_done_callback(self._releases.discard)
+
+    async def _release_later(self) -> None:
+        assert self.before_release is not None
+        await self.before_release()
+        self.active -= 1
 
     async def _units(self, ws: ServerConnection, mode: str, tools: list[str]) -> None:
         unit = 0
@@ -333,7 +349,8 @@ class FakeRealtimeServer:
                     for event in events:
                         await self._send(ws, event)
                 # minicpmo-serve names only the unit index here. input_id is in unit.started.
-                await self._send(ws, {"type": "response.unit.committed", "unit_index": unit})
+                if self.commit:
+                    await self._send(ws, {"type": "response.unit.committed", "unit_index": unit})
                 unit += 1
                 if self.close_after_units and unit >= self.close_after_units:
                     await self._send(ws, {"type": "session.closed", "reason": "timeout"})

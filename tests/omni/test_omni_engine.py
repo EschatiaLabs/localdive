@@ -555,12 +555,6 @@ def test_the_old_socket_closes_before_a_new_session_opens():
     assert server.most_connections == 1
 
 
-def test_a_reopen_waits_out_a_busy_slot():
-    server, report, log = _reopened(release_delay=0.3)
-    assert report.sessions == 4 and report.reason == "end"
-    assert any(kind == "session.busy" for kind, _ in log)
-
-
 def test_the_reopen_count_starts_again_after_a_session_that_lived(monkeypatch):
     import localdive.omni.engine as engine_module
 
@@ -570,11 +564,125 @@ def test_the_reopen_count_starts_again_after_a_session_that_lived(monkeypatch):
     assert report.sessions == 5 and report.reason == "end"
 
 
+class FedMicrophone:
+    """A microphone the test speaks into: each put is one unit, None ends it."""
+
+    live = True
+
+    def __init__(self):
+        self.queue = asyncio.Queue()
+        self.closed = False
+
+    async def __aiter__(self):
+        while (unit := await self.queue.get()) is not None:
+            yield unit
+
+    def close(self):
+        self.closed = True
+
+
+def _fed_run(server_settings, speak, seconds=10):
+    """A run with FedMicrophone. speak(microphone, engine, log) feeds it from server events."""
+    microphone = FedMicrophone()
+
+    async def main():
+        async with FakeRealtimeServer({}) as server:
+            log = []
+            engine, _ = _engine(server, 0, source=microphone, mode="audio")
+            engine.log.write = lambda direction, kind, data=None: log.append((kind, data))
+            for name, value in server_settings(microphone, engine, server).items():
+                setattr(server, name, value)
+            speaker = asyncio.create_task(speak(microphone, engine, log))
+            report = await engine.run()
+            await speaker
+            return server, report, log
+
+    # Shorter than the wait for a commit, so a run that waits on a lost unit fails here.
+    return asyncio.run(asyncio.wait_for(main(), seconds))
+
+
+async def _until(check):
+    while not check():
+        await asyncio.sleep(0)
+
+
+def _sessions_ready(log):
+    return sum(1 for kind, _ in log if kind == "session.ready")
+
+
 def test_microphone_units_from_before_a_new_session_are_dropped():
-    server, report, log = _reopened(source=LiveSource(), mode="audio", created_delay=0.3)
-    dropped = [data["count"] for kind, data in log if kind == "units.dropped"]
-    assert report.sessions >= 2
-    assert dropped and min(dropped) >= 10
+    def settings(microphone, engine, server):
+        async def before_created(number):
+            if number == 2:
+                # The user talks while the new session opens. At session.created that is old.
+                for _ in range(3):
+                    microphone.queue.put_nowait(SILENCE)
+                await _until(lambda: engine._units.qsize() == 3)
+
+        return {"close_after_units": 2, "before_created": before_created}
+
+    async def speak(microphone, engine, log):
+        for _ in range(2):
+            microphone.queue.put_nowait(SILENCE)
+        await _until(lambda: any(kind == "units.dropped" for kind, _ in log))
+        microphone.queue.put_nowait(SILENCE)
+        microphone.queue.put_nowait(None)
+
+    server, report, log = _fed_run(settings, speak)
+    assert [data["count"] for kind, data in log if kind == "units.dropped"] == [3]
+    assert report.sessions == 2 and report.reason == "end"
+    assert [m["input"]["input_id"] for m in server.of_type("input.append")] == ["u0", "u1", "u2"]
+
+
+def test_a_unit_the_old_session_never_committed_does_not_hold_the_end():
+    def settings(microphone, engine, server):
+        async def before_created(number):
+            if number == 2:
+                # The microphone stops while the new session opens, so the new one sends nothing.
+                microphone.queue.put_nowait(None)
+                await _until(lambda: engine._units.qsize() == 1)
+
+        # The server closes after two units and never commits the second.
+        return {"close_after_units": 2, "before_created": before_created, "commit": False}
+
+    async def speak(microphone, engine, log):
+        for _ in range(2):
+            microphone.queue.put_nowait(SILENCE)
+
+    server, report, log = _fed_run(settings, speak)
+    assert report.sessions == 2 and report.reason == "end"
+    assert not any(kind == "commit.timeout" for kind, _ in log)
+
+
+def test_a_session_closed_before_its_last_commit_ends_the_wait():
+    def settings(microphone, engine, server):
+        return {"close_after_units": 1, "commit": False}
+
+    async def speak(microphone, engine, log):
+        microphone.queue.put_nowait(SILENCE)
+        microphone.queue.put_nowait(None)
+
+    server, report, log = _fed_run(settings, speak)
+    assert report.reason == "end"
+    assert not any(kind == "commit.timeout" for kind, _ in log)
+
+
+def test_a_commit_that_never_comes_ends_the_run_as_usual(monkeypatch):
+    import localdive.omni.engine as engine_module
+
+    monkeypatch.setattr(engine_module, "_COMMIT_SECONDS", 0.2)
+
+    def settings(microphone, engine, server):
+        return {"commit": False}
+
+    async def speak(microphone, engine, log):
+        microphone.queue.put_nowait(SILENCE)
+        microphone.queue.put_nowait(None)
+
+    server, report, log = _fed_run(settings, speak)
+    assert report.reason == "end" and report.sessions == 1
+    assert [kind for kind, _ in log].count("commit.timeout") == 1
+    assert server.of_type("session.close")
 
 
 def test_pause_holds_the_calls_already_waiting():
@@ -698,3 +806,28 @@ def test_speech_without_a_voice_fails_before_it_connects():
     server, error = run(main())
     assert error.code == "no_voice"
     assert server.sessions == 0  # no session.init that the server would refuse
+
+
+def test_a_reopen_waits_out_a_busy_slot(monkeypatch):
+    import localdive.omni.engine as engine_module
+
+    monkeypatch.setattr(engine_module, "_BUSY_DELAYS", (0.01, 0.01, 0.01))
+
+    def settings(microphone, engine, server):
+        async def before_release():
+            # The ended session keeps its slot until the server turned the new client away once.
+            await _until(lambda: server.rejected >= 1)
+
+        return {"close_after_units": 2, "before_release": before_release}
+
+    async def speak(microphone, engine, log):
+        for _ in range(2):
+            microphone.queue.put_nowait(SILENCE)
+        await _until(lambda: _sessions_ready(log) == 2)
+        microphone.queue.put_nowait(SILENCE)
+        microphone.queue.put_nowait(None)
+
+    server, report, log = _fed_run(settings, speak)
+    assert report.sessions == 2 and report.reason == "end"
+    assert server.rejected >= 1
+    assert any(kind == "session.busy" for kind, _ in log)

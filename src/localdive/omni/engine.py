@@ -44,6 +44,8 @@ _REOPEN = 5
 _LIVED_SECONDS = 10.0
 #: Seconds to wait before each new try when a reopen finds the server's slot still taken.
 _BUSY_DELAYS = (0.5, 1.0, 2.0)
+#: The longest wait for the commit of the last unit at the end of a run.
+_COMMIT_SECONDS = 30.0
 #: Frames kept to find what the model saw when it calls a tool.
 _FRAMES = 8
 #: A capture that takes longer than this sends the last frame instead, so audio stays on time.
@@ -262,6 +264,9 @@ class OmniEngine:
         self.on_notice(f"Connected in {client.timings.get('created', 0.0):.1f} s. Talk to it.")
         self._client = client
         self._unit_inputs.clear()
+        # A unit that an ended session did not commit never will be, so nothing waits for it.
+        self._last_sent = ""
+        self._committed_input = ""
         # minicpmo-serve numbers the calls of every session from tc_000001 again.
         self._seen.clear()
         self._session += 1
@@ -333,7 +338,7 @@ class OmniEngine:
             with contextlib.suppress(OmniError):
                 await client.request_close()
             raise
-        await self._finish(client)
+        await self._finish(client, receiver)
         try:
             await asyncio.wait_for(asyncio.shield(receiver), 10)
         except TimeoutError:
@@ -342,10 +347,23 @@ class OmniEngine:
             await receiver
         return outcome
 
-    async def _finish(self, client: OmniClient) -> None:
-        """No more units: let the model answer the last one and the tools end, then close."""
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(self._all_committed(), 30)
+    async def _finish(self, client: OmniClient, receiver: asyncio.Task[str]) -> None:
+        """No more units: let the model answer the last one and the tools end, then close.
+
+        A session that the server closes commits nothing more, so its end ends the wait too. A
+        wait that runs out is a normal end as well: it is logged and the session closes.
+        """
+        committed = asyncio.ensure_future(self._all_committed())
+        try:
+            done, _ = await asyncio.wait(
+                {committed, receiver}, timeout=_COMMIT_SECONDS, return_when=asyncio.FIRST_COMPLETED
+            )
+        finally:
+            committed.cancel()
+        if not done:
+            self.log.write(
+                "local", "commit.timeout", {"input_id": self._last_sent, "seconds": _COMMIT_SECONDS}
+            )
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(self._tools_idle(), 60)
         await client.request_close()
