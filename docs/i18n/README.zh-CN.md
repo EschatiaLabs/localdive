@@ -8,7 +8,7 @@
 <h1 align="center">和电脑说话，它来完成任务。</h1>
 
 <p align="center">
-  <b>排名第一的完全本地、免费开源 OpenAI Skydive 替代方案。</b><br>
+  <b>完全本地、免费开源的 OpenAI Skydive 替代方案。</b><br>
   localdive 借助运行在你自己 Mac、Windows 或 Linux 电脑上的本地模型，为你倾听、回复、指向并点击操作。
 </p>
 

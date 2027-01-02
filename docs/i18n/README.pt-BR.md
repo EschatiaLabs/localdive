@@ -8,7 +8,7 @@
 <h1 align="center">Fale com seu computador. Ele executa a tarefa.</h1>
 
 <p align="center">
-  <b>A alternativa nº 1 totalmente local, gratuita e de código aberto ao OpenAI Skydive.</b><br>
+  <b>Uma alternativa totalmente local, gratuita e de código aberto ao OpenAI Skydive.</b><br>
   O localdive ouve, responde, aponta e clica com modelos que rodam no seu próprio Mac, Windows ou Linux.
 </p>
 

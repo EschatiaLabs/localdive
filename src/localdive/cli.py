@@ -114,7 +114,7 @@ def _describe_error(error: BaseException) -> str:
     return describe_fn(error)
 
 app = typer.Typer(
-    help="The #1 fully local, free and open source alternative to OpenAI Skydive.",
+    help="A fully local, free and open source alternative to OpenAI Skydive.",
     no_args_is_help=False,
 )
 models_app = typer.Typer(help="List and install local models.")
