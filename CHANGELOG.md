@@ -10,6 +10,7 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 - `localdive history resume` finds the last unfinished task, asks, and runs it again from the beginning. It keeps the task in the same app, and it refuses a request with text that was left out of the history. New history lines also store the app and the number of steps (#414).
 - `localdive doctor --voice` and **Save and check** in the settings check the wake word. A word that the keyword spotter does not know is named with a `fix` line, where it used to stop the listener at the next `localdive up` (#495).
 - Control web pages through the Playwright MCP server. With a `[browser]` section in `config.toml`, the MCP server and the `llm` planner get `browser_navigate`, `browser_click` and `browser_type`, which find controls by name in the page and follow the same safety policy. The browser profile is temporary by default (#24, thanks @nexxucc).
+- **Trace Engine** in the Model settings, with a **Connect Trace** button that gets the address and a key once you approve the request in Trace Engine. [Trace Engine](docs/models.md#trace-engine) describes the steps and where your data goes.
 
 ### Fixed
 

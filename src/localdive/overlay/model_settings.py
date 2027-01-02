@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import platform
+import queue
 import re
 import sys
 import tempfile
@@ -76,6 +77,7 @@ from localdive.overlay.settings_controls import (
     ContentHeightLabel,
     InfoBadge,
 )
+from localdive.providers import trace_engine
 from localdive.providers.detect import RuntimeInfo, detect_runtimes
 
 _ADAPTERS = ("deixis", "holo", "uitars", "qwen2.5-vl", "os-atlas", "generic-json")
@@ -163,6 +165,13 @@ _API_PRESETS: tuple[tuple[str, str, str, str, str], ...] = (
         "",
     ),
     ("vllm", "vLLM (http://127.0.0.1:8000/v1)", "vllm", "http://127.0.0.1:8000/v1", ""),
+    (
+        "trace-engine",
+        "Trace Engine (http://127.0.0.1:47631/v1)",
+        "trace-engine",
+        "http://127.0.0.1:47631/v1",
+        config_module.TRACE_ENGINE_KEY_ENV,
+    ),
     (
         "hosted:ollama",
         "Ollama Cloud (https://ollama.com/v1)",
@@ -1331,6 +1340,25 @@ class ModelSettingsDialog(QDialog):
         provider_row.addWidget(self.provider_preset)
         body_layout.addLayout(provider_row)
 
+        self.trace_row = QWidget(self.api_body)
+        trace_layout = QHBoxLayout(self.trace_row)
+        trace_layout.setContentsMargins(0, 0, 0, 0)
+        trace_layout.setSpacing(8)
+        self.trace_button = QPushButton("Connect Trace", self.trace_row)
+        self.trace_button.clicked.connect(self._on_trace_clicked)
+        self.trace_status = ContentHeightLabel("", self.trace_row)
+        self.trace_status.setObjectName("description")
+        self.trace_status.setWordWrap(True)
+        trace_layout.addWidget(self.trace_button)
+        trace_layout.addWidget(self.trace_status, 1)
+        body_layout.addWidget(self.trace_row)
+        self._trace_cancel: threading.Event | None = None
+        self._trace_results: queue.SimpleQueue[Any] = queue.SimpleQueue()
+        self._trace_runtime: RuntimeInfo | None = None
+        self._trace_timer = QTimer(self)
+        self._trace_timer.setInterval(100)
+        self._trace_timer.timeout.connect(self._poll_trace)
+
         url_row = QVBoxLayout()
         url_row.setSpacing(4)
         url_label = QLabel(strings.text(self._locale, "settings_api_base_url"), self.api_body)
@@ -1538,6 +1566,78 @@ class ModelSettingsDialog(QDialog):
             self._update_warning(role)
         self._refresh_api_indicators()
 
+    def _on_trace_clicked(self) -> None:
+        if self._trace_cancel is not None:
+            self._stop_trace()
+            return
+        cancel = threading.Event()
+        results: queue.SimpleQueue[Any] = queue.SimpleQueue()
+        self._trace_cancel, self._trace_results = cancel, results
+        self.trace_button.setText(strings.text(self._locale, "settings_check_stop"))
+        self.trace_status.setText(strings.text(self._locale, "settings_trace_opening"))
+
+        def worker() -> None:
+            try:
+                results.put(trace_engine.connect(results.put, cancel))
+            except trace_engine.TraceEngineError as error:
+                results.put(error)
+
+        threading.Thread(target=worker, name="localdive-connect-trace", daemon=True).start()
+        self._trace_timer.start()
+
+    def _stop_trace(self, status: str = "") -> None:
+        """Stop waiting. A late answer is ignored."""
+        if self._trace_cancel is not None:
+            self._trace_cancel.set()
+            self._trace_cancel = None
+        self._trace_timer.stop()
+        self.trace_button.setText("Connect Trace")
+        self.trace_status.setText(status)
+
+    def _poll_trace(self) -> None:
+        if self._trace_cancel is None:
+            return
+        try:
+            result = self._trace_results.get_nowait()
+        except queue.Empty:
+            return
+        if isinstance(result, str):
+            self.trace_status.setText(
+                strings.format_text(self._locale, "settings_trace_code", code=result)
+            )
+        elif isinstance(result, trace_engine.TraceEngineConnection):
+            self._use_trace(result)
+        elif isinstance(result, trace_engine.TraceEngineError):
+            self._stop_trace(
+                strings.format_text(
+                    self._locale,
+                    f"settings_trace_{result.reason}",
+                    url=trace_engine.DOWNLOAD_URL,
+                )
+            )
+
+    def _use_trace(self, connection: trace_engine.TraceEngineConnection) -> None:
+        try:
+            trace_engine.save_key(connection.api_key)
+        except OSError as error:
+            self._stop_trace(str(error))
+            return
+        self._stop_trace(strings.text(self._locale, "settings_trace_connected"))
+        self._trace_runtime = RuntimeInfo("trace-engine", connection.base_url, connection.models)
+        self._runtimes = [*self._runtimes, self._trace_runtime]
+        self.api_base_url.setText(connection.base_url)
+        self.api_key_env.setText(config_module.TRACE_ENGINE_KEY_ENV)
+        self._api_modified = True
+        # Keep a model that Trace Engine has. "default" is the one chosen there.
+        for role in ("brain", "eyes"):
+            model = self._selected_model(role)
+            if not self._match_installed(model, connection.models, "trace-engine"):
+                self.models[role].setCurrentText("default")
+        if self._selected_model("decider"):
+            self.models["decider"].setCurrentIndex(0)
+        self._refresh_model_lists_preserving_selection()
+        self._match_eyes_adapter(self._selected_model("eyes"))
+
     def _on_api_field_edited(self, _text: str) -> None:
         if not self._populating:
             self._api_modified = True
@@ -1557,6 +1657,11 @@ class ModelSettingsDialog(QDialog):
         )
         host, url_invalid = _parse_api_url_host(url)
 
+        is_trace = preset_id == "trace-engine"
+        self.trace_row.setVisible(is_trace)
+        if not is_trace and self._trace_cancel is not None:
+            self._stop_trace()
+
         self.api_summary.setText(host or fallback_runtime)
 
         if not key_env:
@@ -1567,7 +1672,7 @@ class ModelSettingsDialog(QDialog):
             self.api_key_literal_warning.setVisible(True)
         else:
             self.api_key_literal_warning.setVisible(False)
-            is_set = bool(os.environ.get(key_env, "").strip())
+            is_set = bool(config_module.env_api_key(key_env))
             self.api_key_status.setObjectName("hardwareOk" if is_set else "warningLabel")
             self.api_key_status.setText(
                 strings.text(
@@ -1577,7 +1682,10 @@ class ModelSettingsDialog(QDialog):
             )
             self.api_key_status.style().unpolish(self.api_key_status)
             self.api_key_status.style().polish(self.api_key_status)
-            self.api_key_status.setVisible(True)
+            # Connect Trace says itself whether it is connected.
+            self.api_key_status.setVisible(not is_trace)
+            if is_trace and is_set and self._trace_cancel is None:
+                self.trace_status.setText(strings.text(self._locale, "settings_trace_connected"))
 
         if not url_invalid and host and host not in _LOOPBACK_HOSTS:
             self.api_remote_warning.setText(
@@ -1669,7 +1777,7 @@ class ModelSettingsDialog(QDialog):
             return
         self._scan_timer.stop()
         _generation, found, hw = result
-        self._runtimes = found
+        self._runtimes = [*found, *([self._trace_runtime] if self._trace_runtime else [])]
         self._runtimes_loaded = True
         if hw is not None and self._hardware is None:
             self._hardware = hw
@@ -2481,6 +2589,7 @@ class ModelSettingsDialog(QDialog):
         self.general_panel.stop_recording()
         self._scan_timer.stop()
         self._scan_state.close()
+        self._stop_trace()
         if self._check_dialog is not None:
             self._check_dialog.reject()
 

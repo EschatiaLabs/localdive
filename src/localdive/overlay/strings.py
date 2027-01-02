@@ -205,6 +205,16 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "settings_api_key_set": "Environment variable is set",
         "settings_api_key_missing": "Environment variable is not set",
+        "settings_trace_opening": "Opening Trace Engine…",
+        "settings_trace_code": (
+            "Code: {code}. Check that Trace Engine shows the same code, then approve it there."
+        ),
+        "settings_trace_connected": "Connected to Trace Engine",
+        "settings_trace_missing": (
+            "Trace Engine is not running. Install it from {url}, open it, then try again."
+        ),
+        "settings_trace_denied": "The request was denied in Trace Engine.",
+        "settings_trace_failed": "Trace Engine did not connect. Try again.",
         "settings_api_key_literal_warning": (
             "Enter an environment variable name (e.g. OPENAI_API_KEY), not the secret value itself."
         ),
@@ -463,6 +473,14 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "settings_api_key_set": "متغير البيئة مضبوط",
         "settings_api_key_missing": "متغير البيئة غير مضبوط",
+        "settings_trace_opening": "جارٍ فتح Trace Engine…",
+        "settings_trace_code": (
+            "الرمز: {code}. تأكد من أن Trace Engine يعرض الرمز نفسه، ثم وافق عليه هناك."
+        ),
+        "settings_trace_connected": "متصل بـ Trace Engine",
+        "settings_trace_missing": "Trace Engine لا يعمل. ثبّته من {url} وافتحه ثم حاول مرة أخرى.",
+        "settings_trace_denied": "رُفض الطلب في Trace Engine.",
+        "settings_trace_failed": "لم يتصل Trace Engine. حاول مرة أخرى.",
         "settings_api_key_literal_warning": (
             "أدخل اسم متغير البيئة (مثل OPENAI_API_KEY) وليس قيمة المفتاح السري نفسها."
         ),
@@ -701,6 +719,16 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "settings_api_key_set": "এনভায়রনমেন্ট ভেরিয়েবল সেট করা আছে",
         "settings_api_key_missing": "এনভায়রনমেন্ট ভেরিয়েবল সেট করা নেই",
+        "settings_trace_opening": "Trace Engine খোলা হচ্ছে…",
+        "settings_trace_code": (
+            "কোড: {code}। Trace Engine-এ একই কোড দেখাচ্ছে কি না মিলিয়ে নিন, তারপর সেখানে অনুমোদন করুন।"
+        ),
+        "settings_trace_connected": "Trace Engine-এর সঙ্গে সংযুক্ত",
+        "settings_trace_missing": (
+            "Trace Engine চালু নেই। {url} থেকে ইনস্টল করে খুলুন, তারপর আবার চেষ্টা করুন।"
+        ),
+        "settings_trace_denied": "Trace Engine-এ অনুরোধটি প্রত্যাখ্যান করা হয়েছে।",
+        "settings_trace_failed": "Trace Engine সংযুক্ত হয়নি। আবার চেষ্টা করুন।",
         "settings_api_key_literal_warning": (
             "গোপন মান নয়, এনভায়রনমেন্ট ভেরিয়েবলের নাম লিখুন (যেমন OPENAI_API_KEY)।"
         ),
@@ -973,6 +1001,16 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "settings_api_key_set": "Umgebungsvariable ist gesetzt",
         "settings_api_key_missing": "Umgebungsvariable ist nicht gesetzt",
+        "settings_trace_opening": "Trace Engine wird geöffnet…",
+        "settings_trace_code": (
+            "Code: {code}. Prüfe, ob Trace Engine denselben Code zeigt, und bestätige ihn dort."
+        ),
+        "settings_trace_connected": "Mit Trace Engine verbunden",
+        "settings_trace_missing": (
+            "Trace Engine läuft nicht. Installiere es von {url}, öffne es und versuche es erneut."
+        ),
+        "settings_trace_denied": "Die Anfrage wurde in Trace Engine abgelehnt.",
+        "settings_trace_failed": "Trace Engine wurde nicht verbunden. Versuche es erneut.",
         "settings_api_key_literal_warning": (
             "Bitte den Namen der Umgebungsvariable eingeben (z. B. OPENAI_API_KEY), nicht den "
             "geheimen Schlüssel selbst."
@@ -1264,6 +1302,16 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "settings_api_key_set": "Variable de entorno definida",
         "settings_api_key_missing": "Variable de entorno no definida",
+        "settings_trace_opening": "Abriendo Trace Engine…",
+        "settings_trace_code": (
+            "Código: {code}. Comprueba que Trace Engine muestra el mismo código y apruébalo allí."
+        ),
+        "settings_trace_connected": "Conectado a Trace Engine",
+        "settings_trace_missing": (
+            "Trace Engine no está en ejecución. Instálalo desde {url}, ábrelo e inténtalo de nuevo."
+        ),
+        "settings_trace_denied": "La solicitud se rechazó en Trace Engine.",
+        "settings_trace_failed": "Trace Engine no se conectó. Inténtalo de nuevo.",
         "settings_api_key_literal_warning": (
             "Introduce el nombre de una variable de entorno (p. ej. OPENAI_API_KEY), no el "
             "valor secreto."
@@ -1549,6 +1597,17 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "settings_api_key_set": "Variable d'environnement définie",
         "settings_api_key_missing": "Variable d'environnement non définie",
+        "settings_trace_opening": "Ouverture de Trace Engine…",
+        "settings_trace_code": (
+            "Code : {code}. Vérifiez que Trace Engine "
+            "affiche le même code, puis approuvez-le là-bas."
+        ),
+        "settings_trace_connected": "Connecté à Trace Engine",
+        "settings_trace_missing": (
+            "Trace Engine n'est pas lancé. Installez-le depuis {url}, ouvrez-le, puis réessayez."
+        ),
+        "settings_trace_denied": "La demande a été refusée dans Trace Engine.",
+        "settings_trace_failed": "Trace Engine ne s'est pas connecté. Réessayez.",
         "settings_api_key_literal_warning": (
             "Saisissez un nom de variable d'environnement (ex. OPENAI_API_KEY), pas la clé secrète."
         ),
@@ -1804,6 +1863,16 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "settings_api_key_set": "एनवायरनमेंट वेरिएबल सेट है",
         "settings_api_key_missing": "एनवायरनमेंट वेरिएबल सेट नहीं है",
+        "settings_trace_opening": "Trace Engine खोला जा रहा है…",
+        "settings_trace_code": (
+            "कोड: {code}। जाँचें कि Trace Engine वही कोड दिखा रहा है, फिर वहाँ स्वीकृति दें।"
+        ),
+        "settings_trace_connected": "Trace Engine से जुड़ा है",
+        "settings_trace_missing": (
+            "Trace Engine चल नहीं रहा है। इसे {url} से इंस्टॉल करें, खोलें, फिर दोबारा कोशिश करें।"
+        ),
+        "settings_trace_denied": "Trace Engine में अनुरोध अस्वीकार किया गया।",
+        "settings_trace_failed": "Trace Engine कनेक्ट नहीं हुआ। दोबारा कोशिश करें।",
         "settings_api_key_literal_warning": (
             "गुप्त मान नहीं, बल्कि एनवायरनमेंट वेरिएबल का नाम लिखें (जैसे OPENAI_API_KEY)।"
         ),
@@ -2070,6 +2139,16 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "settings_api_key_set": "Variabile d'ambiente impostata",
         "settings_api_key_missing": "Variabile d'ambiente non impostata",
+        "settings_trace_opening": "Apertura di Trace Engine…",
+        "settings_trace_code": (
+            "Codice: {code}. Controlla che Trace Engine mostri lo stesso codice, poi approvalo lì."
+        ),
+        "settings_trace_connected": "Connesso a Trace Engine",
+        "settings_trace_missing": (
+            "Trace Engine non è in esecuzione. Installalo da {url}, aprilo e riprova."
+        ),
+        "settings_trace_denied": "La richiesta è stata rifiutata in Trace Engine.",
+        "settings_trace_failed": "Trace Engine non si è connesso. Riprova.",
         "settings_api_key_literal_warning": (
             "Inserisci il nome di una variabile d'ambiente (es. OPENAI_API_KEY), non il valore "
             "segreto."
@@ -2334,6 +2413,18 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "settings_api_key_set": "環境変数が設定されています",
         "settings_api_key_missing": "環境変数が設定されていません",
+        "settings_trace_opening": "Trace Engine を開いています…",
+        "settings_trace_code": (
+            "コード: {code}。Trace Engine "
+            "に同じコードが表示されていることを確認し、そこで承認してください。"
+        ),
+        "settings_trace_connected": "Trace Engine に接続済み",
+        "settings_trace_missing": (
+            "Trace Engine が起動していません。{url} "
+            "からインストールして開き、もう一度お試しください。"
+        ),
+        "settings_trace_denied": "Trace Engine でリクエストが拒否されました。",
+        "settings_trace_failed": "Trace Engine に接続できませんでした。もう一度お試しください。",
         "settings_api_key_literal_warning": (
             "シークレットの値ではなく環境変数名 (例: OPENAI_API_KEY) を入力してください。"
         ),
@@ -2584,6 +2675,16 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_api_key_env_desc": "config.toml에는 비밀 키가 아닌 환경 변수 이름만 저장합니다.",
         "settings_api_key_set": "환경 변수가 설정됨",
         "settings_api_key_missing": "환경 변수가 설정되지 않음",
+        "settings_trace_opening": "Trace Engine 여는 중…",
+        "settings_trace_code": (
+            "코드: {code}. Trace Engine에 같은 코드가 표시되는지 확인한 다음 그곳에서 승인하세요."
+        ),
+        "settings_trace_connected": "Trace Engine에 연결됨",
+        "settings_trace_missing": (
+            "Trace Engine이 실행 중이 아닙니다. {url}에서 설치하고 연 다음 다시 시도하세요."
+        ),
+        "settings_trace_denied": "Trace Engine에서 요청이 거부되었습니다.",
+        "settings_trace_failed": "Trace Engine에 연결하지 못했습니다. 다시 시도하세요.",
         "settings_api_key_literal_warning": (
             "비밀 값 자체가 아니라 환경 변수 이름(예: OPENAI_API_KEY)을 입력하세요."
         ),
@@ -2853,6 +2954,16 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "settings_api_key_set": "Variável de ambiente definida",
         "settings_api_key_missing": "Variável de ambiente não definida",
+        "settings_trace_opening": "Abrindo o Trace Engine…",
+        "settings_trace_code": (
+            "Código: {code}. Confira se o Trace Engine mostra o mesmo código e aprove por lá."
+        ),
+        "settings_trace_connected": "Conectado ao Trace Engine",
+        "settings_trace_missing": (
+            "O Trace Engine não está em execução. Instale-o em {url}, abra-o e tente novamente."
+        ),
+        "settings_trace_denied": "A solicitação foi recusada no Trace Engine.",
+        "settings_trace_failed": "O Trace Engine não se conectou. Tente novamente.",
         "settings_api_key_literal_warning": (
             "Informe o nome de uma variável de ambiente (ex. OPENAI_API_KEY), não a chave secreta."
         ),
@@ -3130,6 +3241,17 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "settings_api_key_set": "Kigezo cha mazingira kimewekwa",
         "settings_api_key_missing": "Kigezo cha mazingira hakijawekwa",
+        "settings_trace_opening": "Inafungua Trace Engine…",
+        "settings_trace_code": (
+            "Msimbo: {code}. Hakikisha Trace Engine "
+            "inaonyesha msimbo huo huo, kisha uidhinishe hapo."
+        ),
+        "settings_trace_connected": "Imeunganishwa na Trace Engine",
+        "settings_trace_missing": (
+            "Trace Engine haifanyi kazi. Isakinishe kutoka {url}, ifungue, kisha ujaribu tena."
+        ),
+        "settings_trace_denied": "Ombi lilikataliwa katika Trace Engine.",
+        "settings_trace_failed": "Trace Engine haikuunganishwa. Jaribu tena.",
         "settings_api_key_literal_warning": (
             "Weka jina la kigezo cha mazingira (mfano OPENAI_API_KEY), si thamani ya siri yenyewe."
         ),
@@ -3406,6 +3528,17 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "settings_api_key_set": "Ortam değişkeni ayarlı",
         "settings_api_key_missing": "Ortam değişkeni ayarlı değil",
+        "settings_trace_opening": "Trace Engine açılıyor…",
+        "settings_trace_code": (
+            "Kod: {code}. Trace Engine'in aynı kodu "
+            "gösterdiğini kontrol edin, sonra orada onaylayın."
+        ),
+        "settings_trace_connected": "Trace Engine'e bağlı",
+        "settings_trace_missing": (
+            "Trace Engine çalışmıyor. {url} adresinden yükleyip açın, sonra yeniden deneyin."
+        ),
+        "settings_trace_denied": "İstek Trace Engine'de reddedildi.",
+        "settings_trace_failed": "Trace Engine bağlanmadı. Yeniden deneyin.",
         "settings_api_key_literal_warning": (
             "Gizli anahtar değerini değil, bir ortam değişkeni adı girin (örn. OPENAI_API_KEY)."
         ),
@@ -3628,6 +3761,12 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "settings_api_key_env_desc": "仅在 config.toml 中保存环境变量名称，绝不保存密钥明文。",
         "settings_api_key_set": "已设置环境变量",
         "settings_api_key_missing": "未设置环境变量",
+        "settings_trace_opening": "正在打开 Trace Engine…",
+        "settings_trace_code": "代码：{code}。请确认 Trace Engine 显示相同的代码，然后在那里批准。",
+        "settings_trace_connected": "已连接到 Trace Engine",
+        "settings_trace_missing": "Trace Engine 未运行。请从 {url} 安装并打开，然后重试。",
+        "settings_trace_denied": "请求在 Trace Engine 中被拒绝。",
+        "settings_trace_failed": "Trace Engine 未连接。请重试。",
         "settings_api_key_literal_warning": (
             "请输入环境变量名称（例如 OPENAI_API_KEY），不要直接粘贴密钥明文。"
         ),
