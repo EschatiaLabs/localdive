@@ -201,6 +201,14 @@ class OmniEngine:
     # The run
 
     async def run(self) -> RunReport:
+        if self._payload["generate_audio"] and "tts_prompt_audio" not in self._payload:
+            # minicpmo-serve refuses tool calling with speech but without a reference voice.
+            raise OmniError(
+                "The model needs a reference voice to speak.",
+                "no_voice",
+                "Run 'localdive setup --omni local' to download the voices, set [omni] voice, "
+                "or answer in text with --no-voice-out.",
+            )
         self._loop = asyncio.get_running_loop()
         producer: asyncio.Task[None] | None = None
         worker = asyncio.create_task(self._work())

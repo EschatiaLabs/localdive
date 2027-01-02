@@ -680,3 +680,21 @@ def _real_click(tmp_path, monkeypatch, take_over):
         r["tool_call_id"]: json.loads(r["content"]) for r in server.of_type("input.tool_result")
     }
     return results, actuator.events
+
+
+def test_speech_without_a_voice_fails_before_it_connects():
+    import pytest
+
+    from localdive.omni.protocol import OmniError
+
+    async def main():
+        async with FakeRealtimeServer({}) as server:
+            settings = OmniSettings(url=server.url, mode="audio", generate_audio=True)
+            engine = OmniEngine(settings, FileSource([SILENCE]), stop=KillSwitch())
+            with pytest.raises(OmniError) as error:
+                await engine.run()
+            return server, error.value
+
+    server, error = run(main())
+    assert error.code == "no_voice"
+    assert server.sessions == 0  # no session.init that the server would refuse
