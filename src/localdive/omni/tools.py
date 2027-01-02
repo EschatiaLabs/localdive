@@ -35,6 +35,9 @@ _KEEP_FOCUS = {"click", "type_text", "annotate_screen", "wait"}
 _EDITABLE = {"textbox", "box"}
 #: Kinds whose word in a target picks the role of the control: field, button, link.
 _STEERED = {"textbox", "button", "link"}
+#: Words in the name of the browser's own bar, as Firefox's "Search with Google or enter
+#: address": a search box is never taken to mean it.
+_ADDRESS_BAR = re.compile(r"\b(address|url|website)\b", re.IGNORECASE)
 _QUOTED = re.compile(
     r'["\u201c\u201d\u00ab\u00bb]([^"\u201c\u201d\u00ab\u00bb]+)["\u201c\u201d\u00ab\u00bb]'
 )
@@ -338,17 +341,23 @@ def _in_tree(controls: list[tuple[str, str]], text: str) -> bool:
 
 
 def _of_kind(controls: list[tuple[str, str]], name: str, kind: str) -> str | None:
-    """The one control of this kind that the name means, by its whole name or a part of it."""
+    """The one control of this kind with the name, or the one field whose name starts with it.
+
+    A search box is the page's Search Wikipedia. A button or a link needs its own name, since
+    Send feedback is another button than Send. A field that only holds the words, as the
+    browser's Address and search bar, is left to the finder.
+    """
     from localdive.agent.targets import ROLES, normal, same_name
 
     fitting = [control for role, control in controls if role in ROLES[kind]]
     found = [control for control in fitting if same_name(control, name)]
-    if not found:
-        words = set(normal(name).split())
-        found = [control for control in fitting if words and words <= set(normal(control).split())]
-        # A name that starts with the words comes first: the page's Search Wikipedia before the
-        # browser's Address and search bar.
-        found = [c for c in found if normal(c).startswith(normal(name))] or found
+    if not found and kind == "textbox" and normal(name):
+        start = f"{normal(name)} "
+        found = [
+            control
+            for control in fitting
+            if normal(control).startswith(start) and not _ADDRESS_BAR.search(control)
+        ]
     if len(set(found)) != 1 or sum(same_name(control, found[0]) for _, control in controls) != 1:
         return None
     return found[0]
@@ -489,8 +498,8 @@ class DesktopTools:
         """The words localdive looks the target up by.
 
         A kind word steers the role: a search box, field, input or bar is a text field, a Search
-        button a button, a link a link, and the target of typing is a field. The control of that
-        role whose name holds the words is taken, such as Search Wikipedia for a search box. A
+        button a button, a link a link, and the target of typing is a field. A field whose name
+        starts with the words is taken, such as Search Wikipedia for a search box. A
         quoted or capitalised name inside a described target is tried before the eyes model, so
         "Go to Releases" is looked up as Releases. The eyes get the description with the name.
         """

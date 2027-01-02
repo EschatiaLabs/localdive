@@ -778,3 +778,66 @@ def test_only_showing_looks_for_plain_text_on_the_screen():
     desktop.run("click", {"target": "population"}, None)
     looks = [call for call in api.calls if call[0] == "locate"]
     assert looks == [("locate", ("population",), {"texts": True}), ("locate", ("population",), {})]
+
+
+CHROMIUM_FIND = [
+    {"role": "textbox", "name": "Address and search bar"},
+    {"role": "button", "name": "Tab search"},
+    {"role": "textbox", "name": "Find a repository…"},
+]
+FIREFOX_FIND = [
+    {"role": "combobox", "name": "Search with Google or enter address"},
+    {"role": "textbox", "name": "Find a repository…"},
+]
+FEEDBACK = [
+    {"role": "button", "name": "Send feedback"},
+    {"role": "button", "name": "Attach file"},
+    {"role": "textbox", "name": "Message"},
+]
+
+
+@pytest.mark.parametrize(
+    "controls, name, arguments, looked_up",
+    [
+        # The browser's bar holds "search", and Firefox's starts with it: neither is the page's.
+        (
+            CHROMIUM_FIND,
+            "type_text",
+            {"text": "notes", "target": "search field", "enter": True},
+            "search field",
+        ),
+        (
+            FIREFOX_FIND,
+            "type_text",
+            {"text": "notes", "target": "search field", "enter": True},
+            "search field",
+        ),
+        (FIREFOX_FIND, "click", {"target": "search box"}, "search box"),
+        # A button needs its own name: Send feedback is another button.
+        (FEEDBACK, "click", {"target": "Send button"}, "Send button"),
+    ],
+)
+def test_a_kind_word_takes_no_control_that_only_holds_its_words(
+    controls, name, arguments, looked_up
+):
+    api = FakeApi(controls={"ok": True, "controls": controls})
+    DesktopTools(api).run(name, arguments, None)
+    done = [call for call in api.calls if call[0] in {"click", "type_text"}]
+    assert [call[1][1 if name == "type_text" else 0] for call in done] == [looked_up]
+
+
+def test_a_search_field_on_firefox_never_types_into_the_address_bar(tmp_path, monkeypatch):
+    from localdive.a11y.types import Element
+
+    tree = [
+        Element(1, "combobox", "Search with Google or enter address", "", (300, 40, 900, 30)),
+        Element(2, "textbox", "Find a repository…", "", (340, 300, 400, 32)),
+    ]
+    api, asked, hands, typed = _typing_runtime(tmp_path, monkeypatch, tree)
+    DesktopTools(api, on_screen=lambda x, y: True).run(
+        "type_text", {"text": "my notes", "target": "search field", "enter": True}, None
+    )
+    assert (
+        typed == ["search field"] and asked
+    )  # the target goes down the path from before the round
+    assert (750, 55) not in {args[:2] for name, args in hands if name == "click"}
