@@ -1408,6 +1408,44 @@ def test_a_heading_that_is_the_target_is_shown_beside_a_link_to_its_main_article
     assert (located["x"], located["y"]) == (534, 415)
 
 
+def test_a_label_with_a_part_of_the_target_beside_a_near_named_link_asks_which_one(
+    buses: Buses, tmp_path: Any, monkeypatch: Any
+) -> None:
+    paragraph = Item(
+        f"{ROOT}/frame/doc/p",
+        "paragraph",
+        "",
+        state=states(*SHOWN),
+        box=(334, 742, 1185, 261),
+        text=KONYA_RAW,
+    )
+    label = Item(
+        f"{ROOT}/frame/doc/label",
+        "paragraph",
+        "",
+        state=states(*SHOWN),
+        box=(1500, 300, 120, 20),
+        text="Population",
+    )
+    link = Item(
+        f"{ROOT}/frame/doc/see",
+        "link",
+        "Metropolitan Province",
+        state=states(*SHOWN),
+        box=(20, 900, 160, 20),
+    )
+    buses.use(_page("Konya - Wikipedia", [paragraph, label, link]))
+
+    located = _shown_text(
+        atspi.AtspiSource(FakeWindows(BROWSER)),
+        tmp_path,
+        monkeypatch,
+        "the population of the Metropolitan Province",
+    )
+
+    assert (located["ok"], located.get("code")) == (False, "needs_user"), located
+
+
 def _ankara_beside(siblings: int, children: int = 0) -> Item:
     """Ankara at ten notches with more parts to scroll to beside its scrolled-away wrapper."""
     page = ankara_at_ten_notches()

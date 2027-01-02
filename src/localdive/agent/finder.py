@@ -517,7 +517,8 @@ class Finder:
         control, held = similar.element, text.element
         if control is None or held is None or control is held or holds(held.box, control.center):
             return text
-        if any(normal(held.name) == normal(reading.name) for reading in readings(target)):
+        # The whole target: a Population label is no answer to "the population of the province".
+        if normal(held.name) == normal(readings(target)[0].name):
             return text
         words = held.name if len(held.name) <= 60 else f"{held.name[:57].rsplit(' ', 1)[0]} ..."
         raise CommandFailed(

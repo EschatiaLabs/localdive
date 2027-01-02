@@ -2855,6 +2855,20 @@ SHOWS = [
         False,
         id="Save draft beside a text with save",
     ),
+    # A label that is only a part of the target is no text that is the target itself.
+    pytest.param(
+        "the population of the Metropolitan Province",
+        [
+            ("text", KONYA_TEXT, KONYA),
+            ("text", "Population", (1500, 300, 120, 20)),
+            ("link", "Metropolitan Province", (20, 900, 160, 20)),
+        ],
+        "up",
+        "needs_user",
+        ["Metropolitan Province", '"Population"'],
+        False,
+        id="a label with a part of the target beside a near-named link",
+    ),
     # A link inside the text is a part of it.
     *(
         pytest.param(
