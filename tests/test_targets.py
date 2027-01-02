@@ -7,6 +7,7 @@ from localdive.agent.targets import (
     Reading,
     clean,
     close,
+    ends_with_kind,
     exact,
     fold,
     nearest_names,
@@ -162,3 +163,28 @@ def test_hindi_bengali_swahili_control_names() -> None:
     assert split_kind("kitufe cha Hifadhi") == ("Hifadhi", "button")
     assert same_name("Mipangilio", "Settings")
     assert same_name("Hifadhi", "Save")
+
+
+@pytest.mark.parametrize(
+    ("description", "wanted"),
+    [
+        ("the Save button", True),
+        ("the Save button of the form", True),
+        ("the Save button on the form", True),
+        ("the Save button for the form", True),
+        ("the second Edit link of the toolbar", True),
+        ("the button on the form", True),
+        ("the button of the form", False),
+        ("the list of districts", False),
+        ("the table of contents", False),
+        ("the box of chocolates", False),
+        ("the field of study", False),
+        ("the population of the Metropolitan Province", False),
+        ("the second largest city", False),
+        ("the box office", False),
+    ],
+)
+def test_a_named_kind_counts_before_an_of_place_and_a_nameless_one_does_not(
+    description: str, wanted: bool
+) -> None:
+    assert ends_with_kind(description) is wanted

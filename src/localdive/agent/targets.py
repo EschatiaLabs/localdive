@@ -380,7 +380,9 @@ def ends_with_kind(description: str) -> bool:
     """
     text = clean(description)
     for reading in readings(description):
-        if not reading.kind or fold(reading.place).partition(" ")[0] in _OF:
+        # A nameless kind before "of" opens a noun phrase ("the list of districts"); a named one
+        # is a control in a place ("the Save button of the form").
+        if not reading.kind or (not reading.name and fold(reading.place).partition(" ")[0] in _OF):
             continue
         head = text[: len(text) - len(reading.place)] if reading.place else text
         if any(last.search(fold(head).rstrip()) for _, last, _ in _kinds()):
