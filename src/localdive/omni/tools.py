@@ -23,6 +23,8 @@ from localdive.safety.killswitch import KillSwitch
 RESULT_BYTES = 2048
 #: Failures that mean the resolver did not find the target, so nothing was touched yet.
 _UNRESOLVED = {"not_found", "model_error"}
+# What ends an action on the lookup before it: a miss, or a match on no monitor.
+_STOPS = _UNRESOLVED | {"off_screen"}
 _APP_WORD = re.compile(r"\s+app$", re.IGNORECASE)
 
 _TARGET = {
@@ -289,6 +291,10 @@ def result_content(result: dict[str, Any]) -> str:
     return text
 
 
+def _stops(looked: dict[str, Any] | None) -> bool:
+    return looked is not None and not looked.get("ok") and looked.get("code") in _STOPS
+
+
 def from_api(answer: dict[str, Any]) -> dict[str, Any]:
     """What localdive.api answered, in the statuses the model knows."""
     if answer.get("ok"):
@@ -373,15 +379,12 @@ class DesktopTools:
             if not target:
                 problems.append("an item names no target")
                 continue
-            hidden = self._hidden(target)
-            if hidden is not None:
-                problems.append(hidden["reason"])
-                continue
-            pointed = self._api.point(target, note=label)
+            looked = self._look(target)
+            pointed = looked if _stops(looked) else self._api.point(target, note=label)
             answer = self._unfound(pointed, target)
             if answer["status"] == "done":
                 shown += 1
-            elif pointed.get("code") in _UNRESOLVED:
+            elif pointed.get("code") in _STOPS:
                 problems.append(answer["reason"])
             else:
                 problems.append(f"{target}: {answer.get('reason', answer['status'])}")
@@ -409,20 +412,22 @@ class DesktopTools:
             return {"status": "failed", "reason": reason}
         return from_api(answer)
 
-    def _hidden(self, target: str) -> dict[str, Any] | None:
-        """A failed result when localdive finds the target, but not on any monitor.
+    def _look(self, target: str) -> dict[str, Any] | None:
+        """One lookup of the target before the action, when the tools know the monitors.
 
-        An accessibility match can be far down a page. A ring there shows nothing, and a click
-        there lands on something else.
+        A miss, and a match on no monitor, come back failed, so the action ends on this lookup
+        and never asks the eyes model a second time. An accessibility match can be far down a
+        page: a ring there shows nothing, and a click there lands on something else.
         """
         if self._on_screen is None:
             return None
         located = self._api.locate(target)
         x, y = located.get("x"), located.get("y")
-        if not located.get("ok") or x is None or y is None or self._on_screen(int(x), int(y)):
-            return None
-        reason = f"{target} is not visible on the screen; scroll first"
-        return {"status": "failed", "reason": reason}
+        shown = x is None or y is None or self._on_screen(int(x), int(y))
+        if located.get("ok") and not shown:
+            reason = f"{target} is not visible on the screen; scroll first"
+            return {"ok": False, "code": "off_screen", "error": reason}
+        return located
 
     def _box_place(self, arguments: dict[str, Any], shot: Shot | None) -> tuple[int, int] | None:
         """The middle of the model's box on the desktop, when boxes are on and one came."""
@@ -435,10 +440,8 @@ class DesktopTools:
     def _press(self, arguments: dict[str, Any], shot: Shot | None, **how: Any) -> dict[str, Any]:
         """LocalDive's resolver finds the target first. The box is the last fallback."""
         target = str(arguments["target"])
-        hidden = self._hidden(target)
-        if hidden is not None:
-            return hidden
-        answer = self._api.click(target, **how)
+        looked = self._look(target)
+        answer = looked if _stops(looked) else self._api.click(target, **how)
         place = self._box_place(arguments, shot)
         if answer.get("ok") or place is None or answer.get("code") not in _UNRESOLVED:
             return self._unfound(answer, target)
@@ -459,13 +462,17 @@ class DesktopTools:
     def _type_text(self, arguments: dict[str, Any], shot: Shot | None) -> dict[str, Any]:
         text, enter = str(arguments["text"]), bool(arguments.get("enter"))
         target = str(arguments.get("target") or "") or None
-        hidden = self._hidden(target) if target else None
-        if hidden is not None:
-            return hidden
-        answer = self._api.type_text(text, target, enter)
+        looked = self._look(target) if target else None
+        if looked is not None and looked.get("ok") and looked.get("how") == "eyes":
+            # Typing asks for a field in other words than locate, so the eyes would look again.
+            return self._type_at((int(looked["x"]), int(looked["y"])), text, enter)
+        answer = looked if _stops(looked) else self._api.type_text(text, target, enter)
         place = self._box_place(arguments, shot)
         if answer.get("ok") or place is None or answer.get("code") not in _UNRESOLVED:
             return self._unfound(answer, target)
+        return self._type_at(place, text, enter)
+
+    def _type_at(self, place: tuple[int, int], text: str, enter: bool) -> dict[str, Any]:
         clicked = self._api.click(x=place[0], y=place[1])
         if not clicked.get("ok"):
             return from_api(clicked)

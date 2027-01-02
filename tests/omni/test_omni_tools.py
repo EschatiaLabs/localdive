@@ -396,3 +396,97 @@ def test_a_match_on_the_screen_goes_ahead():
     desktop = DesktopTools(api, on_screen=_one_screen)
     assert desktop.run("click", {"target": "install"}, None)["status"] == "done"
     assert [call[0] for call in api.calls] == ["locate", "click"]
+
+
+UNFOUND = {"ok": False, "code": "not_found", "error": "I could not find Download."}
+
+
+@pytest.mark.parametrize(
+    "name, arguments",
+    [
+        ("click", {"target": "Download"}),
+        ("double_click", {"target": "Download"}),
+        ("right_click", {"target": "Download"}),
+        ("type_text", {"text": "hello", "target": "Download"}),
+        ("annotate_screen", {"items": [{"target": "Download"}]}),
+    ],
+)
+@pytest.mark.parametrize(
+    "located, reason",
+    [
+        (EYES_DOWN, "localdive could not look for Download: its eyes model did not answer"),
+        (UNFOUND, "Download was not found on the screen"),
+    ],
+)
+def test_a_target_the_screen_check_could_not_find_is_looked_up_once(
+    name, arguments, located, reason
+):
+    # A second lookup would ask the eyes model again, and wait out its timeout again.
+    api = FakeApi(locate=located)
+    desktop = DesktopTools(api, overlay=lambda: FakeOverlay(), on_screen=_one_screen)
+    result = desktop.run(name, arguments, None)
+    result.pop("local", None)
+    assert result == {"status": "failed", "reason": reason}
+    assert [call[0] for call in api.calls] == ["locate"]
+
+
+def test_a_box_still_clicks_when_the_screen_check_could_not_find_the_target():
+    api = FakeApi(locate=UNFOUND)
+    desktop = DesktopTools(api, click_boxes=True, on_screen=lambda x, y: True)
+    arguments = {"target": "Download", "box": [100, 100, 200, 200]}
+    result = desktop.run("click", arguments, _retina_shot())
+    assert result["status"] == "done"
+    assert [(call[0], call[1]) for call in api.calls] == [
+        ("locate", ("Download",)),
+        ("click", (None,)),
+    ]
+
+
+@pytest.mark.parametrize(
+    "name, arguments",
+    [
+        ("click", {"target": "Settings"}),
+        ("type_text", {"text": "hello", "target": "Settings"}),
+        ("annotate_screen", {"items": [{"target": "Settings"}]}),
+    ],
+)
+def test_a_target_only_the_eyes_model_sees_is_asked_for_once(
+    tmp_path, monkeypatch, name, arguments
+):
+    from localdive import api
+    from localdive.a11y.types import Snapshot
+    from localdive.interfaces import Point
+    from localdive.perception.windows import NoWindows
+
+    class Screen:
+        def capture(self, monitor=None):
+            return Shot(Image.new("RGB", (1600, 1000), "white"), 1, (0, 0), 1.0)
+
+    class Actuator:
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: None
+
+    class Elements:
+        def snapshot(self, max_elements=200, timeout_s=1.5, window=None):
+            return Snapshot("Browser", "Downloads", (), "fake")
+
+    class Eyes:
+        asked = 0
+
+        def locate(self, shot, target, window=None):
+            Eyes.asked += 1
+            return Point(800, 500, found=True)
+
+    runtime = api.Runtime(
+        {"action_log": str(tmp_path / "actions.jsonl"), "takeover": False},
+        screen=Screen(),
+        actuator=Actuator(),
+        elements=Elements(),
+        windows=NoWindows("no desktop in tests"),
+        grounder=Eyes(),
+    )
+    monkeypatch.setattr(api, "_runtime", runtime)
+    DesktopTools(api, overlay=lambda: FakeOverlay(), on_screen=lambda x, y: True).run(
+        name, arguments, None
+    )
+    assert Eyes.asked == 1
