@@ -240,6 +240,15 @@ class MSSScreen:
             self._backend = _open_mss()
         return self._backend
 
+    def warm(self) -> None:
+        """Load the capture libraries without taking a picture. The first capture does it too.
+
+        The X display scale is left to the first capture. Read here, before any capture, it made
+        later captures on Xvfb about four times slower.
+        """
+        with self._session():
+            pass
+
     @contextmanager
     def _session(self) -> Iterator[Any]:
         if self._backend is not None:
@@ -325,6 +334,9 @@ class MSSScreen:
         return None
 
     def _monitor_under_cursor(self, monitors: list[dict[str, int]]) -> int:
+        if len(monitors) <= 2:
+            # One monitor is the answer wherever the pointer is. Asking costs an X connection.
+            return 1
         try:
             x, y = self._cursor()
         except Exception:

@@ -1556,6 +1556,12 @@ def _language(code: str) -> _Language:
     return _Language(code)
 
 
+def warm() -> None:
+    """Compile the sentences of every language, which the first parse() does otherwise."""
+    for code in LANGUAGES:
+        _language(code)
+
+
 def _hide_quotes(text: str) -> tuple[str, list[str]]:
     """Replace every quoted text with one character, so that nothing inside it is read."""
     straight = text.translate(_STRAIGHT)
