@@ -1228,9 +1228,9 @@ _JAPANESE: tuple[tuple[str, Command | Callable[[_Language, Part], Made]], ...] =
     ("@windowを@minimize", Command("minimize")),
     ("@minimize", Command("minimize")),
     ("@Tを@minimize", _on("minimize")),
-    ("(?:@scroll_areaの)?@bottom(?:まで)?@scroll_move", _scroll_end("down", "bottom")),
+    ("(?:@scroll_areaの)?@to_bottom@scroll_move", _scroll_end("down", "bottom")),
     ("@Tの@bottom(?:まで)?@scroll_move", _scroll_end("down", "bottom")),
-    ("(?:@scroll_areaの)?@top(?:まで)?@scroll_move", _scroll_end("up", "top")),
+    ("(?:@scroll_areaの)?@to_top@scroll_move", _scroll_end("up", "top")),
     ("@Tの@top(?:まで)?@scroll_move", _scroll_end("up", "top")),
     ("@Tまで(?:(?:下|上)(?:に|へ))?@scroll", _scroll_to),
     *(
