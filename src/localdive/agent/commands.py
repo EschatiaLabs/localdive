@@ -251,6 +251,7 @@ class _Language:
         else:
             self.start = self.compile(r"(?:[¿¡\s]*@please(?=[\s,:])[\s,:]*)*[¿¡\s]*")
             self.thanks = self.compile(r"(?:[\s,]+@thanks)+(?=[\s.!?…।]*$)")
+        self.lead = self.compile("@lead")
         self.articles = self.compile(r"@the+(?=\S)")
         # "Minimize" is also Portuguese, so the English words count everywhere.
         self.pronoun = self.compile(f"@pronoun|{LANGUAGES['en']['pronoun']}")
@@ -457,6 +458,12 @@ class _Language:
         if never and re.search(never, text.lower()):
             return None
         begin = self.start.match(plain).end()  # type: ignore[union-attr]
+        if lead := self.lead.match(plain, begin):
+            # "それからOKをクリック" goes on from an earlier request. In "そして父になるを検索" the
+            # same word may belong to the text, so a model reads that.
+            steps = self.clause(text[lead.end() :], before)
+            own_text = steps and steps[0].text and not steps[0].target
+            return None if own_text and steps[0].text[0] < "\ue000" else steps
         polite = self.thanks.search(plain, begin)
         end = polite.start() if polite else len(plain)
         find = (
