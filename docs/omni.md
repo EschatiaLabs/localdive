@@ -109,7 +109,7 @@ Deleting, sending, paying and the other risky actions that [safety](safety.md) l
 
 The prompt tells the model to answer "where is" and "show me" with `annotate_screen`, which draws the pointer ring and a label over the target and clicks nothing.
 
-If you move the mouse while localdive acts, it cancels the pending actions and tells the model, then stays paused until you ask it to go on. Until you have spoken since you took over, localdive refuses a resume from the model and answers that it should wait until you ask it to continue. A pause the model asks for itself with `control_task` holds only the actions that were waiting to run: its next action ends the pause and runs. When you speak while the model talks, its voice stops.
+If you move the mouse while localdive acts, it cancels the pending actions and tells the model, then stays paused until you ask it to go on. Until you have spoken since you took over, localdive refuses a resume from the model and answers that it should wait until you ask it to continue. Only sound recorded after the takeover counts, so words you say as you grab the mouse do not. A pause the model asks for itself with `control_task` holds only the actions that were waiting to run: its next action ends the pause and runs. When you speak while the model talks, its voice stops.
 
 `[omni] click_boxes` lets the model give a box as the last way to find a click target when localdive finds none. It is off: in our test on a 1280 x 800 frame, MiniCPM-o 5.5 placed its point 75 to 80 pixels above a Download button in 3 of 4 runs. `annotate_screen` keeps its boxes, since a mark in the wrong place clicks nothing.
 

@@ -20,6 +20,7 @@ import numpy as np
 from localdive.omni.client import EventLog, OmniClient, UnitPacer
 from localdive.omni.protocol import (
     DEFAULT_URL,
+    INPUT_RATE,
     Event,
     OmniError,
     ServerError,
@@ -71,6 +72,11 @@ HELD_RESULT = {
 WAIT_RESULT = {"status": "failed", "reason": "wait until the user asks you to continue"}
 #: The microphone's block: a sent unit is judged in the steps the live detector uses.
 _VOICE_BLOCK = 512
+
+
+def _after(unit: np.ndarray, ended: float, taken_at: float) -> np.ndarray:
+    """The end of a unit whose sound came after a takeover at taken_at. ended: when it ended."""
+    return unit[max(unit.size - round((ended - taken_at) * INPUT_RATE), 0) :]
 
 
 @dataclass
@@ -175,7 +181,10 @@ class OmniEngine:
         self._client: OmniClient | None = None
         self._session = 0
         # Units of the source, None at its end, or the error that stopped it.
-        self._units: asyncio.Queue[np.ndarray | BaseException | None] = asyncio.Queue()
+        # Each unit with the time it came from the source.
+        self._units: asyncio.Queue[tuple[np.ndarray, float] | BaseException | None] = (
+            asyncio.Queue()
+        )
         # A unit taken from the queue that no session has got yet. The next session sends it.
         self._pending: np.ndarray | None = None
         self._index = 0
@@ -202,6 +211,9 @@ class OmniEngine:
         self._taken_over = False
         # From a takeover until the user talks: hears the units sent since, as resume waits on it.
         self._voice: SpeechDetector | None = None
+        self._taken_at = 0.0
+        # When the sound of the pending unit ended, for a source that records as it goes.
+        self._ended = 0.0
         self._stopped_running = False
         self._event_ids = 0
         # The session in which the terminal last heard why the eyes model did not answer.
@@ -311,7 +323,7 @@ class OmniEngine:
         dropped = 0
         while not self._units.empty():
             unit = self._units.get_nowait()
-            if isinstance(unit, np.ndarray):
+            if isinstance(unit, tuple):
                 dropped += 1
             else:
                 kept.append(unit)
@@ -401,7 +413,7 @@ class OmniEngine:
     async def _produce(self) -> None:
         try:
             async for unit in self.source:
-                await self._units.put(unit)
+                await self._units.put((unit, self._clock()))
         except Exception as exc:
             # The sender raises it, so the run ends with the reason instead of waiting.
             await self._units.put(exc)
@@ -434,7 +446,7 @@ class OmniEngine:
                         "Check the input device and the microphone permission of the terminal, "
                         "or send a file with --audio-file.",
                     )
-                self._pending = unit
+                self._pending, self._ended = unit
             unit = self._pending
             if not self.source.live:
                 await self.pacer.wait(self._paced)
@@ -446,7 +458,12 @@ class OmniEngine:
                 while len(self._frames) > _FRAMES:
                     self._frames.popitem(last=False)
                 frames = [frame.image_base64]
-            if self._voice is not None and self._spoke(self._voice, unit):
+            # Only sound from after the takeover counts. A microphone unit ended when it came;
+            # one of a file ends when it is sent.
+            ended = self._ended if self.source.live else self._clock()
+            if self._voice is not None and self._spoke(
+                self._voice, _after(unit, ended, self._taken_at)
+            ):
                 self._voice = None
                 self.log.write("local", "takeover.user_spoke", {"input_id": input_id})
             await client.append(input_id, unit, frames)
@@ -645,7 +662,7 @@ class OmniEngine:
         if not active or self._taken_over:
             return
         self._taken_over = self._paused = True
-        self._voice = SpeechDetector()
+        self._voice, self._taken_at = SpeechDetector(), self._clock()
         if self.tools is not None:
             self.tools.forget_focus()
         self._cancel_actions()

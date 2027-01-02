@@ -5,6 +5,7 @@ import threading
 import time
 
 import numpy as np
+import pytest
 from fake_server import Call, FakeRealtimeServer, Say
 from PIL import Image
 from test_omni_tools import FakeApi
@@ -27,6 +28,8 @@ from localdive.safety.killswitch import KillSwitch, StoppedError
 SILENCE = np.zeros(16_000, np.float32)
 #: One unit in which the user talks: well above the level of the speech detector.
 VOICE = (0.1 * np.sin(2 * np.pi * 220 * np.arange(16_000) / 16_000)).astype(np.float32)
+#: The user said "wait" in the first 0.3 s of a unit, then took the mouse before it ended.
+STRADDLE = np.concatenate([VOICE[:4_800], SILENCE[4_800:]])
 
 
 class Screen:
@@ -874,16 +877,19 @@ def test_an_eyes_model_that_does_not_answer_is_named_once_a_session():
 
 
 class _Voice:
-    """Silent units, with the user's voice in the spoken ones.
+    """Silent units, with the user's voice, or sound, in the spoken ones.
 
     The engine sends units as fast as it gets them, so the units from wait_at on wait until the
-    engine tells of the takeover: no test races the thread that takes over.
+    engine tells of the takeover: no test races the thread that takes over. The unit at wait_at
+    ends right after the takeover. A spoken unit after it comes one unit's length later, so all
+    of its sound is from after the takeover.
     """
 
     live = False
 
-    def __init__(self, count, spoken=(), wait_at=None):
+    def __init__(self, count, spoken=(), wait_at=None, sound=None):
         self.count, self.spoken, self.wait_at = count, spoken, wait_at
+        self.sound = VOICE if sound is None else sound
         self.taken = False
 
     def notice(self, text):
@@ -893,13 +899,15 @@ class _Voice:
         for index in range(self.count):
             while self.wait_at is not None and index >= self.wait_at and not self.taken:
                 await asyncio.sleep(0.01)
-            yield VOICE if index in self.spoken else SILENCE
+            if self.wait_at is not None and index > self.wait_at and index in self.spoken:
+                await asyncio.sleep(1.0)
+            yield self.sound if index in self.spoken else SILENCE
 
     def close(self):
         pass
 
 
-def _paused_run(script, units, take_over_at=None, spoken=()):
+def _paused_run(script, units, take_over_at=None, spoken=(), sound=None):
     """Run a script on a slow click; take_over_at starts the user's takeover at that click.
 
     The click is in unit 1, and spoken holds the indexes of the units in which the user talks.
@@ -922,7 +930,7 @@ def _paused_run(script, units, take_over_at=None, spoken=()):
     async def main():
         nonlocal engine
         async with FakeRealtimeServer(script) as server:
-            voice = _Voice(units, spoken, 2 if take_over_at else None)
+            voice = _Voice(units, spoken, 2 if take_over_at else None, sound)
             engine, _ = _engine(server, api=api, stop=stop, source=voice, on_notice=voice.notice)
             await engine.run()
             return server
@@ -1030,3 +1038,26 @@ def test_a_takeover_and_a_pause_end_typing_into_the_clicked_field(monkeypatch):
     taken = len(forgot)
     _paused_run({1: [Call("control_task", {"action": "pause"}, call_id="pause")]}, 4)
     assert (taken, len(forgot)) == (1, 2)
+
+
+def test_speech_in_the_unit_in_flight_at_the_takeover_does_not_let_the_model_resume():
+    script = {
+        1: [Call("click", {"target": "A"}, call_id="c1")],
+        # Unit 2 holds the user's "wait" from before the takeover. Then the model resumes.
+        5: [Call("control_task", {"action": "resume"}, call_id="resume")],
+        6: [Call("scroll", {"direction": "down"}, call_id="c2")],
+    }
+    results, clicked, done = _paused_run(script, 10, take_over_at="A", spoken=(2,), sound=STRADDLE)
+    assert results["resume"] == WAIT_RESULT
+    assert results["c2"] == PAUSED_RESULT
+
+
+@pytest.mark.parametrize(
+    "ended, heard",
+    [(99.0, 0), (100.0, 0), (100.5, 8_000), (101.0, 16_000), (103.0, 16_000)],
+)
+def test_only_the_sound_after_the_takeover_is_heard(ended, heard):
+    from localdive.omni.engine import _after
+
+    # A takeover at 100.0 s, and a unit of one second whose sound ended at ended.
+    assert _after(VOICE, ended, 100.0).size == heard
