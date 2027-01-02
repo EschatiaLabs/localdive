@@ -413,7 +413,9 @@ class OmniEngine:
     async def _produce(self) -> None:
         try:
             async for unit in self.source:
-                await self._units.put((unit, self._clock()))
+                # A microphone tells when the unit was recorded: its echo filter may hold it.
+                ended = getattr(self.source, "ended", None)
+                await self._units.put((unit, self._clock() if ended is None else ended))
         except Exception as exc:
             # The sender raises it, so the run ends with the reason instead of waiting.
             await self._units.put(exc)

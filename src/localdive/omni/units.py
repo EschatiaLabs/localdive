@@ -15,6 +15,7 @@ import struct
 import threading
 import time
 import wave
+from collections import deque
 from collections.abc import AsyncIterator, Callable, Iterable
 from contextlib import suppress
 from dataclasses import dataclass
@@ -139,6 +140,11 @@ class UnitCutter:
             self._count = rest.size
         return units
 
+    @property
+    def waiting(self) -> int:
+        """Samples after the last whole unit, the start of the next one."""
+        return self._count
+
     def flush(self) -> np.ndarray | None:
         """The last samples, padded with silence to a whole unit, or None when there are none."""
         if not self._count:
@@ -211,6 +217,7 @@ class MicrophoneSource:
         echo: Any | None = None,
         on_speech: Callable[[], None] = lambda: None,
         microphone: Callable[..., Any] | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         if microphone is None:
             from localdive.voice.audio import Microphone
@@ -218,11 +225,15 @@ class MicrophoneSource:
             microphone = Microphone
         self._echo = echo
         self._on_speech = on_speech
+        self._clock = clock
         self._detector = SpeechDetector()
         self._cutter = UnitCutter()
-        self._ready: list[np.ndarray] = []
+        self._ready: list[tuple[np.ndarray, float]] = []
+        self._recorded: deque[float] = deque()
+        #: When the last sample of the unit handed on last was recorded.
+        self.ended = 0.0
         self._loop: asyncio.AbstractEventLoop | None = None
-        self._queue: asyncio.Queue[tuple[np.ndarray, np.ndarray | None]] | None = None
+        self._queue: asyncio.Queue[tuple[np.ndarray, np.ndarray | None, float]] | None = None
         self._microphone = microphone(self._on_block, device, rate=INPUT_RATE)
 
     def _on_block(self, block: np.ndarray) -> None:
@@ -230,9 +241,10 @@ class MicrophoneSource:
         loop, queue = self._loop, self._queue
         if loop is None or queue is None:
             return
+        recorded = self._clock()
         reference = self._echo.reference(block.size) if self._echo is not None else None
         with suppress(RuntimeError):  # The loop has closed.
-            loop.call_soon_threadsafe(queue.put_nowait, (block, reference))
+            loop.call_soon_threadsafe(queue.put_nowait, (block, reference, recorded))
 
     async def __aiter__(self) -> AsyncIterator[np.ndarray]:
         self._loop = asyncio.get_running_loop()
@@ -241,17 +253,25 @@ class MicrophoneSource:
         try:
             while True:
                 while self._ready:
-                    yield self._ready.pop(0)
-                heard, reference = await self._queue.get()
+                    unit, self.ended = self._ready.pop(0)
+                    yield unit
+                heard, reference, recorded = await self._queue.get()
+                self._recorded.append(recorded)
                 blocks = (
                     self._echo.clean(heard, reference)
                     if self._echo is not None and reference is not None
                     else [heard]
                 )
+                # The echo filter holds the first blocks of a reply and lets them go together,
+                # in the order they came: each keeps the time it was recorded.
                 for block in blocks:
+                    recorded = self._recorded.popleft()
                     if self._detector.feed(block):
                         self._on_speech()
-                    self._ready.extend(self._cutter.feed(block))
+                    units = self._cutter.feed(block)
+                    for index, unit in enumerate(units):
+                        later = self._cutter.waiting + (len(units) - 1 - index) * unit.size
+                        self._ready.append((unit, recorded - later / INPUT_RATE))
         finally:
             self.close()
 

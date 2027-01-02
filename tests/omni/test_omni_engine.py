@@ -1061,3 +1061,60 @@ def test_only_the_sound_after_the_takeover_is_heard(ended, heard):
 
     # A takeover at 100.0 s, and a unit of one second whose sound ended at ended.
     assert _after(VOICE, ended, 100.0).size == heard
+
+
+def test_speech_the_echo_filter_held_counts_from_when_it_was_recorded():
+    """The echo filter holds the microphone for the first 0.64 s of a reply.
+
+    The user talks from 0.51 to 1.02 s, the reply plays from 0.9 s and the user takes the mouse at
+    1.12 s. The unit that ends at 1.0 s comes out of the filter at 1.57 s: all of it is from
+    before the takeover, so it lets no resume through.
+    """
+    from localdive.omni.units import MicrophoneSource
+    from localdive.voice.echo import EchoFilter
+
+    now = [0.0]
+
+    class Device:
+        feed = None
+
+        def __init__(self, on_block, device=None, rate=16_000):
+            Device.feed = on_block
+
+        def open(self):
+            pass
+
+        def close(self):
+            pass
+
+    echo = EchoFilter()
+    source = MicrophoneSource(echo=echo, microphone=Device, clock=lambda: now[0])
+    reply = (0.02 * np.sin(2 * np.pi * 1_000 * np.arange(512) / 16_000)).astype(np.float32)
+    said = np.concatenate([SILENCE[:8_192], VOICE[:8_192], SILENCE, SILENCE])
+
+    async def main():
+        async with FakeRealtimeServer({}) as server:
+            log = []
+            engine, _ = _engine(server, source=source, mode="audio", clock=lambda: now[0])
+            engine.log.write = lambda direction, kind, data=None: log.append((kind, data))
+            running = asyncio.create_task(engine.run())
+            await _until(lambda: Device.feed is not None and source._queue is not None)
+            for index in range(56):  # blocks of 32 ms
+                now[0] = (index + 1) * 512 / 16_000
+                if index >= 28:
+                    echo.played(reply, 16_000)
+                Device.feed(said[index * 512 : (index + 1) * 512])
+                if index == 34:
+                    engine.took_over(True)
+                for _ in range(30):
+                    await asyncio.sleep(0)
+            await _until(lambda: engine.report.units_sent == 1)
+            running.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await running
+            return log, engine
+
+    log, engine = run(main())
+    kinds = [kind for kind, _ in log]
+    assert "takeover" in kinds and "takeover.user_spoke" not in kinds
+    assert engine._ended == 1.0
