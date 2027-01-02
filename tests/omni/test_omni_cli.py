@@ -352,6 +352,15 @@ def test_an_eyes_model_that_refuses_the_connection_is_named_with_the_fix():
     assert "Start it, or set base_url" in line
 
 
+@pytest.mark.parametrize("url", ["http://127.0.0.1:99999", "http://localhost:11434x"])
+def test_an_eyes_model_address_with_a_bad_port_is_named_with_the_fix(url):
+    config = {"eyes": {"runtime": "ollama", "model": "qwen3-vl:8b", "base_url": url}}
+    line = omni_cli.eyes_problem(config, connect=_answers)
+    assert line is not None and "\n" not in line
+    assert url in line and "is not valid" in line
+    assert "Set base_url to a valid address, such as http://127.0.0.1:11434." in line
+
+
 def test_an_eyes_model_that_answers_or_runs_elsewhere_is_not_mentioned():
     config = {"eyes": {"runtime": "ollama", "model": "qwen3-vl:8b"}}
     assert omni_cli.eyes_problem(config, connect=_answers) is None

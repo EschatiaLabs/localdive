@@ -428,11 +428,18 @@ def eyes_problem(
     eyes = resolve_model(config, "eyes")
     if not eyes.get("model"):
         return f"Note: no eyes model is configured, {alone}. Run 'localdive setup' to choose one."
-    url = str(eyes.get("base_url") or RUNTIME_URLS.get(str(eyes.get("runtime", "ollama")), ""))
+    usual = RUNTIME_URLS.get(str(eyes.get("runtime", "ollama")), "")
+    url = str(eyes.get("base_url") or usual)
     address = urlsplit(url)
     if address.hostname not in _LOOPBACK:
         return None
-    port = address.port or (443 if address.scheme == "https" else 80)
+    try:
+        port = address.port or (443 if address.scheme == "https" else 80)
+    except ValueError as error:
+        return (
+            f"Note: the eyes model address {url} is not valid ({error}), {alone}. Set base_url "
+            f"to a valid address, such as {usual or RUNTIME_URLS['ollama']}."
+        )
     try:
         connect((address.hostname, port), timeout=3).close()
     except ConnectionRefusedError:
