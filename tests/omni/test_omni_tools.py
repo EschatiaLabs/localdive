@@ -266,8 +266,8 @@ SCROLL_HINT = "{} was not found on the screen; if it may be further down, scroll
 
 #: What the model hears when the eyes model cannot look: scroll, or ask the user.
 EYES_MISS = (
-    "{} is not on the screen right now; scroll to look for it, or ask the user "
-    "(the eyes model is not answering)"
+    "localdive cannot find {0} by its name, and the eyes model is not answering, so it cannot "
+    "look at the screen; scroll if {0} may be further down, or ask the user"
 )
 
 
@@ -355,6 +355,29 @@ def test_a_real_click_with_the_eyes_model_down_says_why(tmp_path, monkeypatch):
     reason = EYES_MISS.format("Download")
     assert result == {"status": "failed", "reason": reason}
     assert local["error"] == "Cannot connect to Ollama at http://127.0.0.1:9."
+
+
+@pytest.mark.parametrize(
+    "name, arguments",
+    [("click", {"target": "Save"}), ("annotate_screen", {"items": [{"target": "Save"}]})],
+)
+def test_with_the_eyes_down_a_nameless_control_in_view_is_not_called_off_the_screen(
+    tmp_path, monkeypatch, name, arguments
+):
+    from localdive.a11y.types import Element
+    from localdive.interfaces import ModelError
+
+    # The Save icon is in view with no accessible name, and the eyes model is down.
+    tree = [Element(1, "button", "", "", (700, 300, 20, 32))]
+    api, _, hands, _ = _typing_runtime(tmp_path, monkeypatch, tree)
+
+    def down(shot, target, window=None):
+        raise ModelError("Cannot connect to Ollama at http://127.0.0.1:11434")
+
+    monkeypatch.setattr(api._runtime._grounder, "locate", down)
+    result = DesktopTools(api, on_screen=lambda x, y: True).run(name, arguments, None)
+    assert (result["status"], result["reason"]) == ("failed", EYES_MISS.format("Save"))
+    assert hands == []
 
 
 def test_open_app_takes_the_path_for_apps_and_names_a_missing_app():
