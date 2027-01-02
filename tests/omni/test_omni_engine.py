@@ -479,15 +479,27 @@ def test_after_a_barge_in_the_rest_of_the_reply_stays_quiet(tmp_path):
     assert player.calls[-2:] == ["enqueue", "close"]
 
 
-def test_calls_of_a_new_session_run_though_their_ids_start_again():
-    api = FakeApi()
+def test_calls_of_a_new_session_run_though_their_ids_start_again(monkeypatch):
+    import localdive.omni.engine as engine_module
+
+    # Two reopens give exactly three sessions; each ends after its unit-1 tool has answered.
+    monkeypatch.setattr(engine_module, "_REOPEN", 2)
+
+    # The tool outlives the closing unit: an immediate close at three units would close the
+    # socket first and drop the result, testing scheduling speed instead of restarting ids.
+    def press_keys(keys):
+        time.sleep(0.15)
+        return {"ok": True, "summary": f"pressed {keys}"}
+
+    api = FakeApi(press_keys=press_keys)
     # Every session calls a tool in its second unit, and every call is tc_000001.
     script = {1: [Call("press_keys", {"keys": ["enter"]})]}
 
     async def main():
         async with FakeRealtimeServer(script) as server:
             server.close_after_units = 3
-            engine, _ = _engine(server, 9, api=api, pacer=UnitPacer(0.05))
+            server.close_after_tools_answered = True
+            engine, _ = _engine(server, 9, api=api, source=LiveSource(), pacer=UnitPacer(0.05))
             report = await engine.run()
             return server, report
 
