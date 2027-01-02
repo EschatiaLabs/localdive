@@ -1,7 +1,9 @@
+import ipaddress
 import json
 import math
 import os
 import re
+import socket
 import sys
 from collections.abc import Iterable
 from copy import deepcopy
@@ -583,19 +585,26 @@ def load_config(path: Path | None = None) -> dict[str, Any]:
     return _normalize_audio_settings(_merge(defaults, _drop_old_defaults(stored, profile)))
 
 
-_LOOPBACK_HOSTS = frozenset({"", "127.0.0.1", "localhost", "::1"})
-
-
 def _is_remote_url(url: object) -> bool:
     raw = str(url or "").strip()
     if not raw:
         return False
     candidate = raw if "://" in raw else f"https://{raw}"
     try:
-        host = (urlsplit(candidate).hostname or "").strip().lower()
+        host = (urlsplit(candidate).hostname or "").strip().lower().rstrip(".")
     except ValueError:
         return False
-    return bool(host) and host not in _LOOPBACK_HOSTS
+    if not host or host == "localhost" or host.endswith(".localhost"):
+        return False
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        try:
+            addr = ipaddress.ip_address(socket.inet_aton(host))
+        except (ValueError, OSError):
+            return True
+    mapped = addr.ipv4_mapped if isinstance(addr, ipaddress.IPv6Address) else None
+    return not (addr.is_loopback or (mapped is not None and mapped.is_loopback))
 
 
 def _brain_is_hosted(stored: dict[str, Any]) -> bool:
