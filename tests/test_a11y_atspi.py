@@ -1197,3 +1197,54 @@ def test_a_field_inside_the_web_page_is_marked_as_in_the_page(buses: Buses) -> N
 
     marked = {e.name: e.in_page for e in snapshot.elements if e.role == "textbox"}
     assert marked == {"Search Wikipedia": True, "Search with Google or enter address": False}
+
+
+def test_chromium_at_the_corner_of_the_screen_is_placed_at_its_own_numbers(
+    buses: Buses,
+) -> None:
+    """The demo desktop of 2027-01-02: Chromium's numbers are screen pixels.
+
+    Its X11 window stands at 0, 0 with an invisible shadow, _GTK_FRAME_EXTENTS (4, 4, 0, 4), and
+    its frame is that whole window in both kinds of coordinates, as GTK 4 would answer too.
+    """
+    text = (
+        "As of 2024, the population of the Metropolitan Province was 2,330,024, of whom "
+        "1,433,861 live in the three urban districts."
+    )
+    lead = Item(
+        f"{ROOT}/frame/doc/lead",
+        "paragraph",
+        "",
+        state=states(*SHOWN),
+        box=(334, 742, 1185, 261),
+        text=text,
+    )
+    lead.range_box = lambda start, end: (334, 778, 102, 25)
+    lead.range_wire = "(iiii)"
+    page = _page("Konya - Wikipedia", [lead])
+    frame = page.children[0]
+    frame.box = frame.inside = (0, 0, 1919, 1079)
+    buses.use(page)
+    window = Window(12, "Konya - Wikipedia - Chromium", "chromium", 4242, (4, 0, 1911, 1075))
+    source = atspi.AtspiSource(FakeWindows(window, client=(0, 0, 1919, 1079)))
+
+    [paragraph] = [e for e in source.snapshot().elements if "2,330,024" in e.name]
+
+    assert paragraph.box == (334, 742, 1185, 261)
+    assert source.text_box(paragraph, "2,330,024") == (334, 778, 102, 25)
+
+
+def test_a_gtk_4_window_with_a_shadow_is_placed_from_its_visible_corner(buses: Buses) -> None:
+    """GTK 4 gives its frame as the part that is seen, and the X11 window holds the shadow."""
+    app = tree()
+    frame = app.children[0]
+    frame.box = frame.inside = (0, 0, 800, 600)
+    for item in frame.children:
+        x, y, width, height = item.box
+        item.box = (x - 100, y - 100, width, height)
+    buses.use(app)
+    source = atspi.AtspiSource(FakeWindows(client=(80, 74, 840, 652)))
+
+    check = next(e for e in source.snapshot().elements if e.role == "checkbox")
+
+    assert check.box == (150, 180, 20, 20)

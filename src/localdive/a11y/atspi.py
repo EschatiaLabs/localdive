@@ -392,6 +392,10 @@ class _Look:
         if main.box[:2] == (0, 0):
             # GTK 4 does not know where its window is and calls every place on the screen 0, 0.
             self._coordinates = _WINDOW
+            if tuple(main.box) == client:
+                # Chromium at the corner of the screen: its frame is the whole X11 window, with
+                # the shadow it draws, and it counts from there. GTK 4 gives the part that is seen.
+                origin = client
         elif inside:
             client_left, client_top = main.box[0] - inside[0], main.box[1] - inside[1]
             # Firefox leaves the shadow out of its frame; pick whichever box fits it best.
