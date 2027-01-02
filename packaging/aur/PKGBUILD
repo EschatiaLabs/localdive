@@ -1,5 +1,5 @@
 pkgname=localdive
-pkgver=0.3.0
+pkgver=0.4.0
 pkgrel=1
 pkgdesc="Fully local open source AI computer-use assistant"
 arch=('any')
@@ -26,7 +26,7 @@ _wheel="${pkgname}-${pkgver}-py3-none-any.whl"
 
 source=("${url}/releases/download/v${pkgver}/${_wheel}")
 noextract=("${_wheel}")
-sha256sums=('04e7db9f8c3e2b084c35442f9d4210705d8921543bf1c4e1945b27029c0cd51f')
+sha256sums=('660de79c55e5e0c84a1ade38d7ff8ee093bcd25b0e6bf45fb73c9c3d70d3224c')
 
 package() {
     install -Dm644 "${srcdir}/${_wheel}" \
