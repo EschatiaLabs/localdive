@@ -280,7 +280,7 @@ class _Look:
         self._registry: list[_Object] | None = []
         #: Whether the app was found on the bus by its process number or by its title.
         self._found = False
-        self._hidden: list[tuple[int, _Object, Box, tuple[int, int], bool]] = []
+        self._hidden: list[tuple[int, _Object, Box, tuple[int, int], bool, bool]] = []
         #: Parts in view found inside hidden ones: they are read after those, in a moment of
         #: their own, so the parts to scroll to beside them cannot use up the time first.
         self._shown: list[_Task] = []
@@ -334,8 +334,16 @@ class _Look:
         deadline = min(self._deadline, self._clock() + _HIDDEN_S)
         for start in range(0, len(self._hidden), 50):
             batch = self._hidden[start : start + 50]
-            for rank, (_, node, area, shift, page) in enumerate(batch, start):
-                visit = self._visit(node, area, hidden=True, shift=shift, page=page, rank=rank)
+            for rank, (_, node, area, shift, page, in_focusable_list) in enumerate(batch, start):
+                visit = self._visit(
+                    node,
+                    area,
+                    hidden=True,
+                    shift=shift,
+                    page=page,
+                    rank=rank,
+                    in_focusable_list=in_focusable_list,
+                )
                 self._bus.start(visit, rank)
             if not self._bus.run(deadline, _OWED):
                 break
@@ -465,6 +473,7 @@ class _Look:
         title_bar: bool = False,
         shift: tuple[int, int] = (0, 0),
         rank: int = 0,
+        in_focusable_list: bool = False,
     ) -> _Task:
         """Read one object and start a task for each child. area is where it can be seen.
 
@@ -488,8 +497,13 @@ class _Look:
             # Closed menus have no place, and what is in sight but not shown is on another page.
             return
         role = normalize_role(kind, ATSPI_ROLES)
-        if role == "listitem" and not node.has(_SELECTABLE, _FOCUSABLE):
-            # Pages and toolbars are full of cells and pictures that cannot be used.
+        # Pages and toolbars are full of cells and pictures that cannot be used.
+        # A named row directly in a focusable list outside a web page is the
+        # exception: KDE System Settings marks only the list focusable, so its
+        # sidebar entries would otherwise never be listed. Unnamed rows are
+        # still dropped later, and cells and icons keep the old rule.
+        sidebar_row = in_focusable_list and not page and kind in {"list item", "listitem"}
+        if role == "listitem" and not sidebar_row and not node.has(_SELECTABLE, _FOCUSABLE):
             role = "other"
         if self._coordinates == _WINDOW and (kind == "menu" or popup and role == "other"):
             # GTK 4 gives wrong places for what is open in a popup.
@@ -551,6 +565,7 @@ class _Look:
                         node.box[1] - first_screen[1],
                     )
             child_title_bar = title_bar or is_title_bar_role(kind)
+            child_in_focusable_list = kind == "list" and node.has(_FOCUSABLE)
             for index, child in enumerate(node.children):
                 if child.has(_SHOWING) or hidden:
                     popups = node.has(_HAS_POPUP)
@@ -565,6 +580,7 @@ class _Look:
                         title_bar=child_title_bar,
                         shift=child_shift,
                         rank=rank,
+                        in_focusable_list=child_in_focusable_list,
                     )
                     if hidden and child.has(_SHOWING):
                         self._shown.append(visit)
@@ -572,7 +588,9 @@ class _Look:
                         self._bus.start(visit, rank)
                 elif child.has(_VISIBLE):
                     far = min((abs(index - other) for other in shown), default=index)
-                    self._hidden.append((far, child, area, child_shift, page))
+                    self._hidden.append(
+                        (far, child, area, child_shift, page, child_in_focusable_list)
+                    )
         if role != "other" or node.has(_FOCUSED):
             yield from _describe(node)
         elif page:
