@@ -8,7 +8,7 @@ from typer.testing import CliRunner
 
 from localdive import api, cli, history
 from test_api import desktop_runtime
-from test_history import keep
+from test_history import _cut_off_task, keep
 
 LIMIT = {"ok": False, "code": "limit", "summary": "Reached the 60-second limit"}
 
@@ -86,6 +86,7 @@ def test_nobody_to_ask_runs_nothing(started: list[dict[str, Any]]) -> None:
         ("unverified", True),
         ("needs_user", True),
         ("error", True),
+        ("interrupted", True),
         ("declined", False),
         ("stopped", False),
         ("", False),
@@ -237,3 +238,30 @@ def test_a_line_keeps_the_app_and_the_steps(
     assert second["app"] == ""
     task = history.last_unfinished()
     assert task is not None and task["goal"] == "Click Nowhere"
+
+
+def test_a_cut_off_task_is_offered_by_resume(started: list[dict[str, Any]]) -> None:
+    _cut_off_task("add a row for May", app_name="Excel")
+
+    result = resume()
+
+    assert result.exit_code == 0, result.output
+    assert [(task["goal"], task["mode"], task["app"]) for task in started] == [
+        ("add a row for May", "do", "Excel")
+    ]
+    assert "It stays in the windows of Excel." in result.output
+    assert "It ended with:" in result.output
+    assert "cut off" in result.output
+
+
+def test_a_cut_off_task_with_quoted_text_is_refused_by_resume(
+    started: list[dict[str, Any]],
+) -> None:
+    _cut_off_task('type "swordfish" into Subject')
+
+    result = resume()
+
+    assert result.exit_code == 1
+    assert "Type the request again" in result.output
+    assert "Continue?" not in result.output
+    assert not started

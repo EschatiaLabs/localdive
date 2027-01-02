@@ -110,6 +110,8 @@ When it is on, each task started with `localdive do` or `localdive run`, from th
 
 Quoted text in your request, text that localdive typed and API keys are left out. Private words that you did not put in quotes and that were never typed stay in, and so do names that were on the screen.
 
+While a task runs, localdive keeps the request (with quoted text and API keys already left out) in a small locked file for that task beside `history.jsonl` and deletes it when the task ends. If localdive is cut off before the task ends, the next history read or task moves it into `history.jsonl` as `interrupted` so `localdive history resume` can offer it. Unquoted text that localdive typed before the crash can remain in that line.
+
 The last three tasks go to the language model when a request needs it, and never to the decision model or the vision model. The language model gets them only when it runs on this machine: its address is a loopback address and Ollama does not report it as a cloud model. A server on this machine that passes requests on to another one cannot be detected, so leave task history off with such a proxy.
 
 History is information for the model. It never counts as a confirmation, and the safety policy is the same with it.

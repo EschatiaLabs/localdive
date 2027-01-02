@@ -1,4 +1,7 @@
 import json
+import stat
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -9,6 +12,7 @@ from typer.testing import CliRunner
 from localdive import api, history, report
 from localdive.agent.prompts import with_context
 from localdive.cli import app
+from localdive.events import EventBus
 from localdive.interfaces import BrainReply
 from localdive.providers import OllamaBrain, OpenAICompatBrain
 from test_api import ActionThenComplete, FixedDecider, desktop_runtime, task_runtime
@@ -319,3 +323,196 @@ def test_the_history_command_prints_and_deletes(tmp_path: Path) -> None:
     assert not history.history_path().exists()
     assert log.exists()
     assert "no task history" in runner.invoke(app, ["history", "clear"]).output
+
+
+def _pending() -> list[Path]:
+    """The running-task files beside the history file."""
+    path = history.history_path()
+    return sorted(path.parent.glob(f"{path.stem}-running*.json"))
+
+
+def _cut_off_task(
+    goal: str,
+    *,
+    mode: str = "do",
+    app_name: str = "",
+    config: dict[str, Any] | None = None,
+    setup: str = "pass",
+    result: dict[str, Any] | None = None,
+) -> None:
+    """Start recorded_task in a child process and end that process abruptly with os._exit.
+
+    setup runs in the child before the task. With result the task also ends with it, so setup has
+    to cut the child off on the way.
+    """
+    path = str(history.history_path())
+    script = (
+        "import json, os; from pathlib import Path; "
+        "from localdive import history; from localdive.events import EventBus; "
+        f"history.history_path = lambda: Path({path!r}); "
+        f"{setup}; "
+        f"cfg = {({**ON, **(config or {})})!r}; "
+        f"cm = history.recorded_task(EventBus(), {goal!r}, {mode!r}, cfg, {app_name!r}); "
+        "task = cm.__enter__(); "
+        f"task.result = {result!r}; "
+        "task.result is None or cm.__exit__(None, None, None); "
+        "os._exit(1)"
+    )
+    proc = subprocess.run([sys.executable, "-c", script], check=False)
+    assert proc.returncode == 1
+
+
+def test_a_cut_off_task_is_kept_with_quoted_text_and_keys_left_out() -> None:
+    _cut_off_task(
+        'Send "swordfish" with sk-secret-123',
+        app_name="Mail",
+        config={"brain": {"api_key": "sk-secret-123"}},
+    )
+
+    (pending,) = history.pending_paths()
+    raw = pending.read_text(encoding="utf-8")
+    assert "swordfish" not in raw
+    assert "sk-secret-123" not in raw
+
+    (task,) = kept()
+    assert history.pending_paths() == []
+    assert (task["mode"], task["app"], task["ok"], task["code"]) == (
+        "do",
+        "Mail",
+        False,
+        "interrupted",
+    )
+    assert task["id"] == json.loads(raw)["id"]
+    assert "[text omitted]" in task["goal"]
+    assert "***" in task["goal"]
+    assert "steps" not in task
+    assert "not done (interrupted)" in history.describe(task)
+
+
+def test_a_running_task_is_not_treated_as_cut_off() -> None:
+    with history.recorded_task(EventBus(), "open the budget sheet", "do", ON) as task:
+        assert len(history.pending_paths()) == 1
+        assert kept() == []
+        assert len(history.pending_paths()) == 1
+        task.result = {"ok": True, "code": "done", "steps": 2, "summary": "Opened it."}
+
+    assert history.pending_paths() == []
+    (done,) = kept()
+    assert (done["goal"], done["ok"], done["code"]) == ("open the budget sheet", True, "done")
+
+
+def test_a_task_cut_off_after_its_line_is_not_kept_twice() -> None:
+    # The line is written and the process ends before it removes the pending file.
+    _cut_off_task(
+        "open the budget sheet",
+        setup="history._finish_pending = lambda *_: os._exit(1)",
+        result={"ok": True, "code": "done", "steps": 2, "summary": "Opened it."},
+    )
+    assert len(_pending()) == 1
+
+    (done,) = kept()
+
+    assert (done["goal"], done["ok"], done["code"]) == ("open the budget sheet", True, "done")
+    assert _pending() == []
+    assert history.last_unfinished() is None
+
+
+def test_a_task_cut_off_while_another_one_runs_is_kept() -> None:
+    with history.recorded_task(EventBus(), "open the budget sheet", "do", ON) as task:
+        _cut_off_task("add a row for May", app_name="Excel")
+
+        (cut,) = kept()
+        assert (cut["goal"], cut["app"], cut["code"]) == (
+            "add a row for May",
+            "Excel",
+            "interrupted",
+        )
+        task.result = {"ok": True, "code": "done", "steps": 2, "summary": "Opened it."}
+
+    assert [(line["goal"], line["code"]) for line in kept()] == [
+        ("add a row for May", "interrupted"),
+        ("open the budget sheet", "done"),
+    ]
+    assert _pending() == []
+
+
+def test_a_cut_off_task_waits_while_the_history_cannot_be_written() -> None:
+    keep("open the budget sheet")
+    path = history.history_path()
+    _cut_off_task("add a row for May")
+    path.chmod(stat.S_IREAD)
+    try:
+        try:
+            path.open("a").close()
+        except OSError:
+            pass
+        else:
+            pytest.skip("this user can write to a read-only file")
+
+        assert [line["goal"] for line in kept()] == ["open the budget sheet"]
+        assert len(_pending()) == 1
+    finally:
+        path.chmod(stat.S_IREAD | stat.S_IWRITE)
+
+    assert [(line["goal"], line.get("code")) for line in kept()] == [
+        ("open the budget sheet", None),
+        ("add a row for May", "interrupted"),
+    ]
+    assert len(kept()) == 2
+    assert _pending() == []
+
+
+def test_a_recovery_that_removes_a_new_empty_file_does_not_lose_the_task() -> None:
+    # Another process recovers between the moment the file is made and the moment its task locks
+    # it. It finds the file empty and removes it, so the task must not go on with a lost file.
+    setup = """
+lock = history._try_lock
+def first(handle, **how):
+    history._try_lock = lock
+    history._recover_pending(history.history_path())
+    return lock(handle, **how)
+history._try_lock = first
+"""
+    _cut_off_task("open the budget sheet", setup=f"exec({setup!r})")
+
+    (cut,) = kept()
+
+    assert (cut["goal"], cut["code"]) == ("open the budget sheet", "interrupted")
+    assert _pending() == []
+
+
+def test_a_cut_off_task_is_kept_when_another_task_starts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cut_off_task("open the budget sheet", app_name="Excel")
+    desktop_runtime(tmp_path, monkeypatch, **ON)
+
+    assert api.run_task("Click OK")["ok"]
+
+    first, second = kept()
+    assert (first["goal"], first["app"], first["code"]) == (
+        "open the budget sheet",
+        "Excel",
+        "interrupted",
+    )
+    assert (second["goal"], second["ok"]) == ("Click OK", True)
+    assert first["id"] != second["id"]
+
+
+def test_a_damaged_pending_file_is_dropped() -> None:
+    pending = history.history_path().with_name("history-running-damaged.json")
+    pending.parent.mkdir(parents=True, exist_ok=True)
+    pending.write_text("not json", encoding="utf-8")
+
+    assert kept() == []
+    assert not pending.exists()
+
+
+def test_clear_also_deletes_a_leftover_pending_file() -> None:
+    _cut_off_task("open the budget sheet")
+    assert len(history.pending_paths()) == 1
+    assert not history.history_path().exists()
+
+    assert history.clear() is True
+    assert history.pending_paths() == []
+    assert history.clear() is False
