@@ -15,6 +15,7 @@ from localdive.omni.engine import (
     HELD_RESULT,
     PAUSED_RESULT,
     TAKEOVER_RESULT,
+    WAIT_RESULT,
     OmniEngine,
     OmniSettings,
     init_payload,
@@ -24,6 +25,8 @@ from localdive.omni.units import FileSource, FrameSource, SpeechSink
 from localdive.safety.killswitch import KillSwitch, StoppedError
 
 SILENCE = np.zeros(16_000, np.float32)
+#: One unit in which the user talks: well above the level of the speech detector.
+VOICE = (0.1 * np.sin(2 * np.pi * 220 * np.arange(16_000) / 16_000)).astype(np.float32)
 
 
 class Screen:
@@ -220,13 +223,15 @@ def test_a_takeover_cancels_the_running_action_pauses_and_tells_the_model():
     script = {
         1: [Call("click", {"target": "Send"}, call_id="c1")],
         6: [Call("click", {"target": "Send"}, call_id="c2")],
+        # The user asks to continue in unit 7.
         8: [Call("control_task", {"action": "resume"}, call_id="c3")],
         9: [Call("press_keys", {"keys": ["enter"]}, call_id="c4")],
     }
+    voice = _Voice(12, spoken=(7,), wait_at=2)
 
     async def main():
         async with FakeRealtimeServer(script) as server:
-            engine, _ = _engine(server, 12, api=api, stop=stop)
+            engine, _ = _engine(server, api=api, stop=stop, source=voice, on_notice=voice.notice)
 
             async def take_over():
                 await asyncio.to_thread(started.wait, 10)
@@ -868,8 +873,37 @@ def test_an_eyes_model_that_does_not_answer_is_named_once_a_session():
     assert targets == ["Download", "Save", "Download"]
 
 
-def _paused_run(script, units, take_over_at=None):
-    """Run a script on a slow click; take_over_at starts the user's takeover at that click."""
+class _Voice:
+    """Silent units, with the user's voice in the spoken ones.
+
+    The engine sends units as fast as it gets them, so the units from wait_at on wait until the
+    engine tells of the takeover: no test races the thread that takes over.
+    """
+
+    live = False
+
+    def __init__(self, count, spoken=(), wait_at=None):
+        self.count, self.spoken, self.wait_at = count, spoken, wait_at
+        self.taken = False
+
+    def notice(self, text):
+        self.taken = self.taken or text.startswith("You took over")
+
+    async def __aiter__(self):
+        for index in range(self.count):
+            while self.wait_at is not None and index >= self.wait_at and not self.taken:
+                await asyncio.sleep(0.01)
+            yield VOICE if index in self.spoken else SILENCE
+
+    def close(self):
+        pass
+
+
+def _paused_run(script, units, take_over_at=None, spoken=()):
+    """Run a script on a slow click; take_over_at starts the user's takeover at that click.
+
+    The click is in unit 1, and spoken holds the indexes of the units in which the user talks.
+    """
     stop = KillSwitch()
     clicked = []
 
@@ -888,7 +922,8 @@ def _paused_run(script, units, take_over_at=None):
     async def main():
         nonlocal engine
         async with FakeRealtimeServer(script) as server:
-            engine, _ = _engine(server, units, api=api, stop=stop)
+            voice = _Voice(units, spoken, 2 if take_over_at else None)
+            engine, _ = _engine(server, api=api, stop=stop, source=voice, on_notice=voice.notice)
             await engine.run()
             return server
 
@@ -925,14 +960,58 @@ def test_a_takeover_still_holds_until_the_model_calls_resume():
         # A pause of its own and a new action do not end the user's takeover.
         5: [Call("control_task", {"action": "pause"}, call_id="pause")],
         6: [Call("scroll", {"direction": "down"}, call_id="c2")],
+        # The user asks to continue in unit 7.
         8: [Call("control_task", {"action": "resume"}, call_id="resume")],
         9: [Call("scroll", {"direction": "down"}, call_id="c3")],
     }
-    results, clicked, done = _paused_run(script, 12, take_over_at="A")
+    results, clicked, done = _paused_run(script, 12, take_over_at="A", spoken=(7,))
     assert results["c1"] == TAKEOVER_RESULT
     assert results["c2"] == PAUSED_RESULT
     assert results["c3"]["status"] == "done"
     assert done.count("scroll") == 1
+
+
+def test_a_resume_before_the_user_speaks_after_a_takeover_is_refused():
+    script = {
+        1: [Call("click", {"target": "A"}, call_id="c1")],
+        # In the A/B the model resumed by itself 2.2 s after the user took the mouse.
+        4: [Call("control_task", {"action": "resume"}, call_id="early")],
+        5: [Call("scroll", {"direction": "down"}, call_id="c2")],
+        # The user talks in unit 6, then the model resumes.
+        7: [Call("control_task", {"action": "resume"}, call_id="asked")],
+        8: [Call("scroll", {"direction": "down"}, call_id="c3")],
+    }
+    results, clicked, done = _paused_run(script, 11, take_over_at="A", spoken=(6,))
+    assert results["early"] == WAIT_RESULT
+    assert WAIT_RESULT["reason"] == "wait until the user asks you to continue"
+    assert results["c2"] == PAUSED_RESULT
+    assert results["asked"]["status"] == "done"
+    assert results["c3"]["status"] == "done"
+    assert done.count("scroll") == 1
+
+
+def test_speech_from_before_the_takeover_does_not_let_the_model_resume():
+    script = {
+        # The user asked for the click in units 0 and 1, then took the mouse while it ran.
+        1: [Call("click", {"target": "A"}, call_id="c1")],
+        8: [Call("control_task", {"action": "resume"}, call_id="resume")],
+        9: [Call("scroll", {"direction": "down"}, call_id="c2")],
+    }
+    results, clicked, done = _paused_run(script, 12, take_over_at="A", spoken=(0, 1))
+    assert results["resume"] == WAIT_RESULT
+    assert results["c2"] == PAUSED_RESULT
+    assert "scroll" not in done
+
+
+def test_the_models_own_pause_resumes_without_the_users_voice():
+    script = {
+        1: [Call("control_task", {"action": "pause"}, call_id="pause")],
+        3: [Call("control_task", {"action": "resume"}, call_id="resume")],
+        4: [Call("scroll", {"direction": "down"}, call_id="c1")],
+    }
+    results, clicked, done = _paused_run(script, 7)
+    assert results["resume"]["status"] == "done"
+    assert results["c1"]["status"] == "done"
 
 
 def test_the_control_task_tool_says_the_next_action_resumes_a_pause():

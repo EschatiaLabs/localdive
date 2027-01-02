@@ -33,7 +33,7 @@ from localdive.omni.protocol import (
     server_error,
 )
 from localdive.omni.tools import DesktopTools, result_content, system_prompt, tool_schemas
-from localdive.omni.units import Frame, FrameSource, SpeechSink
+from localdive.omni.units import Frame, FrameSource, SpeechDetector, SpeechSink
 from localdive.safety.killswitch import KillSwitch
 
 #: Errors after which the session cannot go on.
@@ -68,6 +68,9 @@ HELD_RESULT = {
     "message": "This action did not run: control_task pause came before it. Call the tool again "
     "to run it.",
 }
+WAIT_RESULT = {"status": "failed", "reason": "wait until the user asks you to continue"}
+#: The microphone's block: a sent unit is judged in the steps the live detector uses.
+_VOICE_BLOCK = 512
 
 
 @dataclass
@@ -197,6 +200,8 @@ class OmniEngine:
         self._generation = 0
         self._paused = False
         self._taken_over = False
+        # From a takeover until the user talks: hears the units sent since, as resume waits on it.
+        self._voice: SpeechDetector | None = None
         self._stopped_running = False
         self._event_ids = 0
         # The session in which the terminal last heard why the eyes model did not answer.
@@ -441,6 +446,9 @@ class OmniEngine:
                 while len(self._frames) > _FRAMES:
                     self._frames.popitem(last=False)
                 frames = [frame.image_base64]
+            if self._voice is not None and self._spoke(self._voice, unit):
+                self._voice = None
+                self.log.write("local", "takeover.user_spoke", {"input_id": input_id})
             await client.append(input_id, unit, frames)
             self._pending = None
             self._paced += 1
@@ -449,6 +457,11 @@ class OmniEngine:
             self._index += 1
             self._last_sent = input_id
             self.report.units_sent += 1
+
+    @staticmethod
+    def _spoke(voice: SpeechDetector, unit: np.ndarray) -> bool:
+        blocks = range(0, unit.size, _VOICE_BLOCK)
+        return any(voice.feed(unit[start : start + _VOICE_BLOCK]) for start in blocks)
 
     async def _frame(self) -> Frame:
         """A fresh frame, or the last one when the capture is slow."""
@@ -599,6 +612,10 @@ class OmniEngine:
                 self._answer_soon(item.call, held, item.session)
             return {"status": "done", "note": "paused"}
         if action == "resume":
+            if self._taken_over and self._voice is not None:
+                # The user took the mouse and has said nothing since: resuming is theirs to ask.
+                self.log.write("local", "resume.refused", {})
+                return WAIT_RESULT
             self._paused = self._taken_over = False
             self.stop.resume()
             return {"status": "done", "note": "resumed"}
@@ -625,6 +642,7 @@ class OmniEngine:
         if not active or self._taken_over:
             return
         self._taken_over = self._paused = True
+        self._voice = SpeechDetector()
         self._cancel_actions()
         self.log.write("local", "takeover", {})
         self.on_notice("You took over the mouse. Pending actions were cancelled.")
