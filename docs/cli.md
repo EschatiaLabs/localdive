@@ -126,6 +126,16 @@ Continue? [y/N]:
 
 It accepts `--max-steps`, `--max-seconds`, `--max-actions` and `--verbose`. Limits that you gave the first time are not kept, so pass them again. Without them the configured ones apply.
 
+## Omni engine
+
+```sh
+localdive setup --omni local
+localdive omni check
+localdive omni
+```
+
+With a MiniCPM-o 5.5 server, one model hears the microphone, sees one screen frame per second, speaks and calls localdive's tools. `localdive setup --omni local` saves an `[omni]` profile for `minicpmo-serve` on this computer, and `localdive setup --omni hosted` saves one for the hosted API of ModelBest after you agree to what leaves this computer. `localdive omni check` opens a session, sends one silent unit, closes it and prints how long each step took. `localdive omni` starts a session: talking over the model interrupts it, and moving the mouse takes over. `--observe` talks and looks without tools, and `--audio-file` sends a WAV file instead of the microphone. See [omni engine](omni.md).
+
 ## Setup and diagnostics
 
 | Command | What it does |
