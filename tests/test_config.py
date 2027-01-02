@@ -299,3 +299,26 @@ def test_favorite_models_normalize_and_round_trip(tmp_path: Path) -> None:
     save_config(cfg, fav_path)
     reloaded = load_config(fav_path)
     assert reloaded["favorite_models"] == ["gemma4:12b", "qwen2.5vl:7b"]
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "http://127.0.0.2:4321/v1",
+        "http://127.5.0.9:4321/v1",
+        "http://[0:0:0:0:0:0:0:1]:4321/v1",
+        "http://localhost.:4321/v1",
+        "http://api.localhost:4321/v1",
+    ],
+)
+def test_a_brain_on_any_loopback_address_is_local(
+    tmp_path: Path, base_url: str
+) -> None:
+    brain = {"runtime": "lmstudio", "model": "my-model", "base_url": base_url}
+
+    config = load_config(old_file(tmp_path / "config.toml", brain=brain))
+
+    decider = resolve_decider(config)
+    assert decider["runtime"] == "lmstudio"
+    assert decider["model"] == "my-model"
+    assert decider["base_url"] == base_url
