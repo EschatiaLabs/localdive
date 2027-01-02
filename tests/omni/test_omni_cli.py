@@ -153,6 +153,20 @@ def test_setup_omni_hosted_saves_the_host_it_may_send_to(monkeypatch):
     assert "MODELBEST_API_KEY, which is not set yet" in result.output
 
 
+def test_setup_omni_hosted_stores_the_name_of_the_key_and_never_the_key(monkeypatch):
+    from localdive.config import config_path
+
+    monkeypatch.setattr(units, "fetch_voices", lambda: [units.default_voice_path("en")])
+    monkeypatch.setenv(omni_cli.HOSTED_KEY_ENV, "Zm9v/YmFy+cXV4==")
+    result = runner.invoke(cli.app, ["setup", "--omni", "hosted"], input="y\n")
+    assert result.exit_code == 0, result.output
+    assert "the results of localdive's actions to api.modelbest.ai" in result.output
+    assert "MODELBEST_API_KEY, which is set" in result.output
+    stored = config_path().read_text()
+    assert 'api_key_env = "MODELBEST_API_KEY"' in stored
+    assert "Zm9v" not in stored and "Zm9v" not in result.output
+
+
 def test_setup_omni_hosted_changes_nothing_without_a_yes(monkeypatch):
     monkeypatch.setattr(units, "fetch_voices", lambda: [])
     result = runner.invoke(cli.app, ["setup", "--omni", "hosted"], input="n\n")

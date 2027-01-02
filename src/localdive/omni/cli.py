@@ -620,7 +620,7 @@ def setup_omni(kind: str, yes: bool) -> None:
         host = _host(url)
         warning = (
             f"The hosted omni engine sends your microphone audio, one screen frame per second "
-            f"and the results of LocalDive's actions to {host}. The aim of localdive is fully "
+            f"and the results of localdive's actions to {host}. The aim of localdive is fully "
             "local. Continue?"
         )
         if not yes and not typer.confirm(warning, default=False):
