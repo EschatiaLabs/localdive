@@ -528,3 +528,48 @@ def test_a_microphone_that_fails_ends_the_run_with_a_clear_error():
     error = run(main())
     assert error.code == "no_microphone"
     assert "the input device went away" in str(error)
+
+
+def _reopened(units=7, source=None, mode="omni", **server_settings):
+    async def main():
+        async with FakeRealtimeServer({}, max_sessions=server_settings.pop("slots", 1)) as server:
+            server.close_after_units = 2
+            for name, value in server_settings.items():
+                setattr(server, name, value)
+            log = []
+            engine, _ = _engine(server, units, pacer=UnitPacer(0.05), source=source, mode=mode)
+            engine.log.write = lambda direction, kind, data=None: log.append((kind, data))
+            if source is not None:
+                engine.settings.max_seconds = 1.5
+            report = await engine.run()
+            return server, report, log
+
+    return run(main())
+
+
+def test_the_old_socket_closes_before_a_new_session_opens():
+    server, report, _ = _reopened(close_socket=False, slots=2)
+    assert report.sessions == 4 and report.reason == "end"
+    assert server.most_connections == 1
+
+
+def test_a_reopen_waits_out_a_busy_slot():
+    server, report, log = _reopened(release_delay=0.3)
+    assert report.sessions == 4 and report.reason == "end"
+    assert any(kind == "session.busy" for kind, _ in log)
+
+
+def test_the_reopen_count_starts_again_after_a_session_that_lived(monkeypatch):
+    import localdive.omni.engine as engine_module
+
+    monkeypatch.setattr(engine_module, "_REOPEN", 1)
+    monkeypatch.setattr(engine_module, "_LIVED_SECONDS", 0.0)
+    server, report, _ = _reopened(units=9)
+    assert report.sessions == 5 and report.reason == "end"
+
+
+def test_microphone_units_from_before_a_new_session_are_dropped():
+    server, report, log = _reopened(source=LiveSource(), mode="audio", created_delay=0.3)
+    dropped = [data["count"] for kind, data in log if kind == "units.dropped"]
+    assert report.sessions >= 2
+    assert dropped and min(dropped) >= 10

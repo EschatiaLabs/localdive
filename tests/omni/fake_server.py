@@ -162,6 +162,15 @@ class FakeRealtimeServer:
         self.close_after_units = 0
         #: minicpmo-serve sends session.queue_done first. The hosted API may not.
         self.queue_done = True
+        #: Close the socket after session.closed. Off: wait for the client to close it.
+        self.close_socket = True
+        #: Seconds a session slot stays taken after its session ended.
+        self.release_delay = 0.0
+        #: Seconds before session.created, as a slow model.
+        self.created_delay = 0.0
+        #: The most connections that were open at one time.
+        self.most_connections = 0
+        self.connections = 0
         self.active = 0
         self.sessions = 0
         self._server: Server | None = None
@@ -224,6 +233,14 @@ class FakeRealtimeServer:
         await self._send(ws, {"type": "error", "error": {"code": code, "message": message}})
 
     async def _session(self, ws: ServerConnection) -> None:
+        self.connections += 1
+        self.most_connections = max(self.most_connections, self.connections)
+        try:
+            await self._slot(ws)
+        finally:
+            self.connections -= 1
+
+    async def _slot(self, ws: ServerConnection) -> None:
         mode = parse_qs(urlsplit(ws.request.path).query).get("mode", ["omni"])[0]
         if self.active >= self.max_sessions:
             await self._fail(ws, "worker_busy", "all session slots are in use")
@@ -252,6 +269,8 @@ class FakeRealtimeServer:
             declared = payload.get("tools") or (payload.get("system") or {}).get("tools") or []
             tools = [str(tool["function"]["name"]) for tool in declared]
             self.tools.append(tools)
+            if self.created_delay:
+                await asyncio.sleep(self.created_delay)
             await self._send(
                 ws,
                 {
@@ -268,6 +287,8 @@ class FakeRealtimeServer:
             )
             await self._units(ws, mode, tools)
         finally:
+            if self.release_delay:
+                await asyncio.sleep(self.release_delay)
             self.active -= 1
 
     async def _units(self, ws: ServerConnection, mode: str, tools: list[str]) -> None:
@@ -316,7 +337,10 @@ class FakeRealtimeServer:
                 unit += 1
                 if self.close_after_units and unit >= self.close_after_units:
                     await self._send(ws, {"type": "session.closed", "reason": "timeout"})
-                    await ws.close(1000, "timeout")
+                    if self.close_socket:
+                        await ws.close(1000, "timeout")
+                    else:
+                        await ws.wait_closed()
                     return
             elif kind == "input.tool_result":
                 tool_events.append(

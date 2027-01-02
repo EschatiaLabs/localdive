@@ -38,8 +38,12 @@ from localdive.safety.killswitch import KillSwitch
 
 #: Errors after which the session cannot go on.
 _FATAL = {"worker_busy", "init_timeout", "unauthorized"}
-#: How often a session that the server ended is opened again in one run.
+#: How often in a row a session that the server ended is opened again.
 _REOPEN = 5
+#: A session that lived this long starts the count of reopens again, as CPM DIVE does.
+_LIVED_SECONDS = 10.0
+#: Seconds to wait before each new try when a reopen finds the server's slot still taken.
+_BUSY_DELAYS = (0.5, 1.0, 2.0)
 #: Frames kept to find what the model saw when it calls a tool.
 _FRAMES = 8
 #: A capture that takes longer than this sends the last frame instead, so audio stays on time.
@@ -197,15 +201,24 @@ class OmniEngine:
         producer: asyncio.Task[None] | None = None
         worker = asyncio.create_task(self._work())
         finished = False
+        reopens = 0
         try:
             while True:
-                client = await self._open()
                 if producer is None:
+                    client = await self._open()
                     # The microphone opens once the model listens, so no word is lost waiting.
                     producer = asyncio.create_task(self._produce())
+                else:
+                    client = await self._reopen()
+                opened = self._clock()
                 outcome = await self._run_session(client)
+                if self._clock() - opened >= _LIVED_SECONDS:
+                    reopens = 0
                 ended_by_server = outcome not in {"end", "limit", "stopped", "client_closed"}
-                if ended_by_server and self.settings.reopen and self._session <= _REOPEN:
+                if ended_by_server and self.settings.reopen and reopens < _REOPEN:
+                    reopens += 1
+                    # The old socket closes first, so its slot on the server is free.
+                    await client.disconnect()
                     self.log.write("local", "session.reopen", {"after": outcome})
                     self.on_notice(f"The server ended the session ({outcome}). Opening a new one.")
                     continue
@@ -247,6 +260,39 @@ class OmniEngine:
             {"session": self._session, "session_id": created.session_id, **client.timings},
         )
         return client
+
+    async def _reopen(self) -> OmniClient:
+        """A new session after the server ended one. A slot not yet free is tried again."""
+        for delay in (*_BUSY_DELAYS, None):
+            try:
+                client = await self._open()
+                break
+            except OmniError as exc:
+                if exc.code != "worker_busy" or delay is None:
+                    raise
+                self.log.write("local", "session.busy", {"retry_in": delay})
+                await asyncio.sleep(delay)
+        if self.source.live:
+            self._drop_stale_units()
+        return client
+
+    def _drop_stale_units(self) -> None:
+        """Microphone units recorded before session.created are old, so they are not sent."""
+        kept: list[BaseException | None] = []
+        dropped = 0
+        while not self._units.empty():
+            unit = self._units.get_nowait()
+            if isinstance(unit, np.ndarray):
+                dropped += 1
+            else:
+                kept.append(unit)
+        for item in kept:
+            self._units.put_nowait(item)
+        if self._pending is not None:
+            self._pending = None
+            dropped += 1
+        if dropped:
+            self.log.write("local", "units.dropped", {"count": dropped})
 
     async def _run_session(self, client: OmniClient) -> str:
         receiver = asyncio.create_task(self._receive(client))
