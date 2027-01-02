@@ -36,6 +36,7 @@ from localdive.agent.targets import (
     close,
     exact,
     nearest_names,
+    normal,
     place_of,
     readings,
     sides,
@@ -262,11 +263,14 @@ class Finder:
 
     # Finding
 
-    def find(self, description: str, scene: Scene, wording: str = "{}") -> tuple[Scene, Spot]:
+    def find(
+        self, description: str, scene: Scene, wording: str = "{}", texts: bool = False
+    ) -> tuple[Scene, Spot]:
         """Find one control, with a second look when the screen is still changing.
 
         wording asks the eyes for the kind of control that is needed. With the bare name they point
-        at the label, and a click there does nothing.
+        at the label, and a click there does nothing. texts is for showing only: when no control
+        has the name, a visible text that is the target or starts with it will do.
         """
         scene, target = self._in_its_window(clean(description), scene)
         if not target.strip():
@@ -278,6 +282,8 @@ class Finder:
             )
         for _ in range(_LOOKS):
             spot, elsewhere = self.named(target, scene), ""
+            if spot is None and texts:
+                spot = self._text(target, scene)
             if spot is None:
                 try:
                     spot, elsewhere = self.seen(target, scene, wording)
@@ -415,6 +421,25 @@ class Finder:
                 scene = self.look()
             return scene, target[: target.rindex(reading.place)].strip()
         return scene, target
+
+    def _text(self, target: str, scene: Scene) -> Spot | None:
+        """The visible text that is the target, or else the one that starts with it as a word.
+
+        Population (31 December 2025) is where a person looks for the population.
+        """
+        shown = [
+            element for element in scene.elements if element.role == "text" and element.visible
+        ]
+        for reading in readings(target):
+            words = normal(reading.name)
+            if not words:
+                continue
+            same = [element for element in shown if normal(element.name) == words]
+            start = [element for element in shown if normal(element.name).startswith(f"{words} ")]
+            for found in (innermost(same), innermost(start)):
+                if len(found) == 1:
+                    return spot_of(found[0])
+        return None
 
     def _similar(self, target: str, scene: Scene) -> Spot | None:
         found = innermost(close(target, scene.elements))

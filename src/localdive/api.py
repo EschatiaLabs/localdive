@@ -507,12 +507,12 @@ def screenshot(monitor: int | None = None, max_side: int = 1280) -> dict[str, An
         return _failed(exc)
 
 
-def locate(target: str) -> dict[str, Any]:
-    """Find a control without touching it."""
+def locate(target: str, texts: bool = False) -> dict[str, Any]:
+    """Find a control without touching it. texts also takes visible text, as showing does."""
     try:
         executor = _executor()
         hits = executor.finder._seen.hits
-        spot = executor.find(target)
+        spot = executor.find(target, texts)
     except Exception as exc:
         return _failed(exc, found=False)
     x, y = spot.place

@@ -38,8 +38,8 @@ class FakeApi:
     def point(self, target, note=""):
         return self._answer("point", target, note=note)
 
-    def locate(self, target):
-        return self._answer("locate", target)
+    def locate(self, target, **how):
+        return self._answer("locate", target, **how)
 
     def controls(self):
         # Only read, so it is not one of the calls the tests compare.
@@ -769,3 +769,12 @@ def test_without_eyes_clicks_and_typing_never_use_the_box_while_boxes_are_off(na
     result = DesktopTools(api).run(name, arguments, _retina_shot())
     assert result["status"] == "failed" and "eyes model did not answer" in result["reason"]
     assert len(api.calls) == 1 and api.calls[0][2].get("x") is None
+
+
+def test_only_showing_looks_for_plain_text_on_the_screen():
+    api = FakeApi(locate={"ok": True, "x": 10, "y": 10}, point={"ok": True, "summary": "Pointed"})
+    desktop = DesktopTools(api, overlay=lambda: FakeOverlay(), on_screen=lambda x, y: True)
+    desktop.run("annotate_screen", {"items": [{"target": "population"}]}, None)
+    desktop.run("click", {"target": "population"}, None)
+    looks = [call for call in api.calls if call[0] == "locate"]
+    assert looks == [("locate", ("population",), {"texts": True}), ("locate", ("population",), {})]

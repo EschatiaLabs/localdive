@@ -298,9 +298,11 @@ class Executor:
 
         return self._reported("drag_between", {"from": start, "to": end}, drag)
 
-    def find(self, target: str) -> Spot:
-        """Find a control without touching it."""
-        return self._uninterrupted(lambda: self.finder.find(target, self._look(False))[1])
+    def find(self, target: str, texts: bool = False) -> Spot:
+        """Find a control without touching it. texts also takes visible text, as showing does."""
+        return self._uninterrupted(
+            lambda: self.finder.find(target, self._look(False), texts=texts)[1]
+        )
 
     def perform(
         self, action: str, arguments: dict[str, Any], work: Callable[[], StepResult]
@@ -1454,7 +1456,7 @@ class Executor:
         return StepResult(True, "Waited until the screen was still.", how="system")
 
     def _do_point(self, command: Command) -> StepResult:
-        _, spot = self.finder.find(command.target, self._look(False))
+        _, spot = self.finder.find(command.target, self._look(False), texts=True)
         point = self._show(spot, command.text or spot.name)
         return StepResult(True, f"{spot.name} is here.", how=spot.how, point=point)
 

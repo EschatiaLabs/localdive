@@ -449,7 +449,7 @@ class DesktopTools:
                 problems.append("an item names no target")
                 continue
             query = self._query(target, str(item.get("description") or ""))
-            looked = self._look(target, query)
+            looked = self._look(target, query, texts=True)
             pointed = looked if _stops(looked) else self._api.point(query, note=label)
             answer = self._unfound(pointed, target)
             if answer["status"] == "done":
@@ -526,7 +526,9 @@ class DesktopTools:
             if control.get("role") in CONTROLS and control.get("name")
         ]
 
-    def _look(self, target: str, query: str | None = None) -> dict[str, Any] | None:
+    def _look(
+        self, target: str, query: str | None = None, texts: bool = False
+    ) -> dict[str, Any] | None:
         """One lookup of the target before the action, when the tools know the monitors.
 
         A miss, and a match on no monitor, come back failed, so the action ends on this lookup
@@ -536,7 +538,12 @@ class DesktopTools:
         """
         if self._on_screen is None:
             return None
-        located = self._api.locate(query or target)
+        # Showing may point at plain text, such as the population row of an infobox.
+        located = (
+            self._api.locate(query or target, texts=True)
+            if texts
+            else self._api.locate(query or target)
+        )
         x, y = located.get("x"), located.get("y")
         shown = x is None or y is None or self._on_screen(int(x), int(y))
         if located.get("ok") and not shown:

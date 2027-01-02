@@ -2458,3 +2458,58 @@ def test_a11y_actions_never_types_again_after_unverified_direct_write(bench: Any
     assert result.code == "unverified"
     assert direct.texts == [("Notes", "hello", False)]
     assert desk.desktop.input() == []
+
+
+def _infobox(bench: Any, *, shown: bool = True) -> Bench:
+    """Ankara on Wikipedia: the population row of the infobox is plain text, not a control."""
+    pane = Pane(1, "Ankara - Wikipedia", box=(0, 0, 1600, 1000))
+    pane.controls += [
+        Control("link", "Turkey", (1290, 420, 60, 20)),
+        Control("text", "Population (31 December 2025)", (1118, 872, 405, 36), visible=shown),
+        Control("text", "5,910,320", (1314, 907, 209, 68), visible=shown),
+        Control("text", "Total population growth", (300, 500, 400, 30), visible=shown),
+    ]
+    return bench(pane)
+
+
+@pytest.mark.parametrize(
+    "target, middle",
+    [("the population", (1320, 890)), ("Population", (1320, 890)), ("5,910,320", (1418, 941))],
+)
+def test_showing_points_at_visible_text_that_is_or_starts_with_the_target(
+    bench: Any, target: str, middle: tuple[int, int]
+) -> None:
+    desk = _infobox(bench)
+
+    result = desk.executor().run(Command("point", target))
+
+    assert result.ok, result.summary
+    assert (result.point.x, result.point.y) == middle
+    assert desk.desktop.input() == []
+
+
+@pytest.mark.parametrize("target", ["Popul", "growth"])
+def test_showing_needs_the_text_to_start_with_the_whole_target(bench: Any, target: str) -> None:
+    desk = _infobox(bench)
+
+    result = desk.executor().run(Command("point", target))
+
+    assert (result.ok, result.code) == (False, "not_found")
+
+
+def test_text_that_has_to_be_scrolled_into_view_is_not_shown(bench: Any) -> None:
+    desk = _infobox(bench, shown=False)
+
+    result = desk.executor().run(Command("point", "the population"))
+
+    assert (result.ok, result.code) == (False, "not_found")
+
+
+@pytest.mark.parametrize("request_", ["Click the population", "Type 5 into the population"])
+def test_clicks_and_typing_still_need_a_control(bench: Any, request_: str) -> None:
+    desk = _infobox(bench)
+
+    result = desk.say(request_)
+
+    assert (result.ok, result.code) == (False, "not_found")
+    assert desk.desktop.input() == []
