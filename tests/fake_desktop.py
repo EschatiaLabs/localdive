@@ -219,10 +219,10 @@ class Desktop:
                 focused=c is pane.focused and pane is self.active,
                 checked=c.checked,
                 selected=c.selected,
+                visible=c.visible,
                 closes_window=c.closes_window,
             )
             for number, c in enumerate(pane.controls, first)
-            if c.visible
         ]
 
     # Screen

@@ -276,8 +276,9 @@ class Finder:
         """Find one control, with a second look when the screen is still changing.
 
         wording asks the eyes for the kind of control that is needed. With the bare name they point
-        at the label, and a click there does nothing. texts is for showing only: when no control
-        has the name, a visible text that is the target or starts with it will do.
+        at the label, and a click there does nothing. texts is for showing only: a visible text
+        with the same words beats a control out of view, and when no control has the name, a
+        visible text that starts with or holds it will do.
         """
         scene, target = self._in_its_window(clean(description), scene)
         if not target.strip():
@@ -287,11 +288,17 @@ class Finder:
                 "The action had an empty target.",
                 "Name the control to use.",
             )
+        prefer_text = texts and not ends_with_kind(target)
         for _ in range(_LOOKS):
-            spot, elsewhere = self.named(target, scene), ""
-            if spot is None and texts and not ends_with_kind(target):
-                # "The Save button" and "the second Edit link" ask the eyes for a control first.
-                spot = self._loose(target, scene, texts)
+            spot, elsewhere = self.named(target, scene, visible=prefer_text), ""
+            if spot is None and prefer_text:
+                # For a show, a visible text with the same words beats a control out of view, and
+                # "The Save button" and "the second Edit link" still ask the eyes for a control.
+                spot = (
+                    self._exact_text(target, scene)
+                    or self.named(target, scene)
+                    or self._loose(target, scene, texts)
+                )
             if spot is None:
                 try:
                     spot, elsewhere = self.seen(target, scene, wording)
@@ -310,11 +317,13 @@ class Finder:
                 break
         raise self.missing(target, scene, elsewhere)
 
-    def named(self, target: str, scene: Scene) -> Spot | None:
+    def named(self, target: str, scene: Scene, *, visible: bool = False) -> Spot | None:
         """Find a control by its exact name, in the words of the app or of another language."""
         for reading in readings(target):
             candidates = [
-                element for element in exact(reading, scene.elements) if element.role in CONTROLS
+                element
+                for element in exact(reading, scene.elements)
+                if element.role in CONTROLS and (not visible or element.visible)
             ]
             found = innermost(candidates)
             # Offscreen copies are safe to ignore for harmless names; a destructive name still asks.
@@ -430,6 +439,30 @@ class Finder:
                 scene = self.look()
             return scene, target[: target.rindex(reading.place)].strip()
         return scene, target
+
+    def _exact_text(self, target: str, scene: Scene) -> Spot | None:
+        """A visible text whose whole name is the target."""
+        wanted = readings(target)[0].name
+        words = normal(wanted)
+        if not words:
+            return None
+        found = innermost(
+            [
+                element
+                for element in scene.elements
+                if element.role == "text" and element.visible and normal(element.name) == words
+            ]
+        )
+        if len(found) == 1:
+            return self._in_text(found[0], wanted)
+        if len(found) > 1:
+            raise CommandFailed(
+                f"There are {len(found)} texts with {wanted} in them, so I did not choose one.",
+                "needs_user",
+                "The request does not say which one.",
+                "Say it with more of the words around it.",
+            )
+        return None
 
     def _text(self, target: str, scene: Scene) -> Spot | None:
         """The visible text that is the target, or else the one that starts with it as a word.
