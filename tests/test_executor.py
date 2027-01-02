@@ -2898,6 +2898,89 @@ SHOWS = [
         )
         for name in ("History", "Economy")
     ),
+    # A visible text with the same words beats a control out of view.
+    *(
+        pytest.param(
+            "History",
+            [
+                ("text", "History", (334, 400, 400, 30)),
+                Control("link", "History", (334, 1400, 100, 20), visible=False),
+            ],
+            eyes,
+            "point",
+            (534, 415),
+            False,
+            id=f"the History heading beside an off-screen History link, eyes {eyes}",
+        )
+        for eyes in ("up", "down")
+    ),
+    # A visible control still wins over visible text with the same name.
+    pytest.param(
+        "History",
+        [
+            ("text", "History", (334, 400, 400, 30)),
+            ("link", "History", (334, 440, 100, 20)),
+        ],
+        "up",
+        "point",
+        (384, 450),
+        False,
+        id="a visible History link beside the History heading",
+    ),
+    # Multiple off-screen controls do not block a visible heading with the same words.
+    pytest.param(
+        "History",
+        [
+            ("text", "History", (334, 400, 400, 30)),
+            Control("button", "History", (334, 1400, 100, 20), visible=False),
+            Control("button", "History", (334, 1500, 100, 20), visible=False),
+        ],
+        "up",
+        "point",
+        (534, 415),
+        False,
+        id="the History heading beside two off-screen History buttons",
+    ),
+    # Two visible headings with the same words ask instead of pointing off screen.
+    pytest.param(
+        "History",
+        [
+            ("text", "History", (334, 400, 400, 30)),
+            ("text", "History", (334, 600, 400, 30)),
+            Control("link", "History", (334, 1400, 100, 20), visible=False),
+        ],
+        "up",
+        "needs_user",
+        ["2 texts with History", "did not choose one"],
+        False,
+        id="two visible History headings beside an off-screen History link",
+    ),
+    # Only a visible text with the same words beats an off-screen control, not prose holding it.
+    pytest.param(
+        "History",
+        [
+            ("text", "The city has a long history in Anatolia.", (334, 400, 500, 30)),
+            Control("link", "History", (334, 1400, 100, 20), visible=False),
+        ],
+        "down",
+        "point",
+        (384, 1410),
+        False,
+        id="an off-screen History link beside prose mentioning history",
+    ),
+    # Asking for a control kind still targets the link rather than the plain heading.
+    pytest.param(
+        "the History link",
+        [
+            ("text", "History", (334, 400, 400, 30)),
+            Control("link", "History", (334, 1400, 100, 20), visible=False),
+        ],
+        "down",
+        "point",
+        (384, 1410),
+        False,
+        id="the History link beside a visible History heading",
+    ),
     # Nearly the name, and no text holds it: the control.
     pytest.param("Save", [SAVE_DRAFT], "up", "point", (745, 316), False, id="Save draft alone"),
     # A kind word at the end asks for a control, and the help text is no answer without the eyes.
@@ -2939,7 +3022,10 @@ def test_a_show_of_words_takes_a_text_and_a_show_of_a_kind_asks_for_a_control(
     asked: bool,
 ) -> None:
     pane = Pane(1, "Notes", box=(0, 0, 1600, 1000))
-    pane.controls += [Control(*control) for control in controls]
+    pane.controls += [
+        replace(control) if isinstance(control, Control) else Control(*control)
+        for control in controls
+    ]
     desk = bench(pane)
     desk.desktop.sees = {"up": _EyesOnTheIcon(), "down": _EyesDown()}.get(eyes, {})
 
@@ -2954,3 +3040,33 @@ def test_a_show_of_words_takes_a_text_and_a_show_of_a_kind_asks_for_a_control(
     else:
         assert all(words in result.summary for words in expected), result.summary
     assert bool(desk.desktop.looks) == asked
+
+
+def test_clicking_still_takes_an_off_screen_control_over_visible_text(bench: Any) -> None:
+    pane = Pane(1, "Notes", box=(0, 0, 1600, 1000))
+    pane.controls += [
+        Control("text", "History", (334, 400, 400, 30)),
+        Control("link", "History", (334, 1400, 100, 20), visible=False),
+    ]
+    desk = bench(pane)
+    executor = desk.executor()
+
+    click_spot = executor.find("History")
+    show_spot = executor.find("History", texts=True)
+
+    assert click_spot.element is not None
+    assert (click_spot.element.role, click_spot.element.visible, click_spot.place) == (
+        "link",
+        False,
+        (384, 1410),
+    )
+    assert show_spot.element is not None
+    assert (show_spot.element.role, show_spot.element.visible, show_spot.place) == (
+        "text",
+        True,
+        (534, 415),
+    )
+
+    executor.run(Command("click", "History"))
+    assert desk.desktop.pointer == (384, 1410)
+    assert desk.desktop.looks == []
