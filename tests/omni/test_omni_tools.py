@@ -264,6 +264,12 @@ def test_annotate_screen_without_an_overlay_reports_why():
 UNFOUND = {"ok": False, "code": "not_found", "error": "I could not find Download."}
 SCROLL_HINT = "{} was not found on the screen; if it may be further down, scroll and try again"
 
+#: What the model hears when the eyes model cannot look: scroll, or ask the user.
+EYES_MISS = (
+    "{} is not on the screen right now; scroll to look for it, or ask the user "
+    "(the eyes model is not answering)"
+)
+
 
 # What localdive.api answered in the real-model run when Ollama was not running.
 EYES_DOWN = {
@@ -291,7 +297,7 @@ def test_a_target_the_eyes_model_could_not_look_for_says_so(name, arguments):
     api = FakeApi(click=EYES_DOWN, type_text=EYES_DOWN, scroll=EYES_DOWN, point=EYES_DOWN)
     result = DesktopTools(api).run(name, arguments, None)
     local = result.pop("local")
-    reason = "localdive could not look for Download: its eyes model did not answer"
+    reason = EYES_MISS.format("Download")
     assert result == {"status": "failed", "reason": reason}
     # The model gets no address of a model server. The terminal and the log get all of it.
     assert "Ollama" not in tools.result_content(result)
@@ -346,7 +352,7 @@ def test_a_real_click_with_the_eyes_model_down_says_why(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "_runtime", runtime)
     result = DesktopTools(api).run("click", {"target": "Download"}, None)
     local = result.pop("local")
-    reason = "localdive could not look for Download: its eyes model did not answer"
+    reason = EYES_MISS.format("Download")
     assert result == {"status": "failed", "reason": reason}
     assert local["error"] == "Cannot connect to Ollama at http://127.0.0.1:9."
 
@@ -419,7 +425,7 @@ def test_a_match_on_the_screen_goes_ahead():
 @pytest.mark.parametrize(
     "located, reason",
     [
-        (EYES_DOWN, "localdive could not look for Download: its eyes model did not answer"),
+        (EYES_DOWN, EYES_MISS.format("Download")),
         (UNFOUND, SCROLL_HINT.format("Download")),
     ],
 )
@@ -772,7 +778,7 @@ def test_without_eyes_clicks_and_typing_never_use_the_box_while_boxes_are_off(na
     api = FakeApi(click=EYES_REFUSE, type_text=EYES_REFUSE)
     arguments = {**arguments, "box": [400, 400, 600, 600]}
     result = DesktopTools(api).run(name, arguments, _retina_shot())
-    assert result["status"] == "failed" and "eyes model did not answer" in result["reason"]
+    assert result["status"] == "failed" and "eyes model is not answering" in result["reason"]
     assert len(api.calls) == 1 and api.calls[0][2].get("x") is None
 
 
@@ -931,3 +937,22 @@ def test_typing_again_after_a_search_goes_to_the_search_field_on_the_real_finder
     # the second search goes into Search docs, not the address bar at (946, 63).
     assert typed[-1] == "Search docs"
     assert {args[:2] for name, args in hands if name == "click"} == {(589, 128)}
+
+
+GITHUB_TOP = {
+    "ok": True,
+    "controls": [
+        {"role": "link", "name": name} for name in ("Code", "Issues", "Pull requests", "Actions")
+    ]
+    + [{"role": "button", "name": "Star"}],
+}
+
+
+def test_showing_a_target_the_eyes_model_cannot_look_for_says_to_scroll_or_ask():
+    # Clip 8: Releases is further down the repo page, and the eyes model refuses the connection.
+    api = FakeApi(point=EYES_REFUSE, controls=GITHUB_TOP)
+    result = DesktopTools(api, overlay=lambda: FakeOverlay()).run(
+        "annotate_screen", {"items": [{"target": "Releases"}]}, None
+    )
+    result.pop("local")
+    assert result == {"status": "failed", "reason": EYES_MISS.format("Releases")}

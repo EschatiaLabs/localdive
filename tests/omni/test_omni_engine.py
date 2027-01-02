@@ -867,7 +867,7 @@ def test_an_eyes_model_that_does_not_answer_is_named_once_a_session():
 
     server, report, log = _fed_run(settings, speak, script=script, api=FakeApi(click=EYES_DOWN))
     contents = [r["content"] for r in server.of_type("input.tool_result")]
-    assert len(contents) == 3 and all("its eyes model did not answer" in c for c in contents)
+    assert len(contents) == 3 and all("or ask the user" in c for c in contents)
     assert not any("Ollama" in c for c in contents)
     named = [n for n in notices if "Cannot connect to Ollama" in n]
     assert report.sessions == 2 and len(named) == 2  # once in each session

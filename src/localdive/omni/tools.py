@@ -482,8 +482,10 @@ class DesktopTools:
     def _unfound(self, answer: dict[str, Any], target: str | None) -> dict[str, Any]:
         """What localdive answered, in words the model can pass on without guessing.
 
-        not_found names only the target. An eyes model that did not answer says so, and its own
-        error, such as Cannot connect to Ollama at an address, goes to the terminal and the log.
+        not_found names only the target. When the eyes model is missing or does not answer, the
+        target is not on the screen as far as localdive can see, so the model is told to scroll or
+        ask, with a short note. Its error, such as Cannot connect to Ollama at an address, goes to
+        the terminal and the log.
         """
         if target and not answer.get("ok") and answer.get("code") == "not_found":
             # The browser leaves out of its tree what is far from the view, so it may be below.
@@ -495,7 +497,8 @@ class DesktopTools:
 
             error = " ".join(str(answer.get(key) or "") for key in ("error", "reason")).strip()
             self._problem = {"target": target, "error": error, "fix": _FIXES["model_error"]}
-            reason = f"localdive could not look for {target}: its eyes model did not answer"
+            reason = f"{target} is not on the screen right now; scroll to look for it, or ask the "
+            reason += "user (the eyes model is not answering)"
             return {"status": "failed", "reason": reason}
         return from_api(answer)
 
