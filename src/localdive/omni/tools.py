@@ -357,9 +357,12 @@ class DesktopTools:
             if not target:
                 problems.append("an item names no target")
                 continue
-            answer = from_api(self._api.point(target, note=label))
+            pointed = self._api.point(target, note=label)
+            answer = self._unfound(pointed, target)
             if answer["status"] == "done":
                 shown += 1
+            elif pointed.get("code") in _UNRESOLVED:
+                problems.append(answer["reason"])
             else:
                 problems.append(f"{target}: {answer.get('reason', answer['status'])}")
         if shown == 0:
@@ -368,6 +371,17 @@ class DesktopTools:
         if problems:
             result["reason"] = "; ".join(problems)
         return result
+
+    def _unfound(self, answer: dict[str, Any], target: str | None) -> dict[str, Any]:
+        """What localdive answered, or only "not found" when nothing could find the target.
+
+        An eyes model that is not running answers with its own error, such as Cannot connect to
+        Ollama. The model then guessed that the click happened, so the result names the target
+        and nothing else.
+        """
+        if target and not answer.get("ok") and answer.get("code") in _UNRESOLVED:
+            return {"status": "failed", "reason": f"{target} was not found on the screen"}
+        return from_api(answer)
 
     def _box_place(self, arguments: dict[str, Any], shot: Shot | None) -> tuple[int, int] | None:
         """The middle of the model's box on the desktop, when boxes are on and one came."""
@@ -379,10 +393,11 @@ class DesktopTools:
 
     def _press(self, arguments: dict[str, Any], shot: Shot | None, **how: Any) -> dict[str, Any]:
         """LocalDive's resolver finds the target first. The box is the last fallback."""
-        answer = self._api.click(str(arguments["target"]), **how)
+        target = str(arguments["target"])
+        answer = self._api.click(target, **how)
         place = self._box_place(arguments, shot)
         if answer.get("ok") or place is None or answer.get("code") not in _UNRESOLVED:
-            return from_api(answer)
+            return self._unfound(answer, target)
         result = from_api(self._api.click(x=place[0], y=place[1], **how))
         if result["status"] == "done":
             result["note"] = "found by the box, not by its text"
@@ -403,7 +418,7 @@ class DesktopTools:
         answer = self._api.type_text(text, target, enter)
         place = self._box_place(arguments, shot)
         if answer.get("ok") or place is None or answer.get("code") not in _UNRESOLVED:
-            return from_api(answer)
+            return self._unfound(answer, target)
         clicked = self._api.click(x=place[0], y=place[1])
         if not clicked.get("ok"):
             return from_api(clicked)
@@ -423,7 +438,7 @@ class DesktopTools:
             return {"status": "failed", "reason": f"unknown direction {direction}"}
         amount = min(20, max(1, int(arguments.get("amount") or 5)))
         target = str(arguments.get("target") or "") or None
-        return from_api(self._api.scroll(direction, amount, target))
+        return self._unfound(self._api.scroll(direction, amount, target), target)
 
     def _open_app(self, arguments: dict[str, Any], shot: Shot | None) -> dict[str, Any]:
         name = str(arguments["name"]).strip()

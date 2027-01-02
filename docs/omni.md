@@ -134,4 +134,5 @@ If you move the mouse while localdive acts, it cancels the pending actions and t
 - The pointer ring needs Qt and a display. On X11, Qt 6.5 and later also need `libxcb-cursor0`, and without it the ring stays off.
 - In audio mode the model has no screen. In our test it named a place for a button anyway ("top right").
 - The model often acts before you finish the sentence. In all four omni runs of our test, the tool call began before the last unit of speech went out.
+- Because of that, say "do not" first when you only want to see a thing ("Do not click, just show me the Download button"), or start with `--observe`.
 - Speakers can make the model hear itself. localdive removes the echo of the voice it plays. Headphones still work best.

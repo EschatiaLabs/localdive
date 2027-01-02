@@ -252,3 +252,77 @@ def test_annotate_screen_without_an_overlay_reports_why():
     )
     assert result["status"] == "failed"
     assert "overlay is not running" in result["reason"]
+
+
+# What localdive.api answered in the real-model run when Ollama was not running.
+EYES_DOWN = {
+    "ok": False,
+    "code": "model_error",
+    "summary": "Cannot connect to Ollama at http://127.0.0.1:11434.",
+    "error": "Cannot connect to Ollama at http://127.0.0.1:11434.",
+    "reason": "",
+    "fix": "Start it, or set base_url if it runs on another address.",
+}
+
+
+@pytest.mark.parametrize(
+    "name, arguments",
+    [
+        ("click", {"target": "Download"}),
+        ("double_click", {"target": "Download"}),
+        ("right_click", {"target": "Download"}),
+        ("type_text", {"text": "hello", "target": "Download"}),
+        ("scroll", {"direction": "down", "target": "Download"}),
+        ("annotate_screen", {"items": [{"target": "Download"}]}),
+    ],
+)
+def test_a_target_nothing_could_look_for_is_not_found_on_the_screen(name, arguments):
+    api = FakeApi(click=EYES_DOWN, type_text=EYES_DOWN, scroll=EYES_DOWN, point=EYES_DOWN)
+    result = DesktopTools(api).run(name, arguments, None)
+    assert result == {"status": "failed", "reason": "Download was not found on the screen"}
+
+
+def test_a_target_the_tree_does_not_have_is_not_found_on_the_screen():
+    missing = {"ok": False, "code": "not_found", "error": "I could not find Download."}
+    result = DesktopTools(FakeApi(click=missing)).run("click", {"target": "Download"}, None)
+    assert result == {"status": "failed", "reason": "Download was not found on the screen"}
+
+
+def test_other_failures_keep_their_reason():
+    failed = {"ok": False, "code": "unverified", "error": "Nothing changed on the screen."}
+    result = DesktopTools(FakeApi(click=failed)).run("click", {"target": "Download"}, None)
+    assert result == {"status": "failed", "reason": "Nothing changed on the screen."}
+
+
+def test_a_real_click_with_the_eyes_model_down_names_only_the_target(tmp_path, monkeypatch):
+    from localdive import api
+    from localdive.a11y.types import Snapshot
+    from localdive.perception.windows import NoWindows
+
+    class Screen:
+        def capture(self, monitor=None):
+            return Shot(Image.new("RGB", (1600, 1000), "white"), 1, (0, 0), 1.0)
+
+    class Actuator:
+        def move(self, x, y, **kwargs):
+            raise AssertionError("nothing was found, so the mouse must not move")
+
+        def click(self, x, y, button="left", double=False):
+            raise AssertionError("nothing was found, so nothing is clicked")
+
+    class Elements:
+        def snapshot(self, max_elements=200, timeout_s=1.5, window=None):
+            return Snapshot("Browser", "Downloads", (), "fake")
+
+    # An eyes model on a port where nothing listens, as Ollama when it is not running.
+    eyes = {"runtime": "ollama", "base_url": "http://127.0.0.1:9", "model": "deixis"}
+    runtime = api.Runtime(
+        {"action_log": str(tmp_path / "actions.jsonl"), "takeover": False, "eyes": eyes},
+        screen=Screen(),
+        actuator=Actuator(),
+        elements=Elements(),
+        windows=NoWindows("no desktop in tests"),
+    )
+    monkeypatch.setattr(api, "_runtime", runtime)
+    result = DesktopTools(api).run("click", {"target": "Download"}, None)
+    assert result == {"status": "failed", "reason": "Download was not found on the screen"}
