@@ -854,3 +854,75 @@ def test_a_target_that_starts_with_the_name_of_a_control_is_looked_up_whole(cont
     api = FakeApi(controls={"ok": True, "controls": controls})
     DesktopTools(api).run("click", {"target": target}, None)
     assert [call[1][0] for call in api.calls if call[0] == "click"] == [target]
+
+
+SEARCH_DOCS = [
+    {"role": "textbox", "name": "Address and search bar", "state": {"focused": False}},
+    {"role": "combobox", "name": "Search docs", "state": {"focused": True}},
+]
+
+
+def test_typing_again_after_enter_looks_the_field_up_again():
+    api, clock = FakeApi(controls={"ok": True, "controls": SEARCH_DOCS}), Clock()
+    desktop = DesktopTools(api, clock=clock)
+    desktop.run("click", {"target": "Search docs"}, None)
+    desktop.run("type_text", {"text": "cats", "target": "Search docs", "enter": True}, None)
+    clock.now += 2
+    desktop.run("type_text", {"text": "dogs", "target": "Search docs", "enter": True}, None)
+    typed = [call[1] for call in api.calls if call[0] == "type_text"]
+    assert typed == [("cats", None, True), ("dogs", "Search docs", True)]
+
+
+def test_typing_looks_the_field_up_again_when_it_lost_the_focus():
+    api = FakeApi(controls={"ok": True, "controls": SEARCH_DOCS})
+    desktop = DesktopTools(api, clock=Clock())
+    desktop.run("click", {"target": "Search docs"}, None)
+    gone = [dict(control, state={"focused": False}) for control in SEARCH_DOCS]
+    api.answers["controls"] = {"ok": True, "controls": gone}
+    desktop.run("type_text", {"text": "dogs", "target": "Search docs"}, None)
+    assert api.calls[-1] == ("type_text", ("dogs", "Search docs", False), {})
+
+
+def test_a_click_that_leaves_another_field_focused_keeps_typing_looked_up():
+    controls = [
+        {"role": "button", "name": "Search", "state": {"focused": False}},
+        {"role": "textbox", "name": "Address and search bar", "state": {"focused": True}},
+        {"role": "textbox", "name": "Search docs", "state": {"focused": False}},
+    ]
+    api = FakeApi(controls={"ok": True, "controls": controls})
+    desktop = DesktopTools(api, clock=Clock())
+    desktop.run("click", {"target": "Search"}, None)
+    desktop.run("type_text", {"text": "my private note", "target": "Search"}, None)
+    assert api.calls[-1] == ("type_text", ("my private note", "Search docs", False), {})
+
+
+def test_forgetting_the_focus_ends_typing_into_the_clicked_field():
+    api = FakeApi(controls=HUGGING_FACE)
+    desktop = DesktopTools(api, clock=Clock())
+    desktop.run("click", {"target": "search field"}, None)
+    desktop.forget_focus()  # the engine does this on a takeover and on a pause
+    desktop.run("type_text", {"text": "llama", "target": "search field"}, None)
+    assert api.calls[-1][1][1] is not None
+
+
+def test_typing_again_after_a_search_goes_to_the_search_field_on_the_real_finder(
+    tmp_path, monkeypatch
+):
+    from localdive.a11y.types import Element
+
+    elements = [
+        Element(1, "textbox", "Address and search bar", "", (166, 51, 1560, 24)),
+        Element(2, "combobox", "Search docs", "", (340, 108, 498, 41), focused=True),
+    ]
+    api, asked, hands, typed = _typing_runtime(tmp_path, monkeypatch, elements)
+    desktop = DesktopTools(api, on_screen=lambda x, y: True)
+    desktop.run("click", {"target": "Search docs"}, None)
+    desktop.run("type_text", {"text": "cats", "target": "Search docs", "enter": True}, None)
+    # Enter searched: the results page has the same box, and nothing has the focus.
+    elements[1] = Element(2, "combobox", "Search docs", "", (340, 108, 498, 41))
+    hands.clear()
+    desktop.run("type_text", {"text": "dogs", "target": "Search docs", "enter": True}, None)
+    # The fake screen never changes, so the click here is not done and the check is on the end:
+    # the second search goes into Search docs, not the address bar at (946, 63).
+    assert typed[-1] == "Search docs"
+    assert {args[:2] for name, args in hands if name == "click"} == {(589, 128)}

@@ -29,8 +29,8 @@ _STOPS = _UNRESOLVED | {"off_screen"}
 _APP_WORD = re.compile(r"\s+app$", re.IGNORECASE)
 #: Seconds after a click on a field in which typing with no target, or the same one, goes there.
 _FOCUS_SECONDS = 10.0
-#: The tools after which the field that a click focused still has the focus.
-_KEEP_FOCUS = {"click", "type_text", "annotate_screen", "wait"}
+#: The one tool after which typing still goes into the field that a click focused.
+_KEEP_FOCUS = {"type_text"}
 #: Kinds that mean a place to type: a search box, field, input, bar or text box.
 _EDITABLE = {"textbox", "box"}
 #: Kinds whose word in a target picks the role of the control: field, button, link.
@@ -404,8 +404,8 @@ class DesktopTools:
     ) -> None:
         self._api = api
         self._clock = clock
-        # The target of the last click that left a text field focused, and when it was.
-        self._clicked: tuple[str, float] | None = None
+        # The role and name of the field the last click focused, its target, and when it was.
+        self._clicked: tuple[tuple[str, str], str, float] | None = None
         self._overlay = overlay
         # on_screen(x, y) tells whether a place of the desktop is on a monitor. None: no check.
         self._on_screen = on_screen
@@ -414,6 +414,10 @@ class DesktopTools:
         self.click_boxes = click_boxes
         # The error of the eyes model in the last call, for the terminal and the log.
         self._problem: dict[str, str] | None = None
+
+    def forget_focus(self) -> None:
+        """After a takeover or a pause, typing looks its field up again."""
+        self._clicked = None
 
     def kill_switch(self) -> KillSwitch:
         """The kill switch that the executor behind api reads."""
@@ -569,10 +573,12 @@ class DesktopTools:
         point = box_to_point(shot, box)
         return point.x, point.y
 
-    def _press(self, arguments: dict[str, Any], shot: Shot | None, **how: Any) -> dict[str, Any]:
+    def _press(
+        self, arguments: dict[str, Any], shot: Shot | None, query: str = "", **how: Any
+    ) -> dict[str, Any]:
         """LocalDive's resolver finds the target first. The box is the last fallback."""
         target = str(arguments["target"])
-        query = self._query(target, str(arguments.get("description") or ""))
+        query = query or self._query(target, str(arguments.get("description") or ""))
         looked = self._look(target, query)
         answer = looked if _stops(looked) else self._api.click(query, **how)
         place = self._box_place(arguments, shot)
@@ -584,32 +590,47 @@ class DesktopTools:
         return result
 
     def _click(self, arguments: dict[str, Any], shot: Shot | None) -> dict[str, Any]:
+        from localdive.agent.targets import same_name
+
         self._clicked = None
-        result = self._press(arguments, shot)
-        if result["status"] == "done" and self._on_a_field():
-            self._clicked = (str(arguments["target"]), self._clock())
+        target = str(arguments["target"])
+        query = self._query(target, str(arguments.get("description") or ""))
+        result = self._press(arguments, shot, query)
+        field = self._focused_field() if result["status"] == "done" else None
+        # Only the field the click was on: another one can have kept the focus, as the
+        # browser's address bar after a click on a Search button.
+        if field is not None and any(same_name(field[1], said) for said in (target, query)):
+            self._clicked = (field, target, self._clock())
         return result
 
-    def _on_a_field(self) -> bool:
-        """Whether a text field of the front window has the focus."""
+    def _focused_field(self) -> tuple[str, str] | None:
+        """The role and name of the text field of the front window that has the focus."""
         from localdive.agent.targets import ROLES
 
         answer = self._api.controls()
-        return any(
-            control.get("role") in ROLES["textbox"] and (control.get("state") or {}).get("focused")
-            for control in (answer.get("controls") or [] if answer.get("ok") else [])
-        )
+        for control in answer.get("controls") or [] if answer.get("ok") else []:
+            if control.get("role") in ROLES["textbox"] and (control.get("state") or {}).get(
+                "focused"
+            ):
+                return str(control.get("role")), str(control.get("name"))
+        return None
 
     def _in_clicked_field(self, target: str | None) -> bool:
         """Whether typing goes into the field the last click focused, with no second lookup.
 
-        A second lookup of "search field" found the address bar of the browser once.
+        A second lookup of "search field" found the address bar of the browser once. The field
+        must still have the focus: a search that went off, or a new page, takes it away.
         """
         from localdive.agent.targets import same_name
 
-        if self._clicked is None or self._clock() - self._clicked[1] > _FOCUS_SECONDS:
+        if self._clicked is None:
             return False
-        return not target or same_name(target, self._clicked[0])
+        field, clicked, when = self._clicked
+        if self._clock() - when > _FOCUS_SECONDS:
+            return False
+        if target and not (same_name(target, clicked) or same_name(target, field[1])):
+            return False
+        return self._focused_field() == field
 
     def _double_click(self, arguments: dict[str, Any], shot: Shot | None) -> dict[str, Any]:
         return self._press(arguments, shot, double=True)
@@ -621,7 +642,10 @@ class DesktopTools:
         text, enter = str(arguments["text"]), bool(arguments.get("enter"))
         target = str(arguments.get("target") or "") or None
         if self._in_clicked_field(target):
+            if enter:
+                self._clicked = None  # Enter sends what was typed; the next typing looks again.
             return from_api(self._api.type_text(text, None, enter))
+        self._clicked = None
         looked, query = None, None
         if target:
             from localdive.agent.executor import _FIELD

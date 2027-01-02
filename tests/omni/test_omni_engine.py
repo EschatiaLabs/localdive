@@ -1019,3 +1019,14 @@ def test_the_control_task_tool_says_the_next_action_resumes_a_pause():
 
     schema = next(tool for tool in tools.TOOLS if tool["function"]["name"] == "control_task")
     assert "your next action resumes" in schema["function"]["description"]
+
+
+def test_a_takeover_and_a_pause_end_typing_into_the_clicked_field(monkeypatch):
+    forgot = []
+    monkeypatch.setattr(
+        DesktopTools, "forget_focus", lambda self: forgot.append(True), raising=False
+    )
+    _paused_run({1: [Call("click", {"target": "A"}, call_id="c1")]}, 5, take_over_at="A")
+    taken = len(forgot)
+    _paused_run({1: [Call("control_task", {"action": "pause"}, call_id="pause")]}, 4)
+    assert (taken, len(forgot)) == (1, 2)

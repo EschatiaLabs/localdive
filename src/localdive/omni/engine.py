@@ -599,6 +599,9 @@ class OmniEngine:
             self._calls.put_nowait(_Call(call, self._generation, self._session, frame))
 
     def _control(self, action: str) -> dict[str, Any]:
+        if self.tools is not None:
+            # Typing after a click on a field looks the field up again.
+            self.tools.forget_focus()
         if action == "cancel":
             dropped = self._calls.qsize() + (self._running is not None)
             self._cancel_actions()
@@ -643,6 +646,8 @@ class OmniEngine:
             return
         self._taken_over = self._paused = True
         self._voice = SpeechDetector()
+        if self.tools is not None:
+            self.tools.forget_focus()
         self._cancel_actions()
         self.log.write("local", "takeover", {})
         self.on_notice("You took over the mouse. Pending actions were cancelled.")
