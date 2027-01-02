@@ -364,13 +364,14 @@ class Finder:
             return cached, ""
         focus = self._focus_for(scene)
         with ledger.span("ground"):
-            if focus is not None and isinstance(self.eyes, (VLMLocator, EnsembleGrounder)):
+            eyes = self.eyes
+            if focus is not None and isinstance(eyes, (VLMLocator, EnsembleGrounder)):
                 point = self.stop.during(
-                    lambda: self.eyes.locate(scene.shot, question, scene.window, focus=focus)
+                    lambda: eyes.locate(scene.shot, question, scene.window, focus=focus)
                 )
             else:
                 point = self.stop.during(
-                    lambda: self.eyes.locate(scene.shot, question, scene.window)
+                    lambda: eyes.locate(scene.shot, question, scene.window)
                 )
         place = (point.x, point.y)
         top = self.window_at(place) if point.found else None
