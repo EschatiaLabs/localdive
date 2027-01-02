@@ -408,3 +408,68 @@ def test_supertonic_speak_uses_generation_config_with_language(fake_sherpa) -> N
     assert gen.num_steps == 5
     assert gen.extra == {"lang": "de"}
     assert player.items[0][1] == 44_100
+
+
+def test_chinese_kokoro_v1_0_voice_names_map_to_speaker_ids(tmp_path) -> None:
+    names = tts_module.KOKORO_V1_0_VOICES
+    assert len(names) == 54
+    assert voice_sid(tmp_path, "kokoro", "zf_xiaobei", 0, voice_names=names) == 45
+    assert voice_sid(tmp_path, "kokoro", "zf_xiaoxiao", 0, voice_names=names) == 47
+    assert voice_sid(tmp_path, "kokoro", "zm_yunxi", 0, voice_names=names) == 50
+
+
+def test_chinese_kokoro_load_tts_uses_bundled_lexicons_and_rules(
+    fake_sherpa, tmp_path, monkeypatch
+) -> None:
+    from pathlib import Path
+
+    from localdive.voice.models import DEFAULT_TTS_ZH
+    from localdive.voice.tts import load_tts
+
+    model_dir = tmp_path / "zh-model"
+    kokoro_dir(model_dir)
+    for name in ("lexicon-us-en.txt", "lexicon-zh.txt", "date-zh.fst", "number-zh.fst"):
+        (model_dir / name).write_bytes(b"x")
+
+    lex_en = tmp_path / "external-en.txt"
+    lex_en.write_text("en", encoding="utf-8")
+    tn_dir = tmp_path / "tn"
+    tn_dir.mkdir()
+    (tn_dir / "english_tn.fst").write_bytes(b"f")
+
+    paths = {
+        DEFAULT_TTS_ZH: model_dir,
+        "tts-kokoro-en": model_dir,
+        "lexicon-en-us": lex_en,
+        "tn-en": tn_dir,
+    }
+    monkeypatch.setattr(tts_module, "ensure_models", lambda keys, **options: paths)
+
+    built: list[FakeSynth] = []
+    real_build = tts_module.build_tts
+
+    def spy_build(info_arg: ModelInfo, dir_arg: Path, **options: object) -> FakeSynth:
+        synth = real_build(info_arg, dir_arg, **options)
+        assert isinstance(synth, FakeSynth)
+        built.append(synth)
+        return synth
+
+    monkeypatch.setattr(tts_module, "build_tts", spy_build)
+
+    speaker = load_tts(DEFAULT_TTS_ZH, player=FakePlayer(), num_threads=2)
+    kokoro_kwargs = built[0].config.kwargs["model"].kwargs["kokoro"].kwargs
+    expected_lex = f"{model_dir / 'lexicon-us-en.txt'},{model_dir / 'lexicon-zh.txt'}"
+    expected_rules = f"{model_dir / 'date-zh.fst'},{model_dir / 'number-zh.fst'}"
+    assert kokoro_kwargs["lexicon"] == expected_lex
+    assert built[0].config.kwargs["rule_fsts"] == expected_rules
+    assert kokoro_kwargs["model"] == str(model_dir / "model.int8.onnx")
+    assert speaker.sid == tts_module.KOKORO_V1_0_VOICES.index("zf_xiaoxiao")
+
+    named = load_tts(DEFAULT_TTS_ZH, voice="zf_xiaobei", player=FakePlayer())
+    assert named.sid == 45
+
+    english = load_tts("tts-kokoro-en", player=FakePlayer())
+    en_kokoro_kwargs = built[-1].config.kwargs["model"].kwargs["kokoro"].kwargs
+    assert en_kokoro_kwargs["lexicon"] == str(lex_en)
+    assert built[-1].config.kwargs["rule_fsts"] == str(tn_dir / "english_tn.fst")
+    assert english.sid == 0

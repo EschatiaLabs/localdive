@@ -353,7 +353,14 @@ def test_hear_returns_the_first_sentence(
         ),
         ({"language": "de-DE", "profile": "tiny"}, "stt-whisper-tiny", "tts-supertonic-3", "de"),
         ({"language": "tr", "profile": "balanced"}, "stt-whisper-base", "tts-supertonic-3", "tr"),
-        ({"language": "zh-CN", "profile": "balanced"}, "stt-sense-voice", "tts-kokoro-en", "zh"),
+        ({"language": "zh-CN", "profile": "balanced"}, "stt-sense-voice", "tts-kokoro-zh", "zh"),
+        ({"language": "zh", "profile": "tiny"}, "stt-whisper-tiny", "tts-kokoro-zh", "zh"),
+        (
+            {"language": "zh", "reply": {"model": "multilingual"}},
+            "stt-sense-voice",
+            "tts-supertonic-3",
+            "zh",
+        ),
         (
             {"language": "auto", "profile": "balanced"},
             "stt-parakeet-tdt-0.6b-v3",
@@ -388,6 +395,27 @@ def test_language_config_selects_matching_multilingual_voice_models(
 
     installed.update({"vad-silero", "lexicon-en-us", "tn-en"})
     assert [info.key for info in VoiceSetup(config).missing()] == [expected_stt, expected_tts]
+
+
+def test_zh_language_uses_chinese_kokoro_and_other_tts_defaults_stay_unchanged() -> None:
+    from localdive.config import resolve_voice
+
+    assert resolve_voice({"language": "zh"})["tts"] == models.DEFAULT_TTS_ZH
+    assert resolve_voice({"language": "zh-CN"})["tts"] == models.DEFAULT_TTS_ZH
+    assert resolve_voice({"language": "zh"})["stt"] == models.DEFAULT_STT_MULTILINGUAL
+    assert resolve_voice({"language": "zh", "reply": {"model": "multilingual"}})["tts"] == (
+        models.DEFAULT_TTS_MULTILINGUAL
+    )
+
+    for lang in ("", "en", "en-GB", "auto"):
+        assert resolve_voice({"language": lang})["tts"] == models.DEFAULT_TTS
+
+    supertonic = models.MODELS[models.DEFAULT_TTS_MULTILINGUAL]
+    langs = supertonic.languages.split()
+    assert len(langs) == 31 and "zh" not in langs
+    for lang in langs:
+        expected = models.DEFAULT_TTS if lang == "en" else models.DEFAULT_TTS_MULTILINGUAL
+        assert resolve_voice({"language": lang})["tts"] == expected, lang
 
 
 def test_speaker_and_recognizer_forward_resolved_language(

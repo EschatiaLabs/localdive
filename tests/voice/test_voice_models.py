@@ -125,7 +125,7 @@ def test_registry_entries_are_complete() -> None:
             assert info.engine
         if info.kind == "tts":
             assert info.engine
-            if info.engine != "supertonic":
+            if info.engine != "supertonic" and info.key != models.DEFAULT_TTS_ZH:
                 assert "lexicon-en-us" in info.requires
 
 
@@ -145,6 +145,7 @@ def test_defaults_point_at_the_right_kinds() -> None:
     assert models.MODELS[models.DEFAULT_TTS].kind == "tts"
     assert models.MODELS[models.DEFAULT_TTS_LIGHT].kind == "tts"
     assert models.MODELS[models.DEFAULT_TTS_MULTILINGUAL].kind == "tts"
+    assert models.MODELS[models.DEFAULT_TTS_ZH].kind == "tts"
     assert models.MODELS[models.DEFAULT_VAD].kind == "vad"
     for key in (
         models.DEFAULT_STT_MULTILINGUAL_LIGHT,
