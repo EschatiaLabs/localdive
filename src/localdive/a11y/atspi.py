@@ -7,6 +7,7 @@ questions are under way at the same time, which makes a window cost a few round 
 
 from __future__ import annotations
 
+import heapq
 import itertools
 import math
 import os
@@ -65,6 +66,10 @@ _PAGES = {"document web", "document frame"}
 _MANY = 3000
 #: Time for what is out of sight.
 _HIDDEN_S = 0.3
+#: Questions about what is out of sight that may wait for an answer at once. When the time
+#: is over, the app still answers those that were sent before it hears anything new, so this
+#: keeps the time for what is in view its own.
+_OWED = 50
 _LONGEST_TEXT = 1000
 
 #: A task yields questions and is continued with the answers, None for each that failed.
@@ -155,6 +160,7 @@ class _Round:
     task: _Task
     answers: list[Any]
     open: int
+    rank: int = 0
 
 
 class _Bus:
@@ -163,12 +169,16 @@ class _Bus:
     def __init__(self, address: str, clock: Callable[[], float]) -> None:
         self._connection = open_dbus_connection(address)
         self._clock = clock
-        self._ready: deque[tuple[_Task, list[Any] | None]] = deque()
+        #: Tasks that can go on, lowest rank first, then in the order they became ready.
+        self._ready: list[tuple[int, int, _Task, list[Any] | None]] = []
+        self._order = itertools.count()
+        #: Questions of a round that are not sent yet.
+        self._unsent: deque[tuple[_Round, int, Message]] = deque()
         #: Set when an answer did not come in time during the last look.
         self.late = False
 
-    def start(self, task: _Task) -> None:
-        self._ready.append((task, None))
+    def start(self, task: _Task, rank: int = 0) -> None:
+        heapq.heappush(self._ready, (rank, next(self._order), task, None))
 
     def ask(self, questions: list[Message], deadline: float) -> list[Any]:
         """Return the answers, None for each that failed or came too late."""
@@ -181,22 +191,25 @@ class _Bus:
         self.run(deadline)
         return answers
 
-    def run(self, deadline: float) -> bool:
-        """Run all tasks to their end. Return False when the time was over before."""
+    def run(self, deadline: float, owed: int | None = None) -> bool:
+        """Run all tasks to their end. Return False when the time was over before.
+
+        With owed, no more questions than that wait for an answer at once, and the tasks of
+        the lowest rank ask first: the app answers in order, so a question asked now waits
+        behind no more than those.
+        """
         waiting: dict[int, tuple[_Round, int, bool]] = {}
         while True:
-            self._connection.sock.sendall(b"".join(self._continue(waiting)))
+            self._connection.sock.sendall(b"".join(self._continue(waiting, owed)))
             if not waiting:
                 return True
             left = deadline - self._clock()
             if left <= 0:
-                self.late = True
-                return False
+                return self._stop()
             try:
                 reply = self._connection.receive(timeout=left)
             except TimeoutError:
-                self.late = True
-                return False
+                return self._stop()
             # Signals and answers to an older look that ran out of time are nobody's.
             found = waiting.pop(reply.header.fields.get(HeaderFields.reply_serial, 0), None)
             if found is None:
@@ -214,24 +227,40 @@ class _Bus:
                     round_.answers[index] = reply.body[0]
             round_.open -= 1
             if not round_.open:
-                self._ready.append((round_.task, round_.answers))
+                self._go_on(round_.rank, round_.task, round_.answers)
 
-    def _continue(self, waiting: dict[int, tuple[_Round, int, bool]]) -> Iterator[bytes]:
-        while self._ready:
-            task, answers = self._ready.popleft()
-            try:
-                questions = task.send(answers)
-            except StopIteration:
-                continue
-            if not questions:
-                self._ready.append((task, []))
-                continue
-            round_ = _Round(task, [None] * len(questions), len(questions))
-            for index, question in enumerate(questions):
-                serial = next(self._connection.outgoing_serial)
-                is_property = question.header.fields[HeaderFields.member] == "Get"
-                waiting[serial] = round_, index, is_property
-                yield question.serialise(serial)
+    def _go_on(self, rank: int, task: _Task, answers: list[Any]) -> None:
+        heapq.heappush(self._ready, (rank, next(self._order), task, answers))
+
+    def _stop(self) -> bool:
+        """The time is over: what was not asked yet is not asked."""
+        self.late = True
+        self._ready.clear()
+        self._unsent.clear()
+        return False
+
+    def _continue(
+        self, waiting: dict[int, tuple[_Round, int, bool]], owed: int | None
+    ) -> Iterator[bytes]:
+        while owed is None or len(waiting) < owed:
+            if not self._unsent:
+                if not self._ready:
+                    return
+                rank, _, task, answers = heapq.heappop(self._ready)
+                try:
+                    questions = task.send(answers)
+                except StopIteration:
+                    continue
+                if not questions:
+                    self._go_on(rank, task, [])
+                    continue
+                round_ = _Round(task, [None] * len(questions), len(questions), rank)
+                self._unsent.extend((round_, index, asked) for index, asked in enumerate(questions))
+            round_, index, question = self._unsent.popleft()
+            serial = next(self._connection.outgoing_serial)
+            is_property = question.header.fields[HeaderFields.member] == "Get"
+            waiting[serial] = round_, index, is_property
+            yield question.serialise(serial)
 
 
 class _Look:
@@ -304,9 +333,11 @@ class _Look:
         self._hidden.sort(key=lambda found: found[0])
         deadline = min(self._deadline, self._clock() + _HIDDEN_S)
         for start in range(0, len(self._hidden), 50):
-            for _, node, area, shift, page in self._hidden[start : start + 50]:
-                self._bus.start(self._visit(node, area, hidden=True, shift=shift, page=page))
-            if not self._bus.run(deadline):
+            batch = self._hidden[start : start + 50]
+            for rank, (_, node, area, shift, page) in enumerate(batch, start):
+                visit = self._visit(node, area, hidden=True, shift=shift, page=page, rank=rank)
+                self._bus.start(visit, rank)
+            if not self._bus.run(deadline, _OWED):
                 break
         shown, self._shown = self._shown, []
         for visit in shown:
@@ -433,8 +464,12 @@ class _Look:
         hidden: bool = False,
         title_bar: bool = False,
         shift: tuple[int, int] = (0, 0),
+        rank: int = 0,
     ) -> _Task:
-        """Read one object and start a task for each child. area is where it can be seen."""
+        """Read one object and start a task for each child. area is where it can be seen.
+
+        rank orders the parts out of sight: those nearest to what is shown are read first.
+        """
         if not node.states:
             yield from _states([node])
         kind, box, count = yield [
@@ -529,11 +564,12 @@ class _Look:
                         hidden=hidden and not child.has(_SHOWING),
                         title_bar=child_title_bar,
                         shift=child_shift,
+                        rank=rank,
                     )
                     if hidden and child.has(_SHOWING):
                         self._shown.append(visit)
                     else:
-                        self._bus.start(visit)
+                        self._bus.start(visit, rank)
                 elif child.has(_VISIBLE):
                     far = min((abs(index - other) for other in shown), default=index)
                     self._hidden.append((far, child, area, child_shift, page))

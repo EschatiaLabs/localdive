@@ -1359,3 +1359,29 @@ def test_a_shown_city_with_a_dotted_capital_comes_back_with_its_own_sentence(
 
     assert located["ok"], located
     assert located["text"] == "İstanbul has 15.7 million people."
+
+
+def _ankara_beside(siblings: int, children: int = 0) -> Item:
+    """Ankara at ten notches with more parts to scroll to beside its scrolled-away wrapper."""
+    page = ankara_at_ten_notches()
+    document = page.children[0].children[0]
+    extra = _far_paragraphs(document.path, siblings, 3000)
+    for item in extra if children else ():
+        item.role = "section"
+        item.children = _far_paragraphs(item.path, children, 3000)
+    document.children = [*document.children, *extra]
+    return page
+
+
+@pytest.mark.parametrize("siblings, children", [(120, 0), (300, 0), (60, 20)])
+def test_what_is_in_view_is_read_however_much_is_hidden_beside_it(
+    buses: Buses, siblings: int, children: int
+) -> None:
+    buses.use(_ankara_beside(siblings, children))
+    clock = _ticking()
+
+    snapshot = atspi.AtspiSource(FakeWindows(BROWSER), clock=clock).snapshot()
+
+    assert _in_view(snapshot) == ANKARA_IN_VIEW
+    assert {(e.role, e.name, e.box) for e in snapshot.elements if e.visible} == ANKARA_IN_VIEW
+    assert clock() < 1.5 + 0.1  # the walk keeps to the time of a snapshot
