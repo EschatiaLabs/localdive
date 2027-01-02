@@ -269,8 +269,6 @@ def test_a_yes_before_the_session_ends_counts(monkeypatch):
 
 
 def test_the_pointer_glide_leaves_the_event_loop_free():
-    import time
-
     from localdive.interfaces import Point
 
     class Signal:
@@ -286,42 +284,31 @@ def test_the_pointer_glide_leaves_the_event_loop_free():
             self.glide_finished = Signal()
 
     class Pointer:
-        def __init__(self, loop):
-            self.loop = loop
+        """Qt's pointer: the glide ends when the test says so, on the main thread."""
+
+        def __init__(self):
+            self.layers = []
 
         def glide_to(self, x, y):
-            layer = Layer()
-            # Qt ends the animation on the main thread a little later.
-            self.loop.call_later(0.3, lambda: [slot() for slot in layer.glide_finished.slots])
-            return layer
+            self.layers.append(Layer())
+            return self.layers[-1]
 
     class Overlay:
-        """As localdive's temporary overlay: its own glide_to waits until the glide ends."""
-
-        def __init__(self, loop):
-            self._pointer = Pointer(loop)
-
-        def glide_to(self, point):
-            time.sleep(0.3)
+        def __init__(self, pointer):
+            self._pointer = pointer
 
     async def main():
         loop = asyncio.get_running_loop()
-        proxy = omni_cli.MainThreadOverlay(Overlay(loop), loop)
-        ticks = 0
+        pointer = Pointer()
+        proxy = omni_cli.MainThreadOverlay(Overlay(pointer), loop)
+        worker = asyncio.ensure_future(asyncio.to_thread(proxy.glide_to, Point(5, 6)))
+        while not pointer.layers:
+            await asyncio.sleep(0)
+        # The glide runs and the loop still runs this code: nothing holds it.
+        waiting = not worker.done()
+        for slot in pointer.layers[0].glide_finished.slots:
+            slot()
+        await worker
+        return waiting
 
-        async def tick():
-            nonlocal ticks
-            while True:
-                await asyncio.sleep(0.01)
-                ticks += 1
-
-        ticker = asyncio.create_task(tick())
-        begun = time.monotonic()
-        await asyncio.to_thread(proxy.glide_to, Point(5, 6))
-        took = time.monotonic() - begun
-        ticker.cancel()
-        return ticks, took
-
-    ticks, took = asyncio.run(main())
-    assert took >= 0.25  # the action waits for the pointer to arrive
-    assert ticks >= 15  # while the loop goes on sending units and reading events
+    assert asyncio.run(asyncio.wait_for(main(), 5))  # the action waited for the pointer
