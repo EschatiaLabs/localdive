@@ -156,7 +156,8 @@ class OmniEngine:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._client: OmniClient | None = None
         self._session = 0
-        self._units: asyncio.Queue[np.ndarray | None] = asyncio.Queue()
+        # Units of the source, None at its end, or the error that stopped it.
+        self._units: asyncio.Queue[np.ndarray | BaseException | None] = asyncio.Queue()
         # A unit taken from the queue that no session has got yet. The next session sends it.
         self._pending: np.ndarray | None = None
         self._index = 0
@@ -266,9 +267,14 @@ class OmniEngine:
         try:
             outcome = sender.result()
         except OmniError as exc:
-            # The server closed while a unit went out. The receiver tells why.
-            self.log.write("local", "send.failed", {"error": str(exc)})
-            return await receiver
+            self.log.write("local", "send.failed", {"error": str(exc), "code": exc.code})
+            if exc.code in {"closed", "policy"}:
+                # The server closed while a unit went out. The receiver tells why.
+                return await receiver
+            # The screen or the microphone failed: the session cannot go on.
+            with contextlib.suppress(OmniError):
+                await client.request_close()
+            raise
         await self._finish(client)
         try:
             await asyncio.wait_for(asyncio.shield(receiver), 10)
@@ -298,8 +304,13 @@ class OmniEngine:
     # Units out
 
     async def _produce(self) -> None:
-        async for unit in self.source:
-            await self._units.put(unit)
+        try:
+            async for unit in self.source:
+                await self._units.put(unit)
+        except Exception as exc:
+            # The sender raises it, so the run ends with the reason instead of waiting.
+            await self._units.put(exc)
+            return
         await self._units.put(None)
 
     def _remaining(self) -> float | None:
@@ -319,6 +330,15 @@ class OmniEngine:
                     return "limit"
                 if unit is None:
                     return "end"
+                if isinstance(unit, OmniError):
+                    raise unit
+                if isinstance(unit, BaseException):
+                    raise OmniError(
+                        f"The microphone stopped: {unit}",
+                        "no_microphone",
+                        "Check the input device and the microphone permission of the terminal, "
+                        "or send a file with --audio-file.",
+                    )
                 self._pending = unit
             unit = self._pending
             if not self.source.live:

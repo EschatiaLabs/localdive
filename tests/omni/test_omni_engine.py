@@ -485,3 +485,46 @@ def test_calls_of_a_new_session_run_though_their_ids_start_again():
     ids = [r["tool_call_id"] for r in server.of_type("input.tool_result")]
     assert ids == ["tc_000001"] * 3
     assert [call[0] for call in api.calls] == ["press_keys"] * 3
+
+
+class BrokenMicrophone(LiveSource):
+    """A microphone that gives one unit and then fails, as a device that is unplugged."""
+
+    async def __aiter__(self):
+        yield SILENCE
+        raise RuntimeError("the input device went away")
+
+
+def _fails(engine):
+    import pytest
+
+    from localdive.omni.protocol import OmniError
+
+    async def main():
+        with pytest.raises(OmniError) as error:
+            await asyncio.wait_for(engine.run(), 10)
+        return error.value
+
+    return main()
+
+
+def test_a_screen_that_cannot_be_captured_ends_the_run_with_a_clear_error():
+    async def main():
+        async with FakeRealtimeServer({}) as server:
+            engine, _ = _engine(server, source=LiveSource())
+            engine.frames = None
+            return await _fails(engine)
+
+    error = run(main())
+    assert error.code == "no_screen"
+
+
+def test_a_microphone_that_fails_ends_the_run_with_a_clear_error():
+    async def main():
+        async with FakeRealtimeServer({}) as server:
+            engine, _ = _engine(server, source=BrokenMicrophone(), mode="audio")
+            return await _fails(engine)
+
+    error = run(main())
+    assert error.code == "no_microphone"
+    assert "the input device went away" in str(error)
