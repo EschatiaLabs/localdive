@@ -2727,3 +2727,31 @@ def test_a_passage_from_a_cut_name_leaves_out_its_last_word(bench: Any) -> None:
     assert result.ok, result.summary
     assert '"Its population was ..."' in result.summary
     assert "2,330" not in result.summary
+
+
+CITIES = (
+    "Ankara has 5.9 million people. Bursa has 3.2 million people. İstanbul has 15.7 million people."
+)
+STREETS = (
+    "Berlin hat 3,8 Millionen Einwohner. Die Torstraße ist 2,1 km lang. "
+    "Die Friedrichstraße ist 3,3 km lang."
+)
+
+
+@pytest.mark.parametrize(
+    "text, words, passage",
+    [
+        # Case folding makes İ an i with a dot above and ß a double s, word by word.
+        (CITIES, "İstanbul", "İstanbul has 15.7 million people."),
+        (CITIES, "BURSA", "Bursa has 3.2 million people. İstanbul has 15.7 million people."),
+        (STREETS, "Friedrichstraße", "Die Friedrichstraße ist 3,3 km lang."),
+        (CITIES, "İzmir", ""),
+        (CITIES, "Bursa Ankara", ""),
+    ],
+)
+def test_the_passage_holds_the_words_whatever_their_case(
+    text: str, words: str, passage: str
+) -> None:
+    from localdive.agent.finder import passage_of
+
+    assert passage_of(text, words) == passage

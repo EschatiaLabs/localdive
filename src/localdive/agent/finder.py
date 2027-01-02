@@ -587,12 +587,17 @@ def passage_of(text: str, words: str) -> str:
     """The sentence of the text that holds the words and the next one, at most 240 characters.
 
     In a long sentence the passage starts a few words before them, so what follows them, such as
-    the figure after "the population was", stays in.
+    the figure after "the population was", stays in. Empty when the words are not in the text.
     """
     wanted = words_of(words)
-    pattern = r"[\W_]+".join(re.escape(word) for word in wanted)
-    found = re.search(rf"(?<![^\W_]){pattern}(?![^\W_])", text, re.IGNORECASE) if wanted else None
-    at, end = (found.start(), found.end()) if found else (0, 0)
+    found = list(_WORD.finditer(text))
+    # Each word is folded on its own, as the match was: İ and ß grow when folded.
+    for first in range(len(found) - len(wanted) + 1) if wanted else ():
+        if [word.group().casefold() for word in found[first : first + len(wanted)]] == wanted:
+            at, end = found[first].start(), found[first + len(wanted) - 1].end()
+            break
+    else:
+        return ""
     ends = [stop.end() for stop in _SENTENCE_END.finditer(text)]
     start = max((stop for stop in ends if stop <= at), default=0)
     after = [stop for stop in ends if stop >= end]

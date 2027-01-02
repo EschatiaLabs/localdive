@@ -1334,3 +1334,28 @@ def test_a_shown_text_comes_back_with_the_figure_past_its_name(
 
     assert located["ok"], located
     assert figure in located["text"]
+
+
+def test_a_shown_city_with_a_dotted_capital_comes_back_with_its_own_sentence(
+    buses: Buses, tmp_path: Any, monkeypatch: Any
+) -> None:
+    cities = (
+        "Ankara has 5.9 million people. Bursa has 3.2 million people. "
+        "İstanbul has 15.7 million people."
+    )
+    lead = Item(
+        f"{ROOT}/frame/doc/lead",
+        "paragraph",
+        "",
+        state=states(*SHOWN),
+        box=(334, 707, 1185, 100),
+        text=cities,
+    )
+    buses.use(_page("Wikipedia", [lead]))
+
+    located = _shown_text(
+        atspi.AtspiSource(FakeWindows(BROWSER)), tmp_path, monkeypatch, "İstanbul"
+    )
+
+    assert located["ok"], located
+    assert located["text"] == "İstanbul has 15.7 million people."
