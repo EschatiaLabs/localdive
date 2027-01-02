@@ -6,6 +6,7 @@ starts.
 
 from __future__ import annotations
 
+import contextlib
 import locale
 import os
 import sys
@@ -229,6 +230,10 @@ async def _check(url: str, mode: str, config: dict[str, Any]) -> list[str]:
     return lines
 
 
+#: The longest wait for the pointer to arrive: the glide (320 ms) and a margin.
+_GLIDE_SECONDS = 0.82
+
+
 class MainThreadOverlay:
     """The overlay for tool calls, which run on a worker thread.
 
@@ -258,7 +263,42 @@ class MainThreadOverlay:
         self._call("show_point", point, label)
 
     def glide_to(self, point: Any) -> None:
-        self._call("glide_to", point)
+        """Start the glide on the main thread and wait for its end here, on the worker.
+
+        The overlay's own glide_to waits on the main thread, which would hold back the units
+        and events of the session for the length of the glide.
+        """
+        pointer = getattr(self._overlay, "_pointer", None)
+        if pointer is None:
+            self._call("glide_to", point)
+            return
+        from concurrent.futures import Future
+
+        arrived: Future[None] = Future()
+
+        def done() -> None:
+            if not arrived.done():
+                arrived.set_result(None)
+
+        def start() -> None:
+            try:
+                layer = pointer.glide_to(point.x, point.y)
+                if layer is None or getattr(layer, "_glide", None) is None:
+                    done()
+                    return
+                self._overlay._shown = True
+                try:
+                    from PySide6.QtCore import Qt
+
+                    layer.glide_finished.connect(done, Qt.ConnectionType.SingleShotConnection)
+                except ImportError:
+                    layer.glide_finished.connect(done)
+            except Exception:
+                done()
+
+        self._loop.call_soon_threadsafe(start)
+        with contextlib.suppress(TimeoutError):
+            arrived.result(timeout=_GLIDE_SECONDS)
 
     def show_box(self, box: tuple[int, int, int, int], label: str = "") -> None:
         self._call("show_box", box, label)

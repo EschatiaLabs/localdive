@@ -252,3 +252,62 @@ def test_a_question_still_open_when_the_session_ends_is_a_no(monkeypatch):
 
 def test_a_yes_before_the_session_ends_counts(monkeypatch):
     assert _asked(monkeypatch, answer_after=0.05, end_after=0.5) == {"answer": True}
+
+
+def test_the_pointer_glide_leaves_the_event_loop_free():
+    import time
+
+    from localdive.interfaces import Point
+
+    class Signal:
+        def __init__(self):
+            self.slots = []
+
+        def connect(self, slot, kind=None):
+            self.slots.append(slot)
+
+    class Layer:
+        def __init__(self):
+            self._glide = object()
+            self.glide_finished = Signal()
+
+    class Pointer:
+        def __init__(self, loop):
+            self.loop = loop
+
+        def glide_to(self, x, y):
+            layer = Layer()
+            # Qt ends the animation on the main thread a little later.
+            self.loop.call_later(0.3, lambda: [slot() for slot in layer.glide_finished.slots])
+            return layer
+
+    class Overlay:
+        """As localdive's temporary overlay: its own glide_to waits until the glide ends."""
+
+        def __init__(self, loop):
+            self._pointer = Pointer(loop)
+
+        def glide_to(self, point):
+            time.sleep(0.3)
+
+    async def main():
+        loop = asyncio.get_running_loop()
+        proxy = omni_cli.MainThreadOverlay(Overlay(loop), loop)
+        ticks = 0
+
+        async def tick():
+            nonlocal ticks
+            while True:
+                await asyncio.sleep(0.01)
+                ticks += 1
+
+        ticker = asyncio.create_task(tick())
+        begun = time.monotonic()
+        await asyncio.to_thread(proxy.glide_to, Point(5, 6))
+        took = time.monotonic() - begun
+        ticker.cancel()
+        return ticks, took
+
+    ticks, took = asyncio.run(main())
+    assert took >= 0.25  # the action waits for the pointer to arrive
+    assert ticks >= 15  # while the loop goes on sending units and reading events
