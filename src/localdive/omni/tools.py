@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from collections.abc import Callable
 from copy import deepcopy
 from typing import Any
@@ -26,6 +27,10 @@ _UNRESOLVED = {"not_found", "model_error"}
 # What ends an action on the lookup before it: a miss, or a match on no monitor.
 _STOPS = _UNRESOLVED | {"off_screen"}
 _APP_WORD = re.compile(r"\s+app$", re.IGNORECASE)
+#: Seconds after a click on a field in which typing with no target, or the same one, goes there.
+_FOCUS_SECONDS = 10.0
+#: The tools after which the field that a click focused still has the focus.
+_KEEP_FOCUS = {"click", "type_text", "annotate_screen", "wait"}
 #: Kinds that mean a place to type: a search box, field, input, bar or text box.
 _EDITABLE = {"textbox", "box"}
 #: Kinds whose word in a target picks the role of the control: field, button, link.
@@ -116,8 +121,8 @@ TOOLS = [
     ),
     _tool(
         "type_text",
-        "Type text at the cursor, or click a field first when target is given. Set enter to true "
-        "to submit.",
+        "Type text at the cursor, or click a field first when target is given. After a click on "
+        "a field, leave target empty: the text goes into that field. Set enter to true to submit.",
         {
             "text": {"type": "string", "description": "Exact text to type."},
             "target": {
@@ -384,8 +389,12 @@ class DesktopTools:
         sleep: Callable[[float], bool] | None = None,
         click_boxes: bool = False,
         on_screen: Callable[[int, int], bool] | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._api = api
+        self._clock = clock
+        # The target of the last click that left a text field focused, and when it was.
+        self._clicked: tuple[str, float] | None = None
         self._overlay = overlay
         # on_screen(x, y) tells whether a place of the desktop is on a monitor. None: no check.
         self._on_screen = on_screen
@@ -405,6 +414,8 @@ class DesktopTools:
         if name == "control_task" or handler is None:
             return {"status": "failed", "reason": f"unknown tool {name}"}
         self._problem = None
+        if name not in _KEEP_FOCUS:
+            self._clicked = None
         try:
             result = handler(arguments, shot)
         except (KeyError, TypeError, ValueError) as exc:
@@ -554,7 +565,32 @@ class DesktopTools:
         return result
 
     def _click(self, arguments: dict[str, Any], shot: Shot | None) -> dict[str, Any]:
-        return self._press(arguments, shot)
+        self._clicked = None
+        result = self._press(arguments, shot)
+        if result["status"] == "done" and self._on_a_field():
+            self._clicked = (str(arguments["target"]), self._clock())
+        return result
+
+    def _on_a_field(self) -> bool:
+        """Whether a text field of the front window has the focus."""
+        from localdive.agent.targets import ROLES
+
+        answer = self._api.controls()
+        return any(
+            control.get("role") in ROLES["textbox"] and (control.get("state") or {}).get("focused")
+            for control in (answer.get("controls") or [] if answer.get("ok") else [])
+        )
+
+    def _in_clicked_field(self, target: str | None) -> bool:
+        """Whether typing goes into the field the last click focused, with no second lookup.
+
+        A second lookup of "search field" found the address bar of the browser once.
+        """
+        from localdive.agent.targets import same_name
+
+        if self._clicked is None or self._clock() - self._clicked[1] > _FOCUS_SECONDS:
+            return False
+        return not target or same_name(target, self._clicked[0])
 
     def _double_click(self, arguments: dict[str, Any], shot: Shot | None) -> dict[str, Any]:
         return self._press(arguments, shot, double=True)
@@ -565,6 +601,8 @@ class DesktopTools:
     def _type_text(self, arguments: dict[str, Any], shot: Shot | None) -> dict[str, Any]:
         text, enter = str(arguments["text"]), bool(arguments.get("enter"))
         target = str(arguments.get("target") or "") or None
+        if self._in_clicked_field(target):
+            return from_api(self._api.type_text(text, None, enter))
         looked, query = None, None
         if target:
             from localdive.agent.executor import _FIELD

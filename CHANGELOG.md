@@ -6,6 +6,7 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- In `localdive omni`, typing right after a click on a text field goes into that field. A `type_text` with no target, or with the clicked target within 10 seconds, types at the focus without a second lookup, which once found the browser's address bar.
 - `localdive omni` asks the model for the exact visible text or accessible name of a target, with any description in its own `description` field. A kind word steers the role before the eyes model is asked, so "search box" and the target of `type_text` find the Search Wikipedia field on Wikipedia, and a described target such as "Go to Releases" is looked up by the name inside it. A target that is not found tells the model to scroll and try again when it may be further down.
 
 ## [0.4.0] - 2027-01-02

@@ -659,3 +659,76 @@ def test_not_found_says_to_scroll_when_it_may_be_further_down():
     result = DesktopTools(FakeApi(click=UNFOUND)).run("click", {"target": "Releases"}, None)
     reason = "Releases was not found on the screen; if it may be further down, scroll and try again"
     assert result == {"status": "failed", "reason": reason}
+
+
+# Hugging Face in Chromium after a click on its search field: the field has the focus.
+HUGGING_FACE = {
+    "ok": True,
+    "controls": [
+        {"role": "textbox", "name": "Address and search bar", "state": {"focused": False}},
+        {"role": "button", "name": "Tab search", "state": {"focused": False}},
+        {
+            "role": "textbox",
+            "name": "Search models, datasets, users...",
+            "state": {"focused": True},
+        },
+    ],
+}
+
+
+class Clock:
+    def __init__(self):
+        self.now = 100.0
+
+    def __call__(self):
+        return self.now
+
+
+@pytest.mark.parametrize("typed_target", ["search field", "", None])
+def test_typing_after_a_click_on_a_field_goes_into_that_field(typed_target):
+    api, clock = FakeApi(controls=HUGGING_FACE), Clock()
+    desktop = DesktopTools(api, clock=clock, on_screen=lambda x, y: True)
+    assert desktop.run("click", {"target": "search field"}, None)["status"] == "done"
+    clock.now += 9.5
+    arguments = {"text": "llama", "enter": True}
+    if typed_target is not None:
+        arguments["target"] = typed_target
+    assert desktop.run("type_text", arguments, None)["status"] == "done"
+    # No second lookup: nothing can pick the address bar or the Tab search button now.
+    assert api.calls[-1] == ("type_text", ("llama", None, True), {})
+    assert [call[0] for call in api.calls].count("locate") == 1
+
+
+def test_typing_long_after_the_click_looks_the_field_up_again():
+    api, clock = FakeApi(controls=HUGGING_FACE), Clock()
+    desktop = DesktopTools(api, clock=clock)
+    desktop.run("click", {"target": "search field"}, None)
+    clock.now += 10.5
+    desktop.run("type_text", {"text": "llama", "target": "search field"}, None)
+    assert api.calls[-1][0] == "type_text" and api.calls[-1][1][1] is not None
+
+
+def test_typing_after_a_click_on_a_button_looks_the_field_up():
+    pressed = {
+        "ok": True,
+        "controls": [{"role": "button", "name": "Search", "state": {"focused": True}}],
+    }
+    api = FakeApi(controls=pressed)
+    desktop = DesktopTools(api, clock=Clock())
+    desktop.run("click", {"target": "Search"}, None)
+    desktop.run("type_text", {"text": "llama", "target": "Search"}, None)
+    assert api.calls[-1][0] == "type_text" and api.calls[-1][1][1] == "Search"
+
+
+def test_another_action_between_the_click_and_the_typing_ends_the_shortcut():
+    api, clock = FakeApi(controls=HUGGING_FACE), Clock()
+    desktop = DesktopTools(api, clock=clock)
+    desktop.run("click", {"target": "search field"}, None)
+    desktop.run("press_keys", {"keys": ["tab"]}, None)
+    desktop.run("type_text", {"text": "llama", "target": "search field"}, None)
+    assert api.calls[-1][1][1] is not None
+
+
+def test_the_type_text_tool_says_to_leave_the_target_empty_after_a_click():
+    schema = next(tool for tool in tools.TOOLS if tool["function"]["name"] == "type_text")
+    assert "leave target empty" in schema["function"]["description"]
