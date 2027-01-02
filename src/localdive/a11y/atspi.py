@@ -203,10 +203,15 @@ class _Bus:
                 continue
             round_, index, is_property = found
             if reply.header.message_type is MessageType.method_return:
-                if reply.body:
-                    round_.answers[index] = reply.body[0][1] if is_property else reply.body[0]
-                else:
+                if not reply.body:
                     round_.answers[index] = True
+                elif is_property:
+                    round_.answers[index] = reply.body[0][1]
+                elif len(reply.body) > 1:
+                    # GetRangeExtents answers x, y, width and height each on its own.
+                    round_.answers[index] = reply.body
+                else:
+                    round_.answers[index] = reply.body[0]
             round_.open -= 1
             if not round_.open:
                 self._ready.append((round_.task, round_.answers))

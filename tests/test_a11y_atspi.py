@@ -326,7 +326,8 @@ class FakeBus:
         if member == "GetText":
             return new_method_return(message, "s", ((item.text or "")[body[0] : body[1]],))
         if member == "GetRangeExtents" and hasattr(item, "range_box"):
-            return new_method_return(message, "(iiii)", (item.range_box(body[0], body[1]),))
+            # x, y, width and height come as four answers, as in at-spi2-core's Text.xml.
+            return new_method_return(message, "iiii", item.range_box(body[0], body[1]))
         return new_error(message, "org.freedesktop.DBus.Error.UnknownMethod", member)
 
 
