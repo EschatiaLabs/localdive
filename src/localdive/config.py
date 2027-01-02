@@ -82,6 +82,26 @@ _DEFAULTS: dict[str, Any] = {
         "text_box": "ctrl+alt+l",
         "stop": "escape escape",
     },
+    # The omni engine: MiniCPM-o 5.5 hears, sees, speaks and calls tools in one realtime session.
+    "omni": {
+        "url": "ws://127.0.0.1:8000/v1/realtime",
+        "model": "MiniCPM-o-5.5",
+        # omni: audio and one screen frame per second. audio: audio only.
+        "mode": "omni",
+        # The variable that holds the API key of the server. Empty: no key is sent.
+        "api_key_env": "",
+        # The host of a server off this computer that the user agreed to send audio and frames to.
+        "consent": "",
+        # A 16 kHz mono WAV the model speaks like. Empty: the voice of the model repository.
+        "voice": "",
+        "frame_long_side": 1024,
+        "frame_quality": 0.78,
+        # Words the model may speak per unit. 0: the server default.
+        "max_spoken_tokens": 0,
+        # Let the model click a box it gives when LocalDive cannot find the target. Raw boxes of
+        # MiniCPM-o 5.5 missed a button by about 80 pixels in a test, so this is off.
+        "click_boxes": False,
+    },
 }
 
 _HOSTED: dict[str, dict[str, Any]] = {
@@ -117,8 +137,13 @@ def available_profiles() -> dict[str, Any]:
     return {
         name: deepcopy(profile)
         for name, profile in _profile_data().items()
-        if name not in {"deciders", "voice"}
+        if name not in {"deciders", "voice", "omni"}
     }
+
+
+def available_omni_variants() -> dict[str, Any]:
+    """The MiniCPM-o 5.5 checkpoints and what it takes to serve them."""
+    return deepcopy(_profile_data().get("omni", {}))
 
 
 def available_deciders() -> dict[str, Any]:

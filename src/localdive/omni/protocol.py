@@ -395,7 +395,7 @@ def summary(message: dict[str, Any]) -> dict[str, Any]:
     kind = str(message.get("type", ""))
     if kind == "session.init":
         payload = message.get("payload") or {}
-        tools = payload.get("tools") or []
+        tools = payload.get("tools") or (payload.get("system") or {}).get("tools") or []
         return {
             "fc_duplex": payload.get("fc_duplex"),
             "generate_audio": payload.get("generate_audio"),

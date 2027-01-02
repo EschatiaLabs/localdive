@@ -303,6 +303,7 @@ class SpeechSink:
         self._audible_until = 0.0
         self._stopped = False
         self.interruptions = 0
+        self.speaker_error = ""
 
     @property
     def speaking(self) -> bool:
@@ -318,7 +319,13 @@ class SpeechSink:
                 self._saved.append(resample(sound, rate, OUTPUT_RATE))
         if self._player is None or self._stopped:
             return
-        self._player.enqueue(sound, rate)
+        try:
+            self._player.enqueue(sound, rate)
+        except Exception as error:
+            # The speakers went away. The session goes on and the reply stays text.
+            self.speaker_error = str(error) or type(error).__name__
+            self._player = None
+            return
         now = time.monotonic()
         self._audible_until = max(now, self._audible_until) + sound.size / rate
 
