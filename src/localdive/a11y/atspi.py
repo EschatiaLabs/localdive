@@ -790,8 +790,10 @@ class AtspiSource(TreeSource):
                     if isinstance(caret, int) and caret >= 0
                     else (count if isinstance(count, int) and count >= 0 else 0)
                 )
+                # AT-SPI reads the length in bytes of UTF-8: GTK3 cuts text sent by characters.
+                size = len(text.encode("utf-8"))
                 [done] = bus.ask(
-                    [node.ask("InsertText", "isi", pos, text, len(text), of=_EDITABLE_TEXT)],
+                    [node.ask("InsertText", "isi", pos, text, size, of=_EDITABLE_TEXT)],
                     deadline,
                 )
                 if done is True:

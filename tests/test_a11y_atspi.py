@@ -294,7 +294,9 @@ class FakeBus:
             if member == "InsertText":
                 if item.text is None or item.no_insert_text:
                     return new_error(message, "org.freedesktop.DBus.Error.UnknownMethod", member)
-                pos, chunk = int(body[0]), str(body[1])
+                pos, chunk, length = int(body[0]), str(body[1]), int(body[2])
+                # GTK3 reads the length as bytes of UTF-8 and inserts only what fits.
+                chunk = chunk.encode()[:length].decode("utf-8", "ignore")
                 item.text = item.text[:pos] + chunk + item.text[pos:]
                 item.caret = pos + len(chunk)
                 return new_method_return(message, "b", (True,))
@@ -947,6 +949,20 @@ def test_set_text_and_set_value_drive_editable_fields_and_sliders_over_atspi(bus
     # Slider updated in one Properties.Set call.
     assert source.set_value(by_name["Volume"], 0.8) is True
     assert volume.value == pytest.approx(0.8)
+
+
+@pytest.mark.parametrize("words", [" güneşli", " İstanbul hava durumu"])
+def test_inserted_text_outside_ascii_arrives_whole(buses: Buses, words: str) -> None:
+    # EditableText.InsertText takes the length of the text in bytes of UTF-8.
+    app = tree()
+    search = next(item for item in walk(app) if item.name == "Search")
+    search.caret = 5
+    buses.use(app)
+    source = atspi.AtspiSource(FakeWindows())
+    [field] = [e for e in source.snapshot().elements if e.name == "Search" and e.role != "text"]
+
+    assert source.set_text(field, words, replace=False) is True
+    assert search.text == "hello" + words
 
 
 HIDDEN = ("enabled", "sensitive", "visible")
