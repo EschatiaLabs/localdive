@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from localdive.a11y.types import Element, Snapshot
+from localdive.a11y.types import NAME_CHARS, Element, Snapshot
 from localdive.perception.windows import Window, WindowSource, make_windows
 
 Box = tuple[int, int, int, int]
@@ -141,7 +141,7 @@ def clean_name(value: object) -> str:
     """Return a single-line name capped at the contract's 120 characters."""
     if value is None:
         return ""
-    return re.sub(r"\s+", " ", str(value)).strip()[:120]
+    return re.sub(r"\s+", " ", str(value)).strip()[:NAME_CHARS]
 
 
 def normalize_role(role: object, table: dict[Any, str], subrole: object = None) -> str:

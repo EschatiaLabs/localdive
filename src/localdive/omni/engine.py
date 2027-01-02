@@ -20,6 +20,7 @@ import numpy as np
 from localdive.omni.client import EventLog, OmniClient, UnitPacer
 from localdive.omni.protocol import (
     DEFAULT_URL,
+    INPUT_RATE,
     Event,
     OmniError,
     ServerError,
@@ -33,7 +34,7 @@ from localdive.omni.protocol import (
     server_error,
 )
 from localdive.omni.tools import DesktopTools, result_content, system_prompt, tool_schemas
-from localdive.omni.units import Frame, FrameSource, SpeechSink
+from localdive.omni.units import Frame, FrameSource, SpeechDetector, SpeechSink
 from localdive.safety.killswitch import KillSwitch
 
 #: Errors after which the session cannot go on.
@@ -63,6 +64,19 @@ PAUSED_RESULT = {
     "asks to continue.",
 }
 CANCELLED_RESULT = {"status": "cancelled", "reason": "control_task cancel"}
+HELD_RESULT = {
+    "status": "paused",
+    "message": "This action did not run: control_task pause came before it. Call the tool again "
+    "to run it.",
+}
+WAIT_RESULT = {"status": "failed", "reason": "wait until the user asks you to continue"}
+#: The microphone's block: a sent unit is judged in the steps the live detector uses.
+_VOICE_BLOCK = 512
+
+
+def _after(unit: np.ndarray, ended: float, taken_at: float) -> np.ndarray:
+    """The end of a unit whose sound came after a takeover at taken_at. ended: when it ended."""
+    return unit[max(unit.size - round((ended - taken_at) * INPUT_RATE), 0) :]
 
 
 @dataclass
@@ -167,7 +181,10 @@ class OmniEngine:
         self._client: OmniClient | None = None
         self._session = 0
         # Units of the source, None at its end, or the error that stopped it.
-        self._units: asyncio.Queue[np.ndarray | BaseException | None] = asyncio.Queue()
+        # Each unit with the time it came from the source.
+        self._units: asyncio.Queue[tuple[np.ndarray, float] | BaseException | None] = (
+            asyncio.Queue()
+        )
         # A unit taken from the queue that no session has got yet. The next session sends it.
         self._pending: np.ndarray | None = None
         self._index = 0
@@ -192,6 +209,11 @@ class OmniEngine:
         self._generation = 0
         self._paused = False
         self._taken_over = False
+        # From a takeover until the user talks: hears the units sent since, as resume waits on it.
+        self._voice: SpeechDetector | None = None
+        self._taken_at = 0.0
+        # When the sound of the pending unit ended, for a source that records as it goes.
+        self._ended = 0.0
         self._stopped_running = False
         self._event_ids = 0
         # The session in which the terminal last heard why the eyes model did not answer.
@@ -301,7 +323,7 @@ class OmniEngine:
         dropped = 0
         while not self._units.empty():
             unit = self._units.get_nowait()
-            if isinstance(unit, np.ndarray):
+            if isinstance(unit, tuple):
                 dropped += 1
             else:
                 kept.append(unit)
@@ -391,7 +413,9 @@ class OmniEngine:
     async def _produce(self) -> None:
         try:
             async for unit in self.source:
-                await self._units.put(unit)
+                # A microphone tells when the unit was recorded: its echo filter may hold it.
+                ended = getattr(self.source, "ended", None)
+                await self._units.put((unit, self._clock() if ended is None else ended))
         except Exception as exc:
             # The sender raises it, so the run ends with the reason instead of waiting.
             await self._units.put(exc)
@@ -424,7 +448,7 @@ class OmniEngine:
                         "Check the input device and the microphone permission of the terminal, "
                         "or send a file with --audio-file.",
                     )
-                self._pending = unit
+                self._pending, self._ended = unit
             unit = self._pending
             if not self.source.live:
                 await self.pacer.wait(self._paced)
@@ -436,6 +460,14 @@ class OmniEngine:
                 while len(self._frames) > _FRAMES:
                     self._frames.popitem(last=False)
                 frames = [frame.image_base64]
+            # Only sound from after the takeover counts. A microphone unit ended when it came;
+            # one of a file ends when it is sent.
+            ended = self._ended if self.source.live else self._clock()
+            if self._voice is not None and self._spoke(
+                self._voice, _after(unit, ended, self._taken_at)
+            ):
+                self._voice = None
+                self.log.write("local", "takeover.user_spoke", {"input_id": input_id})
             await client.append(input_id, unit, frames)
             self._pending = None
             self._paced += 1
@@ -444,6 +476,11 @@ class OmniEngine:
             self._index += 1
             self._last_sent = input_id
             self.report.units_sent += 1
+
+    @staticmethod
+    def _spoke(voice: SpeechDetector, unit: np.ndarray) -> bool:
+        blocks = range(0, unit.size, _VOICE_BLOCK)
+        return any(voice.feed(unit[start : start + _VOICE_BLOCK]) for start in blocks)
 
     async def _frame(self) -> Frame:
         """A fresh frame, or the last one when the capture is slow."""
@@ -569,21 +606,38 @@ class OmniEngine:
             )
         elif call.name == "control_task":
             self._answer_soon(call, self._control(str(call.arguments.get("action"))), self._session)
-        elif self._paused:
+        elif self._taken_over:
+            # The user's hand holds every action until the model calls resume.
             self._answer_soon(call, PAUSED_RESULT, self._session)
         else:
+            if self._paused:
+                # The model paused itself. A new action from it is a new instruction, so it runs.
+                self._paused = False
+                self.log.write("local", "pause.ended", {"tool_call_id": call.tool_call_id})
             frame = self._frames.get(self._current_input) or self._last_frame
             self._calls.put_nowait(_Call(call, self._generation, self._session, frame))
 
     def _control(self, action: str) -> dict[str, Any]:
+        if self.tools is not None:
+            # Typing after a click on a field looks the field up again.
+            self.tools.forget_focus()
         if action == "cancel":
             dropped = self._calls.qsize() + (self._running is not None)
             self._cancel_actions()
             return {"status": "done", "note": f"cancelled {dropped} actions"}
         if action == "pause":
             self._paused = True
+            # The pause holds the actions queued before it. They are answered now and never run.
+            while not self._calls.empty():
+                item = self._calls.get_nowait()
+                held = self._cancelled() if item.generation != self._generation else HELD_RESULT
+                self._answer_soon(item.call, held, item.session)
             return {"status": "done", "note": "paused"}
         if action == "resume":
+            if self._taken_over and self._voice is not None:
+                # The user took the mouse and has said nothing since: resuming is theirs to ask.
+                self.log.write("local", "resume.refused", {})
+                return WAIT_RESULT
             self._paused = self._taken_over = False
             self.stop.resume()
             return {"status": "done", "note": "resumed"}
@@ -610,6 +664,9 @@ class OmniEngine:
         if not active or self._taken_over:
             return
         self._taken_over = self._paused = True
+        self._voice, self._taken_at = SpeechDetector(), self._clock()
+        if self.tools is not None:
+            self.tools.forget_focus()
         self._cancel_actions()
         self.log.write("local", "takeover", {})
         self.on_notice("You took over the mouse. Pending actions were cancelled.")
@@ -638,10 +695,6 @@ class OmniEngine:
             item = await self._calls.get()
             if item.generation != self._generation:
                 self._answer_soon(item.call, self._cancelled(), item.session)
-                continue
-            if self._paused:
-                # control_task pause came after this call was queued: it waits for resume.
-                self._answer_soon(item.call, PAUSED_RESULT, item.session)
                 continue
             self._running = item
             begun = self._clock()

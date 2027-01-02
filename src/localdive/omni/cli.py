@@ -9,9 +9,11 @@ from __future__ import annotations
 import contextlib
 import locale
 import os
+import socket
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -410,6 +412,46 @@ def omni(
         typer.echo(line, err=True)
 
 
+def eyes_problem(
+    config: dict[str, Any], connect: Callable[..., Any] = socket.create_connection
+) -> str | None:
+    """One line for the start of a session in which no eyes model can answer, with the fix.
+
+    Targets are then found through the accessibility tree alone. Only a server on this computer
+    is tried: a connection to it is refused when it does not run, which Windows says after about
+    two seconds.
+    """
+    from localdive.config import resolve_model
+    from localdive.providers import _LOOPBACK, RUNTIME_URLS
+
+    alone = "so targets are found through the accessibility tree alone"
+    eyes = resolve_model(config, "eyes")
+    if not eyes.get("model"):
+        return f"Note: no eyes model is configured, {alone}. Run 'localdive setup' to choose one."
+    usual = RUNTIME_URLS.get(str(eyes.get("runtime", "ollama")), "")
+    url = str(eyes.get("base_url") or usual)
+    address = urlsplit(url)
+    if address.hostname not in _LOOPBACK:
+        return None
+    try:
+        port = address.port or (443 if address.scheme == "https" else 80)
+    except ValueError as error:
+        return (
+            f"Note: the eyes model address {url} is not valid ({error}), {alone}. Set base_url "
+            f"to a valid address, such as {usual or RUNTIME_URLS['ollama']}."
+        )
+    try:
+        connect((address.hostname, port), timeout=3).close()
+    except ConnectionRefusedError:
+        return (
+            f"Note: the eyes model at {url} refuses the connection, {alone}. Start it, or set "
+            "base_url if it runs on another address."
+        )
+    except OSError:
+        pass  # a slow answer is no proof: the first lookup that fails says why
+    return None
+
+
 def _speakers(config: dict[str, Any], echo: Any) -> Any | None:
     try:
         from localdive.voice.audio import AudioPlayer
@@ -481,6 +523,9 @@ def _run(
 
         api.configure(config)
         runtime = api._get_runtime()
+        problem = eyes_problem(config)
+        if problem:
+            typer.echo(problem, err=True)
 
         def wait(seconds: float) -> bool:
             deadline = time.monotonic() + seconds

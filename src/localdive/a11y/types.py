@@ -23,6 +23,8 @@ ROLES = (
     "text",
     "other",
 )
+#: A name stops at this many characters, with no mark where it was cut.
+NAME_CHARS = 120
 
 
 @dataclass(frozen=True)
@@ -49,6 +51,8 @@ class Element:
     closes_window: bool = False
     #: Opaque backend handle used for direct accessibility actions (e.g. AT-SPI2).
     ref: str = field(default="", repr=False, compare=False)
+    #: True inside a web page, where the browser's own bar never is. Only AT-SPI tells it yet.
+    in_page: bool = False
 
     @property
     def center(self) -> tuple[int, int]:

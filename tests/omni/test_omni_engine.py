@@ -5,6 +5,7 @@ import threading
 import time
 
 import numpy as np
+import pytest
 from fake_server import Call, FakeRealtimeServer, Say
 from PIL import Image
 from test_omni_tools import FakeApi
@@ -12,8 +13,10 @@ from test_omni_tools import FakeApi
 from localdive.interfaces import Shot
 from localdive.omni.client import EventLog, OmniClient, UnitPacer
 from localdive.omni.engine import (
+    HELD_RESULT,
     PAUSED_RESULT,
     TAKEOVER_RESULT,
+    WAIT_RESULT,
     OmniEngine,
     OmniSettings,
     init_payload,
@@ -23,6 +26,10 @@ from localdive.omni.units import FileSource, FrameSource, SpeechSink
 from localdive.safety.killswitch import KillSwitch, StoppedError
 
 SILENCE = np.zeros(16_000, np.float32)
+#: One unit in which the user talks: well above the level of the speech detector.
+VOICE = (0.1 * np.sin(2 * np.pi * 220 * np.arange(16_000) / 16_000)).astype(np.float32)
+#: The user said "wait" in the first 0.3 s of a unit, then took the mouse before it ended.
+STRADDLE = np.concatenate([VOICE[:4_800], SILENCE[4_800:]])
 
 
 class Screen:
@@ -219,13 +226,15 @@ def test_a_takeover_cancels_the_running_action_pauses_and_tells_the_model():
     script = {
         1: [Call("click", {"target": "Send"}, call_id="c1")],
         6: [Call("click", {"target": "Send"}, call_id="c2")],
+        # The user asks to continue in unit 7.
         8: [Call("control_task", {"action": "resume"}, call_id="c3")],
         9: [Call("press_keys", {"keys": ["enter"]}, call_id="c4")],
     }
+    voice = _Voice(12, spoken=(7,), wait_at=2)
 
     async def main():
         async with FakeRealtimeServer(script) as server:
-            engine, _ = _engine(server, 12, api=api, stop=stop)
+            engine, _ = _engine(server, api=api, stop=stop, source=voice, on_notice=voice.notice)
 
             async def take_over():
                 await asyncio.to_thread(started.wait, 10)
@@ -710,7 +719,7 @@ def test_pause_holds_the_calls_already_waiting():
         r["tool_call_id"]: json.loads(r["content"]) for r in server.of_type("input.tool_result")
     }
     assert results["pause"]["status"] == "done"
-    assert results["c2"] == PAUSED_RESULT
+    assert results["c2"] == HELD_RESULT
     assert len(api.calls) <= 1
 
 
@@ -858,10 +867,254 @@ def test_an_eyes_model_that_does_not_answer_is_named_once_a_session():
 
     server, report, log = _fed_run(settings, speak, script=script, api=FakeApi(click=EYES_DOWN))
     contents = [r["content"] for r in server.of_type("input.tool_result")]
-    assert len(contents) == 3 and all("its eyes model did not answer" in c for c in contents)
+    assert len(contents) == 3 and all("or ask the user" in c for c in contents)
     assert not any("Ollama" in c for c in contents)
     named = [n for n in notices if "Cannot connect to Ollama" in n]
     assert report.sessions == 2 and len(named) == 2  # once in each session
     assert all("Run 'localdive doctor'" in n for n in named)
     targets = [data["target"] for kind, data in log if kind == "eyes.error"]
     assert targets == ["Download", "Save", "Download"]
+
+
+class _Voice:
+    """Silent units, with the user's voice, or sound, in the spoken ones.
+
+    The engine sends units as fast as it gets them, so the units from wait_at on wait until the
+    engine tells of the takeover: no test races the thread that takes over. The unit at wait_at
+    ends right after the takeover. A spoken unit after it comes one unit's length later, so all
+    of its sound is from after the takeover.
+    """
+
+    live = False
+
+    def __init__(self, count, spoken=(), wait_at=None, sound=None):
+        self.count, self.spoken, self.wait_at = count, spoken, wait_at
+        self.sound = VOICE if sound is None else sound
+        self.taken = False
+
+    def notice(self, text):
+        self.taken = self.taken or text.startswith("You took over")
+
+    async def __aiter__(self):
+        for index in range(self.count):
+            while self.wait_at is not None and index >= self.wait_at and not self.taken:
+                await asyncio.sleep(0.01)
+            if self.wait_at is not None and index > self.wait_at and index in self.spoken:
+                await asyncio.sleep(1.0)
+            yield self.sound if index in self.spoken else SILENCE
+
+    def close(self):
+        pass
+
+
+def _paused_run(script, units, take_over_at=None, spoken=(), sound=None):
+    """Run a script on a slow click; take_over_at starts the user's takeover at that click.
+
+    The click is in unit 1, and spoken holds the indexes of the units in which the user talks.
+    """
+    stop = KillSwitch()
+    clicked = []
+
+    def slow_click(target=None, **kwargs):
+        clicked.append(target)
+        if target == take_over_at:
+            engine.took_over(True)
+            while not stop.stopped:
+                threading.Event().wait(0.01)
+            return {"ok": False, "code": "stopped", "error": "Task stopped"}
+        threading.Event().wait(0.3)
+        return {"ok": True}
+
+    api = FakeApi(click=slow_click)
+
+    async def main():
+        nonlocal engine
+        async with FakeRealtimeServer(script) as server:
+            voice = _Voice(units, spoken, 2 if take_over_at else None, sound)
+            engine, _ = _engine(server, api=api, stop=stop, source=voice, on_notice=voice.notice)
+            await engine.run()
+            return server
+
+    engine = None
+    server = run(main())
+    results = {
+        r["tool_call_id"]: json.loads(r["content"]) for r in server.of_type("input.tool_result")
+    }
+    return results, clicked, [call[0] for call in api.calls]
+
+
+def test_the_models_own_pause_holds_only_the_calls_queued_before_it():
+    script = {
+        1: [Call("click", {"target": "A"}, call_id="c1")],
+        2: [
+            Call("click", {"target": "B"}, call_id="c2"),
+            Call("control_task", {"action": "pause"}, call_id="pause"),
+        ],
+        # Take C: the model paused itself, then asked to scroll. Its next call resumes and runs.
+        5: [Call("scroll", {"direction": "down"}, call_id="c3")],
+        6: [Call("click", {"target": "D"}, call_id="c4")],
+    }
+    results, clicked, done = _paused_run(script, 9)
+    assert results["c1"]["status"] == "done"  # it was running, so the pause let it finish
+    assert results["c2"] == HELD_RESULT
+    assert results["c3"]["status"] == "done"
+    assert results["c4"]["status"] == "done"
+    assert clicked == ["A", "D"] and "scroll" in done
+
+
+def test_a_takeover_still_holds_until_the_model_calls_resume():
+    script = {
+        1: [Call("click", {"target": "A"}, call_id="c1")],
+        # A pause of its own and a new action do not end the user's takeover.
+        5: [Call("control_task", {"action": "pause"}, call_id="pause")],
+        6: [Call("scroll", {"direction": "down"}, call_id="c2")],
+        # The user asks to continue in unit 7.
+        8: [Call("control_task", {"action": "resume"}, call_id="resume")],
+        9: [Call("scroll", {"direction": "down"}, call_id="c3")],
+    }
+    results, clicked, done = _paused_run(script, 12, take_over_at="A", spoken=(7,))
+    assert results["c1"] == TAKEOVER_RESULT
+    assert results["c2"] == PAUSED_RESULT
+    assert results["c3"]["status"] == "done"
+    assert done.count("scroll") == 1
+
+
+def test_a_resume_before_the_user_speaks_after_a_takeover_is_refused():
+    script = {
+        1: [Call("click", {"target": "A"}, call_id="c1")],
+        # In the A/B the model resumed by itself 2.2 s after the user took the mouse.
+        4: [Call("control_task", {"action": "resume"}, call_id="early")],
+        5: [Call("scroll", {"direction": "down"}, call_id="c2")],
+        # The user talks in unit 6, then the model resumes.
+        7: [Call("control_task", {"action": "resume"}, call_id="asked")],
+        8: [Call("scroll", {"direction": "down"}, call_id="c3")],
+    }
+    results, clicked, done = _paused_run(script, 11, take_over_at="A", spoken=(6,))
+    assert results["early"] == WAIT_RESULT
+    assert WAIT_RESULT["reason"] == "wait until the user asks you to continue"
+    assert results["c2"] == PAUSED_RESULT
+    assert results["asked"]["status"] == "done"
+    assert results["c3"]["status"] == "done"
+    assert done.count("scroll") == 1
+
+
+def test_speech_from_before_the_takeover_does_not_let_the_model_resume():
+    script = {
+        # The user asked for the click in units 0 and 1, then took the mouse while it ran.
+        1: [Call("click", {"target": "A"}, call_id="c1")],
+        8: [Call("control_task", {"action": "resume"}, call_id="resume")],
+        9: [Call("scroll", {"direction": "down"}, call_id="c2")],
+    }
+    results, clicked, done = _paused_run(script, 12, take_over_at="A", spoken=(0, 1))
+    assert results["resume"] == WAIT_RESULT
+    assert results["c2"] == PAUSED_RESULT
+    assert "scroll" not in done
+
+
+def test_the_models_own_pause_resumes_without_the_users_voice():
+    script = {
+        1: [Call("control_task", {"action": "pause"}, call_id="pause")],
+        3: [Call("control_task", {"action": "resume"}, call_id="resume")],
+        4: [Call("scroll", {"direction": "down"}, call_id="c1")],
+    }
+    results, clicked, done = _paused_run(script, 7)
+    assert results["resume"]["status"] == "done"
+    assert results["c1"]["status"] == "done"
+
+
+def test_the_control_task_tool_says_the_next_action_resumes_a_pause():
+    from localdive.omni import tools
+
+    schema = next(tool for tool in tools.TOOLS if tool["function"]["name"] == "control_task")
+    assert "your next action resumes" in schema["function"]["description"]
+
+
+def test_a_takeover_and_a_pause_end_typing_into_the_clicked_field(monkeypatch):
+    forgot = []
+    monkeypatch.setattr(
+        DesktopTools, "forget_focus", lambda self: forgot.append(True), raising=False
+    )
+    _paused_run({1: [Call("click", {"target": "A"}, call_id="c1")]}, 5, take_over_at="A")
+    taken = len(forgot)
+    _paused_run({1: [Call("control_task", {"action": "pause"}, call_id="pause")]}, 4)
+    assert (taken, len(forgot)) == (1, 2)
+
+
+def test_speech_in_the_unit_in_flight_at_the_takeover_does_not_let_the_model_resume():
+    script = {
+        1: [Call("click", {"target": "A"}, call_id="c1")],
+        # Unit 2 holds the user's "wait" from before the takeover. Then the model resumes.
+        5: [Call("control_task", {"action": "resume"}, call_id="resume")],
+        6: [Call("scroll", {"direction": "down"}, call_id="c2")],
+    }
+    results, clicked, done = _paused_run(script, 10, take_over_at="A", spoken=(2,), sound=STRADDLE)
+    assert results["resume"] == WAIT_RESULT
+    assert results["c2"] == PAUSED_RESULT
+
+
+@pytest.mark.parametrize(
+    "ended, heard",
+    [(99.0, 0), (100.0, 0), (100.5, 8_000), (101.0, 16_000), (103.0, 16_000)],
+)
+def test_only_the_sound_after_the_takeover_is_heard(ended, heard):
+    from localdive.omni.engine import _after
+
+    # A takeover at 100.0 s, and a unit of one second whose sound ended at ended.
+    assert _after(VOICE, ended, 100.0).size == heard
+
+
+def test_speech_the_echo_filter_held_counts_from_when_it_was_recorded():
+    """The echo filter holds the microphone for the first 0.64 s of a reply.
+
+    The user talks from 0.51 to 1.02 s, the reply plays from 0.9 s and the user takes the mouse at
+    1.12 s. The unit that ends at 1.0 s comes out of the filter at 1.57 s: all of it is from
+    before the takeover, so it lets no resume through.
+    """
+    from localdive.omni.units import MicrophoneSource
+    from localdive.voice.echo import EchoFilter
+
+    now = [0.0]
+
+    class Device:
+        feed = None
+
+        def __init__(self, on_block, device=None, rate=16_000):
+            Device.feed = on_block
+
+        def open(self):
+            pass
+
+        def close(self):
+            pass
+
+    echo = EchoFilter()
+    source = MicrophoneSource(echo=echo, microphone=Device, clock=lambda: now[0])
+    reply = (0.02 * np.sin(2 * np.pi * 1_000 * np.arange(512) / 16_000)).astype(np.float32)
+    said = np.concatenate([SILENCE[:8_192], VOICE[:8_192], SILENCE, SILENCE])
+
+    async def main():
+        async with FakeRealtimeServer({}) as server:
+            log = []
+            engine, _ = _engine(server, source=source, mode="audio", clock=lambda: now[0])
+            engine.log.write = lambda direction, kind, data=None: log.append((kind, data))
+            running = asyncio.create_task(engine.run())
+            await _until(lambda: Device.feed is not None and source._queue is not None)
+            for index in range(56):  # blocks of 32 ms
+                now[0] = (index + 1) * 512 / 16_000
+                if index >= 28:
+                    echo.played(reply, 16_000)
+                Device.feed(said[index * 512 : (index + 1) * 512])
+                if index == 34:
+                    engine.took_over(True)
+                for _ in range(30):
+                    await asyncio.sleep(0)
+            await _until(lambda: engine.report.units_sent == 1)
+            running.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await running
+            return log, engine
+
+    log, engine = run(main())
+    kinds = [kind for kind, _ in log]
+    assert "takeover" in kinds and "takeover.user_spoke" not in kinds
+    assert engine._ended == 1.0
