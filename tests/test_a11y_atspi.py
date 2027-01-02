@@ -1361,6 +1361,28 @@ def test_a_shown_city_with_a_dotted_capital_comes_back_with_its_own_sentence(
     assert located["text"] == "İstanbul has 15.7 million people."
 
 
+def test_a_text_shown_by_its_opening_words_without_their_accents_comes_back_with_them(
+    buses: Buses, tmp_path: Any, monkeypatch: Any
+) -> None:
+    cities = "São Paulo has 11.9 million people. Rio de Janeiro has 6.2 million people."
+    lead = Item(
+        f"{ROOT}/frame/doc/lead",
+        "paragraph",
+        "",
+        state=states(*SHOWN),
+        box=(334, 742, 1185, 261),
+        text=cities,
+    )
+    buses.use(_page("Wikipedia", [lead]))
+
+    located = _shown_text(
+        atspi.AtspiSource(FakeWindows(BROWSER)), tmp_path, monkeypatch, "Sao Paulo"
+    )
+
+    assert located["ok"], located
+    assert located["text"] == cities
+
+
 def _ankara_beside(siblings: int, children: int = 0) -> Item:
     """Ankara at ten notches with more parts to scroll to beside its scrolled-away wrapper."""
     page = ankara_at_ten_notches()

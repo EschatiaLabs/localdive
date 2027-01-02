@@ -36,6 +36,7 @@ from localdive.agent.targets import (
     clean,
     close,
     exact,
+    fold,
     nearest_names,
     normal,
     place_of,
@@ -591,11 +592,11 @@ def passage_of(text: str, words: str) -> str:
     In a long sentence the passage starts a few words before them, so what follows them, such as
     the figure after "the population was", stays in. Empty when the words are not in the text.
     """
-    wanted = words_of(words)
+    wanted = [_plain(word) for word in _WORD.findall(words)]
     found = list(_WORD.finditer(text))
-    # Each word is folded on its own, as the match was: İ and ß grow when folded.
+    # Word by word, so the offsets stay those of the text: ß grows when it is case-folded.
     for first in range(len(found) - len(wanted) + 1) if wanted else ():
-        if [word.group().casefold() for word in found[first : first + len(wanted)]] == wanted:
+        if [_plain(word.group()) for word in found[first : first + len(wanted)]] == wanted:
             at, end = found[first].start(), found[first + len(wanted) - 1].end()
             break
     else:
@@ -610,6 +611,11 @@ def passage_of(text: str, words: str) -> str:
     if len(piece) > _PASSAGE:
         piece = piece[: _PASSAGE - 4].rsplit(" ", 1)[0] + " ..."
     return piece
+
+
+def _plain(word: str) -> str:
+    """A word as names are compared, so Sao is São and Istanbul İstanbul, then case-folded."""
+    return fold(word).casefold()
 
 
 def in_a_row(wanted: list[str], words: list[str]) -> bool:

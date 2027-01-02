@@ -2757,6 +2757,27 @@ def test_the_passage_holds_the_words_whatever_their_case(
     assert passage_of(text, words) == passage
 
 
+SAO_PAULO = "São Paulo has 11.9 million people. Rio de Janeiro has 6.2 million people."
+
+
+@pytest.mark.parametrize(
+    "text, words, passage",
+    [
+        # A text is found by a name compared without accents, so the passage is looked for alike.
+        (SAO_PAULO, "Sao Paulo", SAO_PAULO),
+        (SAO_PAULO, "sao paulo has", SAO_PAULO),
+        (CITIES, "Istanbul", "İstanbul has 15.7 million people."),
+        (STREETS, "FRIEDRICHSTRASSE", "Die Friedrichstraße ist 3,3 km lang."),
+    ],
+)
+def test_the_passage_holds_the_words_written_without_their_accents(
+    text: str, words: str, passage: str
+) -> None:
+    from localdive.agent.finder import passage_of
+
+    assert passage_of(text, words) == passage
+
+
 class _EyesOnTheIcon(dict):
     """Eyes that answer every question with the middle of an icon without a name."""
 
