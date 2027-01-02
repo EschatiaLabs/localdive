@@ -12,6 +12,7 @@ from localdive.voice import listener as listener_module
 from localdive.voice.audio import AudioError
 from localdive.voice.echo import EchoFilter
 from localdive.voice.listener import Listener, Sentences
+from localdive.voice.stt_base import STTError
 from localdive.voice.wake import WakeGate
 
 BLOCK = 512
@@ -145,6 +146,42 @@ def test_push_to_talk_hears_only_while_the_key_is_down() -> None:
     assert len(ear.recognizer.utterances) == 1
 
 
+def test_the_rest_of_a_failed_sentence_is_not_a_request() -> None:
+    ear = Ear()
+    ear.say(0.1)
+    ear.sentences.fail()
+    ear.say(0.2).quiet(0.6).say(0.3).quiet(1)  # a short pause does not end it
+    assert ear.of("final") == []
+    assert len(ear.of("start")) == 1
+    ear.say(0.4).quiet(1)
+    assert ear.of("final") == ["stop"]
+
+
+def test_a_failure_in_the_pause_after_a_sentence_does_not_hide_the_next_one() -> None:
+    ear = Ear()
+    ear.say(0.1).quiet(0.5)
+    ear.sentences.fail()
+    ear.quiet(0.4).say(0.3).quiet(1)
+    assert ear.of("final") == ["mail"]
+
+
+@pytest.mark.parametrize("hands_free", [True, False])
+def test_after_a_failure_the_talk_key_has_to_be_pressed_again(hands_free: bool) -> None:
+    ear = Ear(hands_free=hands_free)
+    ear.sentences.hold(True)
+    ear.say(0.1)
+    ear.sentences.fail()
+    ear.quiet(2).say(0.2)  # the key is still down
+    ear.sentences.hold(False)
+    ear.quiet(0.1)
+    assert ear.of("final") == []
+    ear.sentences.hold(True)  # no need to wait for a pause
+    ear.say(0.3)
+    ear.sentences.hold(False)
+    ear.quiet(1)
+    assert ear.of("final") == ["mail"]
+
+
 def test_reset_forgets_the_running_sentence() -> None:
     ear = Ear()
     ear.say(0.1)
@@ -235,6 +272,32 @@ def test_listener_hears_mutes_and_closes(microphone: type[FakeMicrophone]) -> No
     listener.close()
     listener._thread.join(1)
     assert not listener._thread.is_alive()
+
+
+def test_a_failed_sentence_is_reported_and_the_next_one_is_heard(
+    microphone: type[FakeMicrophone], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events: queue.SimpleQueue = queue.SimpleQueue()
+    feed = FakeUtterance.feed
+
+    def broken(self: FakeUtterance, samples: np.ndarray) -> str:
+        raise STTError("the server is gone")
+
+    monkeypatch.setattr(FakeUtterance, "feed", broken)
+    listener = make_listener(events)
+    device = microphone.made[0]
+    device.on_block(np.full(BLOCK, 0.1, dtype=np.float32))
+    assert events.get(timeout=1)[0] == "start"
+    assert events.get(timeout=1) == ("stt.failed", "the server is gone")
+
+    monkeypatch.setattr(FakeUtterance, "feed", feed)
+    # The rest of the failed sentence, a pause, and the next sentence.
+    for value in [0.3] * 6 + [0.0] * 30 + [0.1] * 6 + [0.0] * 30:
+        device.on_block(np.full(BLOCK, value, dtype=np.float32))
+    assert events.get(timeout=1)[0] == "start"
+    assert events.get(timeout=1) == ("partial", "open")
+    assert events.get(timeout=1) == ("final", "open")
+    listener.close()
 
 
 def test_listener_without_a_microphone_says_so_at_once(microphone: type[FakeMicrophone]) -> None:

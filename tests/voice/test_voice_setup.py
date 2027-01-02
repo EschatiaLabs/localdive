@@ -55,6 +55,28 @@ def test_missing_models_follow_the_configuration(installed: set[str]) -> None:
     assert [info.key for info in VoiceSetup(config).missing(["reply"])] == ["tts-piper-amy"]
 
 
+def test_a_speech_server_replaces_the_stt_model_only(installed: set[str]) -> None:
+    config = {"listen": {"server": "http://127.0.0.1:8080", "wake_word": "hey computer"}}
+    assert [info.key for info in VoiceSetup(config).missing(["listen"])] == [
+        "vad-silero",
+        "kws-zipformer-zh-en",
+    ]
+
+
+@pytest.mark.parametrize("server", ["http://127.0.0.1:1", "http://example.com"])
+def test_a_speech_server_that_cannot_be_used_is_named(
+    installed: set[str], monkeypatch: pytest.MonkeyPatch, server: str
+) -> None:
+    installed.add("vad-silero")
+    fake = SimpleNamespace(SpeechDetector=lambda _path, **_: object())
+    monkeypatch.setitem(sys.modules, "localdive.voice.vad", fake)
+    with pytest.raises(VoiceUnavailable) as info:
+        VoiceSetup({"listen": {"server": server}}).listener(lambda *_: None)
+    assert info.value.code == "voice_server"
+    assert server in str(info.value)
+    assert "listen.server" in str(info.value)
+
+
 def test_the_keyword_spotter_is_wanted_only_with_a_wake_word(installed: set[str]) -> None:
     installed.update({"stt-moonshine-tiny-en", "vad-silero"})
     assert VoiceSetup({}).missing(["listen"]) == []

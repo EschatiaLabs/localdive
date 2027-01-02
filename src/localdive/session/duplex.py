@@ -32,7 +32,13 @@ from localdive.voice.commands import (
     yes_or_no,
 )
 from localdive.voice.models import format_size
-from localdive.voice.setup import Part, VoiceSetup, microphone_silent, microphone_unavailable
+from localdive.voice.setup import (
+    Part,
+    VoiceSetup,
+    microphone_silent,
+    microphone_unavailable,
+    speech_failed,
+)
 
 LISTEN_MODES = {"always", "push_to_talk", "off"}
 BARGE_IN_MODES = {"auto", "always", "off"}
@@ -478,6 +484,12 @@ class DuplexSession:
             self._set_silent_mic(bool(value) and not self._muted)
         elif self._muted:
             return
+        elif kind == "stt.failed":
+            speech, self._speech = self._speech, None
+            if speech is not None and speech.is_user:
+                self._publish("input_audio.speech_stopped", item_id=speech.item_id)
+            self._notice(speech_failed(value), "voice_server")
+            self._speak_next()
         elif kind == "level":
             now = time.monotonic()
             if now - self._level_at >= _LEVEL_SECONDS:

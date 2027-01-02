@@ -14,10 +14,11 @@ import numpy as np
 from localdive import ledger
 from localdive.voice.audio import SAMPLE_RATE, AudioError, Microphone, refresh_devices
 from localdive.voice.echo import EchoFilter
+from localdive.voice.stt_base import STTError
 
 if TYPE_CHECKING:
     from localdive.voice.macos import MacVoicePlayer
-    from localdive.voice.stt import Utterance
+    from localdive.voice.stt_base import Utterance
     from localdive.voice.wake import WakeGate
 
 BEFORE = 0.5
@@ -90,6 +91,7 @@ class Sentences:
         self._native_playing = native_playing
         self._before: deque[np.ndarray] = deque()
         self._held = False
+        self._failed = False
         self._utterance: Utterance | None = None
         self._partial = ""
         self._text: str | None = None
@@ -107,6 +109,11 @@ class Sentences:
         self._on_event("level", loudness)
         speech = self._detector.is_speech(block)
         self._voiced = self._voiced + block.size / SAMPLE_RATE if speech else 0.0
+        if self._failed:
+            # The key is still down or somebody still speaks: this belongs to the lost sentence.
+            self._quiet = 0.0 if speech or self._held else self._quiet + block.size / SAMPLE_RATE
+            self._failed = self._quiet < LONG_PAUSE
+            return
         if self._utterance is None:
             self._before.append(block)
             _keep(self._before, BEFORE)
@@ -146,12 +153,21 @@ class Sentences:
         """The talk key went down or up."""
         self._held = active
         if active and self._utterance is None:
+            self._failed = False
             _keep(self._before, BEFORE_KEY)
             self._begin()
 
+    def fail(self) -> None:
+        """The recognizer lost this sentence. What is left of it must not become a request of its
+        own: "do not delete it" would end up as "delete it"."""
+        self._failed = True
+        self._utterance = None
+        self._before.clear()
+        self.sleep()
+
     def reset(self) -> None:
         """Forget what was heard, for example because the microphone was muted."""
-        self._held = False
+        self._held = self._failed = False
         self._utterance = None
         self._before.clear()
         self._detector.reset()
@@ -233,7 +249,8 @@ class Listener:
 
     ``on_event`` is called on that thread. Besides the events of Sentences it gets
     ``microphone`` with the reason when the device stops (and "" when it is back), and
-    ``mic.silent`` with True when active input stays digitally silent and False when audio resumes.
+    ``mic.silent`` with True when active input stays digitally silent and False when audio resumes,
+    and ``stt.failed`` with the reason when a sentence could not be turned into text.
     """
 
     def __init__(
@@ -373,10 +390,16 @@ class Listener:
                     if self._echo is not None and reference is not None
                     else [heard]
                 )
-                for block in blocks:
-                    if self._agc is not None:
-                        block = self._agc.process(block)
-                    self._sentences.feed(block)
+                try:
+                    for block in blocks:
+                        if self._agc is not None:
+                            block = self._agc.process(block)
+                        self._sentences.feed(block)
+                except STTError as error:
+                    # That sentence is lost, for example because the speech server stopped. The
+                    # next one gets a new try.
+                    self._sentences.fail()
+                    self._on_event("stt.failed", str(error))
 
     def _revive(self) -> None:
         """No sound arrives: the device was unplugged or the computer slept. Open it again."""

@@ -72,6 +72,10 @@ _DEFAULTS: dict[str, Any] = {
         "input_gain_db": 0.0,
         "vad_threshold": 0.5,
         "echo_cancellation": True,
+        # An empty server keeps the sherpa-onnx STT. A set server must be loopback.
+        "server": "",
+        "server_api": "openai",
+        "server_model": "",
     },
     "reply": {
         "voice": True,

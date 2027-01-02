@@ -33,8 +33,8 @@ class VoiceUnavailable(RuntimeError):
     """A voice part cannot work. The message says why and what the user can do.
 
     code is voice_package, voice_models (missing), voice_download (failed), voice_broken,
-    wake_word, microphone or speaker. values holds the parts of the message that a translation
-    needs.
+    voice_server, wake_word, microphone or speaker. values holds the parts of the message that a
+    translation needs.
     """
 
     def __init__(self, code: str, message: str, **values: object) -> None:
@@ -181,6 +181,8 @@ class VoiceSetup:
                     speaking = True
                 elif kind == "microphone" and value:
                     raise microphone_unavailable(value)
+                elif kind == "stt.failed":
+                    raise speech_failed(value)
                 elif kind == "final":
                     if value:
                         return value
@@ -233,7 +235,10 @@ class VoiceSetup:
         resolved = self._resolved_voice()
         keys = []
         if "listen" in parts:
-            keys += [resolved["stt"], models.DEFAULT_VAD]
+            # With a speech server the STT model is not needed.
+            if not self._server_setting():
+                keys.append(resolved["stt"])
+            keys.append(models.DEFAULT_VAD)
             if wake and self.wake_word:
                 keys.append(models.DEFAULT_KWS)
         if "reply" in parts and not self._voxcpm:
@@ -293,17 +298,38 @@ class VoiceSetup:
 
         return AutoGainControl(enabled=enabled, input_gain_db=gain_db)
 
+    def _server_setting(self) -> str:
+        return str(self._listen.get("server") or "").strip()
+
     def _load_recognizer(self):
         from localdive.voice.stt import load_stt
+        from localdive.voice.stt_base import STTError
+        from localdive.voice.stt_server import ServerSTT
         from localdive.voice.vad import SpeechDetector
 
         resolved = self._resolved_voice()
-        return (
-            load_stt(
+        partial_interval = float(self._listen.get("partial_interval", 0.6))
+        server = self._server_setting()
+        if server:
+            try:
+                recognizer = ServerSTT(
+                    server,
+                    server_api=str(self._listen.get("server_api") or "openai"),
+                    server_model=str(self._listen.get("server_model") or ""),
+                    language=resolved["language"],
+                    partial_interval=partial_interval,
+                )
+                recognizer.check_reachable()
+            except STTError as error:
+                raise speech_failed(str(error)) from error
+        else:
+            recognizer = load_stt(
                 resolved["stt"],
                 language=resolved["language"],
-                partial_interval=float(self._listen.get("partial_interval", 0.6)),
-            ),
+                partial_interval=partial_interval,
+            )
+        return (
+            recognizer,
             SpeechDetector(
                 models.ensure_model(models.DEFAULT_VAD),
                 threshold=self._vad_threshold(),
@@ -366,6 +392,15 @@ def microphone_unavailable(reason: str) -> VoiceUnavailable:
         )
     return VoiceUnavailable(
         "microphone", f"localdive cannot use the microphone: {reason}. {fix}", reason=reason
+    )
+
+
+def speech_failed(reason: str) -> VoiceUnavailable:
+    return VoiceUnavailable(
+        "voice_server",
+        f"localdive cannot turn speech into text: {reason}. If you use a speech server, check that "
+        f"it runs and that listen.server in {config_path()} is right.",
+        reason=reason,
     )
 
 
