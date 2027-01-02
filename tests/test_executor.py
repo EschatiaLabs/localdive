@@ -2832,6 +2832,8 @@ SHOWS = [
     *_prose("menu of the day", "The menu of the day is lentil soup."),
     *_prose("item 4", "Read item 4 before you sign."),
     *_prose("option 1", "We chose option 1 for the roof."),
+    *_prose("Sao Paulo", "The largest city is São Paulo, with 11.9 million people."),
+    *_prose("Istanbul", "The Bosphorus divides İstanbul between Europe and Asia."),
     *_prose("Section 2.1", "Section 2.1 explains the terms."),
     # A control with nearly the name and a text with the words: the user says which.
     *(
