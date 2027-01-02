@@ -2788,35 +2788,133 @@ class _EyesOnTheIcon(dict):
         return (710, 316)
 
 
-@pytest.mark.parametrize("target", ["the Save button", "the second Edit link"])
-def test_a_show_with_a_kind_word_or_a_number_looks_for_a_control_and_not_a_text(
-    bench: Any, target: str
+class _EyesDown(dict):
+    """Eyes that cannot answer: the eyes model is down."""
+
+    def __contains__(self, key: object) -> bool:
+        return True
+
+    def __getitem__(self, key: object) -> ModelError:
+        return ModelError("The eyes model does not answer.", "unreachable", "Start it.")
+
+
+#: A button without a name, where _EyesOnTheIcon points.
+ICON = ("button", "", (700, 300, 20, 32))
+#: The Konya paragraph as AT-SPI gives it when the province in it is a link.
+KONYA_LINKED = KONYA_TEXT.replace("Metropolitan Province", "")
+SAVE_TEXT = ("text", "Click the Save button to keep your changes.", (100, 600, 500, 24))
+EDIT_TEXT = ("text", "Edit the title first, then edit the body.", (100, 640, 500, 24))
+SAVE_DRAFT = ("button", "Save draft", (700, 300, 90, 32))
+
+
+def _prose(target: str, text: str) -> list[Any]:
+    """Words a number or a kind word is read from: the text answers, with the eyes up or down."""
+    page = [ICON, ("text", text, (100, 600, 900, 24))]
+    return [
+        pytest.param(target, page, eyes, "text", [f'"{text}"'], False, id=f"{target}, eyes {eyes}")
+        for eyes in ("up", "down")
+    ]
+
+
+SHOWS = [
+    *_prose(
+        "the second largest city",
+        "Ankara is the second largest city in Turkey after Istanbul. It has 5.9 million people.",
+    ),
+    *_prose(
+        "Top 10 results", "Top 10 results are shown first. The others follow on the next page."
+    ),
+    *_prose("the list of districts", "The list of districts follows the map."),
+    *_prose("the table of contents", "The table of contents names every chapter."),
+    *_prose("the field of study", "Her field of study is plant biology."),
+    *_prose("the box office", "The film did well at the box office in 2024."),
+    *_prose("the link between diet and health", "Doctors study the link between diet and health."),
+    *_prose("menu of the day", "The menu of the day is lentil soup."),
+    *_prose("item 4", "Read item 4 before you sign."),
+    *_prose("option 1", "We chose option 1 for the roof."),
+    *_prose("Section 2.1", "Section 2.1 explains the terms."),
+    # A control with nearly the name and a text with the words: the user says which.
+    *(
+        pytest.param(
+            "population",
+            [("text", KONYA_TEXT, KONYA), ("link", "Population history", (20, 300, 150, 20))],
+            eyes,
+            "needs_user",
+            ["Population history", "Konya is a major city"],
+            False,
+            id=f"a near-named link elsewhere, eyes {eyes}",
+        )
+        for eyes in ("up", "down")
+    ),
+    pytest.param(
+        "Save",
+        [SAVE_DRAFT, ("text", "Drafts save on their own every minute.", (100, 600, 500, 24))],
+        "up",
+        "needs_user",
+        ["Save draft", "Drafts save on their own every minute."],
+        False,
+        id="Save draft beside a text with save",
+    ),
+    # A link inside the text is a part of it.
+    *(
+        pytest.param(
+            "the population of the Metropolitan Province",
+            [("text", KONYA_LINKED, KONYA), ("link", "Metropolitan Province", (640, 742, 170, 20))],
+            eyes,
+            "text",
+            ["2,330,024"],
+            False,
+            id=f"a link inside the sentence, eyes {eyes}",
+        )
+        for eyes in ("up", "down")
+    ),
+    # Nearly the name, and no text holds it: the control.
+    pytest.param("Save", [SAVE_DRAFT], "up", "point", (745, 316), False, id="Save draft alone"),
+    # A kind word at the end asks for a control: the eyes first, a text only without them.
+    pytest.param(
+        "the Save button", [ICON, SAVE_TEXT], "up", "point", (710, 316), True, id="Save button"
+    ),
+    pytest.param(
+        "the second Edit link", [ICON, EDIT_TEXT], "up", "point", (710, 316), True, id="Edit link"
+    ),
+    *(
+        pytest.param(
+            "the Save button",
+            [ICON, SAVE_TEXT],
+            eyes,
+            "text",
+            ['"Click the Save button to keep your changes."'],
+            True,
+            id=f"Save button, eyes {eyes}",
+        )
+        for eyes in ("down", "finding nothing")
+    ),
+]
+
+
+@pytest.mark.parametrize("target, controls, eyes, outcome, expected, asked", SHOWS)
+def test_a_show_of_words_takes_a_text_and_a_show_of_a_kind_asks_for_a_control(
+    bench: Any,
+    target: str,
+    controls: list[Any],
+    eyes: str,
+    outcome: str,
+    expected: Any,
+    asked: bool,
 ) -> None:
     pane = Pane(1, "Notes", box=(0, 0, 1600, 1000))
-    pane.controls += [
-        Control("button", "", (700, 300, 20, 32)),
-        Control("text", "Click the Save button to keep your changes.", (100, 600, 500, 24)),
-        Control("text", "Edit the title first, then edit the body.", (100, 640, 500, 24)),
-    ]
+    pane.controls += [Control(*control) for control in controls]
     desk = bench(pane)
-    desk.desktop.sees = _EyesOnTheIcon()
+    desk.desktop.sees = {"up": _EyesOnTheIcon(), "down": _EyesDown()}.get(eyes, {})
 
     result = desk.executor().run(Command("point", target))
 
-    assert result.ok, result.summary
-    assert (result.point.x, result.point.y) == (710, 316)
-    assert desk.desktop.looks
-
-
-def test_a_show_takes_a_control_with_a_close_name_before_a_text(bench: Any) -> None:
-    pane = Pane(1, "Notes", box=(0, 0, 1600, 1000))
-    pane.controls += [
-        Control("button", "Save draft", (700, 300, 90, 32)),
-        Control("text", "Drafts save on their own every minute.", (100, 600, 500, 24)),
-    ]
-    desk = bench(pane)
-
-    result = desk.executor().run(Command("point", "Save"))
-
-    assert result.ok, result.summary
-    assert (result.point.x, result.point.y) == (745, 316)
+    if outcome == "needs_user":
+        assert (result.ok, result.code) == (False, "needs_user"), result.summary
+    else:
+        assert result.ok, result.summary
+    if outcome == "point":
+        assert (result.point.x, result.point.y) == expected
+    else:
+        assert all(words in result.summary for words in expected), result.summary
+    assert bool(desk.desktop.looks) == asked

@@ -35,6 +35,7 @@ from localdive.agent.targets import (
     called,
     clean,
     close,
+    ends_with_kind,
     exact,
     fold,
     nearest_names,
@@ -288,19 +289,18 @@ class Finder:
             )
         for _ in range(_LOOKS):
             spot, elsewhere = self.named(target, scene), ""
-            if spot is None and texts and not any(r.kind or r.ordinal for r in readings(target)):
-                # "the Save button" or "the second link" asks for a control, and a control with
-                # nearly the name, as Save draft for Save, comes before words in a text.
-                spot = self._similar(target, scene) or self._text(target, scene)
+            if spot is None and texts and not ends_with_kind(target):
+                # "The Save button" and "the second Edit link" ask the eyes for a control first.
+                spot = self._loose(target, scene, texts)
             if spot is None:
                 try:
                     spot, elsewhere = self.seen(target, scene, wording)
                 except ModelError:
-                    # Without the eyes a close name is better than nothing.
-                    spot = self._similar(target, scene)
+                    # Without the eyes a close name or the words in a text are better than nothing.
+                    spot = self._loose(target, scene, texts)
                     if spot is None:
                         raise
-            spot = spot or self._similar(target, scene)
+            spot = spot or self._loose(target, scene, texts)
             if spot is not None:
                 return scene, usable(spot)
             self.rest(_AGAIN_S)
@@ -500,6 +500,28 @@ class Finder:
     def _similar(self, target: str, scene: Scene) -> Spot | None:
         found = innermost(close(target, scene.elements))
         return spot_of(found[0]) if len(found) == 1 else None
+
+    def _loose(self, target: str, scene: Scene, texts: bool) -> Spot | None:
+        """A control with nearly the name or, for showing, a text with the target's words.
+
+        No order of the two serves both "Save" beside Save draft and "population" beside a link
+        named Population history, so when they answer with two elements the user says which. A
+        link inside the text is a part of it.
+        """
+        similar = self._similar(target, scene)
+        text = self._text(target, scene) if texts else None
+        if similar is None or text is None:
+            return similar or text
+        control, held = similar.element, text.element
+        if control is None or held is None or control is held or holds(held.box, control.center):
+            return text
+        words = held.name if len(held.name) <= 60 else f"{held.name[:57].rsplit(' ', 1)[0]} ..."
+        raise CommandFailed(
+            f'{control.name} and the text "{words}" both fit {target}, so I did not choose one.',
+            "needs_user",
+            "The request does not say which one.",
+            "Say the whole name of the control, or more of the words of the text.",
+        )
 
     def _chosen(self, found: list[Element], reading: Reading, target: str, scene: Scene) -> Spot:
         """One of several controls with the same name."""

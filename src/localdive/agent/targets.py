@@ -369,6 +369,25 @@ def readings(description: str) -> list[Reading]:
     return list(dict.fromkeys(found))
 
 
+#: Words that join a kind word to what it holds, as in "the list of districts".
+_OF = {"of", "de", "del", "di", "do", "da", "du", "von", "cha"}
+
+
+def ends_with_kind(description: str) -> bool:
+    """Whether a kind word closes the description, maybe before a place, as in "the Save button"
+    or "the second Edit link in the toolbar". A number alone, as in "the second largest city", or a
+    kind word that opens a name, as in "the box office" or "the list of districts", does not count.
+    """
+    text = clean(description)
+    for reading in readings(description):
+        if not reading.kind or fold(reading.place).partition(" ")[0] in _OF:
+            continue
+        head = text[: len(text) - len(reading.place)] if reading.place else text
+        if any(last.search(fold(head).rstrip()) for _, last, _ in _kinds()):
+            return True
+    return False
+
+
 def place_of(reading: Reading) -> str:
     """What the place words name: "toolbar" for "in the toolbar"."""
     link = _PLACE.match(f" {fold(reading.place)}")
