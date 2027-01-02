@@ -14,11 +14,20 @@ BUS = "org.freedesktop.portal.Desktop"
 PATH = "/org/freedesktop/portal/desktop"
 REMOTE = "org.freedesktop.portal.RemoteDesktop"
 CAST = "org.freedesktop.portal.ScreenCast"
+GNOME = "org.gnome.Mutter.DisplayConfig"
 
 
 def check(condition: bool, message: str) -> None:
     if not condition:
         raise RuntimeError(message)
+
+
+def gnome_scale(state: tuple[Any, ...]) -> float:
+    """Return by how much GNOME divides a position on the only monitor, from its display state."""
+    _, _, monitors, options = state
+    check(len(monitors) == 1, "Use one monitor")  # It can change while the dialog is open.
+    logical = options.get("layout-mode", 1) == 1  # Otherwise a unit is a pixel already.
+    return monitors[0][2] if logical else 1.0
 
 
 def exercise(
@@ -31,12 +40,18 @@ def exercise(
     node: int,
     size: tuple[int, int],
     token: str,
+    scale: float = 1.0,
 ) -> None:
     """Never replay input. The window paints a new marker only for the exact token."""
     width, height = size
     check(width > 0 and height > 0, "Missing logical monitor size")
     check(matches(0) and focused() and not clicked() and not value(), "Target not ready")
     send("PointerMotionAbsolute", "udd", node, width / 2, height / 2)
+    if scale != 1:
+        # The portal refuses positions beyond the logical size, so multiplying by the scale does
+        # not reach the middle. A relative move goes the rest of the way.
+        rest = 1 - 1 / scale
+        send("PointerMotion", "dd", width / 2 * rest, height / 2 * rest)
     check(hovered() and focused() and not clicked(), "Lost target before click")
     send("PointerButton", "iu", 0x110, 1)
     send("PointerButton", "iu", 0x110, 0)
@@ -88,10 +103,18 @@ def run() -> None:
     box.pack_start(panels[1], True, True, 0)
     window.add(box)
     moves: list[float] = []
-    entry.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
+    entry.add_events(
+        Gdk.EventMask.POINTER_MOTION_MASK
+        | Gdk.EventMask.ENTER_NOTIFY_MASK
+        | Gdk.EventMask.LEAVE_NOTIFY_MASK
+    )
     entry.connect("leave-notify-event", lambda *_: moves.clear())
     entry.connect("focus-out-event", lambda *_: moves.clear())
-    entry.connect("motion-notify-event", lambda _, event: moves.append(event.x))
+    # A jump of the pointer onto the field arrives as an enter event, without any motion.
+    # event.x counts from the text inside the field, which the padding of the theme shifts. The
+    # window is fullscreen and the field as wide as it, so x_root is the place in the field.
+    for signal in ("enter-notify-event", "motion-notify-event"):
+        entry.connect(signal, lambda _, event: moves.append(event.x_root))
     clicks: list[int] = []
     entry.connect("button-press-event", lambda _, event: clicks.append(event.button))
 
@@ -162,7 +185,15 @@ def run() -> None:
         node, props = data["streams"][0]
         check(props.get("source_type", 1) == 1, "Expected monitor")
         size = props.get("size")
-        check(size is not None and size == window.get_size()[:], "Unexpected target size")
+        units = window.get_size()[:]
+        # GNOME can also lay its monitors out in pixels. The window counts scaled units even then.
+        pixels = tuple(side * window.get_scale_factor() for side in units)
+        check(size is not None and size in (units, pixels), "Unexpected target size")
+        scale = 1.0
+        with suppress(GLib.Error):  # Only GNOME has this name on the bus.
+            place = "/org/gnome/Mutter/DisplayConfig"
+            state = bus.call_sync(GNOME, place, GNOME, "GetCurrentState", None, None, 0, 5000, None)
+            scale = gnome_scale(state.unpack())
         result, fds = bus.call_with_unix_fd_list_sync(
             BUS,
             PATH,
@@ -229,6 +260,7 @@ def run() -> None:
             node,
             size,
             token,
+            scale,
         )
     finally:
         if pipeline is not None:
