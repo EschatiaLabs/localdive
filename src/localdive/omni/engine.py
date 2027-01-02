@@ -600,6 +600,10 @@ class OmniEngine:
             if item.generation != self._generation:
                 self._answer_soon(item.call, self._cancelled(), item.session)
                 continue
+            if self._paused:
+                # control_task pause came after this call was queued: it waits for resume.
+                self._answer_soon(item.call, PAUSED_RESULT, item.session)
+                continue
             self._running = item
             begun = self._clock()
             self.log.write(

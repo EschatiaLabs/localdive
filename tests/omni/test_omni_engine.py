@@ -573,3 +573,32 @@ def test_microphone_units_from_before_a_new_session_are_dropped():
     dropped = [data["count"] for kind, data in log if kind == "units.dropped"]
     assert report.sessions >= 2
     assert dropped and min(dropped) >= 10
+
+
+def test_pause_holds_the_calls_already_waiting():
+    def slow(target=None, **kwargs):
+        threading.Event().wait(0.3)
+        return {"ok": True}
+
+    api = FakeApi(click=slow)
+    script = {
+        1: [
+            Call("click", {"target": "A"}, call_id="c1"),
+            Call("click", {"target": "B"}, call_id="c2"),
+            Call("control_task", {"action": "pause"}, call_id="pause"),
+        ],
+    }
+
+    async def main():
+        async with FakeRealtimeServer(script) as server:
+            engine, _ = _engine(server, 4, api=api)
+            await engine.run()
+            return server
+
+    server = run(main())
+    results = {
+        r["tool_call_id"]: json.loads(r["content"]) for r in server.of_type("input.tool_result")
+    }
+    assert results["pause"]["status"] == "done"
+    assert results["c2"] == PAUSED_RESULT
+    assert len(api.calls) <= 1
