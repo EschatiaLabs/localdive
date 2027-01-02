@@ -581,18 +581,18 @@ class FedMicrophone:
         self.closed = True
 
 
-def _fed_run(server_settings, speak, seconds=10):
-    """A run with FedMicrophone. speak(microphone, engine, log) feeds it from server events."""
+def _fed_run(server_settings, speak, seconds=10, script=None, api=None):
+    """A run with FedMicrophone. speak(microphone, engine, log, server) feeds it on events."""
     microphone = FedMicrophone()
 
     async def main():
-        async with FakeRealtimeServer({}) as server:
+        async with FakeRealtimeServer(script or {}) as server:
             log = []
-            engine, _ = _engine(server, 0, source=microphone, mode="audio")
+            engine, _ = _engine(server, 0, source=microphone, mode="audio", api=api)
             engine.log.write = lambda direction, kind, data=None: log.append((kind, data))
             for name, value in server_settings(microphone, engine, server).items():
                 setattr(server, name, value)
-            speaker = asyncio.create_task(speak(microphone, engine, log))
+            speaker = asyncio.create_task(speak(microphone, engine, log, server))
             report = await engine.run()
             await speaker
             return server, report, log
@@ -621,7 +621,7 @@ def test_microphone_units_from_before_a_new_session_are_dropped():
 
         return {"close_after_units": 2, "before_created": before_created}
 
-    async def speak(microphone, engine, log):
+    async def speak(microphone, engine, log, server):
         for _ in range(2):
             microphone.queue.put_nowait(SILENCE)
         await _until(lambda: any(kind == "units.dropped" for kind, _ in log))
@@ -645,7 +645,7 @@ def test_a_unit_the_old_session_never_committed_does_not_hold_the_end():
         # The server closes after two units and never commits the second.
         return {"close_after_units": 2, "before_created": before_created, "commit": False}
 
-    async def speak(microphone, engine, log):
+    async def speak(microphone, engine, log, server):
         for _ in range(2):
             microphone.queue.put_nowait(SILENCE)
 
@@ -658,7 +658,7 @@ def test_a_session_closed_before_its_last_commit_ends_the_wait():
     def settings(microphone, engine, server):
         return {"close_after_units": 1, "commit": False}
 
-    async def speak(microphone, engine, log):
+    async def speak(microphone, engine, log, server):
         microphone.queue.put_nowait(SILENCE)
         microphone.queue.put_nowait(None)
 
@@ -675,7 +675,7 @@ def test_a_commit_that_never_comes_ends_the_run_as_usual(monkeypatch):
     def settings(microphone, engine, server):
         return {"commit": False}
 
-    async def speak(microphone, engine, log):
+    async def speak(microphone, engine, log, server):
         microphone.queue.put_nowait(SILENCE)
         microphone.queue.put_nowait(None)
 
@@ -820,7 +820,7 @@ def test_a_reopen_waits_out_a_busy_slot(monkeypatch):
 
         return {"close_after_units": 2, "before_release": before_release}
 
-    async def speak(microphone, engine, log):
+    async def speak(microphone, engine, log, server):
         for _ in range(2):
             microphone.queue.put_nowait(SILENCE)
         await _until(lambda: _sessions_ready(log) == 2)
@@ -831,3 +831,37 @@ def test_a_reopen_waits_out_a_busy_slot(monkeypatch):
     assert report.sessions == 2 and report.reason == "end"
     assert server.rejected >= 1
     assert any(kind == "session.busy" for kind, _ in log)
+
+
+def test_an_eyes_model_that_does_not_answer_is_named_once_a_session():
+    from test_omni_tools import EYES_DOWN
+
+    notices = []
+    script = {0: [Call("click", {"target": "Download"})], 1: [Call("click", {"target": "Save"})]}
+
+    def settings(microphone, engine, server):
+        engine.on_notice = notices.append
+        return {"close_after_units": 3}
+
+    async def speak(microphone, engine, log, server):
+        def answered():
+            return len(server.of_type("input.tool_result"))
+
+        for count in (1, 2):
+            microphone.queue.put_nowait(SILENCE)
+            await _until(lambda count=count: answered() == count)
+        microphone.queue.put_nowait(SILENCE)  # the third unit: the server ends the session
+        await _until(lambda: _sessions_ready(log) == 2)
+        microphone.queue.put_nowait(SILENCE)
+        await _until(lambda: answered() == 3)
+        microphone.queue.put_nowait(None)
+
+    server, report, log = _fed_run(settings, speak, script=script, api=FakeApi(click=EYES_DOWN))
+    contents = [r["content"] for r in server.of_type("input.tool_result")]
+    assert len(contents) == 3 and all("its eyes model did not answer" in c for c in contents)
+    assert not any("Ollama" in c for c in contents)
+    named = [n for n in notices if "Cannot connect to Ollama" in n]
+    assert report.sessions == 2 and len(named) == 2  # once in each session
+    assert all("Run 'localdive doctor'" in n for n in named)
+    targets = [data["target"] for kind, data in log if kind == "eyes.error"]
+    assert targets == ["Download", "Save", "Download"]

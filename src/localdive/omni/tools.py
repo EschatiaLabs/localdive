@@ -321,19 +321,26 @@ class DesktopTools:
         # sleep(seconds) returns False when the wait was cancelled.
         self._sleep = sleep or _plain_sleep
         self.click_boxes = click_boxes
+        # The error of the eyes model in the last call, for the terminal and the log.
+        self._problem: dict[str, str] | None = None
 
     def kill_switch(self) -> KillSwitch:
         """The kill switch that the executor behind api reads."""
         return self._api._get_runtime().stop
 
     def run(self, name: str, arguments: dict[str, Any], shot: Shot | None) -> dict[str, Any]:
+        """The result for the model. Its "local" entry is for the terminal and the log only."""
         handler = getattr(self, f"_{name}", None)
         if name == "control_task" or handler is None:
             return {"status": "failed", "reason": f"unknown tool {name}"}
+        self._problem = None
         try:
-            return handler(arguments, shot)
+            result = handler(arguments, shot)
         except (KeyError, TypeError, ValueError) as exc:
             return {"status": "failed", "reason": f"bad arguments: {exc}"}
+        if self._problem is not None:
+            result["local"] = self._problem
+        return result
 
     def _annotate_screen(self, arguments: dict[str, Any], shot: Shot | None) -> dict[str, Any]:
         overlay = self._overlay()
@@ -373,14 +380,20 @@ class DesktopTools:
         return result
 
     def _unfound(self, answer: dict[str, Any], target: str | None) -> dict[str, Any]:
-        """What localdive answered, or only "not found" when nothing could find the target.
+        """What localdive answered, in words the model can pass on without guessing.
 
-        An eyes model that is not running answers with its own error, such as Cannot connect to
-        Ollama. The model then guessed that the click happened, so the result names the target
-        and nothing else.
+        not_found names only the target. An eyes model that did not answer says so, and its own
+        error, such as Cannot connect to Ollama at an address, goes to the terminal and the log.
         """
-        if target and not answer.get("ok") and answer.get("code") in _UNRESOLVED:
+        if target and not answer.get("ok") and answer.get("code") == "not_found":
             return {"status": "failed", "reason": f"{target} was not found on the screen"}
+        if target and not answer.get("ok") and answer.get("code") == "model_error":
+            from localdive.report import _FIXES
+
+            error = " ".join(str(answer.get(key) or "") for key in ("error", "reason")).strip()
+            self._problem = {"target": target, "error": error, "fix": _FIXES["model_error"]}
+            reason = f"localdive could not look for {target}: its eyes model did not answer"
+            return {"status": "failed", "reason": reason}
         return from_api(answer)
 
     def _box_place(self, arguments: dict[str, Any], shot: Shot | None) -> tuple[int, int] | None:

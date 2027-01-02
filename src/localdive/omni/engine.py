@@ -194,6 +194,8 @@ class OmniEngine:
         self._taken_over = False
         self._stopped_running = False
         self._event_ids = 0
+        # The session in which the terminal last heard why the eyes model did not answer.
+        self._eyes_named = 0
         #: True once run() has ended. A question still open then must not lead to an action.
         self.ended = False
 
@@ -372,6 +374,13 @@ class OmniEngine:
         while self._last_sent and self._committed_input != self._last_sent:
             self._committed.clear()
             await self._committed.wait()
+
+    def _eyes_error(self, problem: dict[str, str]) -> None:
+        """Why the eyes model did not answer: logged each time, printed once a session."""
+        self.log.write("local", "eyes.error", problem)
+        if self._eyes_named != self._session:
+            self._eyes_named = self._session
+            self.on_notice(f"The eyes model did not answer: {problem['error']} {problem['fix']}")
 
     async def _tools_idle(self) -> None:
         while self._running is not None or not self._calls.empty() or self._background:
@@ -653,6 +662,9 @@ class OmniEngine:
                 # The run ends. The kill switch stays tripped, so the action in its thread stops.
                 self._running = None
                 raise
+            problem = result.pop("local", None)
+            if problem is not None:
+                self._eyes_error(problem)
             self._running = None
             if self._stopped_running:
                 self._stopped_running = False

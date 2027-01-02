@@ -276,10 +276,19 @@ EYES_DOWN = {
         ("annotate_screen", {"items": [{"target": "Download"}]}),
     ],
 )
-def test_a_target_nothing_could_look_for_is_not_found_on_the_screen(name, arguments):
+def test_a_target_the_eyes_model_could_not_look_for_says_so(name, arguments):
     api = FakeApi(click=EYES_DOWN, type_text=EYES_DOWN, scroll=EYES_DOWN, point=EYES_DOWN)
     result = DesktopTools(api).run(name, arguments, None)
-    assert result == {"status": "failed", "reason": "Download was not found on the screen"}
+    local = result.pop("local")
+    reason = "localdive could not look for Download: its eyes model did not answer"
+    assert result == {"status": "failed", "reason": reason}
+    # The model gets no address of a model server. The terminal and the log get all of it.
+    assert "Ollama" not in tools.result_content(result)
+    assert local == {
+        "target": "Download",
+        "error": "Cannot connect to Ollama at http://127.0.0.1:11434.",
+        "fix": "Run 'localdive doctor' to check the model server and the models.",
+    }
 
 
 def test_a_target_the_tree_does_not_have_is_not_found_on_the_screen():
@@ -294,7 +303,7 @@ def test_other_failures_keep_their_reason():
     assert result == {"status": "failed", "reason": "Nothing changed on the screen."}
 
 
-def test_a_real_click_with_the_eyes_model_down_names_only_the_target(tmp_path, monkeypatch):
+def test_a_real_click_with_the_eyes_model_down_says_why(tmp_path, monkeypatch):
     from localdive import api
     from localdive.a11y.types import Snapshot
     from localdive.perception.windows import NoWindows
@@ -325,4 +334,7 @@ def test_a_real_click_with_the_eyes_model_down_names_only_the_target(tmp_path, m
     )
     monkeypatch.setattr(api, "_runtime", runtime)
     result = DesktopTools(api).run("click", {"target": "Download"}, None)
-    assert result == {"status": "failed", "reason": "Download was not found on the screen"}
+    local = result.pop("local")
+    reason = "localdive could not look for Download: its eyes model did not answer"
+    assert result == {"status": "failed", "reason": reason}
+    assert local["error"] == "Cannot connect to Ollama at http://127.0.0.1:9."
