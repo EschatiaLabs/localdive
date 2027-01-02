@@ -35,6 +35,13 @@ from localdive.omni.protocol import (
     tool_result,
 )
 
+#: Seconds the whole handshake may take. The first session after a server start took 40 s.
+HANDSHAKE_SECONDS = 120.0
+#: Seconds to wait for session.queue_done before session.init goes out anyway.
+QUEUE_GRACE_SECONDS = 3.0
+#: The subprotocol prefix that carries an API key.
+KEY_SUBPROTOCOL = "map-api-key."
+
 
 class EventLog:
     """One JSON line per sent message and per received event, timed with the monotonic clock.
@@ -109,6 +116,8 @@ class OmniClient:
         api_key: str | None = None,
         log: EventLog | None = None,
         open_timeout: float = 20.0,
+        handshake_timeout: float = HANDSHAKE_SECONDS,
+        queue_grace: float = QUEUE_GRACE_SECONDS,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.url = session_url(url, model, mode)
@@ -116,6 +125,8 @@ class OmniClient:
         self._api_key = (api_key or "").strip() or None
         self._log = log or EventLog()
         self._open_timeout = open_timeout
+        self._handshake_timeout = handshake_timeout
+        self._queue_grace = queue_grace
         self._clock = clock
         self._ws: Any = None
         self._close_sent = False
@@ -131,7 +142,12 @@ class OmniClient:
         return self._ws is not None
 
     async def open(self, payload: dict[str, Any]) -> SessionCreated:
-        """Connect, wait for session.queue_done, send session.init, wait for session.created."""
+        """Connect, wait for session.queue_done, send session.init, wait for session.created.
+
+        minicpmo-serve sends session.queue_done first; the hosted API may not send it, so init
+        goes out after queue_grace seconds without it. The first session after a server start
+        can take a minute to be created.
+        """
         try:
             from websockets.asyncio.client import connect
             from websockets.exceptions import InvalidHandshake, InvalidStatus
@@ -143,12 +159,16 @@ class OmniClient:
                 "Install it with: pip install 'localdive[omni]'",
             ) from None
         headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
+        protocols = [Subprotocol(SUBPROTOCOL)]
+        if self._api_key:
+            # minicpmo-serve and browsers of the hosted API read the key from a subprotocol.
+            protocols.append(Subprotocol(f"{KEY_SUBPROTOCOL}{self._api_key}"))
         begun = self._clock()
         self._log.write("send", "connect", {"url": redact_url(self.url)})
         try:
             self._ws = await connect(
                 self.url,
-                subprotocols=[Subprotocol(SUBPROTOCOL)],
+                subprotocols=protocols,
                 additional_headers=headers,
                 max_size=None,
                 open_timeout=self._open_timeout,
@@ -174,12 +194,28 @@ class OmniClient:
                 "Start minicpmo-serve (see docs/omni.md), or set [omni] url.",
             ) from None
         self.timings["connect"] = self._clock() - begun
-        self._log.write("recv", "connected", {"subprotocol": self._ws.subprotocol})
+        chosen = str(self._ws.subprotocol or "")
+        if chosen.startswith(KEY_SUBPROTOCOL):
+            chosen = KEY_SUBPROTOCOL + "[redacted]"
+        self._log.write("recv", "connected", {"subprotocol": chosen})
         try:
-            await self._expect(QueueDone)
-            self.timings["queue_done"] = self._clock() - begun
-            await self.send(session_init(payload))
-            created = await self._expect(SessionCreated)
+            async with asyncio.timeout(self._handshake_timeout):
+                try:
+                    await asyncio.wait_for(self._expect(QueueDone), self._queue_grace)
+                    self.timings["queue_done"] = self._clock() - begun
+                except TimeoutError:
+                    self._log.write("local", "queue_done.missing", {})
+                await self.send(session_init(payload))
+                created = await self._expect(SessionCreated)
+        except TimeoutError:
+            await self.disconnect()
+            raise OmniError(
+                f"The omni server did not create the session within {self._handshake_timeout:g} "
+                "seconds.",
+                "init_timeout",
+                "The first session after a server start is slow. Run localdive omni check once "
+                "after starting the server, then try again.",
+            ) from None
         except BaseException:
             await self.disconnect()
             raise

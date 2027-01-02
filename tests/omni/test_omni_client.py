@@ -80,8 +80,42 @@ def test_the_key_goes_in_the_bearer_header_and_never_in_the_log(tmp_path):
             await client.close()
             log.close()
             assert server.headers[0]["Authorization"] == "Bearer s3cret-key"
+            offered = server.headers[0]["Sec-WebSocket-Protocol"].split(", ")
+            assert offered == ["map.realtime", "map-api-key.s3cret-key"]
             assert "s3cret-key" not in repr(client)
             assert "s3cret-key" not in (tmp_path / "events.jsonl").read_text()
+
+    run(main())
+
+
+def test_init_goes_out_when_a_server_sends_no_queue_done(tmp_path):
+    async def main():
+        async with FakeRealtimeServer() as server:
+            server.queue_done = False
+            log = EventLog(tmp_path / "events.jsonl")
+            client = OmniClient(server.url, mode="audio", log=log, queue_grace=0.2)
+            created = await client.open(_payload())
+            await client.close()
+            log.close()
+            assert created.session_id == "fake-1"
+            assert "queue_done" not in client.timings
+            lines = (tmp_path / "events.jsonl").read_text().splitlines()
+            kinds = [json.loads(line)["type"] for line in lines]
+            assert kinds.index("queue_done.missing") < kinds.index("session.init")
+
+    run(main())
+
+
+def test_a_session_that_is_never_created_times_out():
+    async def main():
+        async with FakeRealtimeServer(init_timeout=30.0) as server:
+            server.queue_done = False
+            client = OmniClient(server.url, mode="audio", handshake_timeout=0.3, queue_grace=5.0)
+            with pytest.raises(OmniError) as error:
+                await client.open(_payload())
+            assert error.value.code == "init_timeout"
+            assert "omni check" in error.value.fix
+            assert not client.is_open
 
     run(main())
 

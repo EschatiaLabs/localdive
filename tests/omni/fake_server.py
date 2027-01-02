@@ -148,6 +148,8 @@ class FakeRealtimeServer:
         self.tools: list[list[str]] = []
         #: Close every session after this many units, as --max-session-seconds does. 0: never.
         self.close_after_units = 0
+        #: minicpmo-serve sends session.queue_done first. The hosted API may not.
+        self.queue_done = True
         self.active = 0
         self.sessions = 0
         self._server: Server | None = None
@@ -219,7 +221,8 @@ class FakeRealtimeServer:
         self.sessions += 1
         self.headers.append(ws.request.headers)
         try:
-            await self._send(ws, {"type": "session.queue_done"})
+            if self.queue_done:
+                await self._send(ws, {"type": "session.queue_done"})
             try:
                 first = json.loads(await asyncio.wait_for(ws.recv(), self.init_timeout))
             except TimeoutError:

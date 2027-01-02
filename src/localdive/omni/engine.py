@@ -29,6 +29,7 @@ from localdive.omni.protocol import (
     ToolCall,
     UnitCommitted,
     UnitStarted,
+    redact_url,
     server_error,
 )
 from localdive.omni.tools import DesktopTools, result_content, system_prompt, tool_schemas
@@ -186,11 +187,14 @@ class OmniEngine:
 
     async def run(self) -> RunReport:
         self._loop = asyncio.get_running_loop()
-        producer = asyncio.create_task(self._produce())
+        producer: asyncio.Task[None] | None = None
         worker = asyncio.create_task(self._work())
         try:
             while True:
                 client = await self._open()
+                if producer is None:
+                    # The microphone opens once the model listens, so no word is lost waiting.
+                    producer = asyncio.create_task(self._produce())
                 outcome = await self._run_session(client)
                 ended_by_server = outcome not in {"end", "limit", "stopped", "client_closed"}
                 if ended_by_server and self.settings.reopen and self._session <= _REOPEN:
@@ -200,9 +204,10 @@ class OmniEngine:
                 self.report.reason = outcome
                 return self.report
         finally:
-            for task in (producer, worker):
+            tasks = [task for task in (producer, worker) if task is not None]
+            for task in tasks:
                 task.cancel()
-            await asyncio.gather(producer, worker, return_exceptions=True)
+            await asyncio.gather(*tasks, return_exceptions=True)
             if self._client is not None:
                 await self._client.disconnect()
             self.source.close()
@@ -212,7 +217,9 @@ class OmniEngine:
 
     async def _open(self) -> OmniClient:
         client = self._make_client(self.settings)
+        self.on_notice(f"Connecting to {redact_url(self.settings.url)}.")
         created = await client.open(self._payload)
+        self.on_notice(f"Connected in {client.timings.get('created', 0.0):.1f} s. Talk to it.")
         self._client = client
         self._session += 1
         self.report.sessions = self._session
