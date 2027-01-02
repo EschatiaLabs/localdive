@@ -326,8 +326,11 @@ class FakeBus:
         if member == "GetText":
             return new_method_return(message, "s", ((item.text or "")[body[0] : body[1]],))
         if member == "GetRangeExtents" and hasattr(item, "range_box"):
-            # x, y, width and height come as four answers, as in at-spi2-core's Text.xml.
-            return new_method_return(message, "iiii", item.range_box(body[0], body[1]))
+            box = item.range_box(body[0], body[1])
+            if item.range_wire == "iiii":
+                # at-spi2-atk sends x, y, width and height as four int32 values.
+                return new_method_return(message, "iiii", box)
+            return new_method_return(message, "(iiii)", (box,))
         return new_error(message, "org.freedesktop.DBus.Error.UnknownMethod", member)
 
 
@@ -1113,7 +1116,7 @@ LEAD_RAW = (
 )
 
 
-def _lead_page(ranges: Any = None) -> tuple[Item, list[tuple[int, int]]]:
+def _lead_page(ranges: Any = None, wire: str = "(iiii)") -> tuple[Item, list[tuple[int, int]]]:
     lead = Item(
         f"{ROOT}/frame/doc/lead",
         "paragraph",
@@ -1130,11 +1133,14 @@ def _lead_page(ranges: Any = None) -> tuple[Item, list[tuple[int, int]]]:
             return ranges
 
         lead.range_box = range_box
+        lead.range_wire = wire
     return _page("Ankara - Wikipedia", [lead]), asked
 
 
-def test_the_words_of_a_text_are_ringed_through_its_text_interface(buses: Buses) -> None:
-    page, asked = _lead_page(ranges=(905, 519, 231, 22))
+@pytest.mark.parametrize("wire", ["iiii", "(iiii)"])
+def test_the_words_of_a_text_are_ringed_through_its_text_interface(buses: Buses, wire: str) -> None:
+    # at-spi2-atk answers four int32 values (text-adaptor.c); a struct is read the same.
+    page, asked = _lead_page(ranges=(905, 519, 231, 22), wire=wire)
     buses.use(page)
     source = atspi.AtspiSource(FakeWindows(BROWSER))
     [lead] = [e for e in source.snapshot().elements if "5.3 million" in e.name]
