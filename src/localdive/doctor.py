@@ -74,13 +74,13 @@ def ping_models(runtime: Runtime) -> Iterator[Check]:
         ("eyes", runtime.config.get("eyes") or runtime.config.get("brain", {})),
         ("decider", resolve_decider(runtime.config)),
     )
-    seen: set[tuple[str, str]] = set()
+    seen: set[tuple[str, str, str]] = set()
     for role, settings in roles:
         if not settings or not settings.get("model"):
             continue
         runtime_name = str(settings.get("runtime", "ollama"))
         base = str(settings.get("base_url") or RUNTIME_URLS.get(runtime_name, ""))
-        key = (base, str(settings["model"]))
+        key = (runtime_name, base, str(settings["model"]))
         if key in seen:
             continue
         seen.add(key)
@@ -91,7 +91,12 @@ def ping_models(runtime: Runtime) -> Iterator[Check]:
 def _ping(settings: dict[str, Any], role: str, name: str) -> Check:
     brain = make_brain(settings, role=role)
     started = time.monotonic()
-    reply = brain.step([{"role": "user", "content": "ping"}], [], max_tokens=8)
+    try:
+        reply = brain.step([{"role": "user", "content": "ping"}], [], max_tokens=8)
+    finally:
+        close = getattr(brain, "close", None)
+        if callable(close):
+            close()
     seconds = time.monotonic() - started
     said = (reply.content or "").strip()[:40]
     detail = f"answered in {seconds:.1f} s"

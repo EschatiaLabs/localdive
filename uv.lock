@@ -2100,6 +2100,9 @@ all = [
     { name = "sounddevice" },
     { name = "soxr", marker = "sys_platform == 'darwin'" },
 ]
+copilot = [
+    { name = "microsoft-copilot-sdk" },
+]
 macos = [
     { name = "pyobjc-framework-applicationservices", marker = "sys_platform == 'darwin'" },
     { name = "pyobjc-framework-cocoa", marker = "sys_platform == 'darwin'" },
@@ -2142,6 +2145,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "jeepney", marker = "sys_platform == 'linux'", specifier = ">=0.9" },
     { name = "mcp", specifier = ">=2.3,<3" },
+    { name = "microsoft-copilot-sdk", marker = "extra == 'copilot'", specifier = ">=2.0" },
     { name = "mss", specifier = ">=9.0" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "pillow", specifier = ">=13.0" },
@@ -2172,7 +2176,7 @@ requires-dist = [
     { name = "typer", specifier = ">=0.12" },
     { name = "voxcpm", marker = "extra == 'voxcpm'", specifier = ">=2.0.3" },
 ]
-provides-extras = ["voice", "voxcpm", "ui", "a11y", "macos", "windows", "all"]
+provides-extras = ["voice", "voxcpm", "copilot", "ui", "a11y", "macos", "windows", "all"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -2443,6 +2447,19 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/d6/54/cfe61301667036ec958cb99bd3efefba235e65cdeb9c84d24a8293ba1d90/mdurl-0.1.2.tar.gz", hash = "sha256:bb413d29f5eea38f31dd4754dd7377d4465116fb207585f97bf925588687c1ba", size = 8729, upload-time = "2022-08-14T12:40:10.846Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl", hash = "sha256:84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8", size = 9979, upload-time = "2022-08-14T12:40:09.779Z" },
+]
+
+[[package]]
+name = "microsoft-copilot-sdk"
+version = "2.0.16"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "httpx" },
+    { name = "pydantic" },
+    { name = "python-dateutil" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/80/1e/93d9e6ba6044aee59fe99777df68995e62d25027e25aa6a8f8f17ec3bcc7/microsoft_copilot_sdk-2.0.16-py3-none-any.whl", hash = "sha256:749e14f6dd9b8611abcd5c6cfcb9421e17c6e498779c0615687ac9ee3e9846cf", size = 1460921, upload-time = "2026-12-18T16:36:25.462Z" },
 ]
 
 [[package]]
