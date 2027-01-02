@@ -242,7 +242,7 @@ class _Look:
         self._registry: list[_Object] | None = []
         #: Whether the app was found on the bus by its process number or by its title.
         self._found = False
-        self._hidden: list[tuple[int, _Object, Box, tuple[int, int]]] = []
+        self._hidden: list[tuple[int, _Object, Box, tuple[int, int], bool]] = []
         self._empty: list[tuple[_Object, Box, tuple[int, int]]] = []
 
     def read(self, window: Window, client: Box) -> tuple[list[Element], str]:
@@ -292,8 +292,8 @@ class _Look:
         self._hidden.sort(key=lambda found: found[0])
         deadline = min(self._deadline, self._clock() + _HIDDEN_S)
         for start in range(0, len(self._hidden), 50):
-            for _, node, area, shift in self._hidden[start : start + 50]:
-                self._bus.start(self._visit(node, area, hidden=True, shift=shift))
+            for _, node, area, shift, page in self._hidden[start : start + 50]:
+                self._bus.start(self._visit(node, area, hidden=True, shift=shift, page=page))
             if not self._bus.run(deadline):
                 break
 
@@ -503,14 +503,16 @@ class _Look:
                             area,
                             page=page,
                             popup=popups,
-                            hidden=hidden,
+                            # A part in view is read as shown, even inside one that is not:
+                            # a page wrapper scrolled above the view holds the whole article.
+                            hidden=hidden and not child.has(_SHOWING),
                             title_bar=child_title_bar,
                             shift=child_shift,
                         )
                     )
                 elif child.has(_VISIBLE):
                     far = min((abs(index - other) for other in shown), default=index)
-                    self._hidden.append((far, child, area, child_shift))
+                    self._hidden.append((far, child, area, child_shift, page))
         if role != "other" or node.has(_FOCUSED):
             yield from _describe(node)
         elif page:

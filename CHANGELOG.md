@@ -6,6 +6,7 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- On Linux, a web page scrolled past the top of its page wrapper no longer loses what is in view from its accessibility tree. Chromium stops calling such a wrapper showing while the article inside it fills the view, and localdive read the whole article as off screen in the short pass for hidden parts, without its text. Parts in view are now read as shown, with their text.
 - `localdive omni` says at the start, in one line with the fix, when no eyes model is configured or the one on this computer refuses the connection. Targets are then found through the accessibility tree alone.
 - In `localdive omni`, a pause the model asks for itself with `control_task` no longer refuses its next action. The pause holds the actions that were waiting to run, and the next action ends it. A pause from a takeover still holds until the model calls resume.
 - In `localdive omni`, typing right after a click on a text field goes into that field. A `type_text` with no target, or with the clicked target within 10 seconds, types at the focus without a second lookup, which once found the browser's address bar.

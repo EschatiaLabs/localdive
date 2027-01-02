@@ -941,3 +941,142 @@ def test_set_text_and_set_value_drive_editable_fields_and_sliders_over_atspi(bus
     # Slider updated in one Properties.Set call.
     assert source.set_value(by_name["Volume"], 0.8) is True
     assert volume.value == pytest.approx(0.8)
+
+
+HIDDEN = ("enabled", "sensitive", "visible")
+BROWSER = Window(12, "Ankara - Wikipedia - Chromium", "chromium", 4242, (0, 0, 1920, 1080))
+
+
+def _page(title: str, content: list[Item]) -> Item:
+    """Chromium with one page open, as it describes it over AT-SPI."""
+    app = Item(ROOT, "application", "chromium", state=states(*SHOWN), box=(0, 0, 1920, 1080))
+    app.bus, app.pid = ":1.7", 4242
+    frame = Item(
+        f"{ROOT}/frame",
+        "frame",
+        f"{title} - Chromium",
+        state=states("active", *SHOWN),
+        box=(0, 0, 1920, 1080),
+        inside=(0, 0, 1920, 1080),
+    )
+    document = Item(
+        f"{ROOT}/frame/doc", "document web", title, state=states(*SHOWN), box=(4, 87, 1911, 988)
+    )
+    app.children, frame.children, document.children = [frame], [document], content
+    return app
+
+
+def _far_paragraphs(parent: str, count: int, top: int) -> list[Item]:
+    return [
+        Item(
+            f"{parent}/far{n}",
+            "paragraph",
+            "",
+            state=states(*HIDDEN),
+            box=(300, top + 60 * n, 800, 40),
+            text=f"Paragraph {n}",
+        )
+        for n in range(count)
+    ]
+
+
+def ankara_at_ten_notches() -> Item:
+    """Ankara on Wikipedia, ten wheel notches down (the e2e notes, "A11y snapshot after scroll").
+
+    The page wrapper is one view tall. Scrolled above the view it is VISIBLE and not SHOWING,
+    while the article inside it overflows it, fills the view and is SHOWING.
+    """
+    root = f"{ROOT}/frame/doc/wrapper"
+    wrapper = Item(root, "section", "", state=states(*HIDDEN), box=(4, -1113, 1896, 988))
+    header = Item(
+        f"{root}/header", "link", "Main page", state=states(*HIDDEN), box=(20, -1090, 80, 20)
+    )
+    article = Item(
+        f"{root}/article", "section", "", state=states(*SHOWN), box=(4, -1031, 1896, 41116)
+    )
+    infobox = Item(
+        f"{root}/article/infobox", "table", "", state=states(*SHOWN), box=(1110, 300, 420, 700)
+    )
+    infobox.children = [
+        Item(
+            f"{root}/article/infobox/1",
+            "link",
+            "Turkey",
+            state=states(*SHOWN),
+            box=(1290, 420, 60, 20),
+        ),
+        Item(
+            f"{root}/article/infobox/2",
+            "paragraph",
+            "",
+            state=states(*SHOWN),
+            box=(1118, 872, 405, 36),
+            text="Population (31 December 2025)",
+        ),
+        Item(
+            f"{root}/article/infobox/3",
+            "paragraph",
+            "",
+            state=states(*SHOWN),
+            box=(1314, 907, 209, 68),
+            text="5,910,320",
+        ),
+    ]
+    # The rest of the 41,116 pixels of the article, below the view.
+    article.children = [infobox, *_far_paragraphs(f"{root}/article", 150, 1200)]
+    wrapper.children = [header, article]
+    return _page("Ankara - Wikipedia", [wrapper])
+
+
+def github_at_ten_notches() -> Item:
+    """A GitHub repository page: its content is SHOWING where it is in view, as most pages are."""
+    root = f"{ROOT}/frame/doc/main"
+    main = Item(root, "section", "", state=states(*SHOWN), box=(4, 87, 1896, 3000))
+    main.children = [
+        Item(f"{root}/1", "link", "Releases", state=states(*SHOWN), box=(1376, 479, 101, 31)),
+        Item(f"{root}/2", "link", "README", state=states(*SHOWN), box=(207, 646, 133, 40)),
+        Item(
+            f"{root}/3",
+            "paragraph",
+            "",
+            state=states(*SHOWN),
+            box=(207, 700, 600, 30),
+            text="An agent that uses your computer",
+        ),
+        *_far_paragraphs(root, 40, 1200),
+    ]
+    return _page("mertkayacs/localdive", [main])
+
+
+def _ticking() -> Any:
+    """A clock that moves a millisecond each time it is read, so the budget counts answers."""
+    ticks = itertools.count()
+    return lambda: next(ticks) * 0.001
+
+
+def _in_view(snapshot: Snapshot) -> set[tuple[str, str, tuple[int, int, int, int]]]:
+    return {(e.role, e.name, e.box) for e in snapshot.elements if e.visible and e.box[1] >= 87}
+
+
+def test_a_page_scrolled_past_its_wrapper_still_shows_what_is_in_view(buses: Buses) -> None:
+    buses.use(ankara_at_ten_notches())
+
+    snapshot = atspi.AtspiSource(FakeWindows(BROWSER), clock=_ticking()).snapshot()
+
+    assert _in_view(snapshot) == {
+        ("link", "Turkey", (1290, 420, 60, 20)),
+        ("text", "Population (31 December 2025)", (1118, 872, 405, 36)),
+        ("text", "5,910,320", (1314, 907, 209, 68)),
+    }
+
+
+def test_the_walk_of_a_page_in_view_is_the_same_with_the_wrapper_rule(buses: Buses) -> None:
+    buses.use(github_at_ten_notches())
+
+    snapshot = atspi.AtspiSource(FakeWindows(BROWSER), clock=_ticking()).snapshot()
+
+    assert _in_view(snapshot) == {
+        ("link", "Releases", (1376, 479, 101, 31)),
+        ("link", "README", (207, 646, 133, 40)),
+        ("text", "An agent that uses your computer", (207, 700, 600, 30)),
+    }
