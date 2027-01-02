@@ -517,7 +517,7 @@ def locate(target: str, texts: bool = False) -> dict[str, Any]:
         return _failed(exc, found=False)
     x, y = spot.place
     _get_runtime().bus.emit("point", point=Point(x, y, box=spot.box), target=spot.name, note="")
-    return {
+    found = {
         "ok": True,
         "x": x,
         "y": y,
@@ -527,6 +527,9 @@ def locate(target: str, texts: bool = False) -> dict[str, Any]:
         "how": spot.how,
         "cached": executor.finder._seen.hits > hits,
     }
+    if spot.passage:
+        found["text"] = spot.passage
+    return found
 
 
 def _control(element: Element) -> dict[str, Any]:

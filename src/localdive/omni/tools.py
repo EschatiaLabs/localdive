@@ -453,6 +453,7 @@ class DesktopTools:
             return {"status": "failed", "reason": "no items to mark"}
         shown = 0
         problems: list[str] = []
+        texts: list[str] = []
         for item in items:
             target = str(item.get("target") or "")
             label = str(item.get("label") or target)
@@ -470,6 +471,8 @@ class DesktopTools:
             answer = self._unfound(pointed, target)
             if answer["status"] == "done":
                 shown += 1
+                if looked and looked.get("text"):
+                    texts.append(f'"{looked["text"]}"')
             elif pointed.get("code") in _STOPS:
                 problems.append(answer["reason"])
             else:
@@ -477,6 +480,10 @@ class DesktopTools:
         if shown == 0:
             return {"status": "failed", "reason": "; ".join(problems) or "nothing was shown"}
         result: dict[str, Any] = {"status": "done", "note": f"marked {shown} of {len(items)}"}
+        if texts:
+            # A frame is too small to read a figure from, and the page's own words are at hand.
+            note = "the page's text around the mark; the words of links may be missing"
+            result["text"] = f"{' '.join(texts)} ({note})"
         if problems:
             result["reason"] = "; ".join(problems)
         return result

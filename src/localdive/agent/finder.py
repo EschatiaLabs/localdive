@@ -72,6 +72,8 @@ class Spot:
     element: Element | None = None
     #: What to ring when it is a part of the element, such as a few words of a paragraph.
     ring: Box | None = None
+    #: For a text, the sentence with the words and the next one, for the model to read.
+    passage: str = ""
 
     @property
     def role(self) -> str:
@@ -443,7 +445,7 @@ class Finder:
             start = [element for element in shown if normal(element.name).startswith(f"{words} ")]
             for found in (innermost(same), innermost(start)):
                 if len(found) == 1:
-                    return spot_of(found[0])
+                    return replace(spot_of(found[0]), passage=passage_of(found[0].name, words))
         for reading in readings(target):
             wanted = words_of(reading.name)
             held = innermost([e for e in shown if wanted and in_a_row(wanted, words_of(e.name))])
@@ -461,10 +463,11 @@ class Finder:
                 )
             words_box = getattr(self.elements, "text_box", None)
             ring = words_box(held[0], reading.name) if words_box is not None else None
+            passage = passage_of(held[0].name, reading.name)
             if ring is None:
-                return spot_of(held[0])
+                return replace(spot_of(held[0]), passage=passage)
             middle = (ring[0] + ring[2] // 2, ring[1] + ring[3] // 2)
-            return Spot(middle, held[0].name, "accessibility", held[0], ring)
+            return Spot(middle, held[0].name, "accessibility", held[0], ring, passage)
         return None
 
     def _similar(self, target: str, scene: Scene) -> Spot | None:
@@ -548,6 +551,34 @@ _WORD = re.compile(r"[^\W_]+")
 def words_of(text: str) -> list[str]:
     """The words of a text. A link stands in a text as U+FFFC, which is no word."""
     return [word.casefold() for word in _WORD.findall(text)]
+
+
+#: The end of a sentence: a full stop, a question mark or an exclamation mark before a space.
+_SENTENCE_END = re.compile(r"[.!?](?=\s|$)")
+#: The most characters of a text that come back with the words found in it.
+_PASSAGE = 240
+
+
+def passage_of(text: str, words: str) -> str:
+    """The sentence of the text that holds the words and the next one, at most 240 characters.
+
+    In a long sentence the passage starts a few words before them, so what follows them, such as
+    the figure after "the population was", stays in.
+    """
+    wanted = words_of(words)
+    pattern = r"[\W_]+".join(re.escape(word) for word in wanted)
+    found = re.search(rf"(?<![^\W_]){pattern}(?![^\W_])", text, re.IGNORECASE) if wanted else None
+    at, end = (found.start(), found.end()) if found else (0, 0)
+    ends = [stop.end() for stop in _SENTENCE_END.finditer(text)]
+    start = max((stop for stop in ends if stop <= at), default=0)
+    after = [stop for stop in ends if stop >= end]
+    piece = text[start : after[1] if len(after) > 1 else len(text)].strip()
+    if len(piece) > _PASSAGE and at - start > _PASSAGE // 4:
+        space = text.rfind(" ", start, at - _PASSAGE // 4)
+        piece = "... " + text[space + 1 if space >= 0 else at : start + len(piece)].strip()
+    if len(piece) > _PASSAGE:
+        piece = piece[: _PASSAGE - 4].rsplit(" ", 1)[0] + " ..."
+    return piece
 
 
 def in_a_row(wanted: list[str], words: list[str]) -> bool:

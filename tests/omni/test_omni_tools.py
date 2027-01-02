@@ -1012,3 +1012,35 @@ def test_a_spanish_search_button_never_types_into_the_bar_on_the_real_finder(tmp
     )
     assert typed == ["Buscar"]
     assert (750, 55) not in {args[:2] for name, args in hands if name == "click"}
+
+
+def test_a_text_that_is_shown_comes_back_with_its_sentence_and_the_next_one(tmp_path, monkeypatch):
+    from localdive.a11y.types import Element
+
+    konya = (
+        "Konya is a major city in central , on the southwestern edge of the Central Anatolian "
+        "Plateau. As of 2024, the population of the Metropolitan Province was 2,330,024, making "
+        "it the sixth most populous city in the country. It has been an important city since the "
+        "time of the Seljuks. The old town lies around a hill."
+    )
+    elements = [
+        Element(1, "text", konya, "", (334, 707, 1185, 261)),
+        Element(2, "button", "Save", "", (100, 100, 80, 30)),
+    ]
+    api, asked, _, _ = _typing_runtime(tmp_path, monkeypatch, elements)
+
+    class Overlay:
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: None
+
+    monkeypatch.setattr(api._runtime, "overlay", Overlay())
+    tools = DesktopTools(api, on_screen=lambda x, y: True, overlay=lambda: FakeOverlay())
+    target = "the population of the Metropolitan Province"
+
+    shown = tools.run("annotate_screen", {"items": [{"target": target}]}, None)
+    control = tools.run("annotate_screen", {"items": [{"target": "Save"}]}, None)
+
+    assert shown["status"] == "done" and asked == [], shown
+    assert "2,330,024" in shown["text"] and "The old town" not in shown["text"]
+    assert "links may be missing" in shown["text"]
+    assert "text" not in control and control["status"] == "done"

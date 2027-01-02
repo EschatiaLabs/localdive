@@ -2611,3 +2611,58 @@ def test_clicks_and_typing_never_take_words_inside_a_text(bench: Any, command: C
 
     assert (result.ok, result.code) == (False, "not_found")
     assert desk.desktop.input() == []
+
+
+#: Konya's lead as the accessibility tree reads it: a link such as Turkey stands as a space.
+KONYA = (334, 707, 1185, 261)
+KONYA_TEXT = (
+    "Konya is a major city in central , on the southwestern edge of the Central Anatolian "
+    "Plateau. As of 2024, the population of the Metropolitan Province was 2,330,024, making it "
+    "the sixth most populous city in the country. It has been an important city since the time "
+    "of the Seljuks. The old town lies around a hill."
+)
+KONYA_PASSAGE = (
+    "As of 2024, the population of the Metropolitan Province was 2,330,024, making it the sixth "
+    "most populous city in the country. It has been an important city since the time of the "
+    "Seljuks."
+)
+
+
+def test_showing_a_text_tells_its_sentence_and_the_next_one(bench: Any) -> None:
+    pane = Pane(1, "Konya - Wikipedia", box=(0, 0, 1600, 1000))
+    pane.controls += [
+        Control("text", KONYA_TEXT, KONYA),
+        Control("button", "Save", (100, 100, 80, 30)),
+    ]
+    desk = bench(pane)
+
+    shown = desk.executor().run(Command("point", "the population of the Metropolitan Province"))
+    control = desk.executor().run(Command("point", "Save"))
+
+    assert shown.ok, shown.summary
+    assert f'"{KONYA_PASSAGE}"' in shown.summary
+    assert "links may be missing" in shown.summary
+    assert control.summary == "Save is here."
+
+
+@pytest.mark.parametrize(
+    "text, words, passage",
+    [
+        ("One. Two three four. Five six. Seven.", "three", "Two three four. Five six."),
+        ("No end here with the words", "the words", "No end here with the words"),
+        (
+            "A long sentence " + "with many words " * 20 + "before the figure of 42 apples, "
+            "and more words after it. The next one.",
+            "figure",
+            "... words with many words with many words with many words before the figure of 42 "
+            "apples, and more words after it. The next one.",
+        ),
+    ],
+)
+def test_the_passage_of_a_text_is_its_sentence_and_the_next_one(
+    text: str, words: str, passage: str
+) -> None:
+    from localdive.agent.finder import passage_of
+
+    assert passage_of(text, words) == passage
+    assert len(passage_of(text * 3, words)) <= 240

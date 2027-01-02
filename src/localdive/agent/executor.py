@@ -1459,6 +1459,11 @@ class Executor:
     def _do_point(self, command: Command) -> StepResult:
         _, spot = self.finder.find(command.target, self._look(False), texts=True)
         point = self._show(spot, command.text or spot.name)
+        if spot.passage:
+            # The model reads a figure there from the words, not from a picture of the screen.
+            summary = f'{command.target} is here, in the text "{spot.passage}" (the words of '
+            summary += "links may be missing from it)."
+            return StepResult(True, summary, how=spot.how, point=point)
         return StepResult(True, f"{spot.name} is here.", how=spot.how, point=point)
 
 
