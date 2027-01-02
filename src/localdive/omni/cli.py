@@ -9,6 +9,7 @@ from __future__ import annotations
 import locale
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -503,6 +504,32 @@ def _run(
     return lines
 
 
+def _ask_until_ended(prompt: str, engine: Any) -> bool:
+    """Ask in the terminal. When the session ends first, the answer is no, even a late yes.
+
+    The question waits on a daemon thread, so Ctrl+C during it does not keep the process alive.
+    """
+    from concurrent.futures import Future
+
+    from localdive.cli import _ask_terminal
+
+    answer: Future[bool] = Future()
+
+    def ask() -> None:
+        try:
+            answer.set_result(bool(_ask_terminal(prompt)))
+        except BaseException as error:
+            answer.set_exception(error)
+
+    threading.Thread(target=ask, name="omni-question", daemon=True).start()
+    while not engine.ended:
+        try:
+            return answer.result(timeout=0.1) and not engine.ended
+        except TimeoutError:
+            continue
+    return False
+
+
 async def _confirmed(engine: Any, runtime: Any, overlay: Any = None) -> Any:
     """Run the engine. Risky actions ask in the terminal and tell the model they wait.
 
@@ -514,11 +541,10 @@ async def _confirmed(engine: Any, runtime: Any, overlay: Any = None) -> Any:
     import contextlib
 
     from localdive import api
-    from localdive.cli import _ask_terminal
 
     def confirm(prompt: str) -> bool:
         engine.waiting_for_confirmation(prompt)
-        return _ask_terminal(prompt)
+        return _ask_until_ended(prompt, engine)
 
     pump = None
     if overlay is not None:

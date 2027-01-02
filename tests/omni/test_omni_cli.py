@@ -222,3 +222,33 @@ def test_overlay_calls_of_a_worker_run_on_the_thread_of_the_loop():
 
     calls, loop_thread = asyncio.run(main())
     assert calls == [("show_point", 5, "here", loop_thread), ("clear", loop_thread)]
+
+
+def _asked(monkeypatch, answer_after, end_after):
+    import types
+
+    import localdive.cli as main_cli
+
+    def slow_answer(prompt):
+        threading.Event().wait(answer_after)
+        return True
+
+    monkeypatch.setattr(main_cli, "_ask_terminal", slow_answer)
+    engine = types.SimpleNamespace(ended=False)
+    result = {}
+    thread = threading.Thread(
+        target=lambda: result.update(answer=omni_cli._ask_until_ended("Send it?", engine))
+    )
+    thread.start()
+    threading.Event().wait(end_after)
+    engine.ended = True
+    thread.join(3)
+    return result
+
+
+def test_a_question_still_open_when_the_session_ends_is_a_no(monkeypatch):
+    assert _asked(monkeypatch, answer_after=2.0, end_after=0.2) == {"answer": False}
+
+
+def test_a_yes_before_the_session_ends_counts(monkeypatch):
+    assert _asked(monkeypatch, answer_after=0.05, end_after=0.5) == {"answer": True}

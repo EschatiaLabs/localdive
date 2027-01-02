@@ -179,6 +179,8 @@ class OmniEngine:
         self._taken_over = False
         self._stopped_running = False
         self._event_ids = 0
+        #: True once run() has ended. A question still open then must not lead to an action.
+        self.ended = False
 
     def _default_client(self, settings: OmniSettings) -> OmniClient:
         return OmniClient(settings.url, model=settings.model, mode=settings.mode, log=self.log)
@@ -189,6 +191,7 @@ class OmniEngine:
         self._loop = asyncio.get_running_loop()
         producer: asyncio.Task[None] | None = None
         worker = asyncio.create_task(self._work())
+        finished = False
         try:
             while True:
                 client = await self._open()
@@ -202,8 +205,15 @@ class OmniEngine:
                     self.on_notice(f"The server ended the session ({outcome}). Opening a new one.")
                     continue
                 self.report.reason = outcome
+                finished = True
                 return self.report
         finally:
+            self.ended = True
+            if not finished:
+                # Ctrl+C or an error: the running action stops and so does the model's voice.
+                self._cancel_actions()
+                if self.sink is not None:
+                    self.sink.interrupt()
             tasks = [task for task in (producer, worker) if task is not None]
             for task in tasks:
                 task.cancel()
@@ -233,10 +243,18 @@ class OmniEngine:
     async def _run_session(self, client: OmniClient) -> str:
         receiver = asyncio.create_task(self._receive(client))
         sender = asyncio.create_task(self._send(client))
+        try:
+            return await self._session_outcome(client, receiver, sender)
+        finally:
+            for task in (receiver, sender):
+                task.cancel()
+            await asyncio.gather(receiver, sender, return_exceptions=True)
+
+    async def _session_outcome(
+        self, client: OmniClient, receiver: asyncio.Task[str], sender: asyncio.Task[str]
+    ) -> str:
         done, _ = await asyncio.wait({receiver, sender}, return_when=asyncio.FIRST_COMPLETED)
         if receiver in done:
-            sender.cancel()
-            await asyncio.gather(sender, return_exceptions=True)
             return receiver.result()
         try:
             outcome = sender.result()
@@ -512,11 +530,14 @@ class OmniEngine:
                 )
             except Exception as exc:
                 result = {"status": "failed", "reason": str(exc)}
-            finally:
+            except asyncio.CancelledError:
+                # The run ends. The kill switch stays tripped, so the action in its thread stops.
                 self._running = None
-                if self._stopped_running:
-                    self._stopped_running = False
-                    self.stop.reset()
+                raise
+            self._running = None
+            if self._stopped_running:
+                self._stopped_running = False
+                self.stop.reset()
             if item.generation != self._generation:
                 result = self._cancelled()
             self.log.write(

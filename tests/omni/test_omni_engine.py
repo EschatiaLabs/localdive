@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 import threading
 
@@ -368,3 +369,39 @@ def test_the_default_client_uses_the_settings():
     client = engine._default_client(engine.settings)
     assert isinstance(client, OmniClient)
     assert "model=MiniCPM-o-5.5" in client.url and "mode=audio" in client.url
+
+
+def test_cancelling_the_run_stops_the_running_action_and_the_session_tasks():
+    stop = KillSwitch()
+    started = threading.Event()
+    saw_stop = threading.Event()
+
+    def slow_click(target=None, **kwargs):
+        started.set()
+        for _ in range(500):
+            if stop.stopped:
+                saw_stop.set()
+                return {"ok": False, "code": "stopped", "error": "Task stopped"}
+            threading.Event().wait(0.01)
+        return {"ok": True}
+
+    script = {1: [Call("click", {"target": "Send"}, call_id="c1")]}
+
+    async def main():
+        async with FakeRealtimeServer(script) as server:
+            api = FakeApi(click=slow_click)
+            engine, _ = _engine(server, source=LiveSource(), api=api, stop=stop)
+            task = asyncio.create_task(engine.run())
+            await asyncio.to_thread(started.wait, 10)
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+            return [
+                t.get_coro().__qualname__
+                for t in asyncio.all_tasks()
+                if not t.done() and t.get_coro().__qualname__.startswith("OmniEngine.")
+            ]
+
+    left = run(main())
+    assert saw_stop.wait(1.0)  # Ctrl+C trips the kill switch the action reads
+    assert left == []
