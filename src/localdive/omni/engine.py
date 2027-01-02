@@ -173,6 +173,8 @@ class OmniEngine:
         self._unit_inputs: dict[int, str] = {}
         self._background: set[asyncio.Future[Any]] = set()
         self._reply = ""
+        # True from the first words of a reply until turn_eos or listen ends it.
+        self._in_reply = False
         self._calls: asyncio.Queue[_Call] = asyncio.Queue()
         self._seen: set[str] = set()
         self._running: _Call | None = None
@@ -385,6 +387,7 @@ class OmniEngine:
             self._current_input = event.input_id
             self._unit_inputs[event.unit_index] = event.input_id
         elif isinstance(event, Spoken):
+            self._in_reply = True
             if event.text:
                 self._reply += event.text
                 self.on_text(event.text)
@@ -406,13 +409,23 @@ class OmniEngine:
         return None
 
     def _end_reply(self, event: SpokenEnd) -> None:
-        text = (event.full_text or self._reply).strip()
+        """Every unit ends its spoken part. Only turn_eos and listen end a reply.
+
+        slot_eos ends one unit of a reply that goes on. listen in a unit after turn_eos is the
+        normal quiet after a reply, so only a reply that listen cuts stops the speakers.
+        """
+        if event.reason not in {"turn_eos", "listen"}:
+            return
+        cut = event.reason == "listen" and self._in_reply
+        if event.reason == "turn_eos":
+            text = (event.full_text or self._reply).strip()
+            if text:
+                self.report.replies.append(text)
+                self.on_reply(text)
         self._reply = ""
-        if text:
-            self.report.replies.append(text)
-            self.on_reply(text)
+        self._in_reply = False
         if self.sink is not None:
-            if event.reason == "listen" and self.sink.speaking:
+            if cut and self.sink.speaking:
                 self.sink.interrupt()
                 self.log.write("local", "playback.stopped", {"why": "listen"})
             self.sink.reply_ended()

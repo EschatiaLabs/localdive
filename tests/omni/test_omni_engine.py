@@ -280,14 +280,15 @@ def test_playback_stops_when_the_model_listens_and_when_the_user_talks(tmp_path)
     player = Player()
     sink = SpeechSink(player, tmp_path / "said.wav")
     script = {
-        0: [Say("One", seconds=2.0, reason="listen")],
-        1: [Say("Two", seconds=2.0)],
+        # A reply that goes on in the next unit, where the model listens instead: it is cut.
+        0: [Say("One", seconds=2.0, reason="slot_eos")],
+        2: [Say("Two", seconds=2.0)],
     }
 
     async def main():
         async with FakeRealtimeServer(script) as server:
             log = EventLog(tmp_path / "events.jsonl")
-            engine, _ = _engine(server, 3, sink=sink, log=log)
+            engine, _ = _engine(server, 4, sink=sink, log=log)
             engine.settings.generate_audio = True
             task = asyncio.create_task(engine.run())
             while player.calls.count("enqueue") < 2:
@@ -419,3 +420,49 @@ def test_a_file_run_closes_once_the_last_unit_is_committed():
     report, seconds = run(main())
     assert report.reason == "end"
     assert seconds < 5  # the commit names the unit index only, and that is enough
+
+
+def _played(script, units, tmp_path, *, barge_in_after=0):
+    player = Player()
+    sink = SpeechSink(player, tmp_path / "said.wav")
+
+    async def main():
+        async with FakeRealtimeServer(script) as server:
+            engine, _ = _engine(server, units, sink=sink, pacer=UnitPacer(0.05))
+            task = asyncio.create_task(engine.run())
+            if barge_in_after:
+                while player.calls.count("enqueue") < barge_in_after:
+                    await asyncio.sleep(0.01)
+                engine.user_spoke()
+            return await task
+
+    return run(main()), player
+
+
+def test_a_reply_over_several_units_is_one_reply(tmp_path):
+    script = {
+        1: [Say("The download button is", reason="slot_eos")],
+        2: [Say("at the top", reason="slot_eos")],
+        3: [Say("right.", reason="turn_eos")],
+    }
+    report, _ = _played(script, 6, tmp_path)
+    assert report.replies == ["The download button is at the top right."]
+
+
+def test_the_listen_after_a_finished_reply_lets_its_end_play(tmp_path):
+    report, player = _played({0: [Say("One", seconds=3.0)]}, 3, tmp_path)
+    assert player.calls == ["enqueue", "close"]  # no stop: turn_eos had ended the reply
+
+
+def test_after_a_barge_in_the_rest_of_the_reply_stays_quiet(tmp_path):
+    script = {
+        0: [Say("The download", seconds=2.0, reason="slot_eos")],
+        1: [Say("button is", seconds=2.0, reason="slot_eos")],
+        2: [Say("at the top.", seconds=2.0, reason="turn_eos")],
+        4: [Say("Next reply.", seconds=0.5)],
+    }
+    report, player = _played(script, 6, tmp_path, barge_in_after=1)
+    stop = player.calls.index("stop")
+    # slot_eos does not turn the player back on: only the next reply is heard.
+    assert player.calls[stop:].count("enqueue") == 1
+    assert player.calls[-2:] == ["enqueue", "close"]

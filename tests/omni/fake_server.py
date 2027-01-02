@@ -35,15 +35,29 @@ OUTPUT_RATE = 24_000
 
 @dataclass
 class Say:
-    """The model speaks text with seconds of a tone as its voice."""
+    """The model speaks text with seconds of a tone as its voice, in one unit.
+
+    As minicpmo-serve does, a reply that goes on into the next unit ends its unit with
+    slot_eos, and only turn_eos carries full_text, the text of the whole reply.
+    """
 
     text: str
     seconds: float = 0.5
     reason: str = "turn_eos"
 
-    def events(self, unit: int, tools: list[str]) -> list[dict[str, Any]]:
+    def events(
+        self, unit: int, tools: list[str], reply: list[str] | None = None
+    ) -> list[dict[str, Any]]:
         samples = int(OUTPUT_RATE * self.seconds)
         tone = (0.1 * np.sin(np.arange(samples) * 2 * np.pi * 440 / OUTPUT_RATE)).astype("<f4")
+        said = reply if reply is not None else []
+        said.append(self.text)
+        end: dict[str, Any] = {"type": "response.spoken.end", "unit_index": unit}
+        end["reason"] = self.reason
+        if self.reason == "turn_eos":
+            end["full_text"] = " ".join(said)
+        if self.reason in {"turn_eos", "listen"}:
+            said.clear()
         return [
             {
                 "type": "response.spoken.delta",
@@ -52,12 +66,7 @@ class Say:
                 "audio": base64.b64encode(tone.tobytes()).decode(),
                 "sample_rate": OUTPUT_RATE,
             },
-            {
-                "type": "response.spoken.end",
-                "unit_index": unit,
-                "reason": self.reason,
-                "full_text": self.text,
-            },
+            end,
         ]
 
 
@@ -69,7 +78,7 @@ class Call:
     arguments: dict[str, Any] = field(default_factory=dict)
     call_id: str = ""
 
-    def events(self, unit: int, tools: list[str]) -> list[dict[str, Any]]:
+    def events(self, unit: int, tools: list[str], reply: Any = None) -> list[dict[str, Any]]:
         if self.name not in tools:
             return []
         call_id = self.call_id or f"call_{unit}_{self.name}"
@@ -100,7 +109,7 @@ class Fail:
     code: str
     message: str = ""
 
-    def events(self, unit: int, tools: list[str]) -> list[dict[str, Any]]:
+    def events(self, unit: int, tools: list[str], reply: Any = None) -> list[dict[str, Any]]:
         return [{"type": "error", "error": {"code": self.code, "message": self.message}}]
 
 
@@ -262,6 +271,7 @@ class FakeRealtimeServer:
         unit = 0
         tool_events: list[dict[str, Any]] = []
         standalone_events: list[dict[str, Any]] = []
+        reply: list[str] = []
         async for text in ws:
             message = json.loads(text)
             self.received.append(message)
@@ -283,8 +293,14 @@ class FakeRealtimeServer:
                 }
                 tool_events, standalone_events = [], []
                 await self._send(ws, started)
-                for action in self.script.get(unit, []):
-                    for event in action.events(unit, tools):
+                actions = self.script.get(unit, [])
+                if not any(isinstance(action, Say) for action in actions):
+                    # A unit in which the model says nothing ends its spoken part with listen.
+                    listen = {"type": "response.spoken.end", "unit_index": unit, "reason": "listen"}
+                    await self._send(ws, listen)
+                    reply.clear()
+                for action in actions:
+                    for event in action.events(unit, tools, reply):
                         await self._send(ws, event)
                 # minicpmo-serve names only the unit index here. input_id is in unit.started.
                 await self._send(ws, {"type": "response.unit.committed", "unit_index": unit})
