@@ -1,7 +1,14 @@
 from functools import partial
+from importlib.util import find_spec
 from pathlib import Path
 
 import pytest
+
+collect_ignore = []
+
+# websockets comes with localdive[omni], so a plain install has none. The fake server needs it.
+if find_spec("websockets") is None:
+    collect_ignore += ["test_omni_client.py", "test_omni_cli.py", "test_omni_engine.py"]
 
 
 @pytest.fixture(autouse=True)
