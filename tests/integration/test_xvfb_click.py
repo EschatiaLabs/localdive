@@ -63,7 +63,7 @@ class ScriptedGrounder:
         return Point(*self.centre)
 
 
-def test_real_pynput_click_fires_ok_button() -> None:
+def test_real_click_fires_ok_button(actuator: PynputActuator) -> None:
     tkinter = pytest.importorskip("tkinter")
     root = tkinter.Tk()
     fired: list[str] = []
@@ -83,7 +83,11 @@ def test_real_pynput_click_fires_ok_button() -> None:
         root.update_idletasks()
         root.update()
         root.focus_force()
-        root.update()
+        # A desktop with a window manager gives no clicks to a window that is still opening.
+        opened = time.monotonic()
+        while time.monotonic() < opened + 0.5:
+            root.update()
+            time.sleep(0.01)
         ok_button = frame.winfo_children()[1]
         centre = (
             ok_button.winfo_rootx() + ok_button.winfo_width() // 2,
@@ -94,7 +98,7 @@ def test_real_pynput_click_fires_ok_button() -> None:
             ScriptedBrain(),
             FakeScreen(),
             ScriptedGrounder(centre),
-            PynputActuator(),
+            actuator,
             vision=False,
         )
         result = loop.run("Click OK")

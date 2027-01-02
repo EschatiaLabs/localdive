@@ -92,11 +92,13 @@ MCP without an overlay asks through client elicitation. A client without elicita
 - Press Ctrl+C in the terminal.
 - Say "stop" during a voice session.
 
+On Wayland, Escape twice does not work, because programs cannot set global shortcuts there. Use one of the other ways, or end the remote control from the indicator of the desktop, which stops the task at the next input event.
+
 The actuator checks the stop flag before each low-level input event. Voice interruption also cuts current and queued speech.
 
 ## Human takeover pause
 
-Moving the mouse while localdive is acting pauses the task automatically so you do not have to fight the cursor. A short grace window ignores localdive's own pointer moves, while any deliberate move or mid-glide yank pauses input until the pointer stays still for 1.5 seconds and then resumes. While paused, the overlay shows a "Paused (you are in control)" status pill until input resumes or the task ends. Set `takeover = false` in [configuration](configuration.md) to disable automatic pausing, or use the stop controls above to cancel the task completely.
+Moving the mouse while localdive is acting pauses the task automatically so you do not have to fight the cursor. A short grace window ignores localdive's own pointer moves, while any deliberate move or mid-glide yank pauses input until the pointer stays still for 1.5 seconds and then resumes. While paused, the overlay shows a "Paused (you are in control)" status pill until input resumes or the task ends. This does not work with the portal on Wayland, which does not tell localdive where the pointer is. Set `takeover = false` in [configuration](configuration.md) to disable automatic pausing, or use the stop controls above to cancel the task completely.
 
 ## Action log
 

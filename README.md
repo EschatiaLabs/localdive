@@ -185,7 +185,7 @@ On Debian or Ubuntu, install the audio and Qt libraries if they are missing:
 sudo apt install libportaudio2 libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0
 ```
 
-Use an X11 session on Linux. Wayland has input and capture limits in this release.
+An X11 session works best on Linux. Wayland has [limits](docs/install.md#linux-display-sessions) in this release.
 
 </details>
 
@@ -529,7 +529,7 @@ The open source Clicky repository is a macOS companion and tutor whose documente
 
 ### Does Linux work on Wayland?
 
-X11 is fully supported. On Wayland, use an X11 session or XWayland and check `localdive doctor`. Native portal and ydotool backends are on the [roadmap](ROADMAP.md).
+X11 is fully supported. On GNOME and KDE under Wayland, localdive clicks and types through the RemoteDesktop portal after you agree in a dialog, but it still sees only X11 programs that run through XWayland. See [input on Wayland](docs/install.md#input-on-wayland).
 
 ## Star history
 

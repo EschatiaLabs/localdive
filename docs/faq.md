@@ -60,4 +60,4 @@ Press Escape twice within 600 ms, click Stop, press Ctrl+C or say "stop" in a vo
 
 ## What works on Wayland?
 
-This release supports X11 fully. Under Wayland, use an X11 session or XWayland and run `localdive doctor`. Native portal and ydotool backends are on the [roadmap](../ROADMAP.md).
+This release supports X11 fully. On GNOME and KDE under Wayland, localdive clicks and types through the RemoteDesktop portal after you agree in a dialog of the desktop. It still sees only X11 programs that run through XWayland. See [input on Wayland](install.md#input-on-wayland). Native capture and a ydotool backend are on the [roadmap](../ROADMAP.md).

@@ -1,5 +1,6 @@
 import atexit
 import ctypes
+import os
 import re
 import sys
 import time
@@ -21,6 +22,8 @@ _HOLD_S, _SCROLL_S, _DRAG_S = 0.03, 0.015, 0.3
 #: texts off in Notepad on Windows 11, while 80 ms kept all of them whole.
 _TYPE_GROUP, _TYPE_S = 10, 0.08
 _TYPED_KEYS = {"\n": "enter", "\t": "tab"}
+#: The values of input_backend in the configuration.
+INPUT_BACKENDS = ("auto", "x11", "portal")
 #: What separates the keys of one shortcut. A separator after another, as in ctrl++, is a key.
 _PLUS = re.compile(r"(?<=[^\s+])\s*\+\s*")
 _DASH_OR_SPACE = re.compile(r"(?<=[^\s-])\s*[\s-]\s*")
@@ -83,7 +86,9 @@ class InputBackend(Protocol):
     #: Names that key_down knows. Every single character works as well.
     keys: Collection[str]
 
-    def position(self) -> tuple[int, int]: ...
+    def position(self) -> tuple[int, int] | None:
+        """Return where the pointer is, or None where the system does not tell."""
+        ...
 
     def move_to(self, x: int, y: int) -> None: ...
 
@@ -100,12 +105,36 @@ class InputBackend(Protocol):
     def type_character(self, character: str) -> None: ...
 
 
-def make_backend() -> InputBackend:
-    """Create the mouse and keyboard for this platform."""
+def linux_backend(wanted: str = "auto") -> tuple[str, str]:
+    """Return which way input takes on Linux, "x11" or "portal", and why."""
+    if wanted not in INPUT_BACKENDS:
+        raise ValueError(f"input_backend must be one of {', '.join(INPUT_BACKENDS)}")
+    if wanted != "auto":
+        return wanted, f'input_backend = "{wanted}" in the configuration'
+    if not os.environ.get("WAYLAND_DISPLAY"):
+        return "x11", "this is not a Wayland session"
+    from localdive.actions import portal
+
+    if reason := portal.missing():
+        return "x11", f"this is a Wayland session, but {reason}"
+    return "portal", "this is a Wayland session, and the desktop offers the RemoteDesktop portal"
+
+
+def needs_consent(wanted: str = "auto") -> bool:
+    """Tell whether the desktop asks the user before the first input."""
+    return sys.platform.startswith("linux") and linux_backend(wanted)[0] == "portal"
+
+
+def make_backend(wanted: str = "auto") -> InputBackend:
+    """Create the mouse and keyboard for this platform. wanted chooses between those of Linux."""
     if sys.platform == "darwin":
         from localdive.actions.macos import MacBackend
 
         return MacBackend()
+    if needs_consent(wanted):
+        from localdive.actions.portal import PortalBackend
+
+        return PortalBackend()
     return PynputBackend()
 
 
@@ -246,9 +275,10 @@ class PynputActuator:
         sleep: Callable[[float], None] = time.sleep,
         cursor_speed: float = 0.0,
         allowed: Callable[[], AbstractContextManager[None]] = nullcontext,
+        input_backend: str = "auto",
     ) -> None:
         enable_dpi_awareness()
-        self.backend = backend or make_backend()
+        self.backend = backend or make_backend(input_backend)
         self.stop = stop or KillSwitch()
         self.platform = platform or sys.platform
         self.cursor_speed = cursor_speed
@@ -264,6 +294,15 @@ class PynputActuator:
         self._pressed: list[tuple[Callable[..., None], tuple[Any, ...]]] = []
         # A thread that is cut off at exit does not get to release anything itself.
         atexit.register(self._release)
+
+    def prepare(self) -> None:
+        """Ask the user for the mouse and the keyboard where the desktop wants that.
+
+        Call it before the screen is read, as the dialog of the desktop covers a part of it.
+        """
+        opening = getattr(self.backend, "open", None)
+        if opening is not None:
+            opening(self._check_while_pressed)
 
     def _check(self) -> None:
         self.stop.check()
@@ -316,7 +355,8 @@ class PynputActuator:
         self._move(x, y, self.cursor_speed if glide is None else glide, self._check)
 
     def _move(self, x: int, y: int, seconds: float, check: Callable[[], None]) -> None:
-        start_x, start_y = self.backend.position()
+        # Where the system does not tell the place, the last one that was sent has to do.
+        start_x, start_y = self.backend.position() or self.pointer or (x, y)
         steps = max(1, round(seconds * 60)) if (start_x, start_y) != (x, y) else 1
         begun = time.monotonic()
         self.glide_from = (start_x, start_y)
@@ -363,6 +403,8 @@ class PynputActuator:
 
     def type_text(self, text: str) -> None:
         lines = text.replace("\r\n", "\n").replace("\r", "\n")
+        # Half a text is worse than none, so ask before the first character.
+        self._check_text(lines)
         for count, character in enumerate(lines, start=1):
             self._check()
             if character in _TYPED_KEYS:
@@ -374,12 +416,19 @@ class PynputActuator:
 
     def press_keys(self, keys: list[str]) -> None:
         names = self._names(keys)
+        self._check_text("".join(name for name in names if len(name) == 1))
         self._check()
         with ExitStack() as held:
             for name in names:
                 self._check_while_pressed()
                 held.enter_context(self._holding(self.backend.key_down, self.backend.key_up, name))
                 self._sleep(_TYPE_S)
+
+    def _check_text(self, text: str) -> None:
+        """Fail when the backend knows that it cannot type a character of the text."""
+        check_text = getattr(self.backend, "check_text", None)
+        if check_text is not None:
+            check_text(text)
 
     def _tap(self, name: str) -> None:
         with self._holding(self.backend.key_down, self.backend.key_up, name):

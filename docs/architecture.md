@@ -135,7 +135,7 @@ Windows enables per-monitor DPI awareness at startup. Interacting with an elevat
 
 macOS needs Screen Recording, Accessibility and Microphone permissions for the application that starts localdive. The doctor names that application and the settings pane.
 
-Linux supports X11. On Linux desktops with AT-SPI2, localdive can also invoke native controls, edit text fields and set sliders directly over D-Bus (`Action.DoAction`, `EditableText`, `Value`, controlled by `a11y_actions`), preferring direct actions automatically on Wayland and falling back to pointer/keyboard input when a control does not expose them. Wayland screen capture and global input still have session-dependent limits, so the doctor command explains the X11 or XWayland options.
+Linux supports X11. On Linux desktops with AT-SPI2, localdive can also invoke native controls, edit text fields and set sliders directly over D-Bus (`Action.DoAction`, `EditableText`, `Value`, controlled by `a11y_actions`), preferring direct actions automatically on Wayland and falling back to pointer/keyboard input when a control does not expose them. In a Wayland session, `actions/portal.py` sends the mouse and the keyboard through the XDG RemoteDesktop portal over D-Bus, after the user agreed in a dialog of the desktop. Screen capture and the window list still go through XWayland. The doctor command shows which way input takes and why.
 
 ## Local files
 

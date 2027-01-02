@@ -214,6 +214,21 @@ def test_caps_lock_counts_for_typed_text_and_not_for_shortcuts(sent: list) -> No
     assert pressed == [SHIFT, A, A, ALT_GR, SHIFT, A, EIGHT, ALT_GR, Q, A]
 
 
+def test_a_character_has_the_symbol_and_the_level_of_its_key() -> None:
+    german = keyboard_for(FakeDisplay(GERMAN))
+    assert [german.symbol(character) for character in "aAäÄ€"] == [
+        (ord("a"), 0),
+        (ord("A"), 1),
+        (0xE4, 2),
+        (0xC4, 3),
+        (0x20AC, 2),
+    ]
+    locked = [german.symbol(character, caps_lock=True) for character in "aAäÄ("]
+    assert locked == [(ord("A"), 1), (ord("a"), 0), (0xC4, 3), (0xE4, 2), (ord("("), 1)]
+    russian = keyboard_for(FakeDisplay(DUAL, state=RUSSIAN_STATE))
+    assert russian.symbol(chr(0x444)) == (0x1000444, 0)
+
+
 def test_release_is_false_for_a_character_that_is_not_down(sent: list) -> None:
     keyboard = keyboard_for(FakeDisplay(US))
 

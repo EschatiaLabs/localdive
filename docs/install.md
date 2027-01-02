@@ -247,7 +247,20 @@ Use a standard PowerShell window for ordinary work. Windows blocks input to an e
 
 X11 is fully supported. Make sure `DISPLAY` is set and run localdive inside the graphical session.
 
-Wayland has input and capture limits in this release. Use an X11 session or XWayland. `localdive doctor` shows a `Display` note in a Wayland session. Native portal and ydotool backends are planned in [ROADMAP.md](../ROADMAP.md).
+In a Wayland session, the mouse and the keyboard go through the RemoteDesktop portal of the desktop, which GNOME and KDE have. So far this has been tested on GNOME 50, and on KDE Plasma 6.6 only in a headless session. Screenshots and the window list still show only X11 programs that run through XWayland. `localdive doctor` shows both as `Display` and `Input`. An X11 session has none of these limits, if your desktop still offers one.
+
+### Input on Wayland
+
+Before the first action, the desktop asks whether localdive may control it. Choose every monitor that localdive should use, switch on **Allow Remote Interaction** (the name differs between desktops) and confirm. Without your consent nothing is clicked or typed.
+
+- The consent counts until localdive exits. `localdive up` and the MCP server ask once, and every `localdive do` asks again.
+- The dialog mentions sharing the screen because a pointer position belongs to a shared monitor. localdive does not open that picture.
+- End the session from the indicator of the desktop and the task stops.
+- On GNOME, only characters of the active keyboard layout can be typed. localdive refuses a text with any other character before it types the first one.
+- With several keyboard layouts, localdive may not notice which one is active and then types nothing or refuses the text. Put the layout you need first in the keyboard settings and switch to it.
+- Moving the mouse does not pause a task, and Escape twice does not stop it. Use the Stop button, Ctrl+C, `localdive stop` or the indicator of the desktop.
+
+It needs no root access and no system service. To go back to the X11 way through XWayland, set `input_backend = "x11"` in the [configuration](configuration.md).
 
 On a headless machine, the doctor reports `No display detected`. Install and configure a desktop session before using screen or input tools.
 
