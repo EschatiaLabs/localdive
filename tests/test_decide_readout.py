@@ -29,6 +29,13 @@ def test_completions_shape_and_missing_symbols() -> None:
     assert sum(softmax(row)) == pytest.approx(1.0)
 
 
+def test_completions_integer_logprobs_keep_the_winning_answer() -> None:
+    table = token_table({"top_logprobs": [{"A": 0, " B": -12.5, "C": -15, "bad": False}]})
+
+    assert answer_logits(["A", "B", "C"], table) == [0.0, -12.5, -15.0]
+    assert "bad" not in table
+
+
 def test_chat_shape() -> None:
     top = [{"token": "A", "logprob": -0.25}, {"token": " B", "logprob": -1.25}]
 
