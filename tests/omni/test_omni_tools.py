@@ -732,3 +732,40 @@ def test_another_action_between_the_click_and_the_typing_ends_the_shortcut():
 def test_the_type_text_tool_says_to_leave_the_target_empty_after_a_click():
     schema = next(tool for tool in tools.TOOLS if tool["function"]["name"] == "type_text")
     assert "leave target empty" in schema["function"]["description"]
+
+
+EYES_REFUSE = {
+    "ok": False,
+    "code": "model_error",
+    "error": "Cannot connect to http://127.0.0.1:11434.",
+    "fix": "Start it, or set base_url if it runs on another address.",
+}
+
+
+def test_without_eyes_annotate_screen_marks_the_models_box():
+    overlay = FakeOverlay()
+    api = FakeApi(point=EYES_REFUSE, controls={"ok": True, "controls": []})
+    result = DesktopTools(api, overlay=lambda: overlay).run(
+        "annotate_screen",
+        {"items": [{"target": "Releases", "label": "here", "box": [400, 400, 600, 600]}]},
+        _retina_shot(),
+    )
+    assert result == {"status": "done", "note": "marked 1 of 1"}
+    assert overlay.points[0][0].x == 2160 and api.calls == []  # no eyes model was asked
+
+
+@pytest.mark.parametrize(
+    "name, arguments",
+    [
+        ("click", {"target": "Releases"}),
+        ("double_click", {"target": "Releases"}),
+        ("right_click", {"target": "Releases"}),
+        ("type_text", {"text": "llama", "target": "search field"}),
+    ],
+)
+def test_without_eyes_clicks_and_typing_never_use_the_box_while_boxes_are_off(name, arguments):
+    api = FakeApi(click=EYES_REFUSE, type_text=EYES_REFUSE)
+    arguments = {**arguments, "box": [400, 400, 600, 600]}
+    result = DesktopTools(api).run(name, arguments, _retina_shot())
+    assert result["status"] == "failed" and "eyes model did not answer" in result["reason"]
+    assert len(api.calls) == 1 and api.calls[0][2].get("x") is None

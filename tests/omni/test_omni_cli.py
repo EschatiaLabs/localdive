@@ -324,3 +324,70 @@ def test_the_tools_know_where_the_monitors_are():
     check = omni_cli._on_screen(SimpleNamespace(screen=Screen()))
     assert check(10, 10) and not check(10, 1504)
     assert omni_cli._on_screen(SimpleNamespace(screen=object())) is None
+
+
+def _refused(address, timeout):
+    raise ConnectionRefusedError(111, "Connection refused")
+
+
+def _answers(address, timeout):
+    class Connection:
+        def close(self):
+            pass
+
+    return Connection()
+
+
+def test_a_session_without_an_eyes_model_says_so_with_the_fix():
+    line = omni_cli.eyes_problem({}, connect=_refused)
+    assert line is not None and "\n" not in line
+    assert "no eyes model is configured" in line and "localdive setup" in line
+
+
+def test_an_eyes_model_that_refuses_the_connection_is_named_with_the_fix():
+    config = {"eyes": {"runtime": "ollama", "model": "qwen3-vl:8b"}}
+    line = omni_cli.eyes_problem(config, connect=_refused)
+    assert line is not None and "\n" not in line
+    assert "http://127.0.0.1:11434 refuses the connection" in line
+    assert "Start it, or set base_url" in line
+
+
+def test_an_eyes_model_that_answers_or_runs_elsewhere_is_not_mentioned():
+    config = {"eyes": {"runtime": "ollama", "model": "qwen3-vl:8b"}}
+    assert omni_cli.eyes_problem(config, connect=_answers) is None
+    tried = []
+    remote = {"brain": {"model": "m", "base_url": "https://api.example.org/v1"}}
+    assert omni_cli.eyes_problem(remote, connect=lambda *a, **k: tried.append(a)) is None
+    assert tried == []  # a server off this computer is not probed
+
+
+@pytest.mark.parametrize("observe", [False, True])
+def test_the_eyes_line_comes_once_at_the_start_of_a_session_that_can_act(
+    tmp_path, monkeypatch, observe
+):
+    from types import SimpleNamespace
+
+    checked, started = [], []
+
+    def eyes_problem(config):
+        checked.append(config)
+        return "Note: no eyes model is configured."
+
+    async def session(engine, runtime, overlay=None):
+        # No session runs: the tools of a real one would act on this computer.
+        started.append(len(checked))
+        return SimpleNamespace(
+            reason="end", units_sent=0, sessions=1, replies=[], tool_calls=0, first_response=None
+        )
+
+    monkeypatch.setattr(omni_cli, "eyes_problem", eyes_problem)
+    monkeypatch.setattr(omni_cli, "_confirmed", session)
+    monkeypatch.setattr(omni_cli, "_qt_can_draw", lambda: False)
+    monkeypatch.setattr(omni_cli, "_on_screen", lambda runtime: None)
+    audio = _wav(tmp_path / "ask.wav", 0.5)
+    arguments = ["omni", "--url", "ws://127.0.0.1:9/v1/realtime", "--mode", "audio"]
+    arguments += ["--audio-file", str(audio), "--no-voice-out"] + (["--observe"] if observe else [])
+    result = runner.invoke(cli.app, arguments)
+    assert result.exit_code == 0, result.output
+    assert result.output.count("Note: no eyes model is configured.") == (0 if observe else 1)
+    assert started == [0 if observe else 1]  # said before the session starts
