@@ -77,6 +77,11 @@ def test_box_becomes_position_and_size(answer: str) -> None:
         "[-1, -1]",
         "The element is not visible in the screenshot.",
         "The element is not visible. Coordinates use a [0,1000] grid.",
+        'The element is not visible in the screenshot. {"x": 500, "y": 500}',
+        "The element is not visible in the screenshot. x=500, y=500",
+        "The element is not visible in the screenshot. [500, 500]",
+        'The element is not found. {"x": 500, "y": 500}',
+        "The element is not present. (500, 500)",
     ],
 )
 def test_refusal_is_not_found(answer: str) -> None:
@@ -84,6 +89,13 @@ def test_refusal_is_not_found(answer: str) -> None:
 
     assert not point.found
     assert point.note == "The vision model does not see it on the screen."
+
+
+def test_not_found_false_with_coordinates_still_finds_point() -> None:
+    point = point_from('{"not_found": false, "x": 500, "y": 500}', shot(), (1000, 500))
+
+    assert point.found
+    assert (point.x, point.y) == (2420, 350)
 
 
 @pytest.mark.parametrize("answer", ["", "not json at all", '{"note": "nothing"}', '{"x": 10}'])

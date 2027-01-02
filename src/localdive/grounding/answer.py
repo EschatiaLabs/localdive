@@ -28,6 +28,8 @@ _Y_FIRST = "box_2d"  # Gemini and Gemma write [y1, x1, y2, x2]
 def read_answer(text: str) -> list[float] | None:
     """Return [x, y] or [x1, y1, x2, y2] as written, [] for a refusal, None without a position."""
     text = text.rsplit("</think>", 1)[-1]
+    if _REFUSAL.search(text):
+        return []
     start = text.find("{")
     while start >= 0:
         try:
@@ -49,7 +51,7 @@ def read_answer(text: str) -> list[float] | None:
         return _numbers(groups[-1])
     if match := _TAGGED.fullmatch(text):
         return _numbers(match[1])
-    return [] if _REFUSAL.search(text) else None
+    return None
 
 
 def _numbers(text: str) -> list[float] | None:
