@@ -81,7 +81,7 @@ class TakeoverWatcher:
         self.still_threshold = still_threshold
 
         self._anchor: tuple[int, int] | None = None
-        self._input_seen = 0.0
+        self._moves_seen = 0
         self._paused_by_me = False
         self._last_human = 0.0
         self._done = threading.Event()
@@ -108,7 +108,9 @@ class TakeoverWatcher:
 
         last_input = float(getattr(self._actuator, "last_input", 0.0) or 0.0)
         pointer = getattr(self._actuator, "pointer", None)
-        fresh, self._input_seen = last_input != self._input_seen, last_input
+        # The count of moves tells new ones apart: their timestamps can be equal.
+        moves = getattr(self._actuator, "moves", 0)
+        fresh, self._moves_seen = moves != self._moves_seen, moves
         if self._anchor is None:
             self._anchor = pos
             return False

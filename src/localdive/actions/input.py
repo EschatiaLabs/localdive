@@ -232,7 +232,8 @@ class PynputActuator:
     """Moves the pointer, clicks and types. Nothing stays pressed after an error or a stop.
 
     cursor_speed is the time in seconds the pointer takes to its target, 0 is at once.
-    last_input is the time.monotonic() of the last event, pointer the last place it was moved to.
+    last_input is the time.monotonic() of the last event, pointer the last place it was moved to,
+    moves how many times pointer changed.
     allowed holds every press: it may raise to refuse it, and nothing else can start meanwhile.
     """
 
@@ -255,6 +256,9 @@ class PynputActuator:
         self.pointer: tuple[int, int] | None = None
         # Where the last glide started. The pointer is on the line from here to pointer.
         self.glide_from: tuple[int, int] | None = None
+        # How many times pointer changed. Timestamps can be equal: on Windows before Python 3.13,
+        # time.monotonic() ticks every 15.6 ms.
+        self.moves = 0
         self._sleep = sleep
         self._allowed = allowed
         self._pressed: list[tuple[Callable[..., None], tuple[Any, ...]]] = []
@@ -325,6 +329,7 @@ class PynputActuator:
             # The takeover watcher reads the pointer on its own thread. It learns where the pointer
             # goes before it gets there, so no moment of the glide looks like the user's hand.
             self.pointer, self.last_input = place, time.monotonic()
+            self.moves += 1
             self._send(self.backend.move_to, *place)
             if step < steps:
                 # Sleeps last longer than asked on some systems, so aim at the time that is due.

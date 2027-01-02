@@ -14,7 +14,7 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 
 ### Fixed
 
-- A scroll or a click that glides the pointer is no longer cancelled as a takeover while nobody touches the mouse. The takeover watcher reads the pointer on its own thread and could see a step of localdive's glide before the actuator had recorded it. The actuator now records each step before it moves the pointer, and the watcher accepts any place on the line of the glide. Moving the mouse away during or right after a glide still pauses the task.
+- A scroll or a click that glides the pointer is no longer cancelled as a takeover while nobody touches the mouse. The takeover watcher reads the pointer on its own thread and could see a step of localdive's glide before the actuator had recorded it. The actuator now records each step before it moves the pointer, and the watcher accepts any place on the line of the glide. The watcher counts the steps, since two steps can carry the same timestamp on Windows before Python 3.13. Moving the mouse away during or right after a glide still pauses the task.
 - `localdive do` in a terminal can click a control behind the empty part of the bar of a running `localdive up` (#430).
 - The question card in the bar has room for questions with two or more lines (#446).
 - `localdive mcp` and `localdive report` name the file and the fix when `config.toml` is broken. `mcp` used to blame `--http`, and `report` ended with a traceback.
