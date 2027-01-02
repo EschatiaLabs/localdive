@@ -124,14 +124,15 @@ TOOLS = [
     ),
     _tool(
         "type_text",
-        "Type text at the cursor, or click a field first when target is given. After a click on "
-        "a field, leave target empty: the text goes into that field. Set enter to true to submit.",
+        "Type text into a field. Name the field in target every time, and after a click on a "
+        "field, give that same name: the text goes into that field. Leave target empty only to "
+        "type where the user's cursor already is. Set enter to true to submit.",
         {
             "text": {"type": "string", "description": "Exact text to type."},
             "target": {
                 "type": "string",
-                "description": "Optional exact name of the field to click first, e.g. "
-                '"Search Wikipedia".',
+                "description": "Exact name of the field to type into, e.g. "
+                '"Search Wikipedia". Empty only to type at the user\'s cursor.',
             },
             "description": _ABOUT,
             "enter": {"type": "boolean", "description": "Press Enter after typing."},

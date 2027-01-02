@@ -729,9 +729,14 @@ def test_another_action_between_the_click_and_the_typing_ends_the_shortcut():
     assert api.calls[-1][1][1] is not None
 
 
-def test_the_type_text_tool_says_to_leave_the_target_empty_after_a_click():
+def test_the_type_text_tool_says_to_name_the_field_every_time():
     schema = next(tool for tool in tools.TOOLS if tool["function"]["name"] == "type_text")
-    assert "leave target empty" in schema["function"]["description"]
+    description = schema["function"]["description"]
+    assert "Name the field in target every time" in description
+    assert "after a click on a field, give that same name" in description
+    assert "Leave target empty only to type where the user's cursor already is" in description
+    assert "leave target empty:" not in description
+    assert "type into" in schema["function"]["parameters"]["properties"]["target"]["description"]
 
 
 EYES_REFUSE = {

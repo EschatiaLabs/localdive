@@ -103,7 +103,7 @@ The model gets these tools: `annotate_screen`, `click`, `double_click`, `right_c
 
 When no eyes model is configured, its address is not valid, or the one on this computer refuses the connection, `localdive omni` says so in one line at the start, with the fix. Targets are then found through the accessibility tree alone, and `annotate_screen` still marks a box the model sends.
 
-After a click on a text field, a `type_text` with no target, or with the same target within 10 seconds, types into that field without a second lookup, as long as that field still has the focus. A second lookup of "search field" once found the browser's address bar. Typing with Enter, any other tool, a takeover and a pause end this, so the next typing looks its field up again.
+The model is told to name the field it types into every time, the same name after a click on it, and to leave the target empty only to type where your cursor already is. After a click on a text field, a `type_text` with no target, or with the same target within 10 seconds, types into that field without a second lookup, as long as that field still has the focus. A second lookup of "search field" once found the browser's address bar. Typing with Enter, any other tool, a takeover and a pause end this, so the next typing looks its field up again.
 
 Deleting, sending, paying and the other risky actions that [safety](safety.md) lists ask in the terminal first. The model learns that the action waits for you, and your no reaches it as declined.
 
