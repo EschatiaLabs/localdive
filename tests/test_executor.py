@@ -2755,3 +2755,47 @@ def test_the_passage_holds_the_words_whatever_their_case(
     from localdive.agent.finder import passage_of
 
     assert passage_of(text, words) == passage
+
+
+class _EyesOnTheIcon(dict):
+    """Eyes that answer every question with the middle of an icon without a name."""
+
+    def __contains__(self, key: object) -> bool:
+        return True
+
+    def __getitem__(self, key: object) -> tuple[int, int]:
+        return (710, 316)
+
+
+@pytest.mark.parametrize("target", ["the Save button", "the second Edit link"])
+def test_a_show_with_a_kind_word_or_a_number_looks_for_a_control_and_not_a_text(
+    bench: Any, target: str
+) -> None:
+    pane = Pane(1, "Notes", box=(0, 0, 1600, 1000))
+    pane.controls += [
+        Control("button", "", (700, 300, 20, 32)),
+        Control("text", "Click the Save button to keep your changes.", (100, 600, 500, 24)),
+        Control("text", "Edit the title first, then edit the body.", (100, 640, 500, 24)),
+    ]
+    desk = bench(pane)
+    desk.desktop.sees = _EyesOnTheIcon()
+
+    result = desk.executor().run(Command("point", target))
+
+    assert result.ok, result.summary
+    assert (result.point.x, result.point.y) == (710, 316)
+    assert desk.desktop.looks
+
+
+def test_a_show_takes_a_control_with_a_close_name_before_a_text(bench: Any) -> None:
+    pane = Pane(1, "Notes", box=(0, 0, 1600, 1000))
+    pane.controls += [
+        Control("button", "Save draft", (700, 300, 90, 32)),
+        Control("text", "Drafts save on their own every minute.", (100, 600, 500, 24)),
+    ]
+    desk = bench(pane)
+
+    result = desk.executor().run(Command("point", "Save"))
+
+    assert result.ok, result.summary
+    assert (result.point.x, result.point.y) == (745, 316)

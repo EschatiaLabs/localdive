@@ -287,8 +287,10 @@ class Finder:
             )
         for _ in range(_LOOKS):
             spot, elsewhere = self.named(target, scene), ""
-            if spot is None and texts:
-                spot = self._text(target, scene)
+            if spot is None and texts and not any(r.kind or r.ordinal for r in readings(target)):
+                # "the Save button" or "the second link" asks for a control, and a control with
+                # nearly the name, as Save draft for Save, comes before words in a text.
+                spot = self._similar(target, scene) or self._text(target, scene)
             if spot is None:
                 try:
                     spot, elsewhere = self.seen(target, scene, wording)
