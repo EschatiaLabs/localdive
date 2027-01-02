@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import json
 import threading
+import time
 
 import numpy as np
 from fake_server import Call, FakeRealtimeServer, Say
@@ -405,3 +406,16 @@ def test_cancelling_the_run_stops_the_running_action_and_the_session_tasks():
     left = run(main())
     assert saw_stop.wait(1.0)  # Ctrl+C trips the kill switch the action reads
     assert left == []
+
+
+def test_a_file_run_closes_once_the_last_unit_is_committed():
+    async def main():
+        async with FakeRealtimeServer({}) as server:
+            engine, _ = _engine(server, 2)
+            begun = time.monotonic()
+            report = await asyncio.wait_for(engine.run(), 10)
+            return report, time.monotonic() - begun
+
+    report, seconds = run(main())
+    assert report.reason == "end"
+    assert seconds < 5  # the commit names the unit index only, and that is enough

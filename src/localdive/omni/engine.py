@@ -169,6 +169,8 @@ class OmniEngine:
         self._last_sent = ""
         self._committed_input = ""
         self._committed = asyncio.Event()
+        # unit_index -> input_id of this session. response.unit.committed names only the index.
+        self._unit_inputs: dict[int, str] = {}
         self._background: set[asyncio.Future[Any]] = set()
         self._reply = ""
         self._calls: asyncio.Queue[_Call] = asyncio.Queue()
@@ -231,6 +233,7 @@ class OmniEngine:
         created = await client.open(self._payload)
         self.on_notice(f"Connected in {client.timings.get('created', 0.0):.1f} s. Talk to it.")
         self._client = client
+        self._unit_inputs.clear()
         self._session += 1
         self.report.sessions = self._session
         self.log.write(
@@ -380,6 +383,7 @@ class OmniEngine:
             self.report.first_response = round(self._clock() - self._started, 3)
         if isinstance(event, UnitStarted):
             self._current_input = event.input_id
+            self._unit_inputs[event.unit_index] = event.input_id
         elif isinstance(event, Spoken):
             if event.text:
                 self._reply += event.text
@@ -391,7 +395,7 @@ class OmniEngine:
         elif isinstance(event, ToolCall):
             self._take_call(event)
         elif isinstance(event, UnitCommitted):
-            self._committed_input = event.input_id
+            self._committed_input = event.input_id or self._unit_inputs.get(event.unit_index, "")
             self._committed.set()
         elif isinstance(event, ServerError):
             self.on_notice(f"The omni server reported {event.code}: {event.message}")

@@ -286,8 +286,8 @@ class FakeRealtimeServer:
                 for action in self.script.get(unit, []):
                     for event in action.events(unit, tools):
                         await self._send(ws, event)
-                committed = {"unit_index": unit, "input_id": data.get("input_id")}
-                await self._send(ws, {"type": "response.unit.committed", **committed})
+                # minicpmo-serve names only the unit index here. input_id is in unit.started.
+                await self._send(ws, {"type": "response.unit.committed", "unit_index": unit})
                 unit += 1
                 if self.close_after_units and unit >= self.close_after_units:
                     await self._send(ws, {"type": "session.closed", "reason": "timeout"})
