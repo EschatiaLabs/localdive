@@ -88,8 +88,12 @@ class LocalBackend:
 
     def preload(self, on_model: OnModel) -> None:
         """Load what the first request needs, in that order. One server can hold all of them."""
+        from localdive.agent.commands import warm
+
         runtime = self.runtime
         runtime.bus.on("model", lambda **event: on_model(event))
+        # Routing reads every request with the parser first, and its first use compiles it.
+        threading.Thread(target=warm, name="localdive-warm-parser", daemon=True).start()
         for model in (
             getattr(runtime.get_decider(), "client", None),
             getattr(runtime.get_grounder(), "brain", None),
