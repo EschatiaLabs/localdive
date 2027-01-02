@@ -629,6 +629,37 @@ def test_open_flags_executable_scripts_unc_paths_and_unsafe_uri_schemes(
 
 
 @pytest.mark.parametrize(
+    ("target", "expected_risky"),
+    [
+        ("jav\tascript:alert(1)", True),
+        ("java\nscript:alert(1)", True),
+        ("java\rscript:alert(1)", True),
+        ("javascript\t:alert(1)", True),
+        ("dat\ta:text/html,hi", True),
+        ("fi\tle:///home/user/notes.txt", True),
+        ("fi\nle://fileserver/share/doc.pdf", True),
+        ("' file:///home/user/notes.txt '", True),
+        ('" file:///home/user/notes.txt" ', True),
+        ("ht\ttps://evil.example/setup.exe?x=1", True),
+        ("https://example.com/docs", False),
+        ("https://example.com/bundle.js", False),
+        ("mailto:alice@example.com", False),
+        ("Node.js", False),
+    ],
+)
+def test_open_normalizes_whitespace_and_quotes_before_scheme_checks(
+    target: str, expected_risky: bool
+) -> None:
+    judged = SafetyPolicy().judge("open", name=target)
+
+    assert judged.risky is expected_risky
+    assert judged.confirmation_required is expected_risky
+    # The same targets judged through a tool call (MCP / loop path) agree.
+    evaluated = SafetyPolicy().evaluate("open", {"what": target})
+    assert evaluated.risky is expected_risky
+
+
+@pytest.mark.parametrize(
     ("text", "expected_risky"),
     [
         ("rm --recursive /tmp/demo", True),
