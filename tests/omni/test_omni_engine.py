@@ -466,3 +466,22 @@ def test_after_a_barge_in_the_rest_of_the_reply_stays_quiet(tmp_path):
     # slot_eos does not turn the player back on: only the next reply is heard.
     assert player.calls[stop:].count("enqueue") == 1
     assert player.calls[-2:] == ["enqueue", "close"]
+
+
+def test_calls_of_a_new_session_run_though_their_ids_start_again():
+    api = FakeApi()
+    # Every session calls a tool in its second unit, and every call is tc_000001.
+    script = {1: [Call("press_keys", {"keys": ["enter"]})]}
+
+    async def main():
+        async with FakeRealtimeServer(script) as server:
+            server.close_after_units = 3
+            engine, _ = _engine(server, 9, api=api, pacer=UnitPacer(0.05))
+            report = await engine.run()
+            return server, report
+
+    server, report = run(main())
+    assert report.sessions == 3
+    ids = [r["tool_call_id"] for r in server.of_type("input.tool_result")]
+    assert ids == ["tc_000001"] * 3
+    assert [call[0] for call in api.calls] == ["press_keys"] * 3

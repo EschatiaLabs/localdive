@@ -236,6 +236,8 @@ class OmniEngine:
         self.on_notice(f"Connected in {client.timings.get('created', 0.0):.1f} s. Talk to it.")
         self._client = client
         self._unit_inputs.clear()
+        # minicpmo-serve numbers the calls of every session from tc_000001 again.
+        self._seen.clear()
         self._session += 1
         self.report.sessions = self._session
         self.log.write(

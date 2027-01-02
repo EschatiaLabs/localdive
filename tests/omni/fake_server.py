@@ -78,10 +78,13 @@ class Call:
     arguments: dict[str, Any] = field(default_factory=dict)
     call_id: str = ""
 
-    def events(self, unit: int, tools: list[str], reply: Any = None) -> list[dict[str, Any]]:
+    def events(
+        self, unit: int, tools: list[str], reply: Any = None, number: int = 1
+    ) -> list[dict[str, Any]]:
         if self.name not in tools:
             return []
-        call_id = self.call_id or f"call_{unit}_{self.name}"
+        # minicpmo-serve numbers the calls of every session from tc_000001.
+        call_id = self.call_id or f"tc_{number:06d}"
         arguments = json.dumps(self.arguments)
         return [
             {"type": "response.think.begin", "unit_index": unit},
@@ -272,6 +275,7 @@ class FakeRealtimeServer:
         tool_events: list[dict[str, Any]] = []
         standalone_events: list[dict[str, Any]] = []
         reply: list[str] = []
+        calls = 0
         async for text in ws:
             message = json.loads(text)
             self.received.append(message)
@@ -300,7 +304,12 @@ class FakeRealtimeServer:
                     await self._send(ws, listen)
                     reply.clear()
                 for action in actions:
-                    for event in action.events(unit, tools, reply):
+                    if isinstance(action, Call) and action.name in tools:
+                        calls += 1
+                        events = action.events(unit, tools, reply, calls)
+                    else:
+                        events = action.events(unit, tools, reply)
+                    for event in events:
                         await self._send(ws, event)
                 # minicpmo-serve names only the unit index here. input_id is in unit.started.
                 await self._send(ws, {"type": "response.unit.committed", "unit_index": unit})
