@@ -445,7 +445,7 @@ class Finder:
             start = [element for element in shown if normal(element.name).startswith(f"{words} ")]
             for found in (innermost(same), innermost(start)):
                 if len(found) == 1:
-                    return replace(spot_of(found[0]), passage=passage_of(found[0].name, words))
+                    return self._in_text(found[0], reading.name)
         for reading in readings(target):
             wanted = words_of(reading.name)
             held = innermost([e for e in shown if wanted and in_a_row(wanted, words_of(e.name))])
@@ -461,14 +461,23 @@ class Finder:
                     "The request does not say which one.",
                     "Say it with more of the words around it.",
                 )
-            words_box = getattr(self.elements, "text_box", None)
-            ring = words_box(held[0], reading.name) if words_box is not None else None
-            passage = passage_of(held[0].name, reading.name)
-            if ring is None:
-                return replace(spot_of(held[0]), passage=passage)
-            middle = (ring[0] + ring[2] // 2, ring[1] + ring[3] // 2)
-            return Spot(middle, held[0].name, "accessibility", held[0], ring, passage)
+            return self._in_text(held[0], reading.name)
         return None
+
+    def _in_text(self, element: Element, words: str) -> Spot:
+        """The text, ringed around the words when it holds more than them and the app says where.
+
+        A text that starts with the words, such as a paragraph named by its opening words, is
+        ringed the same way as one that holds them further in.
+        """
+        passage = passage_of(element.name, words)
+        words_box = getattr(self.elements, "text_box", None)
+        more = normal(element.name) != normal(words)
+        ring = words_box(element, words) if more and words_box is not None else None
+        if ring is None:
+            return replace(spot_of(element), passage=passage)
+        middle = (ring[0] + ring[2] // 2, ring[1] + ring[3] // 2)
+        return Spot(middle, element.name, "accessibility", element, ring, passage)
 
     def _similar(self, target: str, scene: Scene) -> Spot | None:
         found = innermost(close(target, scene.elements))

@@ -2666,3 +2666,45 @@ def test_the_passage_of_a_text_is_its_sentence_and_the_next_one(
 
     assert passage_of(text, words) == passage
     assert len(passage_of(text * 3, words)) <= 240
+
+
+#: Konya's population paragraph, which D3 take 1 named by its opening words.
+KONYA_OPENING = "As of 2024, the population of the Metropolitan Province was"
+KONYA_FIGURES = (
+    f"{KONYA_OPENING} 2,330,024, of whom 1,433,861 live in the three urban districts "
+    "(Karatay, Selcuklu, Meram), making Konya the sixth most populous city in the country."
+)
+
+
+@pytest.mark.parametrize("words_box", ["rings", "none", "absent"])
+def test_showing_rings_the_words_a_text_starts_with(bench: Any, words_box: str) -> None:
+    pane = Pane(1, "Konya - Wikipedia", box=(0, 0, 1600, 1000))
+    pane.controls += [Control("text", KONYA_FIGURES, (334, 742, 1185, 261))]
+    desk = bench(pane)
+    asked = []
+    if words_box != "absent":
+
+        def text_box(element: Any, words: str) -> tuple[int, int, int, int] | None:
+            asked.append((element.name, words))
+            return (334, 746, 580, 57) if words_box == "rings" else None
+
+        desk.desktop.text_box = text_box
+
+    result = desk.executor().run(Command("point", KONYA_OPENING))
+
+    assert result.ok, result.summary
+    ringed = words_box == "rings"
+    assert result.point.box == ((334, 746, 580, 57) if ringed else (334, 742, 1185, 261))
+    assert asked == ([] if words_box == "absent" else [(KONYA_FIGURES, KONYA_OPENING)])
+
+
+def test_showing_a_text_that_is_the_target_rings_it_whole(bench: Any) -> None:
+    desk = _infobox(bench)
+    asked = []
+    desk.desktop.text_box = lambda element, words: asked.append(words) or (1, 1, 1, 1)
+
+    result = desk.executor().run(Command("point", "5,910,320"))
+
+    assert result.ok, result.summary
+    assert result.point.box == (1314, 907, 209, 68)
+    assert asked == []
