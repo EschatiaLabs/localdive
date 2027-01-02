@@ -55,7 +55,7 @@ dependencies = [
   "mcp>=2.3,<3",
   # The last release with a wheel for Intel Macs. mcp needs it only for signed logins, and
   # localdive never loads it, so the advisories fixed in 49 and 50 do not apply here.
-  "cryptography<49; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+  "cryptography<52; sys_platform == 'darwin' and platform_machine == 'x86_64'",
   "numpy>=1.26",
   "pyobjc-framework-Cocoa>=10.0; sys_platform == 'darwin'",
   "pyobjc-framework-Quartz>=10.0; sys_platform == 'darwin'",
