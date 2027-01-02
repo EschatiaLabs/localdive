@@ -4,6 +4,8 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-02
+
 ### Added
 
 - `localdive omni` talks with MiniCPM-o 5.5 in one realtime session: the model hears the microphone, sees one screen frame per second, speaks and calls localdive's tools, which go through the same executor, safety policy, confirmation and takeover watcher as a typed request. `localdive omni check` tests the server, `localdive setup --omni local` and `localdive setup --omni hosted` save the `[omni]` section, and `localdive doctor` gets one line for it. The optional extra is `localdive[omni]`. See [omni engine](docs/omni.md).
@@ -11,6 +13,10 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 - `localdive history resume` finds the last unfinished task, asks, and runs it again from the beginning. It keeps the task in the same app, and it refuses a request with text that was left out of the history. New history lines also store the app and the number of steps (#414).
 - `localdive doctor --voice` and **Save and check** in the settings check the wake word. A word that the keyword spotter does not know is named with a `fix` line, where it used to stop the listener at the next `localdive up` (#495).
 - Control web pages through the Playwright MCP server. With a `[browser]` section in `config.toml`, the MCP server and the `llm` planner get `browser_navigate`, `browser_click` and `browser_type`, which find controls by name in the page and follow the same safety policy. The browser profile is temporary by default (#24, thanks @nexxucc).
+
+### Changed
+
+- The first request after `localdive up` is routed in about 10 ms instead of half a second: the preload compiles the command parser and loads the capture libraries in the background. A capture on a single monitor skips the pointer lookup (#544).
 
 ### Fixed
 
@@ -303,7 +309,8 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 - `point` and Show me tasks open a temporary pointer when `localdive up` is absent. Headless runs print the coordinates, target box and a hint about starting the overlay.
 - Qt import and startup failures print one warning with an install hint. `do` and `point` continue without the overlay, `up` exits cleanly, and `doctor` reports the failure.
 
-[Unreleased]: https://github.com/EschatiaLabs/localdive/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/EschatiaLabs/localdive/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/EschatiaLabs/localdive/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/EschatiaLabs/localdive/compare/v0.2.5...v0.3.0
 [0.2.5]: https://github.com/EschatiaLabs/localdive/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/EschatiaLabs/localdive/compare/v0.2.3...v0.2.4
