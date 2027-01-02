@@ -182,7 +182,7 @@ def test_setup_omni_refuses_other_kinds():
 
 def test_the_doctor_row(monkeypatch):
     config = load_config()
-    assert omni_cli.omni_check_row(config).status == "not checked"
+    assert omni_cli.omni_check_row(config).status == "note"
     config["omni"].update(url="wss://api.example.org/v1/realtime", consent="")
     assert omni_cli.omni_check_row(config).status == "fix"
     config["omni"].update(consent="api.example.org", api_key_env="LOCALDIVE_TEST_OMNI_KEY")
@@ -191,10 +191,34 @@ def test_the_doctor_row(monkeypatch):
     assert row.status == "fix" and "LOCALDIVE_TEST_OMNI_KEY" in row.detail
     monkeypatch.setenv("LOCALDIVE_TEST_OMNI_KEY", "secret-value")
     row = omni_cli.omni_check_row(config)
-    assert row.status == "not checked" and "secret-value" not in row.detail
+    assert row.status == "note" and "secret-value" not in row.detail
 
 
 def test_the_api_key_comes_from_the_named_variable(monkeypatch):
     monkeypatch.setenv("LOCALDIVE_TEST_OMNI_KEY", " k3y ")
     assert omni_cli.api_key({"api_key_env": "LOCALDIVE_TEST_OMNI_KEY"}) == "k3y"
     assert omni_cli.api_key({"api_key_env": ""}) is None
+
+
+def test_overlay_calls_of_a_worker_run_on_the_thread_of_the_loop():
+    from localdive.interfaces import Point
+
+    class Overlay:
+        def __init__(self):
+            self.calls = []
+
+        def show_point(self, point, label=""):
+            self.calls.append(("show_point", point.x, label, threading.current_thread()))
+
+        def clear(self):
+            self.calls.append(("clear", threading.current_thread()))
+
+    async def main():
+        overlay = Overlay()
+        proxy = omni_cli.MainThreadOverlay(overlay, asyncio.get_running_loop())
+        await asyncio.to_thread(proxy.show_point, Point(5, 6), "here")
+        await asyncio.to_thread(proxy.clear)
+        return overlay.calls, threading.current_thread()
+
+    calls, loop_thread = asyncio.run(main())
+    assert calls == [("show_point", 5, "here", loop_thread), ("clear", loop_thread)]

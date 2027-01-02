@@ -228,6 +228,74 @@ async def _check(url: str, mode: str, config: dict[str, Any]) -> list[str]:
     return lines
 
 
+class MainThreadOverlay:
+    """The overlay for tool calls, which run on a worker thread.
+
+    Qt draws only on the main thread, where the event loop of the session runs, so every drawing
+    call is handed to that loop and waited for. A question goes to the terminal on the worker.
+    """
+
+    def __init__(self, overlay: Any, loop: Any) -> None:
+        self._overlay = overlay
+        self._loop = loop
+
+    def _call(self, name: str, *args: Any) -> Any:
+        from concurrent.futures import Future
+
+        done: Future[Any] = Future()
+
+        def work() -> None:
+            try:
+                done.set_result(getattr(self._overlay, name)(*args))
+            except Exception as error:
+                done.set_exception(error)
+
+        self._loop.call_soon_threadsafe(work)
+        return done.result(timeout=10)
+
+    def show_point(self, point: Any, label: str = "") -> None:
+        self._call("show_point", point, label)
+
+    def glide_to(self, point: Any) -> None:
+        self._call("glide_to", point)
+
+    def show_box(self, box: tuple[int, int, int, int], label: str = "") -> None:
+        self._call("show_box", box, label)
+
+    def clear(self) -> None:
+        self._call("clear")
+
+    def set_status(self, status: str) -> None:
+        self._call("set_status", status)
+
+    def ask_confirm(self, prompt: str) -> bool:
+        from localdive.cli import _ask_terminal
+
+        return _ask_terminal(prompt)
+
+
+def _qt_can_draw() -> bool:
+    """Qt 6.5 and later end the process on X11 without libxcb-cursor, so look for it first."""
+    platform = os.environ.get("QT_QPA_PLATFORM", "")
+    if sys.platform != "linux" or platform not in {"", "xcb"} or not os.environ.get("DISPLAY"):
+        return True
+    import ctypes.util
+
+    if ctypes.util.find_library("xcb-cursor") is not None:
+        return True
+    typer.echo("Note: the pointer ring needs libxcb-cursor0 on X11, so it is off.", err=True)
+    return False
+
+
+async def _pump(application: Any) -> None:
+    """Let Qt draw the pointer while the session runs."""
+    import asyncio
+
+    while True:
+        application.processEvents()
+        await asyncio.sleep(0.03)
+
+
 class _WatchedTools:
     """Runs each tool call while the takeover watcher looks at the mouse."""
 
@@ -357,6 +425,7 @@ def _run(
         )
     tools = None
     runtime = None
+    pointer = None
     if not observe:
         from localdive import api
         from localdive.omni.tools import DesktopTools
@@ -379,6 +448,11 @@ def _run(
             click_boxes=bool(settings.get("click_boxes")),
         )
         tools = _WatchedTools(desktop, runtime)
+        if runtime.overlay is None and _qt_can_draw():
+            from localdive.cli import _attach_temporary_overlay
+
+            # The pointer ring of annotate_screen and of every click. None without a display.
+            pointer = _attach_temporary_overlay(runtime)
 
     def client(chosen: OmniSettings) -> OmniClient:
         return OmniClient(chosen.url, model=chosen.model, mode=chosen.mode, api_key=key, log=log)
@@ -409,7 +483,7 @@ def _run(
     if runtime is not None:
         unsubscribe = runtime.bus.on("takeover", engine.took_over)
     try:
-        report = asyncio.run(_confirmed(engine, runtime))
+        report = asyncio.run(_confirmed(engine, runtime, pointer))
     finally:
         if unsubscribe is not None:
             unsubscribe()
@@ -429,10 +503,16 @@ def _run(
     return lines
 
 
-async def _confirmed(engine: Any, runtime: Any) -> Any:
-    """Run the engine. Risky actions ask in the terminal and tell the model they wait."""
+async def _confirmed(engine: Any, runtime: Any, overlay: Any = None) -> Any:
+    """Run the engine. Risky actions ask in the terminal and tell the model they wait.
+
+    overlay is a temporary pointer overlay of this process, drawn on the main thread.
+    """
     if runtime is None:
         return await engine.run()
+    import asyncio
+    import contextlib
+
     from localdive import api
     from localdive.cli import _ask_terminal
 
@@ -440,8 +520,21 @@ async def _confirmed(engine: Any, runtime: Any) -> Any:
         engine.waiting_for_confirmation(prompt)
         return _ask_terminal(prompt)
 
-    with api._with_task_confirmer(confirm):
-        return await engine.run()
+    pump = None
+    if overlay is not None:
+        runtime.overlay = MainThreadOverlay(overlay, asyncio.get_running_loop())
+        pump = asyncio.create_task(_pump(overlay._application))
+    try:
+        with api._with_task_confirmer(confirm):
+            return await engine.run()
+    finally:
+        if pump is not None:
+            pump.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await pump
+        if overlay is not None:
+            runtime.overlay = None
+            overlay.close(linger=False)
 
 
 def setup_omni(kind: str, yes: bool) -> None:
@@ -520,9 +613,10 @@ def omni_check_row(config: dict[str, Any]) -> Any:
     key_env = str(settings.get("api_key_env") or "")
     if key_env and not os.environ.get(key_env):
         return Check("Omni engine", "fix", f"{key_env} is not set", f"Set {key_env} to the key.")
+    # A note, since most setups never use the omni engine and doctor contacts no server here.
     return Check(
         "Omni engine",
-        "not checked",
+        "note",
         f"{settings.get('mode', 'omni')} mode at {redact_url(url)}, not contacted",
-        "Run 'localdive omni check'.",
+        "Run 'localdive omni check' to test the server.",
     )
