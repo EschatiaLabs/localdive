@@ -240,6 +240,13 @@ class MSSScreen:
             self._backend = _open_mss()
         return self._backend
 
+    def warm(self) -> None:
+        """Do the work of a first capture that needs no picture: libraries, X display scale."""
+        with self._session():
+            pass
+        if sys.platform not in ("darwin", "win32") and self._x11_scale is None:
+            self._x11_scale = _x11_display_scale()
+
     @contextmanager
     def _session(self) -> Iterator[Any]:
         if self._backend is not None:

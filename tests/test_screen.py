@@ -92,6 +92,28 @@ def test_one_monitor_is_captured_without_asking_where_the_pointer_is() -> None:
     assert asked == []
 
 
+def test_warm_opens_a_capture_session_and_reads_the_scale_without_a_picture(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    opened: list[str] = []
+
+    @contextmanager
+    def session():
+        opened.append("open")
+        yield FakeMSS()
+        opened.append("close")
+
+    client = MSSScreen(cursor=lambda: (0, 0))
+    monkeypatch.setattr(client, "_session", session)
+    monkeypatch.setattr(screen.sys, "platform", "linux")
+    monkeypatch.setattr(screen, "_x11_display_scale", lambda: 1.5)
+
+    client.warm()
+
+    assert opened == ["open", "close"]
+    assert client._x11_scale == 1.5
+
+
 def test_capture_specific_monitor_and_invalid_monitor() -> None:
     backend = FakeMSS()
     screen_client = MSSScreen(backend=backend, cursor=lambda: (0, 0))

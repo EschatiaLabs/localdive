@@ -5,6 +5,7 @@ from __future__ import annotations
 import itertools
 import threading
 from collections.abc import Iterator, Mapping, Sequence
+from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
 from localdive.agent.prompts import with_wishes
@@ -88,12 +89,9 @@ class LocalBackend:
 
     def preload(self, on_model: OnModel) -> None:
         """Load what the first request needs, in that order. One server can hold all of them."""
-        from localdive.agent.commands import warm
-
         runtime = self.runtime
         runtime.bus.on("model", lambda **event: on_model(event))
-        # Routing reads every request with the parser first, and its first use compiles it.
-        threading.Thread(target=warm, name="localdive-warm-parser", daemon=True).start()
+        threading.Thread(target=self._warm, name="localdive-warm", daemon=True).start()
         for model in (
             getattr(runtime.get_decider(), "client", None),
             getattr(runtime.get_grounder(), "brain", None),
@@ -107,6 +105,16 @@ class LocalBackend:
                 # The bar needs both to say it in the language of the user.
                 vars(error)["values"] = {"model": model.model, "url": model.base_url}
                 raise
+
+    def _warm(self) -> None:
+        """Do what the first use of the parser and of the screen does, while the models load."""
+        from localdive.agent.commands import warm
+
+        warm()
+        screen = getattr(self.runtime, "screen", None)
+        if hasattr(screen, "warm"):
+            with suppress(Exception):  # the first real capture reports what is wrong
+                screen.warm()
 
     def reset_stop(self) -> None:
         self.runtime.stop.reset()
