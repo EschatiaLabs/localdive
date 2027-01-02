@@ -1080,3 +1080,24 @@ def test_the_walk_of_a_page_in_view_is_the_same_with_the_wrapper_rule(buses: Bus
         ("link", "README", (207, 646, 133, 40)),
         ("text", "An agent that uses your computer", (207, 700, 600, 30)),
     }
+
+
+ANKARA_IN_VIEW = {
+    ("link", "Turkey", (1290, 420, 60, 20)),
+    ("text", "Population (31 December 2025)", (1118, 872, 405, 36)),
+    ("text", "5,910,320", (1314, 907, 209, 68)),
+}
+
+
+def test_what_is_in_view_under_a_wrapper_is_read_beside_many_hidden_parts(buses: Buses) -> None:
+    page = ankara_at_ten_notches()
+    document = page.children[0].children[0]
+    # Sixty parts to scroll to, beside the wrapper: their pass ends before it reaches the rows.
+    document.children = [*document.children, *_far_paragraphs(document.path, 60, 3000)]
+    buses.use(page)
+
+    snapshot = atspi.AtspiSource(FakeWindows(BROWSER), clock=_ticking()).snapshot()
+
+    assert _in_view(snapshot) == ANKARA_IN_VIEW
+    shown = {(e.role, e.name, e.box) for e in snapshot.elements if e.visible}
+    assert shown == ANKARA_IN_VIEW  # nothing off screen is marked visible

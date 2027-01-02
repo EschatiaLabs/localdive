@@ -243,6 +243,9 @@ class _Look:
         #: Whether the app was found on the bus by its process number or by its title.
         self._found = False
         self._hidden: list[tuple[int, _Object, Box, tuple[int, int], bool]] = []
+        #: Parts in view found inside hidden ones: they are read after those, in a moment of
+        #: their own, so the parts to scroll to beside them cannot use up the time first.
+        self._shown: list[_Task] = []
         self._empty: list[tuple[_Object, Box, tuple[int, int]]] = []
 
     def read(self, window: Window, client: Box) -> tuple[list[Element], str]:
@@ -296,6 +299,11 @@ class _Look:
                 self._bus.start(self._visit(node, area, hidden=True, shift=shift, page=page))
             if not self._bus.run(deadline):
                 break
+        shown, self._shown = self._shown, []
+        for visit in shown:
+            self._bus.start(visit)
+        if shown:
+            self._bus.run(min(self._deadline, self._clock() + _HIDDEN_S))
 
     def _roots(self, window: Window) -> list[_Object]:
         """Return the window, then the menus and lists that are open in windows of their own."""
@@ -497,19 +505,21 @@ class _Look:
             for index, child in enumerate(node.children):
                 if child.has(_SHOWING) or hidden:
                     popups = node.has(_HAS_POPUP)
-                    self._bus.start(
-                        self._visit(
-                            child,
-                            area,
-                            page=page,
-                            popup=popups,
-                            # A part in view is read as shown, even inside one that is not:
-                            # a page wrapper scrolled above the view holds the whole article.
-                            hidden=hidden and not child.has(_SHOWING),
-                            title_bar=child_title_bar,
-                            shift=child_shift,
-                        )
+                    visit = self._visit(
+                        child,
+                        area,
+                        page=page,
+                        popup=popups,
+                        # A part in view is read as shown, even inside one that is not:
+                        # a page wrapper scrolled above the view holds the whole article.
+                        hidden=hidden and not child.has(_SHOWING),
+                        title_bar=child_title_bar,
+                        shift=child_shift,
                     )
+                    if hidden and child.has(_SHOWING):
+                        self._shown.append(visit)
+                    else:
+                        self._bus.start(visit)
                 elif child.has(_VISIBLE):
                     far = min((abs(index - other) for other in shown), default=index)
                     self._hidden.append((far, child, area, child_shift, page))
