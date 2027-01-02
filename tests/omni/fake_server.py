@@ -161,6 +161,8 @@ class FakeRealtimeServer:
         self.tools: list[list[str]] = []
         #: Close every session after this many units, as --max-session-seconds does. 0: never.
         self.close_after_units = 0
+        #: With close_after_units, first let the session's unanswered tool calls come back.
+        self.close_after_tools_answered = False
         #: minicpmo-serve sends session.queue_done first. The hosted API may not.
         self.queue_done = True
         #: Close the socket after session.closed. Off: wait for the client to close it.
@@ -313,6 +315,20 @@ class FakeRealtimeServer:
         standalone_events: list[dict[str, Any]] = []
         reply: list[str] = []
         calls = 0
+        pending_calls: set[str] = set()
+
+        async def close_after_limit() -> bool:
+            if not self.close_after_units or unit < self.close_after_units:
+                return False
+            if self.close_after_tools_answered and pending_calls:
+                return False
+            await self._send(ws, {"type": "session.closed", "reason": "timeout"})
+            if self.close_socket:
+                await ws.close(1000, "timeout")
+            else:
+                await ws.wait_closed()
+            return True
+
         async for text in ws:
             message = json.loads(text)
             self.received.append(message)
@@ -348,21 +364,21 @@ class FakeRealtimeServer:
                         events = action.events(unit, tools, reply)
                     for event in events:
                         await self._send(ws, event)
+                        if event["type"] == "response.tool_call.done" and not event.get("error"):
+                            pending_calls.add(str(event["tool_call_id"]))
                 # minicpmo-serve names only the unit index here. input_id is in unit.started.
                 if self.commit:
                     await self._send(ws, {"type": "response.unit.committed", "unit_index": unit})
                 unit += 1
-                if self.close_after_units and unit >= self.close_after_units:
-                    await self._send(ws, {"type": "session.closed", "reason": "timeout"})
-                    if self.close_socket:
-                        await ws.close(1000, "timeout")
-                    else:
-                        await ws.wait_closed()
+                if await close_after_limit():
                     return
             elif kind == "input.tool_result":
+                pending_calls.discard(str(message.get("tool_call_id")))
                 tool_events.append(
                     {"tool_call_id": message.get("tool_call_id"), "content": message.get("content")}
                 )
+                if await close_after_limit():
+                    return
             elif kind == "input.standalone_event":
                 standalone_events.append(
                     {"event_id": message.get("event_id"), "content": message.get("content")}
