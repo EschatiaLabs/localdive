@@ -40,6 +40,14 @@
   <a href="https://registry.modelcontextprotocol.io/?q=io.github.EschatiaLabs/localdive"><img alt="MCP Registry" src="https://img.shields.io/badge/MCP%20Registry-14231E?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIyIj48cmVjdCB3aWR0aD0iMjAiIGhlaWdodD0iOCIgeD0iMiIgeT0iMiIgcng9IjIiIHJ5PSIyIi8%2BPHJlY3Qgd2lkdGg9IjIwIiBoZWlnaHQ9IjgiIHg9IjIiIHk9IjE0IiByeD0iMiIgcnk9IjIiLz48cGF0aCBkPSJNNiA2aC4wMU02IDE4aC4wMSIvPjwvZz48L3N2Zz4%3D&logoColor=white"></a>
 </p>
 
+## Sponsors
+
+<a href="https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_092&ref=bcc12d9810be44529e42489f68a9d16e"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/sponsors/opendesign-wordmark-dark-bg.svg"><img src="docs/brand/sponsors/opendesign-wordmark-light-bg.svg" alt="OpenDesign" height="32"></picture></a>
+
+Sponsored by [OpenDesign](https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_092&ref=bcc12d9810be44529e42489f68a9d16e): open-source AI design and agent platform with one API for 100+ models, including Claude, GPT, Gemini, DeepSeek, GLM and Kimi.
+
+<sub>CI supported by [Offstage Cloud](https://offstage.cloud).</sub>
+
 <a id="demo"></a>
 
 <p align="center">
