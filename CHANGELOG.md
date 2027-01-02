@@ -4,6 +4,8 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.4.1] - 2027-01-02
+
 ### Fixed
 
 - After you take over the mouse in `localdive omni`, the model can no longer resume by itself: a `control_task` resume that comes before you have spoken since the takeover is refused with "wait until the user asks you to continue". localdive hears your voice with its own speech detector on the sound it sends, and counts only sound recorded after the takeover, also sound its echo filter held back at the start of a reply.
@@ -323,7 +325,8 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 - `point` and Show me tasks open a temporary pointer when `localdive up` is absent. Headless runs print the coordinates, target box and a hint about starting the overlay.
 - Qt import and startup failures print one warning with an install hint. `do` and `point` continue without the overlay, `up` exits cleanly, and `doctor` reports the failure.
 
-[Unreleased]: https://github.com/EschatiaLabs/localdive/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/EschatiaLabs/localdive/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/EschatiaLabs/localdive/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/EschatiaLabs/localdive/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/EschatiaLabs/localdive/compare/v0.2.5...v0.3.0
 [0.2.5]: https://github.com/EschatiaLabs/localdive/compare/v0.2.4...v0.2.5
