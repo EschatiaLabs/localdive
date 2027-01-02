@@ -6,6 +6,7 @@ All notable changes to localdive are recorded here. The format follows [Keep a C
 
 ### Added
 
+- `localdive omni` talks with MiniCPM-o 5.5 in one realtime session: the model hears the microphone, sees one screen frame per second, speaks and calls localdive's tools, which go through the same executor, safety policy, confirmation and takeover watcher as a typed request. `localdive omni check` tests the server, `localdive setup --omni local` and `localdive setup --omni hosted` save the `[omni]` section, and `localdive doctor` gets one line for it. The optional extra is `localdive[omni]`. See [omni engine](docs/omni.md).
 - The release page gets a `SHA256SUMS` file with the SHA-256 sum of every file that is attached to it. [Check a download](docs/install.md#check-a-download) shows how to use it (#30).
 - `localdive history resume` finds the last unfinished task, asks, and runs it again from the beginning. It keeps the task in the same app, and it refuses a request with text that was left out of the history. New history lines also store the app and the number of steps (#414).
 - `localdive doctor --voice` and **Save and check** in the settings check the wake word. A word that the keyword spotter does not know is named with a `fix` line, where it used to stop the listener at the next `localdive up` (#495).

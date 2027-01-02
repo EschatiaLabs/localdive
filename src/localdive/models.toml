@@ -359,7 +359,7 @@ model = "tts-supertonic-3"
 [omni.bf16]
 repo = "openbmb/MiniCPM-o-5_5"
 weights_gib = 67.7
-memory = "one 80 GB GPU"
+memory = "one 80 GB GPU, or 96 GB with --enable-accel (measured 72,649 and 83,227 MiB after load)"
 server = "minicpmo-serve"
 command = "minicpmo-serve --model-path openbmb/MiniCPM-o-5_5 --host 127.0.0.1 --port 8000 --device cuda --dtype bfloat16"
 status = "reference"
