@@ -1120,3 +1120,13 @@ def test_a_text_that_is_shown_comes_back_with_its_sentence_and_the_next_one(tmp_
     assert "2,330,024" in shown["text"] and "The old town" not in shown["text"]
     assert "links may be missing" in shown["text"]
     assert "text" not in control and control["status"] == "done"
+
+
+def test_the_show_tool_says_to_answer_after_the_mark_from_the_text_it_hands_back():
+    # D3 take 2: the model spoke before the mark and never after it; take 1 read 2,330,024 off
+    # a frame as 2,024,000.
+    schema = next(tool for tool in tools.TOOLS if tool["function"]["name"] == "annotate_screen")
+    description = schema["function"]["description"]
+    assert "Show first, then answer" in description
+    assert "from the text the result hands back" in description
+    assert "Never read them from the screen image" in description

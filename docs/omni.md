@@ -107,7 +107,7 @@ The model is told to name the field it types into every time, the same name afte
 
 Deleting, sending, paying and the other risky actions that [safety](safety.md) lists ask in the terminal first. The model learns that the action waits for you, and your no reaches it as declined.
 
-The prompt tells the model to answer "where is" and "show me" with `annotate_screen`, which draws the pointer ring and a label over the target and clicks nothing.
+The prompt tells the model to answer "where is" and "show me" with `annotate_screen`, which draws the pointer ring and a label over the target and clicks nothing. The tool tells the model to show first and then say what is there, with figures and names read from the text the result hands back.
 
 If you move the mouse while localdive acts, it cancels the pending actions and tells the model, then stays paused until you ask it to go on. Until you have spoken since you took over, localdive refuses a resume from the model and answers that it should wait until you ask it to continue. Only sound recorded after the takeover counts, so words you say as you grab the mouse do not. A pause the model asks for itself with `control_task` holds only the actions that were waiting to run: its next action ends the pause and runs. When you speak while the model talks, its voice stops.
 
