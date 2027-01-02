@@ -38,6 +38,9 @@ class FakeApi:
     def point(self, target, note=""):
         return self._answer("point", target, note=note)
 
+    def locate(self, target):
+        return self._answer("locate", target)
+
 
 class FakeOverlay:
     def __init__(self):
@@ -359,3 +362,37 @@ def test_open_app_never_passes_on_the_text_of_a_model_server():
     api = FakeApi(open=EYES_DOWN)
     result = DesktopTools(api).run("open_app", {"name": "calculator"}, None)
     assert "Ollama" not in tools.result_content(result)
+
+
+# The accessibility match for "install" on a GitHub page, below a 1080 px screen.
+BELOW_THE_SCREEN = {"ok": True, "x": 400, "y": 1504, "found": True, "note": "install"}
+
+
+def _one_screen(x, y):
+    return 0 <= x < 1920 and 0 <= y < 1080
+
+
+@pytest.mark.parametrize(
+    "name, arguments",
+    [
+        ("click", {"target": "install"}),
+        ("double_click", {"target": "install"}),
+        ("right_click", {"target": "install"}),
+        ("type_text", {"text": "hello", "target": "install"}),
+        ("annotate_screen", {"items": [{"target": "install"}]}),
+    ],
+)
+def test_a_match_off_the_screen_is_not_visible(name, arguments):
+    api = FakeApi(locate=BELOW_THE_SCREEN)
+    desktop = DesktopTools(api, overlay=lambda: FakeOverlay(), on_screen=_one_screen)
+    result = desktop.run(name, arguments, None)
+    reason = "install is not visible on the screen; scroll first"
+    assert result == {"status": "failed", "reason": reason}
+    assert [call[0] for call in api.calls] == ["locate"]  # nothing was clicked, typed or marked
+
+
+def test_a_match_on_the_screen_goes_ahead():
+    api = FakeApi(locate={"ok": True, "x": 400, "y": 500, "found": True})
+    desktop = DesktopTools(api, on_screen=_one_screen)
+    assert desktop.run("click", {"target": "install"}, None)["status"] == "done"
+    assert [call[0] for call in api.calls] == ["locate", "click"]

@@ -321,9 +321,12 @@ class DesktopTools:
         overlay: Callable[[], Any | None] = lambda: None,
         sleep: Callable[[float], bool] | None = None,
         click_boxes: bool = False,
+        on_screen: Callable[[int, int], bool] | None = None,
     ) -> None:
         self._api = api
         self._overlay = overlay
+        # on_screen(x, y) tells whether a place of the desktop is on a monitor. None: no check.
+        self._on_screen = on_screen
         # sleep(seconds) returns False when the wait was cancelled.
         self._sleep = sleep or _plain_sleep
         self.click_boxes = click_boxes
@@ -370,6 +373,10 @@ class DesktopTools:
             if not target:
                 problems.append("an item names no target")
                 continue
+            hidden = self._hidden(target)
+            if hidden is not None:
+                problems.append(hidden["reason"])
+                continue
             pointed = self._api.point(target, note=label)
             answer = self._unfound(pointed, target)
             if answer["status"] == "done":
@@ -402,6 +409,21 @@ class DesktopTools:
             return {"status": "failed", "reason": reason}
         return from_api(answer)
 
+    def _hidden(self, target: str) -> dict[str, Any] | None:
+        """A failed result when localdive finds the target, but not on any monitor.
+
+        An accessibility match can be far down a page. A ring there shows nothing, and a click
+        there lands on something else.
+        """
+        if self._on_screen is None:
+            return None
+        located = self._api.locate(target)
+        x, y = located.get("x"), located.get("y")
+        if not located.get("ok") or x is None or y is None or self._on_screen(int(x), int(y)):
+            return None
+        reason = f"{target} is not visible on the screen; scroll first"
+        return {"status": "failed", "reason": reason}
+
     def _box_place(self, arguments: dict[str, Any], shot: Shot | None) -> tuple[int, int] | None:
         """The middle of the model's box on the desktop, when boxes are on and one came."""
         box = arguments.get("box")
@@ -413,6 +435,9 @@ class DesktopTools:
     def _press(self, arguments: dict[str, Any], shot: Shot | None, **how: Any) -> dict[str, Any]:
         """LocalDive's resolver finds the target first. The box is the last fallback."""
         target = str(arguments["target"])
+        hidden = self._hidden(target)
+        if hidden is not None:
+            return hidden
         answer = self._api.click(target, **how)
         place = self._box_place(arguments, shot)
         if answer.get("ok") or place is None or answer.get("code") not in _UNRESOLVED:
@@ -434,6 +459,9 @@ class DesktopTools:
     def _type_text(self, arguments: dict[str, Any], shot: Shot | None) -> dict[str, Any]:
         text, enter = str(arguments["text"]), bool(arguments.get("enter"))
         target = str(arguments.get("target") or "") or None
+        hidden = self._hidden(target) if target else None
+        if hidden is not None:
+            return hidden
         answer = self._api.type_text(text, target, enter)
         place = self._box_place(arguments, shot)
         if answer.get("ok") or place is None or answer.get("code") not in _UNRESOLVED:

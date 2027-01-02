@@ -312,3 +312,15 @@ def test_the_pointer_glide_leaves_the_event_loop_free():
         return waiting
 
     assert asyncio.run(asyncio.wait_for(main(), 5))  # the action waited for the pointer
+
+
+def test_the_tools_know_where_the_monitors_are():
+    from types import SimpleNamespace
+
+    class Screen:
+        def monitor_at(self, place):
+            return 1 if place[1] < 1080 else None
+
+    check = omni_cli._on_screen(SimpleNamespace(screen=Screen()))
+    assert check(10, 10) and not check(10, 1504)
+    assert omni_cli._on_screen(SimpleNamespace(screen=object())) is None

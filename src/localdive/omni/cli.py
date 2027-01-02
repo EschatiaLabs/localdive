@@ -337,6 +337,14 @@ async def _pump(application: Any) -> None:
         await asyncio.sleep(0.03)
 
 
+def _on_screen(runtime: Any) -> Any:
+    """on_screen(x, y) of the tools: whether a place is on a monitor, when the screen can tell."""
+    monitor_at = getattr(runtime.screen, "monitor_at", None)
+    if not callable(monitor_at):
+        return None
+    return lambda x, y: monitor_at((x, y)) is not None
+
+
 class _WatchedTools:
     """Runs each tool call while the takeover watcher looks at the mouse."""
 
@@ -487,6 +495,7 @@ def _run(
             overlay=lambda: runtime.overlay,
             sleep=wait,
             click_boxes=bool(settings.get("click_boxes")),
+            on_screen=_on_screen(runtime),
         )
         tools = _WatchedTools(desktop, runtime)
         if runtime.overlay is None and _qt_can_draw():
